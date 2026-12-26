@@ -76,6 +76,11 @@ fn face<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, radius: f32, dim: f32
     v.decorative()
 }
 
+/// What a larger view shows for an image without pixels. It fills the open container, which is `size`.
+fn stand_in<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, p: kit.Palette) {
+    face(mut v, i, size, THUMB_RADIUS, 1.0, p)
+}
+
 /// A rounded image of this size that opens. It dims under a press. One without pixels can't be pressed.
 pub fn thumbnail<Msg>(mut v: ui.View<Msg>, key: str, i: Image, size: ui.Size, p: kit.Palette, move open: Msg) {
     thumbnail_with(mut v, key, Thumbnail { image: i, size, spoken: i.spoken() }, p, move open) { mut _v => }

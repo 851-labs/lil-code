@@ -425,7 +425,7 @@ test "behind the preview of a file or an image nothing scrolls, searches or answ
         assert d.page.one.window.slots.talk.view.following()
         let talk = d.page.one.window.slots.talk
         let file = client.transcript.Sheet.file("a.md", "Words\n\n".repeat(200))
-        talk.open_sheet(if picture { .Picture(image.clone()) } else { move file })
+        talk.open_sheet(if picture { client.transcript.Sheet.picture(image) } else { move file })
         d.page.one.window.slots.talk = talk
         d.redraw()
         d.frames(60)

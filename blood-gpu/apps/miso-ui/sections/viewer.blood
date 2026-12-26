@@ -1,0 +1,69 @@
+/// A picture that zooms, and a map of buttons that does the same.
+namespace miso_ui.viewer
+
+pub enum Msg { Picture(kit.viewer.ZoomMsg), Map(kit.viewer.ZoomMsg), Go(u64) }
+pub struct State {
+    picture: kit.viewer.Zoom = kit.viewer.Zoom.new(.Never),
+    map: kit.viewer.Zoom = kit.viewer.Zoom.new(.Never), went: u64 = 0
+}
+pub fn start() -> State { State {} }
+
+/// A stop on the map: its name, and where its middle is.
+priv struct Stop { name: str, x: f32, y: f32 }
+priv fn stops() -> Vec<Stop> {
+    [
+        Stop { name: "Station", x: 110.0, y: 90.0 }, Stop { name: "Bridge", x: 330.0, y: 160.0 }
+        Stop { name: "Mill", x: 540.0, y: 90.0 }, Stop { name: "Meadow", x: 420.0, y: 330.0 }
+        Stop { name: "Old Oak", x: 690.0, y: 300.0 }, Stop { name: "Lake", x: 880.0, y: 170.0 }
+        Stop { name: "Camp", x: 860.0, y: 430.0 }
+    ]
+}
+priv const MAP: ui.Size = ui.Size { w: 1000.0, h: 520.0 }
+priv const TILE: f32 = 104.0
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = ui.Size { w: std.f32.min(miso_ui.shelf_width(w), 640.0), h: 340.0 }
+    let well = v.style(ui.Style {
+        bg: .Some(p.fill_weak), radius: kit.RADIUS_PANEL, squircle: true, border: .Some(p.separator), border_w: 1.0
+        clip_children: true
+    })
+    let box = ui.Box { w: .Fixed(room.w), h: .Fixed(room.h), style: well }
+    miso_ui.shelf(mut v, "Image", 24.0, w, p) { mut v =>
+        v.stack("image", box) { mut v =>
+            let i = kit.images.sample_landscapes()[1].clone()
+            kit.viewer.image(mut v, "view", s.picture, i, room, p, |m| -> Msg { .Picture(m) })
+        }
+    }
+    miso_ui.shelf(mut v, "Anything", 24.0, w, p) { mut v =>
+        v.stack("map", box) { mut v =>
+            let spot = kit.viewer.Spot { name: "Map", room, content: MAP }
+            kit.viewer.zoomed(mut v, "view", s.map, spot, p) { mut v => map(s, p, mut v) }
+            kit.viewer.on_zoom(mut v, s.map, spot, p, |m| -> Msg { .Map(m) })
+        }
+    }
+}
+priv fn map(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let all = stops()
+    v.canvas("ways", MAP) { mut c, _ =>
+        let ink = ui.canvas.StrokeStyle { width: 2.0, ink: p.tertiary, caps: ui.CAP_ROUND }
+        for i in 1..all.len() {
+            let from = ui.canvas.Pt.new(all[i - 1].x, all[i - 1].y)
+            c.line(from, ui.canvas.Pt.new(all[i].x, all[i].y), ink)
+        }
+    }
+    for i in 0..all.len() {
+        let at = ui.Rect.new(all[i].x - TILE / 2.0, all[i].y - 14.0, TILE, 28.0)
+        kit.place_styled(mut v, "stop-$i", at, ui.Style { bg: .Some(p.content), radius: 14.0 }) { mut v =>
+            let role: kit.Role = if s.went == i { .Primary } else { .Plain }
+            kit.button(mut v, "go", all[i].name, kit.Button { role, w: TILE, h: 28.0 }, p, .Go(i))
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Picture(m) => s.picture.on(m, cmds.now_ns)
+        .Map(m) => s.map.on(m, cmds.now_ns)
+        .Go(i) => { s.went = i }
+    }
+}

@@ -141,6 +141,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/kit` | `pickers` |
 | `pkg/kit` | `commands` |
 | `pkg/kit` | `overlays` |
+| `pkg/kit` | `viewer` |
 | `pkg/kit` | `images` |
 | `pkg/kit` | `tree` |
 | `pkg/kit` | `table` |

@@ -198,9 +198,10 @@ priv fn State.decide(mut s: State, allow: bool) -> Out {
 /// The image with this id, under the name a tool gave it, or its id.
 priv fn State.picture(s: State, id: str) -> Sheet {
     if s.plan is .Some(plan) {
-        for node in plan.nodes { if find_image(node, id) is .Some(image) { return .Picture(image) } }
+        for node in plan.nodes { if find_image(node, id) is .Some(image) { return Sheet.picture(image) } }
     }
-    .Picture(model.conversation.ViewedImage { id: id.clone(), name: id.clone(), width: 3, height: 2 })
+    // How large it is isn't known, so it gets the size of a usual one.
+    Sheet.picture(model.conversation.ViewedImage { id: id.clone(), name: id.clone(), width: 1200, height: 800 })
 }
 priv fn find_image(node: model.conversation.TranscriptNode, id: str) -> Option<model.conversation.ViewedImage> {
     if node.body is .Images(images) { for i in images { if i.id == id { return .Some(i.clone()) } } }

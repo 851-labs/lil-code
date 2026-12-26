@@ -1,8 +1,10 @@
 /// A strip and the preview it opens, used with the keyboard alone.
 namespace kit.images
 
-priv enum Msg { Strip(StripMsg), Done }
-priv struct App { open: Option<(u64, ui.Id)> = .None, lent: Vec<StripMsg> = [] }
+priv enum Msg { Strip(StripMsg), Zoom(kit.viewer.ZoomMsg), Done }
+priv struct App {
+    open: Option<(u64, ui.Id)> = .None, zoom: kit.viewer.Zoom = kit.viewer.Zoom.new(.ToFit), lent: Vec<StripMsg> = []
+}
 
 priv fn images() -> Vec<Image> {
     let all = sample_landscapes()
@@ -14,8 +16,10 @@ impl ui.App<Msg> for App {
         v.stack("root", ui.Box { h: .Fill }) { mut v =>
             strip(mut v, "strip", images(), 400.0, kit.palette(false)) { m => .Strip(m) }
             if a.open is .Some((i, _)) {
-                preview_sheet(
-                    mut v, "sheet", images()[i], ui.Size { w: 900.0, h: 700.0 }, kit.palette(false), .Done,
+                let window = ui.Size { w: 900.0, h: 700.0 }
+                let i = images()[i]
+                kit.viewer.preview_sheet(
+                    mut v, "sheet", a.zoom, i, window, kit.palette(false), |m| -> Msg { .Zoom(m) }, .Done
                 )
             }
         }
@@ -24,10 +28,11 @@ impl ui.App<Msg> for App {
         match msg {
             .Strip(.Open { index, tile }) => {
                 a.open = .Some((index, tile))
-                c.focus(preview_done(ui.key("root"), "sheet"))
+                c.focus(kit.viewer.preview_done(ui.key("root"), "sheet"))
             }
             .Strip(.Walk { tile, .. }) => walk(mut c, tile)
             .Strip(m) => { a.lent.push(m); lend(mut c, images(), m) }
+            .Zoom(m) => a.zoom.on(m, c.now_ns)
             .Done => {
                 if a.open is .Some((_, tile)) { c.focus(tile) }
                 a.open = .None
@@ -113,4 +118,17 @@ test "the symbol for a missing image is in a label's color, which follows dark m
     let icons = desk().scene.slab.v.decl.icons.clone()
     let secondary = kit.palette(false).secondary
     assert icons.any({ i => i.spec.tint is .Color { color } && color == secondary })
+}
+
+test "Escape shows all of a zoomed image, and then closes the preview" {
+    let d = desk()
+    act(mut d, .Key { key: .Tab })
+    act(mut d, .Key { key: .Enter })
+    assert d.tab_to("Lake study 1")
+    act(mut d, .Key { key: .Char { ch: '=' }, mods: ui.Mods { cmd: true } })
+    assert !d.page.zoom.is_fit()
+    act(mut d, .Key { key: .Escape })
+    assert d.page.zoom.is_fit() && shown(d) == 0
+    act(mut d, .Key { key: .Escape })
+    assert shown(d) == 999
 }

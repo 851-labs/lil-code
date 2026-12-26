@@ -1,0 +1,68 @@
+/// A picture that can be zoomed, with a bar that says how large it is.
+namespace kit.viewer
+
+/// Below this the bar would cover the picture.
+priv const BAR_ROOM: f32 = 160.0
+priv const BAR_H: f32 = 30.0
+priv const LEVEL_W: f32 = 56.0
+
+/// The image in a box of the size `room`, with the bar over its lower edge.
+pub fn image<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, z: Zoom, i: kit.images.Image, room: ui.Size, p: kit.Palette,
+    send: |ZoomMsg| -> Msg,
+) {
+    v.stack(key, ui.Box { w: .Fixed(room.w), h: .Fixed(room.h) }) { mut v =>
+        if !(i.look is .Ready) {
+            kit.images.stand_in(mut v, i, room, p)
+            v.describe_role(.Image)
+            v.describe_name(i.spoken())
+        } else {
+            let spot = Spot { name: i.spoken(), room, content: own_size(i, room) }
+            let now = z.sized(spot, p, v.now_ns)
+            zoomed(mut v, "zoom", now, spot, p) { mut v => shown(mut v, now, i, room) }
+            on_zoom(mut v, z, spot, p, send)
+            if room.w >= BAR_ROOM && room.h >= BAR_ROOM { bar(mut v, now, room, p, send) }
+        }
+    }
+}
+/// One that doesn't say how large it is gets all of the room.
+priv fn own_size(i: kit.images.Image, room: ui.Size) -> ui.Size {
+    if i.width == 0 || i.height == 0 { return ui.Size { w: room.w, h: room.h } }
+    ui.Size { w: i.width.to_f32(), h: i.height.to_f32() }
+}
+priv fn shown<Msg>(mut v: ui.View<Msg>, z: Zoom, i: kit.images.Image, room: ui.Size) {
+    let size = own_size(i, room)
+    let picture = ui.Picture { name: i.source.clone(), detail: .Some(z.detail(size)) }
+    v.picture("picture", size, picture, ui.StyleId.none())
+}
+/// The size to paint a picture at. It doubles in steps, so that a zoom doesn't paint a new one in each frame, and
+/// there is nothing more to see past its own size.
+fn Zoom.detail(z: Zoom, content: ui.Size) -> ui.Size {
+    let part: f32 = 1.0
+    while part / 2.0 >= z.to.scale && content.w * part > 256.0 { part /= 2.0 }
+    ui.Size { w: std.f32.round(content.w * part), h: std.f32.round(content.h * part) }
+}
+
+/// Smaller, how large it is, and larger.
+priv fn bar<Msg: std.Clone>(mut v: ui.View<Msg>, z: Zoom, room: ui.Size, p: kit.Palette, send: |ZoomMsg| -> Msg) {
+    let w = LEVEL_W + BAR_H * 2.0
+    let look = ui.Style {
+        radius: BAR_H / 2.0, bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, clip_children: true
+        shadow_blur: 12.0, shadow_dy: 3.0, shadow_alpha: p.shadow(0.18)
+    }
+    kit.place_styled(mut v, "bar", ui.Rect.new((room.w - w) / 2.0, room.h - BAR_H - 12.0, w, BAR_H), look) { mut v =>
+        v.row("row", ui.Box { h: .Fill, align: .Center }) { mut v =>
+            let ghost = kit.IconButton { role: .Ghost, side: BAR_H, size: 12.0, tab: false }
+            let least = kit.IconButton { use: kit.Use { enabled: !z.is_fit() }, ..ghost }
+            let most = kit.IconButton { use: kit.Use { enabled: z.scale() < z.most - 0.001 }, ..ghost }
+            kit.icon_button(mut v, "out", "Zoom Out", .Minus, least, p, send(.Out))
+            let percent = "${std.f32.round(z.scale() * 100.0).to_u64()}%"
+            let actual = z.is_fit()
+            kit.button(mut v, "level", percent, kit.Button {
+                role: .Ghost, size: .Small, w: LEVEL_W
+                name: if actual { "$percent. Show Actual Size" } else { "$percent. Zoom to Fit" }
+            }, p, send(if actual { .Actual } else { .Fit }))
+            kit.icon_button(mut v, "in", "Zoom In", .Plus, most, p, send(.In))
+        }
+    }
+}

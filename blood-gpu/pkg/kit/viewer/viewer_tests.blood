@@ -1,0 +1,119 @@
+/// Zooming in a window nobody sees, with the pointer and keys.
+namespace kit.viewer
+
+priv const W: f32 = 400.0
+priv const H: f32 = 300.0
+enum PageMsg { Zoom(ZoomMsg), Pressed }
+struct Page { z: Zoom = Zoom {}, content: ui.Size, room: ui.Size = ui.Size { w: W, h: H }, pressed: u64 = 0 }
+impl ui.App<PageMsg> for Page {
+    fn draw(a: Page, mut v: ui.View<PageMsg>) {
+        let p = kit.palette_of(v.look())
+        let spot = Spot { name: "Map", room: a.room, content: a.content }
+        zoomed(mut v, "map", a.z, spot, p) { mut v =>
+            // In the middle of the right edge.
+            let at = ui.Rect.new(a.content.w - 40.0, a.content.h / 2.0 - 20.0, 40.0, 40.0)
+            kit.place(mut v, "town", at) { mut v =>
+                kit.icon_button(mut v, "go", "Town", .Pin, kit.IconButton { side: 40.0 }, p, .Pressed)
+            }
+        }
+        on_zoom(mut v, a.z, spot, p, |m| -> PageMsg { .Zoom(m) })
+    }
+    fn on(mut a: Page, m: PageMsg, mut cmds: ui.Cmds<PageMsg>) {
+        match m { .Zoom(m) => a.z.on(m, cmds.now_ns), .Pressed => { a.pressed += 1 } }
+    }
+}
+priv fn desk(w: f32, h: f32) -> kit.testing.Desk<Page, PageMsg> {
+    kit.testing.Desk.open(W, H, Page { content: ui.Size { w, h } }, kit.testing.QUICK_FRAME)
+}
+priv fn wheel(mut d: kit.testing.Desk<Page, PageMsg>, dx: f32, dy: f32, mods: ui.Mods) {
+    d.host(ui.engine.HostEvent {
+        kind: ui.engine.EV_MOVE, t_ns: d.scene.now_ns, mods: 0
+        a: (300.0f32 * 16.0).to_i32(), b: (100.0f32 * 16.0).to_i32()
+    })
+    d.host(ui.engine.HostEvent {
+        kind: ui.engine.EV_SCROLL, t_ns: d.scene.now_ns
+        mods: ui.engine.mac_mod_bits(mods) | ui.engine.WHEEL_PRECISE
+        a: (0.0 - dx * 16.0).to_i32(), b: (0.0 - dy * 16.0).to_i32()
+    })
+}
+/// The point of the content under a point of the room.
+priv fn under(d: kit.testing.Desk<Page, PageMsg>, x: f32, y: f32) -> (f32, f32) {
+    let (left, top, scale) = d.page.z.corner(d.scene.now_ns)
+    ((x - left) / scale, (y - top) / scale)
+}
+priv fn close(a: (f32, f32), b: (f32, f32)) -> bool { (a.0 - b.0).abs() < 0.5 && (a.1 - b.1).abs() < 0.5 }
+
+test "content fits its room until someone zooms, and also when the room changes" {
+    let d = desk(1600.0, 600.0)
+    assert d.page.z.scale() == 0.25 && under(d, 0.0, 75.0).1.abs() < 0.01
+    d.page.room = ui.Size { w: 200.0, h: 300.0 }
+    d.redraw()
+    d.wait(50)
+    assert d.page.z.scale() == 0.125
+    d.say(.Zoom(.In))
+    d.wait(400)
+    d.page.room = ui.Size { w: W, h: H }
+    d.redraw()
+    d.wait(50)
+    assert (d.page.z.scale() - 0.25).abs() < 0.001
+    // Something small isn't blown up.
+    assert desk(100.0, 80.0).page.z.scale() == 1.0
+}
+
+test "the wheel with Command zooms where the pointer is, and alone it pans" {
+    let d = desk(1600.0, 1200.0)
+    let before = under(d, 300.0, 100.0)
+    for _ in 0..6 { wheel(mut d, 0.0, -30.0, ui.Mods { cmd: true }) }
+    assert d.page.z.scale() > 1.4 && close(under(d, 300.0, 100.0), before)
+    let from = under(d, 0.0, 0.0)
+    wheel(mut d, 0.0, 40.0, ui.Mods {})
+    let to = under(d, 0.0, 0.0)
+    assert to.1 > from.1 && (to.0 - from.0).abs() < 0.5
+    // It ends at the edge of the content.
+    for _ in 0..60 { wheel(mut d, 0.0, 90.0, ui.Mods {}) }
+    assert (under(d, 0.0, H).1 - 1200.0).abs() < 0.5
+}
+
+test "a drag moves it with the hand, and a double-click goes to its size and back" {
+    let d = desk(1600.0, 1200.0)
+    let point = under(d, 100.0, 100.0)
+    d.click_at(100.0, 100.0)
+    d.click_at(100.0, 100.0)
+    d.wait(400)
+    assert d.page.z.scale() == 1.0 && close(under(d, 100.0, 100.0), point)
+    d.wait(600)
+    d.send(.Down { x: 200.0, y: 200.0 })
+    d.send(.Move { x: 150.0, y: 180.0 })
+    d.send(.Up { x: 150.0, y: 180.0 })
+    assert close(under(d, 50.0, 80.0), point)
+    d.wait(600)
+    d.click_at(100.0, 100.0)
+    d.click_at(100.0, 100.0)
+    d.wait(400)
+    assert d.page.z.is_fit()
+}
+
+test "a button in it is pressed where it is drawn, however large it shows" {
+    let d = desk(1600.0, 1200.0)
+    d.click("Town")
+    assert d.page.pressed == 1
+    d.say(.Zoom(.Actual))
+    d.say(.Zoom(.Pan { x: 5000.0, y: 0.0 }))
+    d.wait(400)
+    let r = d.place("Town")
+    assert (r.x + r.w - W).abs() < 1.0 && (r.w - 40.0).abs() < 1.0
+    d.click("Town")
+    assert d.page.pressed == 2
+}
+
+test "keys zoom, and Escape shows all of it before it closes anything" {
+    let d = desk(1600.0, 1200.0)
+    assert d.tab_to("Map")
+    d.key(.Char { ch: '=' }, ui.Mods { cmd: true })
+    d.kind("+")
+    d.wait(400)
+    assert (d.page.z.scale() - 0.5).abs() < 0.001
+    d.key(.Escape)
+    d.wait(400)
+    assert d.page.z.is_fit()
+}

@@ -1,9 +1,14 @@
 /// Thumbnails, a strip that scrolls sideways, and the preview over the window.
 namespace miso_ui.images
 
-pub enum Msg { Land(kit.images.StripMsg), Screens(kit.images.StripMsg), Show(kit.images.Image), Done }
+pub enum Msg {
+    Land(kit.images.StripMsg), Screens(kit.images.StripMsg), Show(kit.images.Image), Zoom(kit.viewer.ZoomMsg), Done
+}
 
-pub struct State { shown: Option<kit.images.Image> = .None, back: ui.Id = ui.Id.none() }
+pub struct State {
+    shown: Option<kit.images.Image> = .None,
+    zoom: kit.viewer.Zoom = kit.viewer.Zoom.new(.ToFit), back: ui.Id = ui.Id.none()
+}
 
 priv fn landscapes() -> Vec<kit.images.Image> {
     let all = kit.images.sample_landscapes()
@@ -31,7 +36,9 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    if s.shown is .Some(i) { kit.images.preview_sheet(mut v, "preview", i, ui.Size { w: v.vw, h: v.vh }, p, .Done) }
+    let .Some(i) = s.shown else { return }
+    let window = ui.Size { w: v.vw, h: v.vh }
+    kit.viewer.preview_sheet(mut v, "preview", s.zoom, i, window, p, |m| -> Msg { .Zoom(m) }, .Done)
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
@@ -39,6 +46,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Land(m) => s.strip(m, landscapes(), mut cmds)
         .Screens(m) => s.strip(m, kit.images.sample_windows(), mut cmds)
         .Show(i) => s.open(move i, ui.Id.none(), mut cmds)
+        .Zoom(m) => s.zoom.on(m, cmds.now_ns)
         .Done => {
             s.shown = .None
             if s.back != ui.Id.none() { cmds.focus(s.back) }
@@ -54,6 +62,7 @@ priv fn State.strip(mut s: State, m: kit.images.StripMsg, images: [kit.images.Im
 }
 priv fn State.open(mut s: State, move i: kit.images.Image, tile: ui.Id, mut cmds: ui.Cmds<Msg>) {
     s.shown = .Some(move i)
+    s.zoom = kit.viewer.Zoom.new(.ToFit)
     s.back = tile
-    cmds.focus(kit.images.preview_done(ui.key("window").child("live").child("images"), "preview"))
+    cmds.focus(kit.viewer.preview_done(ui.key("window").child("live").child("images"), "preview"))
 }

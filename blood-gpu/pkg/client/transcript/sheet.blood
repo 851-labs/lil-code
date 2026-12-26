@@ -5,12 +5,13 @@ namespace client.transcript
 enum Sheet {
     None
     File { name: str, view: kit.transcript.State }
-    Picture(model.conversation.ViewedImage)
+    Picture { image: model.conversation.ViewedImage, zoom: kit.viewer.Zoom }
     Question(Form)
     Review { request: model.conversation.Approval, allow: bool, view: kit.transcript.State }
 }
 priv enum SheetMsg {
     Text(kit.transcript.Msg)
+    Zoom(kit.viewer.ZoomMsg)
     /// It is on screen. The keyboard goes to this control.
     Shown(ui.Id)
     Close
@@ -24,6 +25,9 @@ pub fn Sheet.file(path: str, source: str) -> Sheet {
     let view = kit.transcript.State.file(path, source, 0.0)
     view.pages = true
     .File { name: model.words.file_name(path), view: move view }
+}
+pub fn Sheet.picture(image: model.conversation.ViewedImage) -> Sheet {
+    .Picture { image: image.clone(), zoom: kit.viewer.Zoom.new(.ToFit) }
 }
 pub fn Sheet.question(question: model.conversation.Question) -> Sheet { .Question(Form.new(question)) }
 pub fn Sheet.review(request: model.conversation.Approval, allow: bool) -> Sheet {
@@ -43,7 +47,7 @@ fn Sheet.fits(s: Sheet, phase: model.conversation.Phase) -> bool {
     match s {
         .Question(form) => phase is .Asking(now) && now == form.question
         .Review { request, .. } => phase is .Waiting(now) && now == request
-        .None | .File { .. } | .Picture(_) => true
+        .None | .File { .. } | .Picture { .. } => true
     }
 }
 fn Sheet.is_open(s: Sheet) -> bool { !(s is .None) }
@@ -55,13 +59,18 @@ fn State.on_sheet(mut s: State, move msg: SheetMsg, mut cmds: ui.Cmds<Msg>) -> O
         .Text(m) => cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Sheet(.Text(move m)) }) { mut c =>
             s.on_text(move m, mut c)
         }
+        .Zoom(m) => if s.sheet is .Picture { image, zoom } {
+            let next = zoom
+            next.on(m, cmds.now_ns)
+            s.sheet = .Picture { image: image.clone(), zoom: next }
+        }
         .Shown(id) => {
             s.stage = .Open
             cmds.focus(id)
         }
         .Close => {
             // A file or an image gives the keyboard back to what opened it.
-            if (s.sheet is .File { .. } || s.sheet is .Picture(_)) && !s.view.opener.is_none() {
+            if (s.sheet is .File { .. } || s.sheet is .Picture { .. }) && !s.view.opener.is_none() {
                 cmds.focus(s.view.opener)
             }
             s.sheet = .None
@@ -115,7 +124,7 @@ priv fn State.close_with(mut s: State, yes: bool) -> Out {
             .Answer { thread, question: form.question.clone(), answers: if yes { form.answers() } else { [] } }
         }
         .Review { request, allow, .. } => .Respond { thread, approval: request.clone(), allow }
-        .None | .File { .. } | .Picture(_) => {
+        .None | .File { .. } | .Picture { .. } => {
             s.sheet = .None
             return .Nothing
         }
@@ -145,9 +154,9 @@ fn State.draw_sheet(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
                         }
                     }
                 }
-                .Picture(image) => {
+                .Picture { image, zoom } => {
                     let size = preview_size(w, h)
-                    preview(p, mut v, image.name, size, s.stage) { mut v => picture(p, mut v, image, size) }
+                    preview(p, mut v, image.name, size, s.stage) { mut v => picture(p, mut v, image, zoom, size) }
                 }
                 .Question(form) => form.draw(p, mut v, h, s.stage)
                 .Review { allow, view, .. } => review(p, mut v, allow, view, h, s.stage)
@@ -218,18 +227,17 @@ priv fn preview(
     }
 }
 /// The image in the middle of a preview of this `size`, as large as it fits.
-priv fn picture(p: kit.Palette, mut v: ui.View<SheetMsg>, image: model.conversation.ViewedImage, size: ui.Size) {
+priv fn picture(
+    p: kit.Palette, mut v: ui.View<SheetMsg>, image: model.conversation.ViewedImage, zoom: kit.viewer.Zoom,
+    size: ui.Size
+) {
     let pad = ui.Insets { left: EDGE, top: kit.SPACE_XS, right: EDGE, bottom: EDGE }
-    let (w, h) = (size.w - pad.left - pad.right, size.h - PREVIEW_BAR - pad.top - pad.bottom)
-    let ratio = if image.width > 0 && image.height > 0 { image.width.to_f32() / image.height.to_f32() } else { 1.0 }
-    let iw = std.num.min(w, h * ratio)
-    let ih = iw / ratio
-    let look = v.style(ui.Style { bg: .Some(p.quaternary), clip_children: true })
-    v.col("image", ui.Box { h: .Fill, align: .Center, justify: .Center, pad }) { mut v =>
-        v.stack("art", ui.Box { w: .Fixed(iw), h: .Fixed(ih), style: look }) { mut v =>
-            kit.images.paint(mut v, image.id, iw, ih)
-        }
-        v.describe_name(image.name)
+    let room = ui.Size { w: size.w - pad.left - pad.right, h: size.h - PREVIEW_BAR - pad.top - pad.bottom }
+    let shown = kit.images.Image {
+        source: image.id.clone(), name: image.name.clone(), width: image.width, height: image.height
+    }
+    v.stack("image", ui.Box { h: .Fill, pad }) { mut v =>
+        kit.viewer.image(mut v, "view", zoom, shown, room, p, |m| -> SheetMsg { .Zoom(m) })
     }
 }
 

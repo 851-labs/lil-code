@@ -1,0 +1,285 @@
+/// Zooming and panning. Keep a `Zoom` in the state, put its messages through `on`, and draw with `zoomed` and
+/// `on_zoom`. They take any content: a picture, a diagram, a tree of buttons.
+///
+/// Until someone zooms or pans it shows all of the content, also when its room changes. A drag or the wheel pans,
+/// a pinch or the wheel with Command or Control zooms where the pointer is, and a double-click goes between all of
+/// it and its actual size.
+namespace kit.viewer
+
+/// How large the content shows, 1 being its own size, and how far its middle is from the middle of the room.
+@derive(Copy, Eq, Show) struct Place { scale: f32 = 1.0, x: f32 = 0.0, y: f32 = 0.0 }
+
+/// Whether content smaller than its room grows to fill it.
+@derive(Copy, Eq, Show) pub enum Grow { Never, ToFit }
+
+@derive(Copy) pub struct Zoom {
+    pub grow: Grow = .Never
+    /// The largest scale.
+    pub most: f32 = 8.0
+    priv room: ui.Size = ui.Size { w: 0.0, h: 0.0 }
+    priv content: ui.Size = ui.Size { w: 0.0, h: 0.0 }
+    priv to: Place = Place {}
+    /// Where it glides from, and since when.
+    priv from: Place = Place {}
+    priv began: u64 = 0
+    priv glides: bool = false
+    /// Someone chose what shows.
+    priv held: bool = false
+    /// Where a drag is.
+    priv grab: Option<(f32, f32)> = .None
+    priv calm: bool = false
+}
+
+pub fn Zoom.new(grow: Grow) -> Zoom { Zoom { grow } }
+
+@derive(Copy) pub enum ZoomMsg {
+    /// Draw saw another size.
+    Sized { room: ui.Size, content: ui.Size, calm: bool }
+    /// Zooms by a factor where the pointer is.
+    By { factor: f32, x: f32, y: f32 }
+    Pan { x: f32, y: f32 }
+    Down { x: f32, y: f32 }
+    Drag { x: f32, y: f32 }
+    Up
+    /// A double-click.
+    Turn { x: f32, y: f32 }
+    In, Out, Fit, Actual
+}
+
+/// One press of a button or a key: twice as large after two.
+priv const STEP: f32 = 1.414_213_6
+priv const GLIDE_NS: u64 = 260_000_000
+/// How far an arrow key goes.
+priv const NUDGE: f32 = 60.0
+
+/// The scale that shows all of it.
+fn Zoom.fit(z: Zoom) -> f32 {
+    if z.content.w <= 0.0 || z.content.h <= 0.0 || z.room.w <= 0.0 || z.room.h <= 0.0 { return 1.0 }
+    let all = std.num.min(z.room.w / z.content.w, z.room.h / z.content.h)
+    if z.grow is .Never { std.num.min(all, 1.0) } else { all }
+}
+/// The scale it is at, or on its way to.
+pub fn Zoom.scale(z: Zoom) -> f32 { z.to.scale }
+/// Whether all of it shows, as large as it goes.
+pub fn Zoom.is_fit(z: Zoom) -> bool { (z.to.scale / z.fit() - 1.0).abs() < 0.001 }
+/// Whether a drag has somewhere to go.
+priv fn Zoom.pans(z: Zoom) -> bool {
+    z.content.w * z.to.scale > z.room.w + 0.5 || z.content.h * z.to.scale > z.room.h + 0.5
+}
+
+/// Keeps the scale in its range, and the content over its room or in the middle of it.
+priv fn Zoom.kept(z: Zoom, at: Place) -> Place {
+    let least = z.fit()
+    let scale = std.num.clamp(at.scale, least, std.num.max(z.most, least))
+    let x = std.num.max(z.content.w * scale - z.room.w, 0.0) / 2.0
+    let y = std.num.max(z.content.h * scale - z.room.h, 0.0) / 2.0
+    Place { scale, x: std.num.clamp(at.x, 0.0 - x, x), y: std.num.clamp(at.y, 0.0 - y, y) }
+}
+/// Where it is in this frame. Going straight between two places keeps the point still that the zoom is about.
+fn Zoom.at(z: Zoom, now: u64) -> Place {
+    if !z.is_moving(now) { return z.to }
+    let t = now.saturating_sub(z.began).to_f32() / GLIDE_NS.to_f32()
+    let left = (1.0 - t) * (1.0 - t) * (1.0 - t)
+    Place {
+        scale: z.to.scale + (z.from.scale - z.to.scale) * left
+        x: z.to.x + (z.from.x - z.to.x) * left
+        y: z.to.y + (z.from.y - z.to.y) * left
+    }
+}
+fn Zoom.is_moving(z: Zoom, now: u64) -> bool { z.glides && now < z.began + GLIDE_NS }
+
+@derive(Copy, Eq) enum Way { Jump, Glide }
+priv fn Zoom.go(mut z: Zoom, at: Place, how: Way, now: u64) {
+    z.from = z.at(now)
+    z.to = z.kept(at)
+    z.began = now
+    z.glides = how == .Glide && !z.calm
+}
+/// Moves it, also while it glides.
+priv fn Zoom.slide(mut z: Zoom, x: f32, y: f32) {
+    z.to = z.kept(Place { x: z.to.x + x, y: z.to.y + y, ..z.to })
+    z.from.x += x
+    z.from.y += y
+}
+/// Zooms to `scale` with the point at `x` and `y` of the room staying where it is.
+priv fn Zoom.zoom_to(mut z: Zoom, scale: f32, x: f32, y: f32, how: Way, now: u64) {
+    // A glide goes on from where it was going, so quick presses add up.
+    let was = if how == .Glide { z.to } else { z.at(now) }
+    let next = z.kept(Place { scale, ..was }).scale
+    let by = next / std.num.max(was.scale, 0.0001)
+    let (ax, ay) = (x - z.room.w / 2.0, y - z.room.h / 2.0)
+    z.held = true
+    z.go(Place { scale: next, x: ax - (ax - was.x) * by, y: ay - (ay - was.y) * by }, how, now)
+    if z.is_fit() { z.held = false }
+}
+
+pub fn Zoom.on(mut z: Zoom, m: ZoomMsg, now: u64) {
+    let (mx, my) = (z.room.w / 2.0, z.room.h / 2.0)
+    match m {
+        .Sized { room, content, calm } => {
+            let same = content == z.content
+            z.room = room
+            z.content = content
+            z.calm = calm
+            if !same { z.held = false }
+            z.go(if z.held { z.to } else { Place { scale: z.fit() } }, .Jump, now)
+        }
+        .By { factor, x, y } => z.zoom_to(z.at(now).scale * factor, x, y, .Jump, now)
+        .Pan { x, y } => z.slide(0.0 - x, 0.0 - y)
+        .Down { x, y } => { z.grab = .Some((x, y)) }
+        .Drag { x, y } => {
+            let .Some((from_x, from_y)) = z.grab else { return }
+            z.grab = .Some((x, y))
+            z.slide(x - from_x, y - from_y)
+        }
+        .Up => { z.grab = .None }
+        .Turn { x, y } => {
+            z.grab = .None
+            // Its actual size, unless that looks the same.
+            let detail = if z.fit() < 0.67 { 1.0 } else { z.fit() * 2.0 }
+            z.zoom_to(if z.is_fit() { detail } else { z.fit() }, x, y, .Glide, now)
+        }
+        .In => z.zoom_to(z.to.scale * STEP, mx, my, .Glide, now)
+        .Out => z.zoom_to(z.to.scale / STEP, mx, my, .Glide, now)
+        .Fit => z.zoom_to(z.fit(), mx, my, .Glide, now)
+        .Actual => z.zoom_to(1.0, mx, my, .Glide, now)
+    }
+}
+
+/// Where the content is in the room: its left, its top and its scale.
+fn Zoom.corner(z: Zoom, now: u64) -> (f32, f32, f32) {
+    let at = z.at(now)
+    (
+        (z.room.w - z.content.w * at.scale) / 2.0 + at.x,
+        (z.room.h - z.content.h * at.scale) / 2.0 + at.y,
+        at.scale,
+    )
+}
+
+/// Draws `body`, which is `content` large, in a box of the size `room`. The body keeps its own size: the box scales
+/// it, also the places that take the pointer. Follow it with `on_zoom`, so that the box zooms and pans.
+@inline
+pub fn zoomed<Msg>(
+    mut v: ui.View<Msg>, key: str, z: Zoom, spot: Spot, p: kit.Palette, body: |mut ui.View<Msg>| -> (),
+) {
+    let g = open_zoomed(mut v, key, z, spot, p)
+    body(mut v)
+    close_zoomed(mut v, move g)
+}
+/// Sends what the pointer, the wheel and the keys do in the `zoomed` box before it.
+pub fn on_zoom<Msg>(mut v: ui.View<Msg>, z: Zoom, spot: Spot, p: kit.Palette, send: |ZoomMsg| -> Msg) {
+    let now = z.sized(spot, p, v.now_ns)
+    if !z.knows(spot, p) {
+        v.tell(send(.Sized { room: spot.room, content: spot.content, calm: p.reduce_motion }))
+    }
+    v.on_input { move e =>
+        match now.reply(e) {
+            .Send(m) => .Send(send(m))
+            .Menu(m) => .Menu(send(m))
+            .Take => .Take
+            .Pass => .Pass
+        }
+    }
+    v.always_tab()
+    v.describe_role(.Group)
+    v.describe_name(spot.name)
+}
+/// The box, the content's own size, and what VoiceOver calls it.
+pub struct Spot { pub name: str, pub room: ui.Size, pub content: ui.Size }
+
+priv fn Zoom.knows(z: Zoom, spot: Spot, p: kit.Palette) -> bool {
+    z.room == spot.room && z.content == spot.content && z.calm == p.reduce_motion
+}
+/// What to draw. A size that `on` hasn't heard of yet shows right in this frame.
+fn Zoom.sized(z: Zoom, spot: Spot, p: kit.Palette, now: u64) -> Zoom {
+    let next = z
+    if !z.knows(spot, p) {
+        next.on(.Sized { room: spot.room, content: spot.content, calm: p.reduce_motion }, now)
+    }
+    next
+}
+
+struct Opened { room: ui.Group, place: ui.Group, frame: ui.Group, content: ui.Group }
+priv fn open_zoomed<Msg>(mut v: ui.View<Msg>, key: str, was: Zoom, spot: Spot, p: kit.Palette) -> Opened {
+    if was.is_moving(v.now_ns) { v.keep_moving() }
+    let z = was.sized(spot, p, v.now_ns)
+    let (x, y, scale) = z.corner(v.now_ns)
+    // Nothing can be laid out left of its box or above it, but a box can grow to there. So the content is laid out
+    // as large as it fits, and what is more than that grows from a point that brings the corner where it belongs.
+    let fit = std.num.min(z.fit(), scale)
+    let grown = scale / fit
+    let (w, h) = (spot.content.w * fit, spot.content.h * fit)
+    let clip = v.style(ui.Style { clip_children: true })
+    let room = v.open_stack(key, ui.Box { w: .Fixed(spot.room.w), h: .Fixed(spot.room.h), style: clip })
+    let place = kit.open_at(mut v, "place", x, y)
+    let frame = v.open_stack("frame", ui.Box {
+        w: .Fixed(w), h: .Fixed(h)
+        style: v.style(ui.Style { scale: grown, anchor_x: pivot(x, w, grown), anchor_y: pivot(y, h, grown) })
+    })
+    let content = v.open_stack("content", ui.Box {
+        w: .Fixed(spot.content.w), h: .Fixed(spot.content.h)
+        style: v.style(ui.Style { scale: fit, anchor_x: 0.0, anchor_y: 0.0 })
+    })
+    Opened { room: move room, place: move place, frame: move frame, content: move content }
+}
+/// The point, as a part of `size`, that a box at 0 grows about for its edge to get to `at`.
+priv fn pivot(at: f32, size: f32, grown: f32) -> f32 {
+    if at >= 0.0 || grown <= 1.0 || size <= 0.0 { 0.0 } else { ui.clamp01(at / (size * (1.0 - grown))) }
+}
+priv fn close_zoomed<Msg>(mut v: ui.View<Msg>, move g: Opened) {
+    let Opened { room, place, frame, content } = move g
+    v.end(move content)
+    v.end(move frame)
+    v.end(move place)
+    v.end(move room)
+}
+
+fn Zoom.reply(z: Zoom, e: ui.InputEvent) -> ui.Reply<ZoomMsg> {
+    match e.kind {
+        .Down { button, clicks } => {
+            if !(button is .Left) || e.mods.ctrl { return .Pass }
+            .Send(if clicks == 2 { .Turn { x: e.x, y: e.y } } else { .Down { x: e.x, y: e.y } })
+        }
+        .Move => if z.grab is .Some(_) { .Send(.Drag { x: e.x, y: e.y }) } else { .Pass }
+        .Up { .. } | .Cancel => if z.grab is .Some(_) { .Send(.Up) } else { .Pass }
+        .Wheel { dx, dy, .. } => {
+            if e.mods.cmd || e.mods.ctrl {
+                // A notch of a mouse wheel is a step, not a jump.
+                let factor = std.f32.exp(0.0 - std.num.clamp(dy, -30.0, 30.0) / 100.0)
+                return .Send(.By { factor, x: e.x, y: e.y })
+            }
+            if z.pans() { .Send(.Pan { x: dx, y: dy }) } else { .Pass }
+        }
+        .Key { key, .. } => z.key(key, e.mods)
+        .Text { text } => match text {
+            "+" | "=" => .Send(.In)
+            "-" => .Send(.Out)
+            "0" => .Send(.Fit)
+            "1" => .Send(.Actual)
+            _ => .Pass
+        }
+        _ => .Pass
+    }
+}
+priv fn Zoom.key(z: Zoom, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<ZoomMsg> {
+    if mods.ctrl || mods.opt { return .Pass }
+    match key {
+        .Char { ch } => {
+            if !mods.cmd { return .Pass }
+            if ch == '+' || ch == '=' { return .Send(.In) }
+            if ch == '-' { return .Send(.Out) }
+            if ch == '0' { return .Send(.Fit) }
+            .Pass
+        }
+        // The first Escape shows all of it, and the next one is for what is around it.
+        .Escape => if z.is_fit() { .Pass } else { .Send(.Fit) }
+        .Left => z.nudge(0.0 - NUDGE, 0.0, mods)
+        .Right => z.nudge(NUDGE, 0.0, mods)
+        .Up => z.nudge(0.0, 0.0 - NUDGE, mods)
+        .Down => z.nudge(0.0, NUDGE, mods)
+        _ => .Pass
+    }
+}
+priv fn Zoom.nudge(z: Zoom, x: f32, y: f32, mods: ui.Mods) -> ui.Reply<ZoomMsg> {
+    if mods.cmd || mods.shift || !z.pans() { .Pass } else { .Send(.Pan { x, y }) }
+}

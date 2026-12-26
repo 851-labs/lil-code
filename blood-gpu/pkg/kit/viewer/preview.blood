@@ -1,5 +1,5 @@
 /// One image, larger: a panel over a dimmed window, as the sheet in Swift.
-namespace kit.images
+namespace kit.viewer
 
 const HEAD: f32 = 54.0
 const EDGE: f32 = 20.0
@@ -9,9 +9,12 @@ pub fn preview_size(window: ui.Size) -> ui.Size {
     ui.Size { w: std.num.clamp(window.w - 64.0, 260.0, 760.0), h: std.num.clamp(window.h - 110.0, 220.0, 540.0) }
 }
 
-/// The panel's contents: the name, "Done", and the image as large as fits. It fills the open container, which has
-/// to be `size` large. Use it alone in a sheet that brings its own background.
-pub fn preview<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, p: kit.Palette, move done: Msg) {
+/// The panel's contents: the name, "Done", and the image. It fills the open container, which has to be `size`
+/// large. Use it alone in a sheet that brings its own background.
+priv fn preview<Msg: std.Clone>(
+    mut v: ui.View<Msg>, z: Zoom, i: kit.images.Image, size: ui.Size, p: kit.Palette, send: |ZoomMsg| -> Msg,
+    move done: Msg,
+) {
     let room = ui.Size { w: size.w - EDGE * 2.0, h: size.h - HEAD - EDGE }
     v.stack("preview", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
         kit.ornament(mut v, "name", ui.Rect.new(EDGE, 17.0, size.w - 120.0, 20.0), ui.Style {}) { mut v =>
@@ -26,38 +29,22 @@ pub fn preview<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, p: kit.Palette
             kit.button(mut v, "done", "Done", kit.Button { role: .Primary, w: 76.0, h: 28.0 }, p, move done)
         }
         let pad = ui.Insets { left: EDGE, top: HEAD, right: EDGE, bottom: EDGE }
-        v.col("image place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad }) { mut v =>
-            if i.look is .Ready {
-                let fit = i.fit(room)
-                v.picture(
-                    "image", fit, ui.Picture { name: i.source.clone(), detail: .Some(detail(i, fit)) },
-                    ui.StyleId.none(),
-                )
-            } else {
-                v.stack("image", ui.Box { w: .Fixed(room.w), h: .Fixed(room.h) }) { mut v =>
-                    face(mut v, i, room, p.corner(THUMB_RADIUS), 1.0, p)
-                }
-            }
-            v.describe_role(.Image)
-            v.describe_name(i.spoken())
+        v.stack("image place", ui.Box { w: .Fill, h: .Fill, pad }) { mut v =>
+            image(mut v, "image", z, i, room, p, send)
         }
     }
-}
-
-/// The size to paint it at. It grows in steps, so that resizing the window doesn't paint a new one each frame.
-fn detail(i: Image, fit: ui.Size) -> ui.Size {
-    let step: f32 = 128.0
-    let h = std.f32.ceil(fit.h / step) * step
-    ui.Size { w: std.f32.round(h * fit.w / std.num.max(fit.h, 1.0)), h }
 }
 
 /// The panel over everything in the open container, which fills the window. Escape, Return and "Done" send `done`.
 /// Send the keyboard to "Done" as it opens, `cmds.focus(preview_done(...))`, and back to the tile afterwards.
 pub fn preview_sheet<Msg: std.Clone>(
-    mut v: ui.View<Msg>, key: str, i: Image, window: ui.Size, p: kit.Palette, move done: Msg,
+    mut v: ui.View<Msg>, key: str, z: Zoom, i: kit.images.Image, window: ui.Size, p: kit.Palette,
+    send: |ZoomMsg| -> Msg, move done: Msg,
 ) {
     let size = preview_size(window)
-    let veil = v.style(ui.Style { bg: .Some(p.scrim), overlay: true, fade_enter: true, fade_exit: true })
+    let veil = v.style(
+        ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.2)), overlay: true, fade_enter: true, fade_exit: true }
+    )
     v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, style: veil }) { mut v =>
         v.describe_dialog()
         v.describe_name(i.name)
@@ -69,7 +56,7 @@ pub fn preview_sheet<Msg: std.Clone>(
             enter_dy: if p.reduce_motion { 0.0 } else { 10.0 }, transition: .Curve(kit.FADE)
         })
         v.stack("panel", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: face }) { mut v =>
-            preview(mut v, i, size, p, move done)
+            preview(mut v, z, i, size, p, send, move done)
         }
     }
 }
