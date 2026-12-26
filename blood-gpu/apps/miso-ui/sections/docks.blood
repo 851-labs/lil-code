@@ -1,0 +1,185 @@
+/// Two windows of panes: an editor's, with side panels and tabs that go where they are dragged, and a terminal's,
+/// which needs no mouse.
+namespace miso_ui.docks
+
+pub enum Msg {
+    Grid(kit.dock.Msg)
+    Editor(kit.dock.DocksMsg)
+    Carry(kit.reorder.CarryMsg)
+    /// A tab was dropped outside the editor.
+    Nowhere
+    CloseTab(str)
+    /// The editor as it was at the start.
+    Reset
+}
+
+pub struct State {
+    grid: kit.dock.State
+    editor: kit.dock.Docks
+    carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    /// How many tabs were added.
+    added: u64 = 0
+}
+pub fn start() -> State {
+    let grid = kit.dock.Tree.new(kit.dock.LEAST)
+    let left = grid.focused()
+    let _ = grid.split(left, .Right)
+    let _ = grid.split(grid.focused(), .Bottom)
+    let _ = grid.focus_on(left)
+    State { grid: kit.dock.State.new(move grid), editor: editor() }
+}
+
+/// What is in the side panels, and what stays in the middle.
+priv const PANELS: [(str, kit.Symbol); 5] = [
+    ("Files", .Folder), ("Search", .Magnifyingglass), ("Outline", .ListBullet), ("Terminal", .Terminal)
+    ("Problems", .ExclamationmarkTriangle)
+]
+priv const FILES: [str; 2] = ["tree.blood", "README.md"]
+priv const LEFT: f32 = 190.0
+priv const RIGHT: f32 = 130.0
+priv const BELOW: f32 = 130.0
+
+priv fn panel(points: f32) -> kit.dock.Fresh {
+    kit.dock.Fresh { size: .Some(.Points { now: points, usual: points }) }
+}
+priv fn editor() -> kit.dock.Docks {
+    let tree = kit.dock.Tree.new(ui.Size { w: 160.0, h: 100.0 })
+    let middle = tree.focused()
+    let left = tree.open(.Edge(.Left), panel(LEFT)) ?? middle
+    let right = tree.open(.Edge(.Right), panel(RIGHT)) ?? middle
+    let below = tree.open(.Beside(middle, .Bottom), panel(BELOW)) ?? middle
+    let d = kit.dock.Docks.new(move tree)
+    d.groups.keep(middle, true)
+    for (tab, pane) in [
+        ("Files", left), ("Search", left), ("Outline", right), ("Terminal", below), ("Problems", below)
+        (FILES[0], middle), (FILES[1], middle)
+    ] { let _ = d.change(0) { mut g, mut t => g.open(mut t, tab, pane) } }
+    for tab in ["Files", "Terminal", FILES[0]] { let _ = d.change(0) { mut g, mut t => g.select(mut t, tab) } }
+    move d
+}
+
+priv fn tab_of(move id: str) -> kit.strip.Tab {
+    for (name, symbol) in PANELS {
+        if name == id { return kit.strip.Tab { id: move id, title: name.clone(), symbol: symbol.clone() } }
+    }
+    kit.strip.Tab { id: id.clone(), title: move id, symbol: .DocText }
+}
+
+const GRID: f32 = 380.0
+priv const EDITOR: f32 = 440.0
+priv const WIDEST: f32 = 960.0
+/// What a button does, and its keys.
+priv const ACTS: [(str, kit.dock.Act); 5] = [
+    ("Split Right", .Split(.Right)), ("Split Down", .Split(.Bottom)), ("Zoom", .Zoom), ("Equalize", .Equalize)
+    ("Close", .Close)
+]
+priv const LINES: [str; 8] = [
+    "~/code/miso  main", "$$ ./b check", "ok: check", "$$ ./b test pkg/kit/dock"
+    "ok listed=0 picked=8 executed=8 passed=8 failed=0", "$$ git status --short", " M pkg/kit/dock/view.blood", "$$ "
+]
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), WIDEST)
+    miso_ui.shelf(mut v, "Editor", 24.0, w, p) { mut v =>
+        v.col("editor", ui.Box { w: .Fixed(room), gap: 10.0 }) { mut v =>
+            v.row("acts", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                kit.button(mut v, "reset", "Reset Layout", kit.Button {}, p, .Reset)
+                let hint = "Drag a tab to another pane, or to an edge to open one there."
+                miso_ui.say(mut v, "hint", hint, 0.0, kit.Text.Body.font(), p.secondary)
+            }
+            editor_panes(s, kit.dock.Look { w: room, h: EDITOR, keys: true }, p, mut v)
+        }
+    }
+    miso_ui.shelf(mut v, "Terminals", 24.0, w, p) { mut v =>
+        v.col("terminals", ui.Box { w: .Fixed(room), gap: 10.0 }) { mut v =>
+            v.row("acts", ui.Box { gap: 8.0 }) { mut v =>
+                for (name, act) in ACTS { kit.button(mut v, name, name, kit.Button {}, p, .Grid(.Do(act))) }
+            }
+            let look = kit.dock.Look { w: room, h: GRID, keys: true }
+            kit.dock.panes(mut v, "grid", s.grid, look, p, |move m| -> Msg { .Grid(m) }, |id| -> str { "Terminal ${id.n}" }) {
+                mut v, move one => terminal(mut v, one, p)
+            }
+        }
+    }
+}
+
+priv fn editor_panes(s: State, look: kit.dock.Look, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.stack("dock", ui.Box { w: .Fixed(look.w), h: .Fixed(look.h) }) { mut v =>
+        kit.dock.panes(
+            mut v, "panes", s.editor.panes, look, p, |move m| -> Msg { .Editor(.Panes(m)) }
+            |id| -> str { s.editor.name_of(id, tab_of) }
+        ) { mut v, move one =>
+            v.col("pane", ui.Box { w: .Fixed(one.rest.w), h: .Fixed(one.rest.h) }) { mut v =>
+                let below = s.editor.draw_tabs(mut v, one, s.carry, p, Msg.Editor, tab_of)
+                content(s.editor.selected_in(one.pane), below, p, mut v)
+            }
+        }
+        s.editor.draw_landing(mut v, "panes", s.carry, look, p) { move m => .Editor(move m) }
+    }
+}
+
+priv const CODE: [str; 7] = [
+    "/// A pane, or a split of several.", "struct Node {", "    id: u64", "    size: Size", "    axis: Axis"
+    "    parts: Vec<Node>", "}"
+]
+
+/// Some lines for each kind of tab.
+priv fn content(tab: str, one: kit.dock.Shown, p: kit.Palette, mut v: ui.View<Msg>) {
+    let mono = kit.Text.MonoSmall.font()
+    let (lines, font): (Vec<str>, ui.Font) = match tab {
+        "" => (["No open files"], kit.Text.Body.font())
+        "Files" => ([name.clone() for name in FILES], kit.Text.Body.font())
+        "Search" => (["No results"], kit.Text.Body.font())
+        "Outline" => (["Node", "Tree", "Tree.split", "Tree.close"], kit.Text.Body.font())
+        "Problems" => (["No problems"], kit.Text.Body.font())
+        "Terminal" => ([LINES[i].clone() for i in 0..4u64], mono)
+        _ => ([line.clone() for line in CODE], mono)
+    }
+    let ink = v.style(ui.Style { font, color: .Some(one.ink(p)) })
+    v.col("lines", ui.Box { pad: ui.Insets.all(kit.SPACE_M), gap: 4.0 }) { mut v =>
+        for i in 0..lines.len() { v.text("line-$i", lines[i], ink) }
+    }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    s.editor.draw_carried(mut v, s.carry, p, tab_of)
+    s.carry.finish(mut v, .Nowhere) { move m => .Carry(move m) }
+}
+
+priv fn terminal(mut v: ui.View<Msg>, one: kit.dock.Shown, p: kit.Palette) {
+    v.col("terminal", ui.Box { w: .Fixed(one.rest.w), h: .Fixed(one.rest.h) }) { mut v =>
+        kit.dock.header(mut v, p) { mut v =>
+            v.text("title", "zsh ${one.pane.n}", v.style(ui.Style {
+                font: kit.Text.Subheadline.weight(ui.FACE_MEDIUM), color: .Some(one.ink(p))
+            }))
+        }
+        let ink = v.style(ui.Style { font: kit.Text.MonoSmall.font(), color: .Some(one.ink(p)) })
+        v.col("lines", ui.Box { pad: ui.Insets.all(kit.SPACE_S), gap: 2.0 }) { mut v =>
+            for i in 0..LINES.len { v.text("line-$i", LINES[i], ink) }
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        // The buttons of the last pane do nothing, as the window here has to stay.
+        .Grid(m) => { let _ = s.grid.on(m, mut cmds) }
+        .Carry(m) => s.carry.on(move m, mut cmds)
+        .Nowhere => { let _ = s.carry.take() }
+        .CloseTab(tab) => { let _ = s.editor.close(tab, mut cmds) }
+        .Reset => s.editor = editor()
+        .Editor(m) => match s.editor.on(mut s.carry, move m, mut cmds) {
+            .Some(.Close(tab)) => { let _ = s.editor.close(tab, mut cmds) }
+            .Some(.Menu(tab)) => {
+                let menu = ui.Menu.new<Msg>()
+                menu.item("Close", .CloseTab(move tab))
+                cmds.context_menu(move menu)
+            }
+            .Some(.Opened(_)) => {
+                s.added += 1
+                let _ = s.editor.open("untitled-${s.added}", cmds.now())
+            }
+            _ => {}
+        }
+    }
+}

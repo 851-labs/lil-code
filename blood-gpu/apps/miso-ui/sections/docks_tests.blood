@@ -1,0 +1,51 @@
+/// The two windows of panes, as a person uses them.
+namespace miso_ui.docks
+
+priv struct Page { inner: State }
+impl ui.App<Msg> for Page {
+    fn draw(s: Page, mut v: ui.View<Msg>) {
+        let p = kit.palette_of(v.look())
+        v.col("page", ui.Box {}) { mut v => draw(s.inner, v.vw, p, mut v) }
+        draw_over(s.inner, p, mut v)
+    }
+    fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) { on(mut s.inner, msg.clone(), mut cmds) }
+}
+priv fn rig() -> kit.testing.Desk<Page, Msg> { kit.testing.Desk.open(1100.0, 1100.0, Page { inner: start() }) }
+
+test "a side panel is dragged to the other side of the editor, and the layout comes back" {
+    let d = rig()
+    d.frames(60)
+    let files = d.place("Search")
+    let (x, y) = (files.x + 20.0, files.y + files.h / 2.0)
+    let to = d.place("Close tree.blood")
+    d.send(.Down { x, y })
+    d.send(.Move { x: x + 8.0, y })
+    d.frames(2)
+    let (to_x, to_y) = (to.x + 120.0, to.y + 130.0)
+    d.send(.Move { x: to_x, y: to_y })
+    d.frames(2)
+    d.send(.Up { x: to_x, y: to_y })
+    d.frames(60)
+    let editor: view kit.dock.Docks = d.page.inner.editor
+    assert editor.groups.pane_of("Search") == editor.groups.pane_of("tree.blood") && editor.selected() == "Search"
+    d.click("Reset Layout")
+    d.frames(3)
+    let editor: view kit.dock.Docks = d.page.inner.editor
+    assert editor.groups.pane_of("Search") == editor.groups.pane_of("Files")
+}
+
+test "the terminals need no mouse" {
+    let d = rig()
+    d.frames(60)
+    assert d.tab_to("Terminal 1")
+    let cmd = ui.Mods { cmd: true }
+    d.send(.Key { key: .Char { ch: 'd' }, mods: cmd })
+    d.frames(60)
+    assert d.page.inner.grid.tree.panes().len() == 4 && d.focus().contains("Terminal")
+    d.key(.Left, ui.Mods { cmd: true, opt: true })
+    d.frames(60)
+    assert d.page.inner.grid.focused() == d.page.inner.grid.tree.panes()[0]
+    d.send(.Key { key: .Char { ch: 'w' }, mods: cmd })
+    d.frames(60)
+    assert d.page.inner.grid.tree.panes().len() == 3
+}

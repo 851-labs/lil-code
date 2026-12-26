@@ -267,6 +267,14 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Window", id: "docks", title: "Splits and Docking", symbol: .RectangleSplit2x2
+            note: "Panes that split, close, move and cover the others, by hand or by keyboard."
+            words: "dock pane tabs terminal editor multiplexer grid zoom"
+            draw: { l, w, p, mut v =>
+                v.scope("docks", LiveMsg.Docks) { mut v => docks.draw(l.docks, w, p, mut v) }
+            }
+        }
+        Section {
             group: "Window", id: "scrolling", title: "Scroll Views", symbol: .Scroll
             note: "Scrollers, soft edges and bounces, inside a page that scrolls itself."
             words: "scrollbar overflow"
@@ -470,6 +478,7 @@ struct Live {
     panes: panes.State = panes.start()
     strips: strips.State = strips.start()
     bars: bars.State = bars.start()
+    docks: docks.State = docks.start()
     scrolling: scrolling.State = scrolling.State {}
     materials: materials.State = materials.State {}
     glass: glass.State = glass.State {}
@@ -525,6 +534,7 @@ enum LiveMsg {
     Panes(panes.Msg)
     Strips(strips.Msg)
     Bars(bars.Msg)
+    Docks(docks.Msg)
     Scrolling(scrolling.Msg)
     Materials(materials.Msg)
     Glass(glass.Msg)
@@ -560,6 +570,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     v.scope("lists", LiveMsg.Lists) { mut v => lists.draw_over(l.lists, p, mut v) }
     v.scope("strips", LiveMsg.Strips) { mut v => strips.draw_over(l.strips, p, mut v) }
     v.scope("trees", LiveMsg.Trees) { mut v => trees.draw_over(l.trees, p, mut v) }
+    v.scope("docks", LiveMsg.Docks) { mut v => docks.draw_over(l.docks, p, mut v) }
     v.scope("images", LiveMsg.Images) { mut v => images.draw_over(l.images, p, mut v) }
     v.scope("markdown", LiveMsg.Markdown) { mut v => markdown.draw_over(l.markdown, p, mut v) }
     v.scope("composer", LiveMsg.Composer) { mut v => composer.draw_over(l.composer, p, mut v) }
@@ -599,6 +610,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Panes(m) => cmds.scope(LiveMsg.Panes) { mut c => panes.on(mut l.panes, move m, mut c) }
         .Strips(m) => cmds.scope(LiveMsg.Strips) { mut c => strips.on(mut l.strips, move m, mut c) }
         .Bars(m) => cmds.scope(LiveMsg.Bars) { mut c => bars.on(mut l.bars, move m, mut c) }
+        .Docks(m) => cmds.scope(LiveMsg.Docks) { mut c => docks.on(mut l.docks, move m, mut c) }
         .Scrolling(m) => cmds.scope(LiveMsg.Scrolling) { mut c => scrolling.on(mut l.scrolling, move m, mut c) }
         .Materials(m) => cmds.scope(LiveMsg.Materials) { mut c => materials.on(mut l.materials, move m, mut c) }
         .Glass(m) => cmds.scope(LiveMsg.Glass) { mut c => glass.on(mut l.glass, move m, mut c) }
