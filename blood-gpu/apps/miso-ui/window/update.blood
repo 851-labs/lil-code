@@ -1,7 +1,7 @@
 /// What the window does with each message, and after each frame.
 namespace miso_ui
 
-const TURN_NOW: (bool, u64) = (false, 0)
+priv const TURN_NOW: (bool, u64) = (false, 0)
 
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {

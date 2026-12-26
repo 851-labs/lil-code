@@ -1,7 +1,7 @@
 /// The sidebar: a search field over the sections in their groups.
 namespace miso_ui
 
-const SEARCH_TOP: f32 = 9.0
+priv const SEARCH_TOP: f32 = 9.0
 /// Where the rows begin, under the search field.
 priv fn list_top(p: kit.Palette) -> f32 { kit.TOOLBAR_HEIGHT + SEARCH_TOP + p.height(.Large) + 8.0 }
 

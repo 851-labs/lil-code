@@ -7,7 +7,7 @@ pub struct State {
     pops: Vec<kit.Pop> = [.Closed, .Closed, .Closed, .Closed, .Closed, .Closed], loud: bool = true, level: f32 = 0.5
 }
 
-const NAMES: [str; 6] = ["Below", "Centered", "At the End", "Above", "Before", "After"]
+priv const NAMES: [str; 6] = ["Below", "Centered", "At the End", "Above", "Before", "After"]
 priv const PLACES: [kit.Placement; 6] = [
     kit.Placement {}, kit.Placement { along: .Center, gap: 8.0 }, kit.Placement { along: .Trailing }
     kit.Placement { side: .Above }, kit.Placement { side: .Before, along: .Center, gap: 8.0 }

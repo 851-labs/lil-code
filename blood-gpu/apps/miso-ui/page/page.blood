@@ -20,10 +20,10 @@ struct Page {
 /// A section comes to stand this far under the toolbar when somebody asks for it.
 const INSET: f32 = 24.0
 /// Sections are ready this far beyond the edges, and kept until they are twice as far.
-const BEYOND: f32 = 900.0
+priv const BEYOND: f32 = 900.0
 const COLUMN: f32 = 980.0
 /// Between a card and the next title, clearly more than from there to its own card.
-const GAP: f32 = 52.0
+priv const GAP: f32 = 52.0
 
 fn page_view() -> ui.Id { kit.scroll.content(ui.key("window").child("miso").child("stage").child("page")) }
 fn section_id(i: u64) -> ui.Id { page_view().child("column").child("section $i") }

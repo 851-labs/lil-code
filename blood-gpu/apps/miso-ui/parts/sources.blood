@@ -20,7 +20,7 @@ fn file_of(files: [str], name: str) -> Option<str> {
 }
 
 /// Whether a line opens a group, with its name written there or, for `any`, with any other.
-fn opens(line: str, name: str, any: bool) -> bool {
+priv fn opens(line: str, name: str, any: bool) -> bool {
     let l = line.trim_start()
     if !(l.starts_with("miso_ui.group(mut v, ") || l.starts_with("miso_ui.large(mut v, ")) { return false }
     if any { !l["miso_ui.group(mut v, ".len()..].starts_with("\"") } else { l.contains("(mut v, \"$name\"") }

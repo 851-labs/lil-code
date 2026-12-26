@@ -1,7 +1,7 @@
 /// The benchmarks without the gallery: pixelbook --transcript baseline --case code --repeat 3
 namespace pixelbook.benchmarks
 
-const USAGE: str = """
+priv const USAGE: str = """
 pixelbook --transcript quick|baseline|memory|verify|limits [--case ID] [--repeat 1...20]
           [--output DIRECTORY] [--revision SHA] [--against PIXELBOOK]
 Use an unlocked Mac and leave the measurement window visible. Use only a trusted

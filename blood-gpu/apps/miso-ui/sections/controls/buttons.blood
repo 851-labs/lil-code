@@ -11,10 +11,10 @@ pub struct State {
     on: Vec<bool> = [true, false, false]
 }
 
-const SIZES: [(kit.Size, str); 5] = [
+priv const SIZES: [(kit.Size, str); 5] = [
     (.Mini, "Mini"), (.Small, "Small"), (.Regular, "Regular"), (.Large, "Large"), (.ExtraLarge, "Extra large")
 ]
-const ICONS: [(str, kit.Symbol); 6] = [
+priv const ICONS: [(str, kit.Symbol); 6] = [
     ("Compose", .SquareAndPencil), ("Search", .Magnifyingglass), ("Share", .SquareAndArrowUp)
     ("Copy", .DocOnDoc), ("Delete", .Trash), ("More", .Ellipsis)
 ]
@@ -23,9 +23,9 @@ priv const ROLES: [(kit.Role, str, str); 4] = [
     (.Ghost, "Ghost", "More")
 ]
 /// What a hand and the keyboard do to a button, held still. The last one is in a window behind others.
-const STATES: [str; 6] = ["At rest", "Hovered", "Pressed", "Focused", "Disabled", "Behind"]
+priv const STATES: [str; 6] = ["At rest", "Hovered", "Pressed", "Focused", "Disabled", "Behind"]
 priv const POSES: [kit.Pose; 6] = [.Live, .Hovered, .Pressed, .Focused, .Live, .Behind]
-const MARKS: [(str, kit.Symbol); 3] = [("Bold", .Bold), ("Italic", .Italic), ("Underline", .Underline)]
+priv const MARKS: [(str, kit.Symbol); 3] = [("Bold", .Bold), ("Italic", .Italic), ("Underline", .Underline)]
 
 pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
     miso_ui.group(mut v, "Roles", s.said(), miso_ui.HEADS, r, p) { mut v =>

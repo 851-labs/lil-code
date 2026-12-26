@@ -33,11 +33,11 @@ struct Row {
     id: u64 = 0
 }
 
-const BODY: f32 = 14.0
+priv const BODY: f32 = 14.0
 priv const CODE: f32 = 12.5
 const SMALL: f32 = 12.0
 /// Between the window's edge and the rows.
-const MARGIN: f32 = 18.0
+priv const MARGIN: f32 = 18.0
 priv const INDENT: f32 = 15.0
 
 fn Shape.has_text(s: Shape) -> bool { s is .Text | .Heading | .Subhead | .Code }

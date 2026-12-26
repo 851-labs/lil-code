@@ -27,7 +27,7 @@ struct Feed {
     ticks: u64 = 0
 }
 priv const LETTERS: str = "Check the sidebar and keep typing. "
-const SECOND: f64 = 1.0e9
+priv const SECOND: f64 = 1.0e9
 
 /// The number at the end of the words on the page.
 priv fn revision_of(tail: str) -> u64 {
@@ -131,7 +131,7 @@ fn stream_on(mut a: App, mut w: ui.Scene<SceneMsg>, seq: u64, now: u64) -> (bool
     a.visit.feed = .Some(move f)
     (true, 0)
 }
-fn tail(a: App, w: ui.Scene<SceneMsg>) -> str {
+priv fn tail(a: App, w: ui.Scene<SceneMsg>) -> str {
     if a.stage.talk().following() {
         a.stage.talk().tail(w.now_ns, if w.slab.v.look.reduce_motion { .Reduced } else { .Full })
     } else {

@@ -183,7 +183,7 @@ priv fn Suite.finish(mut s: Suite, w: Worker, status: i64) needs { Mac, std.sys.
     if s.next >= s.jobs.len() { s.run.complete = true }
     if !s.run.save(s.folder()) { s.problem = "Could not write the report." }
 }
-fn Outcome.brief(o: Outcome) -> str {
+priv fn Outcome.brief(o: Outcome) -> str {
     let parts: Vec<str> = []
     let keys: [str; 12] = [
         "cold", "firstGapMax", "scrubFPS", "scrubGapP99", "resizeLatencyP95", "updateP95", "typingP95", "select1"

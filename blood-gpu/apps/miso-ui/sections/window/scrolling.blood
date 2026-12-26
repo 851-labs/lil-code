@@ -5,8 +5,8 @@ pub enum Msg { Go(ui.Id, bool) }
 
 pub struct State {}
 
-const W: f32 = 200.0
-const H: f32 = 180.0
+priv const W: f32 = 200.0
+priv const H: f32 = 180.0
 
 pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
     miso_ui.group(mut v, "Directions", "", 24.0, r, p) { mut v =>

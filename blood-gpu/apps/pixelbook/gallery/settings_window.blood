@@ -76,7 +76,7 @@ fn State.settings(mut s: State, key: SettingsKey, move msg: chat.settings.screen
 }
 
 /// Gives the window the answers that are due. Returns whether there were any.
-fn SettingsDesk.hear(mut k: SettingsDesk, now: u64) -> bool {
+priv fn SettingsDesk.hear(mut k: SettingsDesk, now: u64) -> bool {
     k.servers.at(now)
     let held = std.sync.Mutex.new(std.mem.replace(mut k.servers, chat.server.samples.ServerWorld.both_macs()))
     let any = provide { chat.server.samples.ServerMock(held) } {
@@ -90,7 +90,7 @@ fn SettingsDesk.hear(mut k: SettingsDesk, now: u64) -> bool {
 }
 
 /// Whether the example has to show something new.
-fn SettingsDesk.run(
+priv fn SettingsDesk.run(
     mut k: SettingsDesk, mut work: chat.window.Workspace, move msg: chat.settings.screens.Msg,
     mut cmds: ui.Cmds<chat.settings.screens.Msg>
 ) -> bool {
@@ -116,7 +116,7 @@ fn SettingsDesk.run(
 }
 
 /// The examples that open Settings, and what each of them hears when something changed there.
-fn Live.settle(
+priv fn Live.settle(
     move l: Live, mut k: SettingsDesk, move msg: chat.settings.screens.Msg, mut cmds: ui.Cmds<chat.settings.screens.Msg>
 ) -> (Live, Option<LiveMsg>) {
     match move l {

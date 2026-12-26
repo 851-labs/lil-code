@@ -27,7 +27,7 @@ struct Hand {
 }
 
 /// A swing in 0.6 seconds, as far as the words that arrive stay in sight.
-const SWING: f32 = 174.0
+priv const SWING: f32 = 174.0
 priv const PACE: f64 = 10.5
 /// The window goes after the swing by this share of what is left, each second.
 priv const CHASE: f64 = 42.0

@@ -55,7 +55,7 @@ fn Row.guess(r: Row, k: u64, loaded: bool) -> f32 {
         }
     }
 }
-fn Row.pieces(r: Row) -> u64 { std.num.max(1, r.parts.len()) }
+priv fn Row.pieces(r: Row) -> u64 { std.num.max(1, r.parts.len()) }
 
 /// Adds a row, and those inside it when it is open.
 fn List.push(mut s: List, move r: Row) {
@@ -266,7 +266,7 @@ fn List.color_near(mut s: List) {
         row += 1
     }
 }
-const NEAR: f32 = 2400.0
+priv const NEAR: f32 = 2400.0
 
 /// The selected text, also of rows out of sight.
 fn List.copied(s: List) -> str {

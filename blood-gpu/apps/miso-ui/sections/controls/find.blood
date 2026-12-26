@@ -11,7 +11,7 @@ pub struct State {
     closed: bool = false
 }
 
-const SAMPLE: str = "let port = config.port\nlet Port = report(port)\nlisten(port, retries: 3)\nreturn porthole"
+priv const SAMPLE: str = "let port = config.port\nlet Port = report(port)\nlisten(port, retries: 3)\nreturn porthole"
 
 priv fn started() -> kit.Finder {
     let f = kit.Finder.new()

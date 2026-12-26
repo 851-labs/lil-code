@@ -22,7 +22,7 @@ priv fn open_page(a: App, w: ui.Scene<SceneMsg>) -> ui.Rect {
 }
 
 /// The numbers of the lines `let valueN = N + 1` in these words.
-fn numbered(words: str) -> Vec<u64> {
+priv fn numbered(words: str) -> Vec<u64> {
     let all: Vec<u64> = []
     for line in words.split("\n") {
         if !line.starts_with("let value") { continue }

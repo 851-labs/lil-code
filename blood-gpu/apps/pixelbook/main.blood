@@ -2,7 +2,7 @@
 /// See docs/STORIES.md for writing one, and docs/TOOLS.md for --shot, --script, --bench and --review.
 namespace pixelbook
 
-const USAGE: str = """
+priv const USAGE: str = """
 Usage: pixelbook [component]
        pixelbook --list
        pixelbook --review [component …]

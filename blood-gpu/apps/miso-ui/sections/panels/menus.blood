@@ -12,7 +12,7 @@ pub enum Msg {
 
 pub struct State { said: str = "", mode: u64 = 0, wraps: bool = true, menu: kit.MenuState = kit.MenuState.new() }
 
-const MODES: [str; 3] = ["Fast", "Balanced", "Thorough"]
+priv const MODES: [str; 3] = ["Fast", "Balanced", "Thorough"]
 
 pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
     let room = r.shelf()

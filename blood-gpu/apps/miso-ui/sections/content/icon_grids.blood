@@ -25,10 +25,10 @@ pub struct State {
 
 // The numbers of the grids. The sizes are the last ones.
 const GROUPS: u64 = 0
-const BESIDE: u64 = 1
+priv const BESIDE: u64 = 1
 const CHOSEN: u64 = 2
 const ORDER: u64 = 3
-const EMPTY: u64 = 4
+priv const EMPTY: u64 = 4
 priv const SIZED: u64 = 5
 priv const SIZES: [f32; 3] = [32.0, 64.0, 96.0]
 

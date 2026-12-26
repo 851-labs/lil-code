@@ -10,8 +10,8 @@ pub struct State {
     words: str = ""
 }
 
-const TALL: f32 = 345.0
-const PROMPT: str = "\u{1b}[1;36mlantern\u{1b}[m \u{1b}[2mmain\u{1b}[m \u{1b}[32m❯\u{1b}[m "
+priv const TALL: f32 = 345.0
+priv const PROMPT: str = "\u{1b}[1;36mlantern\u{1b}[m \u{1b}[2mmain\u{1b}[m \u{1b}[32m❯\u{1b}[m "
 
 /// How many milliseconds pass before each piece.
 priv const SESSION: [(u64, str); 15] = [

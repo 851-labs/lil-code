@@ -18,12 +18,12 @@ pub struct State {
     files: Vec<ui.Parcel>
 }
 
-const LONG: str = "Review the latest draft.\n\n• Keep the cursor where it was\n• Keep the active project visible\n• Check undo after switching tabs"
-const ACCESS: [(str, str, kit.Symbol); 3] = [
+priv const LONG: str = "Review the latest draft.\n\n• Keep the cursor where it was\n• Keep the active project visible\n• Check undo after switching tabs"
+priv const ACCESS: [(str, str, kit.Symbol); 3] = [
     ("Read Only", "Read", kit.Symbol.Eye), ("Ask Before Edits", "Ask", kit.Symbol.HandRaised)
     ("Full Access", "Full", kit.Symbol.LockOpen)
 ]
-const MODELS: [str; 3] = ["Quick", "Everyday", "Most Capable"]
+priv const MODELS: [str; 3] = ["Quick", "Everyday", "Most Capable"]
 
 pub fn start() -> State {
     let long = kit.composer.State.new()

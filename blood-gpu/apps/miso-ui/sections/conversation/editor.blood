@@ -52,7 +52,7 @@ extension Sidebar {
 """
 /// How long the files are that aren't the sample.
 priv const LINES: [u64; 3] = [0, 1000, 100_000]
-const HIGH: f32 = 440.0
+priv const HIGH: f32 = 440.0
 priv const FILES: [str; 3] = ["Sidebar.swift", "1,000 Lines", "100,000 Lines"]
 
 pub fn start() -> State { State { editor: open_file(0, false) } }

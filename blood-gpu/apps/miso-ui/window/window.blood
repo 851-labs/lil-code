@@ -8,7 +8,7 @@ priv const SIDE_MOST: f32 = 344.0
 priv fn side_most(wide: f32) -> f32 { std.f32.max(SIDE_LEAST, std.f32.min(SIDE_MOST, wide - 542.0)) }
 fn State.side_target(s: State) -> f32 { if s.side { std.f32.min(s.side_width, side_most(s.wide)) } else { 0.0 } }
 
-fn window(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn window(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let (w, h) = (v.vw, v.vh)
     if s.wide != w || s.dark != p.dark { v.tell(.Size(w, p.dark)) }
     let left = s.slide.widths(mut v, p).left
@@ -80,7 +80,7 @@ priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>
     }
 }
 
-fn draw(s: State, mut v: ui.View<Msg>) {
+priv fn draw(s: State, mut v: ui.View<Msg>) {
     window(s, s.tools.palette(v.look()), mut v)
 }
 

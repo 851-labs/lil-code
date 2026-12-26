@@ -7,9 +7,9 @@ pub struct State {
     talk: kit.transcript.State, parts: Vec<kit.transcript.State>, turn: u64 = 0, writing: bool = false, said: str = ""
 }
 
-const H: f32 = 460.0
-const REPLY: str = "The list kept its own offset, so opening the sidebar moved the text. It now measures the first visible message and puts it back:\n\n```swift\nlet anchor = rows.first { $0.maxY > scroll.y }\nlayout()\nscroll.y = anchor.minY - gap\n```\n\n- The place survives **resizing**, too\n- `follow` still keeps new replies in view\n\nSee [the guide](https://example.com/scrolling) for the rest."
-const ANSWER: str = "Yes. The heights of rows above the window are guesses until they show, so the thumb can move a little on the first pass. Nothing you read moves."
+priv const H: f32 = 460.0
+priv const REPLY: str = "The list kept its own offset, so opening the sidebar moved the text. It now measures the first visible message and puts it back:\n\n```swift\nlet anchor = rows.first { $0.maxY > scroll.y }\nlayout()\nscroll.y = anchor.minY - gap\n```\n\n- The place survives **resizing**, too\n- `follow` still keeps new replies in view\n\nSee [the guide](https://example.com/scrolling) for the rest."
+priv const ANSWER: str = "Yes. The heights of rows above the window are guesses until they show, so the thumb can move a little on the first pass. Nothing you read moves."
 
 priv fn work() -> kit.transcript.Row {
     kit.transcript.Row.work(kit.transcript.Step {
@@ -52,7 +52,7 @@ pub fn start() -> State {
     State { talk, parts }
 }
 
-const PARTS: [str; 5] = ["Message", "Working", "Note", "Activity", "Approval"]
+priv const PARTS: [str; 5] = ["Message", "Working", "Note", "Activity", "Approval"]
 
 pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
     let room = r.shelf()

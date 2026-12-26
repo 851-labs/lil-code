@@ -67,7 +67,7 @@ fn Mode.metrics(m: Mode) -> Vec<(str, str)> {
 }
 
 /// Shows this run, or the empty table of a mode.
-fn Page.shows(mut s: Page, mode: Mode, run: Option<u64>) {
+priv fn Page.shows(mut s: Page, mode: Mode, run: Option<u64>) {
     let before = s.selected()
     s.mode = mode
     s.run = run
@@ -82,7 +82,7 @@ fn Page.shows(mut s: Page, mode: Mode, run: Option<u64>) {
     s.picks()
 }
 /// Another case is selected. A number that it doesn't have gives way to one that it should have.
-fn Page.picks(mut s: Page) {
+priv fn Page.picks(mut s: Page) {
     s.more = false
     let c = s.selected()
     if s.run is .Some(i) && s.mode.kind() is .Primary && s.runs[i].metric(s.metric, c) is .None {

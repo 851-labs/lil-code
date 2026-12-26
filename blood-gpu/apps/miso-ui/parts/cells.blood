@@ -52,7 +52,7 @@ struct Matrix {
     heads: bool = true
 }
 /// Between the rows. The names of the columns are as tall.
-const ROWS: f32 = 14.0
+priv const ROWS: f32 = 14.0
 /// How tall the first line of a matrix is.
 const HEADS: f32 = 14.0
 

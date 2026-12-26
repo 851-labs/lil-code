@@ -36,8 +36,8 @@ fn Mode.columns(m: Mode) -> Vec<Column> {
     }
 }
 
-const HEAD: f32 = 28.0
-const ROW: f32 = 32.0
+priv const HEAD: f32 = 28.0
+priv const ROW: f32 = 32.0
 fn table_height(rows: u64) -> f32 { HEAD + ROW * rows.to_f32() }
 
 /// How wide the columns are in a table `w` wide. Three of them have no room in a narrow one.

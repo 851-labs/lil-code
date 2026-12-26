@@ -65,7 +65,7 @@ enum LiveMsg {
 struct Entry { story: Story, start: fn(u64) -> Live }
 
 /// Every story, in the order of the navigator.
-fn entries() -> Vec<Entry> {
+priv fn entries() -> Vec<Entry> {
     [
         Entry { story: examples.transcript.story(), start: { n => .Transcript(examples.transcript.start(n)) } }
         Entry { story: examples.prompt.story(), start: { n => .Prompt(examples.prompt.start(n)) } }

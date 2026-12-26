@@ -9,9 +9,9 @@ pub struct State {
     pick: u64 = 0
 }
 
-const NAMES: [str; 4] = ["Mini", "Small", "Regular", "Large"]
-const SIZES: [kit.Size; 4] = [.Mini, .Small, .Regular, .Large]
-const PARTS: [str; 3] = ["Messages", "Attachments", "Settings"]
+priv const NAMES: [str; 4] = ["Mini", "Small", "Regular", "Large"]
+priv const SIZES: [kit.Size; 4] = [.Mini, .Small, .Regular, .Large]
+priv const PARTS: [str; 3] = ["Messages", "Attachments", "Settings"]
 priv const TIMES: [str; 3] = ["Every hour", "Every day", "Never"]
 /// Held still, for the pictures of each.
 priv const STATES: [(str, kit.Use); 4] = [
@@ -94,7 +94,7 @@ pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Pa
         }
     }
 }
-const LONG: str = "Back up everything, also what was changed on the other Mac while this one slept"
+priv const LONG: str = "Back up everything, also what was changed on the other Mac while this one slept"
 priv const LONG_TIMES: [str; 3] = [
     "Every hour, as long as the Mac is awake and has power", "Every day, the first time the Mac is opened", "Never"
 ]

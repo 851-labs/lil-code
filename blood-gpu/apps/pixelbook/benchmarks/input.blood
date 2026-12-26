@@ -117,7 +117,7 @@ priv fn feed(count: u64) -> str {
     out
 }
 
-fn chat(i: u64, terse: bool) -> Turn {
+priv fn chat(i: u64, terse: bool) -> Turn {
     let code = "\n\n${TICKS}swift\nlet value = $i\n$TICKS\n\nReady."
     if terse {
         return Turn {

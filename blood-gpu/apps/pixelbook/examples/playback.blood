@@ -21,9 +21,9 @@ pub enum Msg {
 
 pub struct State { variant: u64, thread: chat.conversation.Conversation, view: chat.conversation.screens.State }
 
-const REPLY: str = "Remember the first visible message and its distance from the top of the window. When the sidebar opens, remeasure the visible messages and restore that distance. Keep following new replies if the reader is at the bottom."
+priv const REPLY: str = "Remember the first visible message and its distance from the top of the window. When the sidebar opens, remeasure the visible messages and restore that distance. Keep following new replies if the reader is at the bottom."
 priv const WORD_MS: i64 = 135
-const SECOND: u64 = 1_000_000_000
+priv const SECOND: u64 = 1_000_000_000
 
 pub fn start(variant: u64) -> State {
     let thread = chat.window.samples.MockClient {}.history[0].clone()

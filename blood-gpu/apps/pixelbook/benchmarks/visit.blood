@@ -80,7 +80,7 @@ fn type_text(mut a: App, mut w: ui.Scene<SceneMsg>, text: str) {
     w.input_with(mut a, .Commit { text: text.clone() }, draw_app, on_app)
 }
 /// Clicks the control that VoiceOver calls `name`.
-fn click(mut a: App, mut w: ui.Scene<SceneMsg>, name: str) -> bool {
+priv fn click(mut a: App, mut w: ui.Scene<SceneMsg>, name: str) -> bool {
     let .Some(r) = w.place_named(name) else { return false }
     let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
     w.input_with(mut a, .Move { x, y }, draw_app, on_app)
@@ -89,7 +89,7 @@ fn click(mut a: App, mut w: ui.Scene<SceneMsg>, name: str) -> bool {
     true
 }
 
-fn Visit.abort(mut v: Visit, why: str) {
+priv fn Visit.abort(mut v: Visit, why: str) {
     if why.starts_with("Timed out") { v.out.check(false, why) } else { v.out.void(why) }
     v.at = v.steps.len()
 }

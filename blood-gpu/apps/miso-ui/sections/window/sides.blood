@@ -44,7 +44,7 @@ pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Pa
     }
 }
 
-const WORDS: [[str; 4]; 3] = [
+priv const WORDS: [[str; 4]; 3] = [
     ["Sources", "Tests", "README.md", "LICENSE"], ["Divider", "Divider.on", "Span", "divider"]
     ["Now", "Today, 11:20", "Yesterday, 18:02", "Monday, 9:45"]
 ]

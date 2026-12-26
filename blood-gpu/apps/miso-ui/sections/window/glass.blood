@@ -46,7 +46,7 @@ priv const SPREAD: f32 = 34.0
 priv const OVERLAP: f32 = 2.0
 
 /// Its size and the radius of its corners.
-fn Shape.size(s: Shape) -> (f32, f32, f32) {
+priv fn Shape.size(s: Shape) -> (f32, f32, f32) {
     match s {
         .Chip => (188.0, 44.0, 22.0)
         .Composer => (520.0, 104.0, 24.0)
@@ -54,7 +54,7 @@ fn Shape.size(s: Shape) -> (f32, f32, f32) {
     }
 }
 
-fn Tint.color(t: Tint, p: kit.Palette) -> Option<ui.Color> {
+priv fn Tint.color(t: Tint, p: kit.Palette) -> Option<ui.Color> {
     match t {
         .None => .None
         .Accent => .Some(p.accent.with_alpha(0.35))

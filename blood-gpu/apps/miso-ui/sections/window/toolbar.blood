@@ -5,7 +5,7 @@ pub enum Msg { Press(str), Step(i32), Ask, Model(u64) }
 
 pub struct State { said: str = "", at: i32 = 1, model: u64 = 0 }
 
-const MODELS: [str; 3] = ["Quick", "Everyday", "Most Capable"]
+priv const MODELS: [str; 3] = ["Quick", "Everyday", "Most Capable"]
 
 pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
     let room = r.shelf()

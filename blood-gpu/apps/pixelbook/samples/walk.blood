@@ -53,7 +53,7 @@ Stop         Mill Road
 Cross the little stone bridge at the end of the orchard.
 The café is on the square opposite the bus stop.
 """
-const ANSWER: str = """
+priv const ANSWER: str = """
 I’d take the **Alder Loop**. It follows the water almost the whole way and brings you back to the same bus stop. You can have coffee on the terrace while you wait.
 
 Both walks avoid the stairs at North Pier.

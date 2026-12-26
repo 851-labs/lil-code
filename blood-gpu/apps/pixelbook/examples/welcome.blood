@@ -48,7 +48,7 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
     }
 }
 
-const TALL: f32 = 540.0
+priv const TALL: f32 = 540.0
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if s.greets {

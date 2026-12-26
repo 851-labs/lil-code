@@ -9,7 +9,7 @@ priv const PEOPLE: [(str, str); 3] = [
     ("Ada", "The build is green again."), ("Grace", "I left two notes on the plan.")
     ("Edsger", "Shorter would be better.")
 ]
-const TEXT: str = "The page keeps its shape while it loads, so nothing jumps when the words arrive. The shapes are about as long as the words they stand for."
+priv const TEXT: str = "The page keeps its shape while it loads, so nothing jumps when the words arrive. The shapes are about as long as the words they stand for."
 priv const WIDE: f32 = 280.0
 
 pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {

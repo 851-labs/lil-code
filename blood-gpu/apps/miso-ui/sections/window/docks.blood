@@ -133,7 +133,7 @@ priv fn tab_of(move id: str) -> kit.strip.Tab {
     kit.strip.Tab { id: id.clone(), symbol: kit.tree.symbol_of(id), title: move id }
 }
 
-const GRID: f32 = 380.0
+priv const GRID: f32 = 380.0
 priv const EDITOR: f32 = 440.0
 priv const WIDEST: f32 = 960.0
 /// The code would be cut on both sides in less.

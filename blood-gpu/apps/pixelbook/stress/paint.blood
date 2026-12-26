@@ -2,8 +2,8 @@
 namespace pixelbook.stress
 
 /// San Francisco's, per point of size.
-const ASCENT: f32 = 0.966_796_88
-const DESCENT: f32 = 0.210_937_5
+priv const ASCENT: f32 = 0.966_796_88
+priv const DESCENT: f32 = 0.210_937_5
 
 /// A line of text whose box is `h` tall and starts at `y`.
 priv fn words<Msg>(mut v: ui.View<Msg>, value: str, x: f32, base: f32, w: f32, font: ui.Font, color: ui.Color) {

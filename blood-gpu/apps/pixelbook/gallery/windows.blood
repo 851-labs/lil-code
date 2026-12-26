@@ -3,7 +3,7 @@ namespace pixelbook
 
 const SIZE: ui.Size = ui.Size { w: 1490.0, h: 890.0 }
 
-fn draw(s: State, mut v: ui.View<Msg>) { gallery(s, s.tools.palette(v.look()), mut v) }
+priv fn draw(s: State, mut v: ui.View<Msg>) { gallery(s, s.tools.palette(v.look()), mut v) }
 
 /// The gallery with the frame HUD over it.
 fn framed(s: State, mut v: ui.View<Msg>) {

@@ -16,7 +16,7 @@ priv fn deltas(pairs: Vec<(f64, f64)>, fps: bool) -> Vec<f64> {
     }
     all
 }
-fn Comparison.of(pairs: Vec<(f64, f64)>, noise: Vec<(f64, f64)>, fps: bool) -> Option<Comparison> {
+priv fn Comparison.of(pairs: Vec<(f64, f64)>, noise: Vec<(f64, f64)>, fps: bool) -> Option<Comparison> {
     let changes = deltas(pairs, fps)
     let .Some(change) = median(changes) else { return .None }
     let worse: u64 = 0
@@ -34,7 +34,7 @@ fn Run.can_pair(r: Run, c: Case) -> bool {
     r.builds.len() == 2 && (!(c is .Tools) || r.builds[0].digest == r.builds[1].digest)
 }
 
-fn Run.pairs(r: Run, key: str, c: Case, kind: Kind) -> Vec<(f64, f64)> {
+priv fn Run.pairs(r: Run, key: str, c: Case, kind: Kind) -> Vec<(f64, f64)> {
     let all: Vec<(f64, f64)> = []
     if !r.can_pair(c) { return all }
     let others = r.samples(c, kind, 1)

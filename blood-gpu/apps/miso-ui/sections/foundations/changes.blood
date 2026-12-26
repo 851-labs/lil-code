@@ -20,13 +20,13 @@ pub struct State {
 pub fn start() -> State { State { threads: [Thread { id: i.to_u32(), open: i == 1 } for i in 0..START.to_u64()] } }
 
 const START: u32 = 7
-const TITLES: [str; 6] = [
+priv const TITLES: [str; 6] = [
     "Fix the sidebar flicker", "Shortcuts for tabs", "Faster transcripts"
     "Flaky upload test", "Rename settings keys", "Draft release notes"
 ]
 priv const STEPS: [str; 3] = ["Read the failing test", "Trace the layout pass", "Write the fix"]
 const CARDS: [str; 4] = ["Overview", "Changes", "Log", "Notes"]
-const ICONS: [kit.Symbol; 4] = [.SquareGrid2x2, .PlusForwardslashMinus, .Clock, .NoteText]
+priv const ICONS: [kit.Symbol; 4] = [.SquareGrid2x2, .PlusForwardslashMinus, .Clock, .NoteText]
 /// What ties a small card to the big one it becomes.
 priv const TAGS: [str; 4] = ["card-0", "card-1", "card-2", "card-3"]
 priv const FACTS: [str; 4] = ["4 threads are running", "18 files changed", "Last commit 12 minutes ago", "3 open questions"]
@@ -37,11 +37,11 @@ priv const RESULTS: [str; 6] = [
 
 /// The page keeps its height while things come and go.
 priv const LIST: f32 = 336.0
-const SMALL: f32 = 92.0
+priv const SMALL: f32 = 92.0
 priv const BIG: f32 = 204.0
 priv const RESULT: f32 = 28.0
 
-fn Thread.title(t: Thread) -> str { TITLES[t.id.to_u64() % TITLES.len].clone() }
+priv fn Thread.title(t: Thread) -> str { TITLES[t.id.to_u64() % TITLES.len].clone() }
 fn State.all_open(s: State) -> bool { s.threads.find_index({ t => !t.open }) is .None }
 
 pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {

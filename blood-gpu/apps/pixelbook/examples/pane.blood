@@ -18,11 +18,11 @@ pub struct State {
     tips: kit.Tips = kit.Tips.new()
 }
 
-fn State.name(s: State) -> str { if s.edge is .Leading { "Toggle sidebar  ⌃⌘S" } else { "Toggle inspector  ⇧⌘D" } }
-fn State.target(s: State, w: f32) -> kit.panes.Widths { kit.panes.Widths { left: if s.open { w } else { 0.0 } } }
+priv fn State.name(s: State) -> str { if s.edge is .Leading { "Toggle sidebar  ⌃⌘S" } else { "Toggle inspector  ⇧⌘D" } }
+priv fn State.target(s: State, w: f32) -> kit.panes.Widths { kit.panes.Widths { left: if s.open { w } else { 0.0 } } }
 
 /// How much of the pane is in view.
-fn State.seen<M>(s: State, p: kit.Palette, w: f32, mut v: ui.View<M>) -> f32 {
+priv fn State.seen<M>(s: State, p: kit.Palette, w: f32, mut v: ui.View<M>) -> f32 {
     (if s.wide == w { s.slide.widths(mut v, p).left } else { s.target(w).left }).round()
 }
 /// Where its material is.

@@ -46,7 +46,7 @@ pub fn start() -> State {
     }
 }
 
-const NAMES: [str; 2] = ["Editors", "Terminals"]
+priv const NAMES: [str; 2] = ["Editors", "Terminals"]
 
 pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
     let room = r.wide()

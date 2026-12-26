@@ -12,7 +12,7 @@ pub struct State {
     samples: Vec<kit.markdown.State>, said: str = ""
 }
 
-const NOTES: str = """
+priv const NOTES: str = """
 # Field notes
 
 A **slow** walk by the river, *mostly* flat[^1]. We left the ~~east~~ west gate with `river.path` open and followed [the guide](https://example.com/guide).
@@ -60,7 +60,7 @@ Back by noon.
 """
 
 /// What the document above has no room for, each with a name.
-const SAMPLES: [(str, str); 7] = [
+priv const SAMPLES: [(str, str); 7] = [
     ("Headings", """
 # First level
 

@@ -211,7 +211,7 @@ priv fn State.show_contents(mut s: State, now: u64) {
 }
 
 /// Opens a story at one of its sections. The story that is open already only scrolls there.
-fn State.choose(mut s: State, story: Story, section: u64, mut cmds: ui.Cmds<Msg>) {
+priv fn State.choose(mut s: State, story: Story, section: u64, mut cmds: ui.Cmds<Msg>) {
     s.palette.dismiss(mut cmds)
     s.nav.show(story.id, s.all)
     let i = if section < story.variants.len() { section } else { 0 }

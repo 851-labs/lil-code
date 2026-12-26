@@ -21,7 +21,7 @@ pub struct State {
 
 priv const PROMPT: str = "Search branches…"
 priv const PANEL_H: f32 = 214.0
-const ACCESS: [str; 3] = ["Read Only", "Ask Before Edits", "Full Access"]
+priv const ACCESS: [str; 3] = ["Read Only", "Ask Before Edits", "Full Access"]
 
 priv fn branches(s: State) -> kit.ComboMenu {
     let o: Vec<kit.ComboOption> = [

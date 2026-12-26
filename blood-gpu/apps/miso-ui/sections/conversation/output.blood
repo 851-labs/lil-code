@@ -5,10 +5,10 @@ pub enum Msg { Log(kit.terminal.LogMsg), Run, Step(u64), Many, End }
 
 pub struct State { log: kit.terminal.LogState, step: u64 = 0, link: str = "" }
 
-const TALL: f32 = 300.0
-const STEP: std.time.Duration = std.time.millis(60)
+priv const TALL: f32 = 300.0
+priv const STEP: std.time.Duration = std.time.millis(60)
 /// How many steps a run has.
-const STEPS: u64 = 60
+priv const STEPS: u64 = 60
 
 /// A made-up build. Every color and mark that programs use is somewhere in it.
 priv const BUILD: str = "\u{1b}[1;32m   Compiling\u{1b}[m lantern v0.4.2\n\u{1b}[1;32m   Compiling\u{1b}[m lantern-cli v0.4.2\n\u{1b}[1;33mwarning\u{1b}[m\u{1b}[1m: unused variable: `wick`\u{1b}[m\n  \u{1b}[1;34m-->\u{1b}[m src/flame.rs:42:9\n   \u{1b}[1;34m|\u{1b}[m\n\u{1b}[1;34m42 |\u{1b}[m     let wick = Wick::new(\u{1b}[32m\"cotton\"\u{1b}[m);\n   \u{1b}[1;34m|\u{1b}[m         \u{1b}[1;33m^^^^\u{1b}[m \u{1b}[33mhelp: put an underscore before it: `_wick`\u{1b}[m\n\u{1b}[2mSee https://example.com/lints/unused for more, or \u{1b}]8;;https://example.com/guide\u{7}\u{1b}[4mthe guide\u{1b}[m\u{1b}]8;;\u{7}.\u{1b}[m\n\u{1b}[1;32m    Finished\u{1b}[m in 3.18s\n\n"

@@ -21,7 +21,7 @@ struct Motion {
     ended: u64 = 0
 }
 const NARROW: f64 = 800.0
-const FULL: f64 = 1180.0
+priv const FULL: f64 = 1180.0
 
 priv fn position(a: App, w: ui.Scene<SceneMsg>, resize: bool) -> f64 {
     if resize { return (w.rect_of(ui.key("root")) ?? ui.Rect.zero()).w.to_f64() }

@@ -36,7 +36,7 @@ pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Pa
     }
 }
 
-const STEPS: [str; 4] = ["Account", "Tools", "Projects", "Done"]
+priv const STEPS: [str; 4] = ["Account", "Tools", "Projects", "Done"]
 
 priv fn rings(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
     miso_ui.group(mut v, "Rings", "", miso_ui.HEADS, r, p) { mut v =>

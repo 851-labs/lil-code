@@ -11,7 +11,7 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-const NOTES: [str; 7] = [
+priv const NOTES: [str; 7] = [
     "Open Worked for 45s to see what happened before the answer."
     "Expand the search summary. The answer stays below the work."
     "Open a query to inspect its result, then close and reopen the work section."
@@ -80,7 +80,7 @@ priv fn State.set_up(mut s: State, nodes: Vec<chat.conversation.TranscriptNode>)
     if first is .Some(id) { s.text.view.show_row(chat.conversation.screens.row_id(id), START) }
 }
 /// How far under the top edge the first row starts.
-const START: f32 = 23.0
+priv const START: f32 = 23.0
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
     pixelbook.Example {

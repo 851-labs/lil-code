@@ -5,7 +5,7 @@ namespace miso_ui
 /// As tall as the window opens.
 const HIGH: f32 = 860.0
 
-const USAGE: str = """
+priv const USAGE: str = """
 Usage: miso-ui [section]
        miso-ui --list
 

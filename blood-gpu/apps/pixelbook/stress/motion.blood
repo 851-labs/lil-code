@@ -7,7 +7,7 @@ namespace pixelbook.stress
 }
 
 fn Hand.over(h: Hand) -> bool { match h.bar { .Some(b) => b.over, .None => false } }
-fn Hand.show_bar(mut h: Hand, now: u64) {
+priv fn Hand.show_bar(mut h: Hand, now: u64) {
     let fresh = ui.engine.Bar { id: ui.Id.none(), axis: .Y }
     let b = match h.bar { .Some(b) => if b.gone(now) { fresh } else { b }, .None => fresh }
     h.bar = .Some(ui.engine.Bar {

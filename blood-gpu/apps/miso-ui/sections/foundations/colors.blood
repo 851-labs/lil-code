@@ -75,7 +75,7 @@ pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Pa
     )
 }
 
-const TILE: f32 = 74.0
+priv const TILE: f32 = 74.0
 
 priv fn swatches(
     mut v: ui.View<miso_ui.Part<Msg>>, name: str, inks: [(str, ui.Color)], r: miso_ui.Room, p: kit.Palette

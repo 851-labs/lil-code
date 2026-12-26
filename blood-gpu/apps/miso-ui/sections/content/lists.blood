@@ -14,8 +14,8 @@ pub struct State {
     said: str = "One is chosen."
 }
 
-const W: f32 = 270.0
-const H: f32 = 264.0
+priv const W: f32 = 270.0
+priv const H: f32 = 264.0
 priv const HELP: str = "Drag what is chosen to another place. Right-click a row for its menu"
 priv const MANY: u64 = 50_000
 
@@ -121,7 +121,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
     }
 }
-fn State.heed(mut s: State, move out: kit.list.Out, mut cmds: ui.Cmds<Msg>) {
+priv fn State.heed(mut s: State, move out: kit.list.Out, mut cmds: ui.Cmds<Msg>) {
     match move out {
         .Chose { .. } => {
             let n = s.plants.chosen().len()

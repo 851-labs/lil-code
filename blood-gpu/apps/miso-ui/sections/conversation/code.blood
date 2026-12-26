@@ -5,7 +5,7 @@ pub enum Msg { Block(kit.markdown.Msg), File(kit.transcript.Msg) }
 
 pub struct State { block: kit.markdown.State, file: kit.transcript.State }
 
-const SWIFT: str = "/// Keeps the first visible row in its place.\nfunc restore(_ anchor: Anchor, in rows: [Row]) -> CGFloat {\n    guard let row = rows.first(where: { $0.id == anchor.id }) else { return 0 }\n    let gap = 12.5 // points\n    print(\"back at \\(row.minY - gap)\")\n    return row.minY - gap\n}"
+priv const SWIFT: str = "/// Keeps the first visible row in its place.\nfunc restore(_ anchor: Anchor, in rows: [Row]) -> CGFloat {\n    guard let row = rows.first(where: { $0.id == anchor.id }) else { return 0 }\n    let gap = 12.5 // points\n    print(\"back at \\(row.minY - gap)\")\n    return row.minY - gap\n}"
 priv const PYTHON: str = "import json\nfrom pathlib import Path\n\ndef load(path: str) -> dict:\n    \"\"\"Reads the settings, or none.\"\"\"\n    file = Path(path)\n    if not file.exists():\n        return {}\n    return json.loads(file.read_text())\n\nclass Store:\n    limit = 128\n\n    def __init__(self, path):\n        self.path = path\n        self.values = load(path)\n\n    def get(self, key, default=None):\n        return self.values.get(key, default)\n\n    def __len__(self):\n        return len(self.values)  # at most `limit`"
 
 pub fn start() -> State {

@@ -17,13 +17,13 @@ pub enum Msg { Session(pixelbook.examples.session.Msg), Press(bool, kit.composer
 
 /// The last variant has no composer, only the round button in each of its states.
 pub struct State { variant: u64, session: pixelbook.examples.session.State, tips: kit.Tips = kit.Tips.new() }
-const ALONE: u64 = 8
+priv const ALONE: u64 = 8
 /// Only the simulated client takes files.
 priv const WITH_FILES: u64 = 9
 
 priv const MULTILINE: str = "Review the latest draft.\n\n• Preserve the cursor position\n• Keep the active project visible\n• Check undo after switching tabs"
 
-fn workspace(variant: u64) -> chat.samples.Sample {
+priv fn workspace(variant: u64) -> chat.samples.Sample {
     let on_project = chat.samples.Start { project: .Some(chat.samples.fieldbook()) }
     let start = match variant {
         1 => chat.samples.Start { input: chat.drafts.Input { text: "Test the new sidebar shortcuts." }, ..on_project }
@@ -48,7 +48,7 @@ fn workspace(variant: u64) -> chat.samples.Sample {
     chat.samples.example(start)
 }
 
-fn with_files() -> chat.samples.Sample {
+priv fn with_files() -> chat.samples.Sample {
     let app = chat.window.App.sample(chat.window.samples.MockClient {})
     let _ = app.perform(.Choose(.New(app.projects[0].clone())))
     let _ = app.perform(.Write("Make the first screen look like these."))
@@ -86,7 +86,7 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
     pixelbook.Example { note: note.clone(), ..pixelbook.examples.session.example<Msg>(s.session) }
 }
 
-const BUTTONS: [(str, kit.composer.Primary, bool); 5] = [
+priv const BUTTONS: [(str, kit.composer.Primary, bool); 5] = [
     ("Empty", .Send, false), ("Ready", .Send, true), ("Sending", .Stop, true), ("Stopping", .Stop, false)
     ("Approval", .Waiting, false)
 ]

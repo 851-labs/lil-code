@@ -37,7 +37,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
 }
 
 /// Each variant with its text.
-const SAMPLES: [(str, str); 3] = [
+priv const SAMPLES: [(str, str); 3] = [
     ("Short", "The selected thread stays open when the sidebar closes.")
     (
         "Paragraphs",

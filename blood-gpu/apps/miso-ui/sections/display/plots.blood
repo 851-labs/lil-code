@@ -6,7 +6,6 @@ pub enum Msg { Look(u64, Option<u64>), Data, Marked(bool) }
 /// Which chart is looked at, and where.
 pub struct State { chart: u64 = 0, at: Option<u64> = .None, data: u64 = 0, marked: bool = false }
 
-priv const WIDE: f32 = 520.0
 priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 priv const DATA: [str; 4] = ["A Year", "Below Zero", "A Thousand Values", "Nothing"]
 

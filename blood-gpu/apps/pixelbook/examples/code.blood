@@ -40,7 +40,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
 }
 
 /// Each variant with its file and what is in it.
-const SAMPLES: [(str, str, str); 4] = [
+priv const SAMPLES: [(str, str, str); 4] = [
     (
         "Swift", "ThreadList.swift",
         "func orderedThreads(_ threads: [Thread]) -> [Thread] {\n    let pinned = threads.filter(\\.pinned)\n    let other = threads.filter { !$0.pinned }\n\n    return pinned + other\n}"
