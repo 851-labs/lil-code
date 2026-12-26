@@ -42,6 +42,7 @@
 - Drop text and links into any text field of the Metal prototype.
 - Drag selected text in the message field of the Metal prototype to move it, or copy it to other apps.
 - Use shortcuts on non-Latin keyboards, your own text key bindings, Emoji & Symbols and Globe keys in the Metal prototype.
+- Find commands by a few of their letters, with the ones you ran lately first, in the Metal prototype.
 
 ## [0.2.0](https://github.com/851-labs/miso/releases/tag/v0.2.0) · 2026-12-24
 

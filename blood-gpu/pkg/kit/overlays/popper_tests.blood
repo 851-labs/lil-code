@@ -86,7 +86,7 @@ priv fn answer(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Palette(m) => {
             let all = actions(s)
-            let ran = s.palette.on(move m, all, false, mut cmds) { move m => .Palette(move m) }
+            let ran = s.palette.on(move m, all, mut cmds) { move m => .Palette(move m) }
             if ran is .Some(id) { s.log.push("ran $id") }
         }
         .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }

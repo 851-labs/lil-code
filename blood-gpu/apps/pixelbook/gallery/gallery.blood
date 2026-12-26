@@ -55,7 +55,7 @@ fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         kit.place(mut v, "palette", ui.Rect.new(0.0, kit.TOOLBAR_HEIGHT, w, h - kit.TOOLBAR_HEIGHT)) { mut v =>
             let look = kit.PaletteLook {
                 glass: GLASS + 100, prompt: "Search Pixelbook", label: "Pages", empty: "No matching pages"
-                titles_first: true, scrim: 0.2
+                scrim: 0.2
             }
             kit.command_palette(
                 mut v, "pages", s.palette, s.actions, look, ui.Size { w, h: h - kit.TOOLBAR_HEIGHT }, p

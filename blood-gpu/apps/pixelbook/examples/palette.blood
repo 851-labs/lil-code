@@ -67,7 +67,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         .Palette(m) => {
             let actions = s.actions()
             let .Some(title) = s.palette.on(
-                move m, actions, false, mut c, |move m: kit.PaletteMsg| -> Msg { .Palette(move m) }
+                move m, actions, mut c, |move m: kit.PaletteMsg| -> Msg { .Palette(move m) }
             ) else {
                 return
             }

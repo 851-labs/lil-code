@@ -337,7 +337,7 @@ fn Window.arrange(mut w: Window, slides: bool, cmds: ui.Cmds<Msg>) {
 /// Tells the palette, and answers the title of the command it runs.
 fn Window.command(mut w: Window, move m: kit.PaletteMsg, mut cmds: ui.Cmds<Msg>) -> Option<str> {
     let actions = w.palette_actions()
-    w.palette.on(move m, actions, false, mut cmds) { move m => .Palette(move m) }
+    w.palette.on(move m, actions, mut cmds) { move m => .Palette(move m) }
 }
 
 /// Does what the reader wants from the conversation.

@@ -55,6 +55,6 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let .Palette(m) = move msg
     let all = actions()
-    let ran = s.palette.on(move m, all, false, mut cmds) { move m => .Palette(move m) }
+    let ran = s.palette.on(move m, all, mut cmds) { move m => .Palette(move m) }
     if ran is .Some(title) { s.ran = move title }
 }

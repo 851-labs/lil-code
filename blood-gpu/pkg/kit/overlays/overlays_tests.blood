@@ -33,16 +33,26 @@ priv fn actions() -> Vec<kit.PaletteAction> {
     ]
 }
 
-test "a palette search keeps the order of the commands" {
-    assert kit.matching_actions(actions(), "", false) == [0, 1, 2, 3]
-    assert kit.matching_actions(actions(), "SIDEBAR", false) == [0, 1, 2, 3]
-    assert kit.matching_actions(actions(), "sidebar ⌘s", false) == [3]
-    assert kit.matching_actions(actions(), "sidebar nothing", false) == []
+priv fn ran(query: str, recent: [str]) -> Vec<u64> { kit.matching_actions(actions(), query, recent) }
+
+test "a palette search has the closest titles first" {
+    assert ran("", []) == [0, 1, 2, 3] && ran(" ", []) == [0, 1, 2, 3]
+    assert ran("SIDEBAR", []) == [3, 2, 0, 1]
+    assert ran("sidebar ⌘s", []) == [3]
+    assert ran("sidebar nothing", []) == []
 }
 
-test "the closest titles can come first" {
-    assert kit.matching_actions(actions(), "sidebar", true) == [3, 2, 0, 1]
-    assert kit.matching_actions(actions(), " ", true) == [0, 1, 2, 3]
+test "the letters of a title find it, best at the starts of words" {
+    assert ran("ss", []) == [0, 2]
+    assert ran("opset", []) == [0] && ran("sbar", []) == [0, 2, 3]
+    assert ran("xyz", []) == [] && ran("rabedis", []) == []
+}
+
+test "commands that ran lately come first among equals" {
+    assert ran("", ["Sidebar", "gone", "Panels"]) == [3, 1, 0, 2]
+    assert ran("s", ["Panels"]) == [2, 3, 1, 0]
+    // A closer title still wins.
+    assert ran("sidebar", ["Panels"]) == [3, 2, 0, 1]
 }
 
 test "the arrow keys go round" {

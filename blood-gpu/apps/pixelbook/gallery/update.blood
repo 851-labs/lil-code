@@ -106,7 +106,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Palette(m) => {
             let query = s.palette.typed()
             if s.palette.on(
-                move m, s.actions, true, mut cmds, |move m: kit.PaletteMsg| -> Msg { .Palette(move m) }
+                move m, s.actions, mut cmds, |move m: kit.PaletteMsg| -> Msg { .Palette(move m) }
             ) is .Some(id) {
                 let .Some(story) = leaves(s.all).find({ a => a.id == id }) else { return move cmds }
                 let section = matching_section(story, query, s.all)

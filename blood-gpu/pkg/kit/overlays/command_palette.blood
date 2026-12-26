@@ -1,5 +1,6 @@
-/// A palette of commands over the content: a search, and the commands that match. Return runs the
-/// highlighted one. Escape or a press beside the palette closes it. The keyboard goes back to who had it.
+/// A palette of commands over the content: a search, and the commands that match, those run lately first.
+/// Return runs the highlighted one. Escape or a press beside the palette closes it. The keyboard goes back to who
+/// had it.
 ///
 /// Draw it at the end of the window's root, in every draw, open or not:
 ///
@@ -7,7 +8,7 @@
 /// let look = kit.PaletteLook { glass: 72 }
 /// kit.command_palette(mut v, "palette", s.palette, actions, look, size, p) { move m => .Palette(move m) }
 /// // and in `on`, where `actions` are the same:
-/// let ran = s.palette.on(move m, actions, false, mut cmds) { move m => .Palette(move m) }
+/// let ran = s.palette.on(move m, actions, mut cmds) { move m => .Palette(move m) }
 /// if ran is .Some(id) { … }
 /// ```
 namespace kit
@@ -42,8 +43,16 @@ pub struct CommandPalette {
     priv turn: u64 = 0
     /// Part of a page: Escape is only its own while the keyboard is in it.
     priv embedded: bool = false
+    /// The ids of the commands it ran, the last one first.
+    priv recent: Vec<str> = []
 }
 pub fn CommandPalette.new() -> CommandPalette { CommandPalette {} }
+/// The ids of the commands it ran, the last one first, for an app that keeps them.
+pub fn CommandPalette.recent(s: CommandPalette) -> [str] { s.recent.view_of() }
+/// Takes those from another time.
+pub fn CommandPalette.remember(mut s: CommandPalette, recent: [str]) { s.recent = [id.clone() for id in recent] }
+/// How many it remembers.
+priv const RECENT: u64 = 20
 /// What is in its search.
 pub fn CommandPalette.typed(s: CommandPalette) -> str { s.query.clone() }
 
@@ -54,8 +63,6 @@ pub struct PaletteLook {
     /// The list's name for VoiceOver.
     pub label: str = "Commands"
     pub empty: str = "No matching commands"
-    /// Puts the closest titles on top. Give `on` the same.
-    pub titles_first: bool = false
     /// How much the content behind it darkens.
     pub scrim: f32 = 0.0
 }
@@ -76,26 +83,30 @@ pub fn CommandPalette.is_open(s: CommandPalette) -> bool { !(s.stage is .Closed)
 /// Opens it with a search in its field, and takes the keyboard. `.Open` does the same as a message.
 pub fn CommandPalette.present(mut s: CommandPalette, query: str) {
     if s.is_open() { return }
-    s = CommandPalette { stage: .Opening, query: query.clone(), turn: s.turn, embedded: s.embedded }
+    s = CommandPalette {
+        stage: .Opening, query: query.clone(), turn: s.turn, embedded: s.embedded, recent: s.recent.clone()
+    }
 }
 
 /// Closes it and gives the keyboard back.
 pub fn CommandPalette.dismiss<Msg>(mut s: CommandPalette, mut c: ui.Cmds<Msg>) {
     if s.stage is .Shown { back } { c.focus_back(back) }
-    s = CommandPalette { turn: s.turn, embedded: s.embedded }
+    s = CommandPalette { turn: s.turn, embedded: s.embedded, recent: s.recent.clone() }
 }
 
 /// The id of the command to run, if the message asks for one. It has closed by then.
 pub fn CommandPalette.on<Msg>(
-    mut s: CommandPalette, move m: PaletteMsg, actions: Vec<PaletteAction>, titles_first: bool, mut c: ui.Cmds<Msg>,
+    mut s: CommandPalette, move m: PaletteMsg, actions: Vec<PaletteAction>, mut c: ui.Cmds<Msg>,
     send: |move PaletteMsg| -> Msg
 ) -> Option<str> {
     if !s.is_open() && !(m is .Open { .. }) { return .None }
     match move m {
         .Open { query } => {
             let stage = if s.is_open() { s.stage } else { PaletteStage.Opening }
-            s = CommandPalette { stage, query: move query, turn: s.turn + 1, embedded: s.embedded }
-            s.start(actions, titles_first)
+            s = CommandPalette {
+                stage, query: move query, turn: s.turn + 1, embedded: s.embedded, recent: s.recent.clone()
+            }
+            s.start(actions)
         }
         .Dismiss => s.dismiss(mut c)
         .Shown { back, focus, list } => {
@@ -108,12 +119,12 @@ pub fn CommandPalette.on<Msg>(
         .Query { text, list } => {
             if text == s.query { return .None }
             s.query = move text
-            s.start(actions, titles_first)
+            s.start(actions)
             s.turn += 1
             c.scroll(list, .Start, false)
         }
         .Move { by, list } => {
-            let found = matching_actions(actions, s.query, titles_first)
+            let found = matching_actions(actions, s.query, s.recent.view_of())
             if found.is_empty() { return .None }
             let to = match s.lit(actions, found) {
                 .Some(i) => wrapped(i, by, found.len())
@@ -126,11 +137,11 @@ pub fn CommandPalette.on<Msg>(
         }
         .Point(id) => { s.at = .Some(move id) }
         .Run => {
-            let found = matching_actions(actions, s.query, titles_first)
+            let found = matching_actions(actions, s.query, s.recent.view_of())
             if s.lit(actions, found) is .Some(i) { return s.run(actions[found[i]].id, mut c) }
         }
         .Pick(id) => {
-            let found = matching_actions(actions, s.query, titles_first)
+            let found = matching_actions(actions, s.query, s.recent.view_of())
             if found.any({ i => actions[i].id == id }) { return s.run(id, mut c) }
         }
         .Lift { list, y } => { s.turn += 1; c.after(std.time.millis(LIFT_MS), send(.Rest { list, y, turn: s.turn })) }
@@ -146,11 +157,13 @@ pub fn CommandPalette.on<Msg>(
 
 priv fn CommandPalette.run<Msg>(mut s: CommandPalette, id: str, mut c: ui.Cmds<Msg>) -> Option<str> {
     s.dismiss(mut c)
+    let before = std.mem.replace(mut s.recent, [id.clone()])
+    for one in before { if one != id && s.recent.len() < RECENT { s.recent.push(one.clone()) } }
     .Some(id.clone())
 }
 /// Highlights the first command of a search.
-priv fn CommandPalette.start(mut s: CommandPalette, actions: Vec<PaletteAction>, titles_first: bool) {
-    let found = matching_actions(actions, s.query, titles_first)
+priv fn CommandPalette.start(mut s: CommandPalette, actions: Vec<PaletteAction>) {
+    let found = matching_actions(actions, s.query, s.recent.view_of())
     s.at = if found.is_empty() { .None } else { .Some(actions[found[0]].id.clone()) }
 }
 /// The place of the highlight among `found`. A command that is gone leaves nothing highlighted.
@@ -182,7 +195,7 @@ pub fn command_palette<Msg: std.Clone>(
     p: Palette, send: |move PaletteMsg| -> Msg
 ) {
     if !s.is_open() { return }
-    let found = matching_actions(actions, s.query, o.titles_first)
+    let found = matching_actions(actions, s.query, s.recent.view_of())
     let (r, list_h) = palette_frame(room, found.len())
     let all = v.open_stack(key, ui.Box { w: .Fixed(room.w), h: .Fixed(room.h) })
     if o.scrim > 0.0 {
