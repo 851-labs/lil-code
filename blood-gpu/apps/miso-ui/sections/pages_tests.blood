@@ -20,6 +20,7 @@ test "a page slides in from the end, and the way back returns the keyboard" {
     d.frames(2)
     assert d.place("Open Language").x > home
     d.frames(120)
+    assert d.focus().starts_with("Back to Settings")
     assert d.place("Open Language").x == home
     // The page underneath isn't there any more.
     assert d.scene.place_named("Open General") is .None
@@ -39,4 +40,31 @@ test "a narrow list gives its place to what is picked" {
     d.click("Welcome")
     d.frames(120)
     assert d.page.inner.last == 0 && d.scene.place_named("Invoice") is .None
+}
+
+test "Escape and Command-[ go back, while the keyboard is in the pages" {
+    for (key, mods) in [(ui.KeyIn.Escape, ui.Mods {}), (ui.KeyIn.Char('['), ui.Mods { cmd: true })] {
+        let d = rig()
+        assert d.tab_to("Open General")
+        d.key(.Space)
+        d.frames(120)
+        assert d.page.inner.pages.depth() == 2
+        d.key(key, mods)
+        d.frames(120)
+        assert d.page.inner.pages.depth() == 1 && d.focus().starts_with("Open General")
+    }
+}
+
+test "in a narrow list the keyboard goes along to what is picked, and back to its row" {
+    let d = rig()
+    d.click("Narrow")
+    d.click("Back to Inbox")
+    d.frames(120)
+    assert d.tab_to("Meeting")
+    d.key(.Space)
+    d.frames(120)
+    assert d.focus().starts_with("Back to Inbox")
+    d.key(.Escape)
+    d.frames(120)
+    assert d.page.inner.picked is .None && d.focus().starts_with("Meeting")
 }

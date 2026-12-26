@@ -16,6 +16,18 @@ pub struct MasterDetail {
     pub least: f32 = 320.0
 }
 
+/// Where the keyboard goes in a narrow one. `go` when something is chosen, `back` when nothing is any more.
+pub struct Way { priv from: ui.Id = ui.NO_KEY }
+pub fn Way.new() -> Way { Way {} }
+pub fn Way.go<Msg>(mut w: Way, door: Door, wide: bool, mut cmds: ui.Cmds<Msg>) {
+    w.from = door.from
+    // Beside the detail the list keeps it.
+    if !wide && door.to != ui.NO_KEY { cmds.focus(door.to) }
+}
+pub fn Way.back<Msg>(mut w: Way, mut cmds: ui.Cmds<Msg>) {
+    if w.from != ui.NO_KEY { cmds.focus_back(w.from) }
+}
+
 /// Whether both fit beside each other.
 pub fn MasterDetail.wide(m: MasterDetail) -> bool { m.w >= m.list_w + 1.0 + m.least }
 

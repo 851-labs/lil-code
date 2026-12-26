@@ -37,6 +37,8 @@ priv fn Panels.share(s: Panels, id: str) -> f32 {
     match s.open.find_index({ o => o.id == id }) { .Some(i) => s.open[i].share, .None => 0.0 }
 }
 pub fn Panels.toggle(mut s: Panels, id: str) {
+    // The title under the hand may go away with it, and then nobody hears the button go up.
+    s.held = .None
     if s.is_open(id) { s.open.retain({ o => o.id != id }) } else { s.open.push(Open { id: id.clone(), share: 0.0 }) }
 }
 priv fn Panels.keep(mut s: Panels, ids: [str], bodies: [f32]) {

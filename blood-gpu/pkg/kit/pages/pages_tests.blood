@@ -3,11 +3,11 @@ namespace kit.pages
 
 test "at rest only the page on top shows, and on the way the one next to it as well" {
     assert offset(1, 1.0, 1) == .Some(0.0) && offset(0, 1.0, 1) is .None
-    // Halfway in: the new page is half a width away, and the old one has gone along a little.
-    assert offset(1, 0.5, 1) == .Some(0.5) && offset(0, 0.5, 1) == .Some(-0.5 * ALONG)
-    // The page on top is there from the first frame, in both directions.
-    assert offset(1, 0.0, 1) == .Some(1.0) && offset(0, 1.0, 0) == .Some(-ALONG)
-    // Halfway back, the page that was left is still there.
+    // The new page comes over the old one, and both are there from the first frame.
+    assert offset(1, 0.0, 1) == .Some(1.0) && offset(0, 0.0, 1) == .Some(0.0)
+    assert offset(1, 0.5, 1) == .Some(0.5) && offset(0, 0.5, 1) == .Some(0.0)
+    // On the way back the page that was left goes, also from its first frame to its last.
+    assert offset(2, 2.0, 1) == .Some(0.0) && offset(1, 2.0, 1) == .Some(0.0)
     assert offset(2, 1.5, 1) == .Some(0.5) && offset(2, 1.0, 1) is .None
 }
 
