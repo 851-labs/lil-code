@@ -430,7 +430,7 @@ priv fn State.find(mut s: State, path: str, move m: kit.FindMsg, mut cmds: ui.Cm
             .Back => { let _ = s.project.files[i].text.run(.FindPrevious, mut c); false }
             .Replace => s.project.files[i].text.replace(with, mut c) is .Edited
             .ReplaceAll => s.project.files[i].text.replace_all(with) > 0
-            _ => false
+            .Nothing | .Search | .Close => false
         }
     }
     if edited {
@@ -547,7 +547,9 @@ fn refusal(path: str, why: code.project.Fault) -> ui.Alert<Msg> {
         .Missing => "The folder it was in is gone."
         .NoPermission => "You don’t have permission to change it."
         .NoRoom => "The disk is full, or it can’t be written."
-        _ => "Your changes are still in the editor."
+        .Outside | .WrongKind | .Binary | .NotUtf8 | .TooLarge | .Changed | .Exists | .BadName | .NoTrash | .Other => {
+            "Your changes are still in the editor."
+        }
     }
     let a = ui.Alert.new<Msg>("“${code.project.name_of(path)}” couldn’t be saved", text)
     a.cancel("OK")

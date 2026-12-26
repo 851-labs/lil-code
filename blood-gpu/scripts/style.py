@@ -14,9 +14,10 @@ scripts/style-allowance.json lets it have:
            but in the live part, the apps and the replays. The compiler lets all of it pass. Tests don't count.
   layout   a package whose name isn't its path, a package outside apps/ and pkg/, a package in the folder of an app that something else uses, or one in pkg/
            that fewer than two apps need. GALLERIES and ALONE have the exceptions.
-  cases    a place that hides a new case of an enum: `!(x is .A | .B)`, and in the model, the live part and the
-           client a `_ =>` after cases, and in a package a list of all the cases of an enum of three or more
-           without values: derive `std.Variants` and use `values()`. Tests don't count.
+  cases    a place that hides a new case of one of our enums: `!(x is .A | .B)`, a `_ =>` or `other =>` beside
+           cases, and in a package a list of all the cases of an enum of three or more without values: derive
+           `std.Variants` and use `values()`. Free are numbers, words, what the engine or the language names,
+           the enums in PICKED, and a `match` on a pair, which isn't read yet. Tests don't count.
   bare     a function or constant with neither `pub` nor `priv` that no other file mentions, so it should be
            `priv`, or any such item that another package names in full, so it should be `pub`. A method called
            on a value isn't seen, nor a type that only its file names: others can still hold its values.
@@ -55,6 +56,8 @@ ALONE = {
     "pkg/shell": "no app uses it yet",
     "pkg/trial": "Miso Git opens real repositories with it next",
 }
+# Enums of which a place picks a few, like numbers or words: a new one changes nothing for the others.
+PICKED = {"HighlightRole", "Icon", "Key", "Language", "Symbol"}
 # What a package is, where its folder doesn't say it. In an app, `screens` and `live` do, and any other is a model.
 KINDS = {
     "pkg/core": "model", "pkg/settings": "model", "pkg/terminal": "model", "pkg/text": "model",
@@ -240,22 +243,66 @@ def bare_fields(path, code):
             i += 1
 
 
-def hidden_cases(path, code):
-    """The lines that would hide a new case of an enum."""
-    lines = code.split("\n")
-    for n, line in enumerate(lines):
+def enums(code):
+    """The enums of a file as (name, its cases)."""
+    for m in re.finditer(r"\benum (\w+)[^{;\n]*\{", code):
+        cases, depth, i = [], 0, m.end()
+        while i < len(code) and (depth or code[i] != "}"):
+            case = re.match(r"[A-Z]\w*", code[i:i + 80]) if not depth and not code[i - 1].isalnum() else None
+            if case:
+                cases.append(case[0])
+                i += case.end()
+                continue
+            depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(code[i], 0)
+            i += 1
+        yield m[1], frozenset(cases)
+
+
+def matches(code):
+    """The arms of each `match`, as (where its pattern starts, the pattern)."""
+    for m in re.finditer(r"\bmatch\b(?! *[:=,)])", code):
+        depth, i = 0, m.end()
+        while i < len(code) and (depth or code[i] != "{"):
+            depth += {"(": 1, "[": 1, ")": -1, "]": -1}.get(code[i], 0)
+            i += 1
+        arms, start, i = [], i + 1, i + 1
+        while i < len(code) and (depth or code[i] != "}"):
+            c = code[i]
+            if not depth and code.startswith("=>", i):
+                arms.append((start + len(code[start:i]) - len(code[start:i].lstrip()), code[start:i].strip()))
+                i += 1
+            # A pattern goes on in a line that starts with `|`.
+            elif not depth and c in ",\n" and not re.match(r"\s*\|(?!\|)", code[i + 1:i + 200]):
+                start = i + 1
+            depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(c, 0)
+            i += 1
+        yield arms
+
+
+def hidden_cases(path, code, known, foreign):
+    """The places that would hide a new case of an enum. `known` has the cases of each of our enums, `foreign` those of
+    the engine's and of the language. A `match` that fits one of those is left alone, and so are pairs."""
+    for n, line in enumerate(code.split("\n")):
         if re.search(r"!\([^()]* is \.\w+(?:\([^()]*\))?(?: \|(?!\|)|(?: \|\|) [^()]* is \.)", line):
             yield f"{path}:{n + 1}: a `!` before several cases: match them all"
-        indent = len(line) - len(line.lstrip())
-        # In a feature an enum is almost always one of ours. Other packages also match the engine's events and keys.
-        if not line.lstrip().startswith("_ =>") or not in_feature(package(path)):
+    for arms in matches(code):
+        named = {name for _, pattern in arms for name in re.findall(r"(?:^|\| *|\s)\.([A-Z]\w*)", flat(pattern).split(" if ")[0])}
+        if not named or any(named <= cases for cases in foreign):
             continue
-        for above in reversed(lines[:n]):
-            if above.strip() and len(above) - len(above.lstrip()) < indent:
-                break
-            if re.match(r"\s{%d}[(]?\.[A-Z]" % indent, above):
-                yield f"{path}:{n + 1}: `_` stands for cases of an enum: name them"
-                break
+        fits = sorted({name for name, cases in known if named <= cases} - PICKED)
+        for at, pattern in arms:
+            if fits and re.fullmatch(r"(?:move |mut )?(?:_|[a-z]\w*)", pattern):
+                line = code.count("\n", 0, at) + 1
+                yield f"{path}:{line}: `{pattern}` stands for cases of {' or '.join(fits[:3])}: name them"
+
+
+def flat(pattern):
+    """A pattern without what is inside its brackets."""
+    while True:
+        less = re.sub(r"\([^()]*\)|\{[^{}]*\}|\[[^\[\]]*\]", "", pattern)
+        if less == pattern:
+            return pattern
+        pattern = less
 
 
 def listed_cases(sources):
@@ -455,10 +502,14 @@ def docs():
 
 def findings():
     found, sources = collections.defaultdict(list), {}
+    # What the engine and the language name. The tests of the engine have enums that nothing else sees.
+    foreign = [frozenset(two) for two in (("Some", "None"), ("Ok", "Err"), ("Less", "Equal", "Greater"))]
     for top in TOPS:
         for file in sorted((ROOT / top).rglob("*.blood")):
             path = file.relative_to(ROOT).as_posix()
             if not ours(path):
+                if not path.endswith("_tests.blood"):
+                    foreign += [cases for _, cases in enums(split(file.read_text())[0])]
                 continue
             source = file.read_text()
             code, prose = split(source)
@@ -468,13 +519,16 @@ def findings():
                 if len(line) > WIDEST and n not in prose and (comment or len(bare) > WIDEST):
                     found[package(path), "long"].append(f"{path}:{n}: {len(line)} characters")
             if not path.endswith("_tests.blood"):
-                found[package(path), "cases"] += hidden_cases(path, code)
                 found[package(path), "layers"] += outside(path, code)
                 if not is_app(package(path)):
                     found[package(path), "fields"] += bare_fields(path, code)
             for name, n, count in parameters(code):
                 if count > MOST_PARAMS:
                     found[package(path), "params"].append(f"{path}:{n}: {name} takes {count} parameters")
+    shipped = {path: code for path, code in sources.items() if not path.endswith("_tests.blood")}
+    known = [one for code in shipped.values() for one in enums(code)]
+    for path, code in shipped.items():
+        found[package(path), "cases"] += hidden_cases(path, code, known, foreign)
     for path, message in listed_cases(sources):
         found[package(path), "cases"].append(message)
     for where, all_ in bare_items(sources).items():

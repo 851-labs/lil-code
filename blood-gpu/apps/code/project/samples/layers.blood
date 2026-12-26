@@ -210,7 +210,9 @@ priv fn ProjectWorld.entries_of(w: ProjectWorld, folder: str) -> code.project.Ev
         let rest = path[before.len()..path.len()].clone()
         let (name, kind): (str, code.project.Kind) = match try rest.find("/") {
             .Ok(at) => (rest[0..at].clone(), .Folder)
-            .Err(_) => (rest.clone(), match item { .Link(to) => .Link(to), .Folder => .Folder, _ => .File })
+            .Err(_) => (rest.clone(), match item {
+                .Link(to) => .Link(to), .Folder => .Folder, .Text(_) | .Picture { .. } | .Broken(_) => .File
+            })
         }
         if code.project.is_left_out(name) || entries.any({ e => e.name == name }) { continue }
         entries.push(code.project.Entry { name: move name, kind })
@@ -229,7 +231,7 @@ priv fn ProjectWorld.words(w: ProjectWorld, path: str) -> Result<str, code.proje
         .Some(.Text(words)) => .Ok(words.clone())
         .Some(.Picture { .. }) => .Err(.Binary)
         .Some(.Broken(why)) => .Err(why)
-        .Some(.Link(to)) => .Err(match to { .Outside => .Outside, .Folder => .WrongKind, _ => .Missing })
+        .Some(.Link(to)) => .Err(match to { .Outside => .Outside, .Folder => .WrongKind, .File | .Missing => .Missing })
         .Some(.Folder) => .Err(.WrongKind)
         .None => .Err(.Missing)
     }
