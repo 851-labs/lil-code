@@ -12,40 +12,69 @@ impl ui.App<Msg> for Page {
 }
 priv fn rig() -> kit.testing.Desk<Page, Msg> { kit.testing.Desk.open(1100.0, 1100.0, Page { inner: start() }) }
 
-test "a side panel is dragged to the other side of the editor, and the layout comes back" {
-    let d = rig()
-    d.frames(60)
-    let files = d.place("Search")
-    let (x, y) = (files.x + 20.0, files.y + files.h / 2.0)
-    let to = d.place("Close tree.blood")
+priv fn drag(mut d: kit.testing.Desk<Page, Msg>, name: str, to: (f32, f32)) {
+    let r = d.place(name)
+    let (x, y) = (r.x + 20.0, r.y + r.h / 2.0)
     d.send(.Down { x, y })
     d.send(.Move { x: x + 8.0, y })
     d.frames(2)
-    let (to_x, to_y) = (to.x + 120.0, to.y + 130.0)
-    d.send(.Move { x: to_x, y: to_y })
+    d.send(.Move { x: to.0, y: to.1 })
     d.frames(2)
-    d.send(.Up { x: to_x, y: to_y })
+    d.send(.Up { x: to.0, y: to.1 })
     d.frames(60)
+}
+/// Into the code, away from its edges.
+priv fn code(d: kit.testing.Desk<Page, Msg>) -> (f32, f32) {
+    let r = d.place("Close Sidebar.swift")
+    (r.x + 100.0, r.y + 130.0)
+}
+
+test "a side panel is dragged into the middle of the editor, and the layout comes back" {
+    let d = rig()
+    d.frames(60)
+    drag(mut d, "Search", code(d))
     let editor: view kit.dock.Docks = d.page.inner.editor
-    assert editor.groups.pane_of("Search") == editor.groups.pane_of("tree.blood") && editor.selected() == "Search"
+    assert editor.groups.pane_of("Search") == editor.groups.pane_of("Sidebar.swift") && editor.selected() == "Search"
     d.click("Reset Layout")
     d.frames(3)
     let editor: view kit.dock.Docks = d.page.inner.editor
     assert editor.groups.pane_of("Search") == editor.groups.pane_of("Files")
 }
 
+test "a file is dragged from the tree into the code, and a folder isn't" {
+    let d = rig()
+    d.frames(60)
+    let to = code(d)
+    drag(mut d, "Row.swift", to)
+    let editor: view kit.dock.Docks = d.page.inner.editor
+    assert editor.groups.pane_of("Row.swift") == editor.groups.pane_of("Sidebar.swift")
+    assert editor.selected() == "Row.swift" && d.page.inner.files.any({ f => f.id == "Row.swift" })
+    d.click("Close Row.swift")
+    d.frames(60)
+    drag(mut d, "scripts", to)
+    assert d.page.inner.editor.groups.pane_of("scripts") is .None && d.page.inner.carry.held() is .None
+}
+
 test "the terminals need no mouse" {
     let d = rig()
     d.frames(60)
-    assert d.tab_to("Terminal 1")
+    let panes = d.page.inner.grid.tree.panes()
+    assert d.tab_to("zsh ${panes[0].n}")
     let cmd = ui.Mods { cmd: true }
-    d.send(.Key { key: .Char { ch: 'd' }, mods: cmd })
+    d.key(.Char { ch: 'd' }, cmd)
     d.frames(60)
-    assert d.page.inner.grid.tree.panes().len() == 4 && d.focus().contains("Terminal")
+    let new = d.page.inner.grid.focused()
+    assert d.page.inner.grid.tree.panes().len() == 4 && d.focus().contains("zsh ${new.n}")
+    // What is typed goes to the new one.
+    d.kind("hello")
+    d.frames(2)
+    let .Some(i) = d.page.inner.terms.find_index({ t => t.pane == new }) else { assert false; return }
+    let screen = d.page.inner.terms[i].console.term.screen()
+    assert screen.find("hello", screen.first(), screen.end()).len() == 1
     d.key(.Left, ui.Mods { cmd: true, opt: true })
     d.frames(60)
-    assert d.page.inner.grid.focused() == d.page.inner.grid.tree.panes()[0]
-    d.send(.Key { key: .Char { ch: 'w' }, mods: cmd })
+    assert d.page.inner.grid.focused() == panes[0] && d.focus().contains("zsh ${panes[0].n}")
+    d.key(.Char { ch: 'w' }, cmd)
     d.frames(60)
-    assert d.page.inner.grid.tree.panes().len() == 3
+    assert d.page.inner.grid.tree.panes().len() == 3 && d.page.inner.terms.len() == 3
 }

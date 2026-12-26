@@ -1,21 +1,37 @@
 /// Two windows of panes: an editor's, with side panels and tabs that go where they are dragged, and a terminal's,
-/// which needs no mouse.
+/// which needs no mouse. The files, the code and the terminals are those of the kit.
 namespace miso_ui.docks
 
 pub enum Msg {
     Grid(kit.dock.Msg)
     Editor(kit.dock.DocksMsg)
     Carry(kit.reorder.CarryMsg)
-    /// A tab was dropped outside the editor.
+    Tree(kit.tree.Msg)
+    Code { file: str, m: kit.editor.Msg }
+    /// The terminal below the code.
+    Shell(miso_ui.console.Msg)
+    Term { pane: u64, m: miso_ui.console.Msg }
+    LandPane(kit.dock.Landing)
+    /// Dropped in neither window.
     Nowhere
     CloseTab(str)
     /// The editor as it was at the start.
     Reset
 }
 
+struct File { id: str, code: kit.editor.State }
+struct Term { pane: kit.dock.PaneId, console: miso_ui.console.State }
+
 pub struct State {
     grid: kit.dock.State
+    terms: Vec<Term>
     editor: kit.dock.Docks
+    tree: kit.tree.State
+    /// The files that have been open.
+    files: Vec<File> = []
+    shell: miso_ui.console.State
+    /// Where files open.
+    middle: kit.dock.PaneId
     carry: kit.reorder.Carry = kit.reorder.Carry.new()
     /// How many tabs were added.
     added: u64 = 0
@@ -26,15 +42,61 @@ pub fn start() -> State {
     let _ = grid.split(left, .Right)
     let _ = grid.split(grid.focused(), .Bottom)
     let _ = grid.focus_on(left)
-    State { grid: kit.dock.State.new(move grid), editor: editor() }
+    let editor = editor()
+    let s = State {
+        terms: [Term { pane, console: miso_ui.console.start() } for pane in grid.panes()]
+        grid: kit.dock.State.new(move grid), middle: editor.panes.focused(), editor: move editor, tree: files()
+        shell: miso_ui.console.start()
+    }
+    for id in OPEN { s.read(id) }
+    s
 }
+
+/// The project. A file's ID is its name.
+priv fn files() -> kit.tree.State {
+    let t = kit.tree.State.new("Files", kit.tree.Options { edits: false })
+    t.fill(.None, [
+        kit.tree.Node.folder("Sources", "Sources"), kit.tree.Node.folder("scripts", "scripts")
+        kit.tree.Node.file("README.md", "README.md"), kit.tree.Node.file("package.json", "package.json")
+    ])
+    t.fill(.Some("Sources"), [
+        kit.tree.Node { mark: .Changed, ..kit.tree.Node.file("Sidebar.swift", "Sidebar.swift") }
+        kit.tree.Node.file("Row.swift", "Row.swift")
+    ])
+    t.fill(.Some("scripts"), [kit.tree.Node.file("lamps.sh", "lamps.sh")])
+    t.set_open("Sources", true)
+    t.set_open("scripts", true)
+    move t
+}
+priv fn text_of(id: str) -> str {
+    match id {
+        "Sidebar.swift" => miso_ui.editor.SAMPLE.trim().clone()
+        "Row.swift" => "struct Row: Identifiable {\n    let id: String\n    var name: String\n    var minY: CGFloat = 0\n}\n"
+        "lamps.sh" => "#!/bin/sh\n# Lights every lamp that has oil.\nfor lamp in harbor bridge; do\n    light \"$$lamp\"\ndone\n"
+        "package.json" => "{\n  \"name\": \"lamps\",\n  \"private\": true\n}\n"
+        "README.md" => "# Lamps\n\nWhich lamps are lit, and which need oil.\n"
+        _ => ""
+    }
+}
+/// Has the code of a file ready for its tab.
+priv fn State.read(mut s: State, id: str) {
+    if s.files.any({ f => f.id == id }) { return }
+    let options = kit.editor.Options { language: ending(id), name: id.clone() }
+    s.files.push(File { id: id.clone(), code: kit.editor.State.open(text_of(id), options) })
+}
+priv fn ending(name: str) -> str {
+    let dot = name.len()
+    for i in 0..name.len() { if name.byte(i) == '.' { dot = i + 1 } }
+    name[dot..].clone()
+}
+
 
 /// What is in the side panels, and what stays in the middle.
 priv const PANELS: [(str, kit.Symbol); 5] = [
     ("Files", .Folder), ("Search", .Magnifyingglass), ("Outline", .ListBullet), ("Terminal", .Terminal)
     ("Problems", .ExclamationmarkTriangle)
 ]
-priv const FILES: [str; 2] = ["tree.blood", "README.md"]
+priv const OPEN: [str; 2] = ["Sidebar.swift", "README.md"]
 priv const LEFT: f32 = 190.0
 priv const RIGHT: f32 = 130.0
 priv const BELOW: f32 = 130.0
@@ -52,9 +114,9 @@ priv fn editor() -> kit.dock.Docks {
     d.groups.keep(middle, true)
     for (tab, pane) in [
         ("Files", left), ("Search", left), ("Outline", right), ("Terminal", below), ("Problems", below)
-        (FILES[0], middle), (FILES[1], middle)
+        (OPEN[0], middle), (OPEN[1], middle)
     ] { let _ = d.change(0) { mut g, mut t => g.open(mut t, tab, pane) } }
-    for tab in ["Files", "Terminal", FILES[0]] { let _ = d.change(0) { mut g, mut t => g.select(mut t, tab) } }
+    for tab in ["Files", "Terminal", OPEN[0]] { let _ = d.change(0) { mut g, mut t => g.select(mut t, tab) } }
     move d
 }
 
@@ -62,7 +124,7 @@ priv fn tab_of(move id: str) -> kit.strip.Tab {
     for (name, symbol) in PANELS {
         if name == id { return kit.strip.Tab { id: move id, title: name.clone(), symbol: symbol.clone() } }
     }
-    kit.strip.Tab { id: id.clone(), title: move id, symbol: .DocText }
+    kit.strip.Tab { id: id.clone(), symbol: kit.tree.symbol_of(id), title: move id }
 }
 
 const GRID: f32 = 380.0
@@ -73,18 +135,13 @@ priv const ACTS: [(str, kit.dock.Act); 5] = [
     ("Split Right", .Split(.Right)), ("Split Down", .Split(.Bottom)), ("Zoom", .Zoom), ("Equalize", .Equalize)
     ("Close", .Close)
 ]
-priv const LINES: [str; 8] = [
-    "~/code/miso  main", "$$ ./b check", "ok: check", "$$ ./b test pkg/kit/dock"
-    "ok listed=0 picked=8 executed=8 passed=8 failed=0", "$$ git status --short", " M pkg/kit/dock/view.blood", "$$ "
-]
-
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = std.f32.min(miso_ui.shelf_width(w), WIDEST)
     miso_ui.shelf(mut v, "Editor", 24.0, w, p) { mut v =>
         v.col("editor", ui.Box { w: .Fixed(room), gap: 10.0 }) { mut v =>
             v.row("acts", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                 kit.button(mut v, "reset", "Reset Layout", kit.Button {}, p, .Reset)
-                let hint = "Drag a tab to another pane, or to an edge to open one there."
+                let hint = "Drag a tab, a file, or a pane by the free part of its tabs."
                 miso_ui.say(mut v, "hint", hint, 0.0, p.font(.Body), p.secondary)
             }
             editor_panes(s, kit.dock.Look { w: room, h: EDITOR, keys: true }, p, mut v)
@@ -95,75 +152,157 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             v.row("acts", ui.Box { gap: 8.0 }) { mut v =>
                 for (name, act) in ACTS { kit.button(mut v, name, name, kit.Button {}, p, .Grid(.Do(act))) }
             }
-            let look = kit.dock.Look { w: room, h: GRID, keys: true }
-            kit.dock.panes(mut v, "grid", s.grid, look, p, |move m| -> Msg { .Grid(m) }, |id| -> str { "Terminal ${id.n}" }) {
-                mut v, move one => terminal(mut v, one, p)
+            let look = kit.dock.Look { w: room, h: GRID }
+            v.stack("grid", ui.Box { w: .Fixed(room), h: .Fixed(GRID) }) { mut v =>
+                s.grid.bind_keys(mut v) { act => .Grid(.Do(act)) }
+                kit.dock.panes(mut v, "panes", s.grid, look, p, |move m| -> Msg { .Grid(m) }, |id| -> str { name_of(id) }) {
+                    mut v, move one => terminal(s, mut v, one, p)
+                }
+                s.grid.draw_landing(mut v, "panes", s.carry, look, p) { move to => .LandPane(to) }
             }
         }
     }
 }
 
 priv fn editor_panes(s: State, look: kit.dock.Look, p: kit.Palette, mut v: ui.View<Msg>) {
+    // A folder has no tab, so the dock doesn't hear of one.
+    let nothing = kit.reorder.Carry.new()
+    let hand = if s.holds_folder() { nothing } else { s.carry }
     v.stack("dock", ui.Box { w: .Fixed(look.w), h: .Fixed(look.h) }) { mut v =>
+        s.editor.panes.bind_keys(mut v) { act => .Editor(.Panes(.Do(act))) }
         kit.dock.panes(
             mut v, "panes", s.editor.panes, look, p, |move m| -> Msg { .Editor(.Panes(m)) }
             |id| -> str { s.editor.name_of(id, tab_of) }
         ) { mut v, move one =>
             v.col("pane", ui.Box { w: .Fixed(one.rest.w), h: .Fixed(one.rest.h) }) { mut v =>
-                let below = s.editor.draw_tabs(mut v, one, s.carry, p, Msg.Editor, tab_of)
-                content(s.editor.selected_in(one.pane), below, p, mut v)
+                let below = s.editor.draw_tabs(mut v, one, hand, p, Msg.Editor, tab_of)
+                content(s, s.editor.selected_in(one.pane), below, p, mut v)
             }
         }
-        s.editor.draw_landing(mut v, "panes", s.carry, look, p) { move m => .Editor(move m) }
+        s.editor.draw_landing(mut v, "panes", hand, look, p) { move m => .Editor(move m) }
     }
 }
+priv fn State.holds_folder(s: State) -> bool {
+    s.carry.held() is .Some(h) && (h.id == "Sources" || h.id == "scripts")
+}
 
-priv const CODE: [str; 7] = [
-    "/// A pane, or a split of several.", "struct Node {", "    id: u64", "    size: Size", "    axis: Axis"
-    "    parts: Vec<Node>", "}"
-]
-
-/// Some lines for each kind of tab.
-priv fn content(tab: str, one: kit.dock.Shown, p: kit.Palette, mut v: ui.View<Msg>) {
-    let mono = p.font(.MonoSmall)
-    let (lines, font): (Vec<str>, ui.Font) = match tab {
-        "" => (["No open files"], p.font(.Body))
-        "Files" => ([name.clone() for name in FILES], p.font(.Body))
-        "Search" => (["No results"], p.font(.Body))
-        "Outline" => (["Node", "Tree", "Tree.split", "Tree.close"], p.font(.Body))
-        "Problems" => (["No problems"], p.font(.Body))
-        "Terminal" => ([LINES[i].clone() for i in 0..4u64], mono)
-        _ => ([line.clone() for line in CODE], mono)
+priv fn content(s: State, tab: str, one: kit.dock.Shown, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (w, h) = (one.rest.w, one.rest.h)
+    if tab == "Files" {
+        // Tabs and panes don't go into a folder.
+        let nothing = kit.reorder.Carry.new()
+        let own = s.carry.held() is .Some(held) && s.tree.name_of(held.id) is .Some(_)
+        let hand = if own { s.carry } else { nothing }
+        v.scope("files", |move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut v => s.tree.draw(hand, p, mut v, w, h) }
+        return
     }
-    let ink = v.style(ui.Style { font, color: .Some(one.ink(p)) })
-    v.col("lines", ui.Box { pad: ui.Insets.all(kit.SPACE_M), gap: 4.0 }) { mut v =>
-        for i in 0..lines.len() { v.text("line-$i", lines[i], ink) }
+    if tab == "Terminal" {
+        v.scope("shell", |move m: miso_ui.console.Msg| -> Msg { .Shell(move m) }) { mut v =>
+            v.scope("term", |move m: kit.terminal.Msg| -> miso_ui.console.Msg { .Term(move m) }) { mut v =>
+                s.shell.term.draw(p, mut v, "Terminal", w, h)
+            }
+        }
+        return
     }
+    for f in s.files {
+        if f.id != tab { continue }
+        v.scope("code", |move m: kit.editor.Msg| -> Msg { .Code { file: f.id.clone(), m: move m } }) { mut v =>
+            f.code.draw(p, mut v, w, h)
+        }
+        return
+    }
+    let words = match tab {
+        "" => "No open files", "Search" => "No results", "Outline" => "No symbols", "Problems" => "No problems"
+        _ => "Nothing here yet"
+    }
+    let ink = v.style(ui.Style { font: kit.Text.Body.font(), color: .Some(p.secondary) })
+    v.col("words", ui.Box { pad: ui.Insets.all(kit.SPACE_M) }) { mut v => v.text("line", words, ink) }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    s.tree.draw_carried(s.carry, p, mut v)
     s.editor.draw_carried(mut v, s.carry, p, tab_of)
+    s.grid.draw_carried(mut v, s.carry, p) { id => name_of(id) }
     s.carry.finish(mut v, .Nowhere) { move m => .Carry(move m) }
 }
 
-priv fn terminal(mut v: ui.View<Msg>, one: kit.dock.Shown, p: kit.Palette) {
-    v.col("terminal", ui.Box { w: .Fixed(one.rest.w), h: .Fixed(one.rest.h) }) { mut v =>
-        kit.dock.header(mut v, p) { mut v =>
-            v.text("title", "zsh ${one.pane.n}", v.style(ui.Style {
-                font: p.weight(.Subheadline, ui.FACE_MEDIUM), color: .Some(one.ink(p))
-            }))
+priv fn name_of(pane: kit.dock.PaneId) -> str { "zsh ${pane.n}" }
+
+priv fn terminal(s: State, mut v: ui.View<Msg>, one: kit.dock.Shown, p: kit.Palette) {
+    v.col("pane", ui.Box { w: .Fixed(one.rest.w), h: .Fixed(one.rest.h) }) { mut v =>
+        v.col("head", ui.Box { w: .Fill }) { mut v =>
+            kit.dock.header(mut v, p) { mut v =>
+                v.text("title", name_of(one.pane), v.style(ui.Style {
+                    font: kit.Text.Subheadline.weight(ui.FACE_MEDIUM), color: .Some(one.ink(p))
+                }))
+            }
         }
-        let ink = v.style(ui.Style { font: p.font(.MonoSmall), color: .Some(one.ink(p)) })
-        v.col("lines", ui.Box { pad: ui.Insets.all(kit.SPACE_S), gap: 2.0 }) { mut v =>
-            for i in 0..LINES.len { v.text("line-$i", LINES[i], ink) }
+        s.grid.grab(mut v, v.scope_id().child("head"), one.pane, s.carry) { move m => .Carry(move m) }
+        let h = std.num.max(one.rest.h - kit.dock.HEADER - 0.5, 0.0)
+        for t in s.terms {
+            if t.pane != one.pane { continue }
+            v.scope("shell", |move m: miso_ui.console.Msg| -> Msg { .Term { pane: t.pane.n, m: move m } }) { mut v =>
+                v.scope("term", |move m: kit.terminal.Msg| -> miso_ui.console.Msg { .Term(move m) }) { mut v =>
+                    t.console.term.draw(p, mut v, name_of(t.pane), one.rest.w, h)
+                }
+            }
         }
+    }
+}
+/// Gives the keyboard to the terminal of a pane.
+priv fn State.type_in(s: State, pane: kit.dock.PaneId, mut cmds: ui.Cmds<Msg>) {
+    cmds.focus(s.grid.box_of(pane).child("pane").child("shell").child("term").child("terminal"))
+}
+priv fn State.on_grid(mut s: State, out: kit.dock.Out, mut cmds: ui.Cmds<Msg>) {
+    match out {
+        .Opened(pane) => {
+            s.terms.push(Term { pane, console: miso_ui.console.start() })
+            s.type_in(pane, mut cmds)
+        }
+        .Closed(gone) => {
+            s.terms.retain({ t => t.pane != gone })
+            s.type_in(s.grid.focused(), mut cmds)
+        }
+        .Focused(pane) => s.type_in(pane, mut cmds)
+        // The window here has to stay.
+        .CloseLast(_) => {}
     }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
-        // The buttons of the last pane do nothing, as the window here has to stay.
-        .Grid(m) => { let _ = s.grid.on(m, mut cmds) }
+        .Grid(m) => if s.grid.on(m, mut cmds) is .Some(out) { s.on_grid(out, mut cmds) }
+        .LandPane(to) => if s.grid.land(mut s.carry, to, mut cmds) is .Some(out) { s.on_grid(out, mut cmds) }
+        .Term { pane, m } => for t in mut s.terms {
+            if t.pane.n != pane { continue }
+            cmds.scope(|move m: miso_ui.console.Msg| -> Msg { .Term { pane, m: move m } }) { mut c =>
+                miso_ui.console.on(mut t.console, m.clone(), mut c)
+            }
+        }
+        .Shell(m) => cmds.scope(|move m: miso_ui.console.Msg| -> Msg { .Shell(move m) }) { mut c =>
+            miso_ui.console.on(mut s.shell, move m, mut c)
+        }
+        .Code { file, m } => for f in mut s.files {
+            if f.id != file { continue }
+            let _ = cmds.scope(|move m: kit.editor.Msg| -> Msg { .Code { file: file.clone(), m: move m } }) { mut c =>
+                f.code.on(m.clone(), mut c)
+            }
+        }
+        .Tree(m) => {
+            let out = cmds.scope(|move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut c => s.tree.on(move m, mut c) }
+            match move out {
+                .Some(.Opened { id, .. }) => {
+                    s.read(id)
+                    s.show(id, cmds.now())
+                }
+                .Some(.Carry(m)) => s.carry.on(move m, mut cmds)
+                .Some(.Dropped { to }) => {
+                    let _ = s.carry.take()
+                    s.tree.put(s.tree.dragged(), to)
+                }
+                _ => {}
+            }
+        }
         .Carry(m) => s.carry.on(move m, mut cmds)
         .Nowhere => { let _ = s.carry.take() }
         .CloseTab(tab) => { let _ = s.editor.close(tab, mut cmds) }
@@ -179,7 +318,23 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 s.added += 1
                 let _ = s.editor.open("untitled-${s.added}", cmds.now())
             }
+            // Files from the tree, all that were chosen.
+            .Some(.Dropped { to, .. }) => {
+                let at = to
+                for id in s.tree.dragged() {
+                    if text_of(id) == "" { continue }
+                    s.read(id)
+                    let _ = s.editor.put(id, at, mut cmds)
+                    // The others go beside the first.
+                    at = .Zone { pane: s.editor.panes.focused(), zone: .Join }
+                }
+            }
             _ => {}
         }
     }
+}
+/// Shows a file where it is open, or among those in the middle.
+priv fn State.show(mut s: State, id: str, now: u64) {
+    let middle = s.middle
+    let _ = s.editor.change(now) { mut g, mut t => g.open(mut t, id, middle) }
 }
