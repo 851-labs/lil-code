@@ -1,5 +1,5 @@
 /// News in the corner of the window that goes away by itself: a few at a time, the others wait. The pointer over
-/// them stops the clock. VoiceOver says each as it comes.
+/// them, or the keyboard in them, stops the clock. VoiceOver says each as it comes.
 ///
 /// ```blood
 /// // at the end of the window's root
@@ -27,13 +27,17 @@ pub struct Toast {
     pub stays: bool = false
 }
 
+priv fn Toast.same(a: Toast, b: Toast) -> bool {
+    a.text == b.text && a.detail == b.detail && a.action == b.action && a.news == b.news
+}
+
 @derive(Copy, Eq)
 pub enum ToastMsg {
     /// Its time is over, unless the clock was stopped since.
     Due { post: u64, turn: u64 }
     Close(u64)
     Act(u64)
-    /// The pointer came over them or left.
+    /// The pointer or the keyboard came to them or left.
     Hold(bool)
 }
 
@@ -50,6 +54,8 @@ pub fn Toasts.new() -> Toasts { Toasts {} }
 
 /// How many show at once.
 priv const TOASTS_SHOWN: u64 = 3
+/// How many there are at most, with those that wait.
+priv const TOASTS_KEPT: u64 = 20
 priv const TOAST_MS: i64 = 5000
 /// For one with a button or bad news.
 priv const TOAST_LONG_MS: i64 = 9000
@@ -62,9 +68,15 @@ priv const TOAST_CLOSE: f32 = 20.0
 pub fn Toasts.show<Msg>(mut s: Toasts, move t: Toast, mut c: ui.Cmds<Msg>, send: |ToastMsg| -> Msg) {
     c.announce(if t.detail.is_empty() { t.text.clone() } else { "${t.text}. ${t.detail}" })
     s.last += 1
-    let at: Option<u64> = if t.id.is_empty() { .None } else { s.all.find_index { o => o.toast.id == t.id } }
+    // News that repeats, such as an error at every try, shows once.
+    let at = s.all.find_index { o => o.toast.id == t.id && (!t.id.is_empty() || o.toast.same(t)) }
     let posted = Posted { post: s.last, toast: move t }
     if at is .Some(i) { s.all[i] = move posted } else { s.all.push(move posted) }
+    // The oldest one that nobody has seen.
+    if s.all.len() > TOASTS_KEPT {
+        let lost = s.all[TOASTS_SHOWN].post
+        s.all.retain { o => o.post != lost }
+    }
     s.wind(mut c, send)
 }
 
@@ -93,6 +105,8 @@ pub fn Toasts.on<Msg>(mut s: Toasts, m: ToastMsg, mut c: ui.Cmds<Msg>, send: |To
     pressed
 }
 
+/// How many there are, with those that wait.
+pub fn Toasts.count(s: Toasts) -> u64 { s.all.len() }
 /// Whether the toast with this id shows now.
 pub fn Toasts.on_screen(s: Toasts, id: str) -> bool {
     for i in 0..std.num.min(s.all.len(), TOASTS_SHOWN) { if s.all[i].toast.id == id { return true } }
@@ -130,7 +144,7 @@ pub fn toast_layer<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: Toasts, p: 
     }
     v.end(move stack)
     v.end(move layer)
-    let over = shown > 0 && v.hover_within(id)
+    let over = shown > 0 && (v.hover_within(id) || v.focus_within(id))
     if over != s.held { v.tell(send(.Hold(over))) }
 }
 

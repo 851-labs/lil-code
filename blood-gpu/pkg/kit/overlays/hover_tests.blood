@@ -122,3 +122,35 @@ test "A toast with the same id takes the place of the old one" {
     d.wait(1500)
     assert !d.page.toasts.on_screen("Saved")
 }
+
+test "A card that Escape closed stays away until the pointer comes back" {
+    let d = page()
+    d.send(.Move { x: 30.0, y: 90.0 })
+    d.wait(700)
+    d.key(.Escape)
+    d.wait(1500)
+    assert !d.shows("Inside")
+    d.send(.Move { x: 400.0, y: 300.0 })
+    d.wait(100)
+    d.send(.Move { x: 30.0, y: 90.0 })
+    d.wait(700)
+    assert d.shows("Inside")
+}
+
+test "The keyboard in a toast stops the clock too" {
+    let d = page()
+    d.say(.Show("Moved", "Undo"))
+    d.wait(400)
+    assert d.tab_to("Undo")
+    d.wait(12_000)
+    assert d.page.toasts.on_screen("Moved") && d.focus().starts_with("Undo")
+}
+
+test "News that repeats shows once" {
+    let c = ui.Cmds.new<kit.ToastMsg>()
+    let s = kit.Toasts.new()
+    for _ in 0..5 { s.show(kit.Toast { text: "No connection" }, mut c) { m => m } }
+    assert s.count() == 1
+    for i in 0u64..50 { s.show(kit.Toast { text: "News $i" }, mut c) { m => m } }
+    assert s.count() == 20
+}
