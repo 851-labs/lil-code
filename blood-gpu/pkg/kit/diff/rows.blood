@@ -131,7 +131,7 @@ priv fn State.add_change(mut s: State, file: u64, from: u64) -> u64 {
 priv fn State.changes_at(s: State, file: u64, line: u64, how: Change) -> bool {
     line < s.files[file].file.lines.len() && s.files[file].file.lines[line].change == how
 }
-priv fn State.breaks_at(s: State, file: u64, line: u64) -> bool { s.files[file].file.breaks.any({ b => b.at == line }) }
+priv fn State.breaks_at(s: State, file: u64, line: u64) -> bool { s.files[file].file.breaks_at(line) }
 
 priv fn State.height_of(s: State, r: Row) -> f32 {
     match r.kind {

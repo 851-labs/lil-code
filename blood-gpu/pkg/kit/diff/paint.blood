@@ -31,7 +31,7 @@ fn Shown.read(mut f: Shown, budget: u64) -> u64 {
     let from = f.paint.ends.len()
     let work: u64 = 0
     let found: Vec<text.LineSpan> = []
-    let next_break = f.file.breaks.find_index({ b => b.at >= from }) ?? f.file.breaks.len()
+    let next_break = f.file.break_from(from)
     for i in from..f.file.lines.len() {
         if work >= budget { break }
         work += 16 + f.file.lines[i].text.len()

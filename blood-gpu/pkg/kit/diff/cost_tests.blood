@@ -1,0 +1,15 @@
+/// What a long diff costs.
+namespace kit.diff
+
+test "a diff with twice as many hunks takes twice as long" {
+    let grew = kit.testing.growth(1_000) { n =>
+        let patch = "--- a/x\n+++ b/x\n"
+        for i in 1..n + 1 { patch.push("@@ -$i +$i @@\n-a\n+b\n") }
+        let files = read_patch(patch)
+        let from = std.perf.now_ns()
+        let s = State.new(move files, Options { layout: .Split })
+        s.set_layout(.Unified)
+        std.perf.now_ns() - from
+    }
+    assert grew < kit.testing.MOST_GROWTH
+}

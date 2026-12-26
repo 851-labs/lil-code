@@ -96,7 +96,12 @@ fn File.partners(f: File) -> Vec<u32> {
     }
     move out
 }
-priv fn File.breaks_at(f: File, line: u64) -> bool { f.breaks.any({ b => b.at == line }) }
+fn File.breaks_at(f: File, line: u64) -> bool {
+    let i = f.break_from(line)
+    i < f.breaks.len() && f.breaks[i].at == line
+}
+/// The first break at `line` or after it.
+fn File.break_from(f: File, line: u64) -> u64 { std.slice.partition_point(f.breaks, { b => b.at < line }) }
 
 /// The file before or after the change. An unchanged line is in both.
 @derive(Copy, Eq, Show) pub enum Side { Both, Old, New }
