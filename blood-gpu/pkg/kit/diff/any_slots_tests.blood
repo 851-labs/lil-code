@@ -1,0 +1,96 @@
+/// Slots that come, go and change their height while the files, the folds and the view change.
+namespace kit.diff
+
+priv const WIDE: f32 = 500.0
+priv const HIGH: f32 = 300.0
+
+priv struct Notes { s: State, tall: [f32; 4] = [0.0, 20.0, 90.0, 400.0] }
+impl ui.App<Msg> for Notes {
+    fn draw(a: Notes, mut v: ui.View<Msg>) {
+        v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            a.s.draw(kit.palette_of(v.look()), mut v, WIDE, HIGH)
+            for i in a.s.slots_in_sight(v.now_ns) {
+                let room = a.s.open_slot(mut v, i)
+                let h = a.tall[(a.s.slot(i).id.parse_u64() ?? 0) % 4]
+                v.stack("note", ui.Box { w: .Fixed(200.0), h: .Fixed(h) }) { mut _v => }
+                a.s.close_slot(mut v, move room, i) { move m => move m }
+            }
+        }
+    }
+    fn on(mut a: Notes, m: Msg, mut cmds: ui.Cmds<Msg>) { let _ = a.s.on(m.clone(), mut cmds) }
+}
+/// `n` lines, with one changed here and there.
+priv fn texts(n: u64, every: u64) -> File {
+    let old = ""
+    let new = ""
+    for i in 0..n {
+        old.push("line $i\n")
+        new.push(if i % every == 5 { "other $i\n" } else { "line $i\n" })
+    }
+    File.of_texts("f$n.swift", old, new)
+}
+/// The slots of lines that show, each once, under a line of its own.
+priv fn placed(s: State) -> bool {
+    for i in 0..s.rows.len() {
+        let .Slot(k) = s.rows[i].kind else { continue }
+        if k.to_u64() >= s.slots.len() { return false }
+        let at = s.slots[k.to_u64()].clone()
+        if s.rows.filter({ r => r.kind == RowKind.Slot(k) }).len() != 1 { return false }
+        let j = i
+        while j > 0 && s.rows[j].kind is .Slot(_) { j -= 1 }
+        let line: Option<u64> = .Some(at.line)
+        if s.rows[j].line_on(.Old) != line && s.rows[j].line_on(.New) != line { return false }
+    }
+    true
+}
+
+test "slots stay under their lines, as tall as what is in them, and come to rest" {
+    verify.property(seed: 991, trials: 120) { mut t =>
+        let d = kit.testing.Desk.open(WIDE, HIGH, Notes { s: State.new([texts(60, 25)], Options {}) })
+        for _ in 0..t.pick(25) {
+            let (x, y) = (t.pick(500).to_f32(), t.pick(300).to_f32())
+            let does = t.pick(10)
+            t.show("does", does)
+            match does {
+                0 | 1 | 2 => {
+                    let slots: Vec<Slot> = []
+                    for i in 0..t.pick(6) {
+                        if t.bool() { slots.push(Slot { id: "$i", file: t.pick(3), line: t.pick(80) }) }
+                    }
+                    d.page.s.set_slots(move slots, d.scene.now_ns)
+                }
+                3 => d.page.tall[t.pick(4)] = t.pick(300).to_f32()
+                4 => {
+                    let files: Vec<File> = []
+                    for _ in 0..t.pick(4) { files.push(texts(t.pick(90), 6 + t.pick(40))) }
+                    d.page.s.set_files(move files)
+                }
+                5 => {
+                    d.page.s.set_layout(if t.bool() { .Split } else { .Unified })
+                    d.page.s.set_wrap(if t.bool() { .On } else { .Off })
+                }
+                6 => d.click_at(x, y)
+                7 => d.send(.Wheel { x, y, dy: t.pick(1600).to_f32() - 800.0, precise: t.bool() })
+                8 => {
+                    let keys: [ui.KeyIn; 6] = [.Up, .Down, .Home, .End, .PageDown, .PageUp]
+                    d.key(keys[t.pick(6)], ui.Mods { shift: t.bool(), opt: t.pick(3) == 0 })
+                }
+                _ => d.wait(t.pick(300))
+            }
+            if t.bool() { d.redraw() }
+            if !placed(d.page.s) { return false }
+        }
+        d.redraw()
+        d.wait(3000)
+        // What is in sight now has the height of what it holds.
+        for i in d.page.s.slots_in_sight(d.scene.now_ns) {
+            let h = d.page.tall[(d.page.s.slot(i).id.parse_u64() ?? 0) % 4]
+            t.show("slot", d.page.s.slot(i).id)
+            t.show("tall", h)
+            t.show("has", d.page.s.slot_height(i))
+            if h > 0.0 && (d.page.s.slot_height(i) - h).abs() > 1.0 { return false }
+        }
+        t.show("wakes", if d.scene.wants_frame() { 1u64 } else { 0u64 })
+        !d.scene.wants_frame()
+    }
+}
