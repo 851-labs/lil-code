@@ -38,7 +38,7 @@ Packages stay split by what they may do, and each has a folder with the feature'
 - `client/accounts`: the screens
 - `live/accounts` and `live/layers`: the server's side
 
-One folder per feature with everything in it would be easier to find things in. We don't do it because a package is what Blood checks: `model` can't draw, `kit` can't see the model, and only `live` may use the network, files and processes. In one folder those three rules would be left to review.
+That the model doesn't draw and doesn't use what is above it is checked by `./b style`, from each `package.blood` and the tables in STRUCTURE.md. The compiler alone lets most of it pass. Files, processes and the network show in a function's `needs` row, wherever it is.
 
 ## The services
 
