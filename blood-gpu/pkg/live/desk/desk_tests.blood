@@ -107,6 +107,23 @@ test "a window takes the first account, reads its drafts, and only then accepts 
         && !p.app.drafts.session.is_empty()
 }
 
+test "text typed before the first account moves to it, and is on the disk before" {
+    let d = Desk {}
+    let window = d.open(.None)
+    let empty = live.link.Snapshot { accounts: [], threads: [], transcripts: Map.new(), ..snapshot()? }
+    let _ = d.hear(.Snapshot(empty))
+    let p = Played { app: new_app() }
+    d.play(window, mut p, [])
+    assert !p.app.state.locked() && p.app.state.account_id is .None
+    let _ = d.act(window, mut p, .Write("hello there"))
+    p.errands = []
+    let _ = d.hear(.Snapshot(live.link.Snapshot { generation: 2, ..snapshot()? }))
+    d.play(window, mut p, [])
+    assert p.app.state.account_id is .Some(_) && p.app.draft().text == "hello there"
+    assert p.errands[0] is .Save { scope, window: saved, .. } && scope.account is .None
+        && saved.fresh.text == "hello there"
+}
+
 test "drafts that were read for another client are not shown" {
     let d = Desk {}
     let window = d.open(.None)

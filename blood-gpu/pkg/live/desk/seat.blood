@@ -31,12 +31,13 @@ struct Seat {
 /// A window on its way to other drafts. Until they are read it can't be edited.
 struct Move {
     /// The conversation to open there.
-    thread: Option<model.ThreadId> = .None
-    /// The unsent message that comes along, and the drafts it leaves.
-    carried: Option<model.workspace.SavedDraft> = .None
-    from: Option<(live.sync.DraftScope, model.workspace.SavedWindow)> = .None
+    thread: Option<model.ThreadId>
+    /// `Seat.leave` finds it in the editor. Whoever makes a move has to say when there is none.
+    carried: Option<Carried>
     asked: Option<live.sync.DraftScope> = .None
 }
+/// The unsent message that comes along, and the drafts it leaves.
+struct Carried { draft: model.workspace.SavedDraft, from: live.sync.DraftScope, left: model.workspace.SavedWindow }
 
 fn Seat.is_moving(s: Seat) -> bool { s.moving is .Some(_) || s.bound is .None }
 fn Seat.is_waiting(s: Seat) -> bool { s.choosing || s.connecting is .Some(_) }
@@ -58,18 +59,19 @@ fn Seat.leave(
     thread: Option<model.ThreadId>
 ) {
     let window = app.drafts.value.clone()
-    let next = Move { thread: thread.clone() }
     let unsent = window.selected is .None && window.fresh.request is .None
         && model.words.has_message(window.fresh.text)
-    if thread is .None && unsent && s.bound is .Some(scope) {
-        next.carried = .Some(model.workspace.SavedDraft { text: window.fresh.text.clone() })
-        next.from = .Some((
-            scope.clone(), model.workspace.SavedWindow { fresh: model.workspace.SavedDraft {}, ..window }
-        ))
+    let carried: Option<Carried> = if thread is .None && unsent && s.bound is .Some(scope) {
+        .Some(Carried {
+            draft: model.workspace.SavedDraft { text: window.fresh.text.clone() }, from: scope.clone()
+            left: model.workspace.SavedWindow { fresh: model.workspace.SavedDraft {}, ..window }
+        })
+    } else {
+        .None
     }
     s.project = project.clone()
     s.account = account.clone()
-    s.moving = .Some(move next)
+    s.moving = .Some(Move { thread: thread.clone(), carried })
 }
 
 /// Whether what `Desk.show` returns can change with this action. Drafts are saved while someone
@@ -84,7 +86,7 @@ pub fn Desk.show(
 ) -> (model.workspace.ConnectedState, Vec<Errand>) {
     let .Some(i) = d.index(window) else { return (model.workspace.ConnectedState { mode: .Locked }, []) }
     let errands = d.arrive(i, app)
-    errands.append_move(d.settle_in(i))
+    errands.append_move(d.settle_in(i, app))
     let seat = d.windows[i].clone()
     let scope = if seat.is_moving() {
         WindowScope { project: seat.project.clone(), account: seat.account.clone() }
@@ -114,8 +116,9 @@ pub fn Desk.show(
 }
 
 /// Picks an account for a window that has none, and asks for the drafts of where it goes.
-priv fn Desk.settle_in(mut d: Desk, i: u64) -> Vec<Errand> {
+priv fn Desk.settle_in(mut d: Desk, i: u64, app: model.window.App) -> Vec<Errand> {
     if d.view.device_id.is_empty() || d.view.generation == 0 || !(d.view.phase is .Ready) { return [] }
+    let errands: Vec<Errand> = []
     let fresh = d.windows[i].bound is .None && d.windows[i].moving is .None
     if d.windows[i].first && fresh && d.windows[i].project is .None {
         let last = d.view.known.last.project.clone()
@@ -123,22 +126,26 @@ priv fn Desk.settle_in(mut d: Desk, i: u64) -> Vec<Errand> {
     }
     if d.windows[i].account is .None && d.windows[i].moving is .None && d.windows[i].selected is .None {
         let first = d.view.first_account()
-        if first is .Some(_) {
+        if first is .Some(_) && d.windows[i].bound is .Some(_) {
+            // The person could type before there was an account.
+            d.windows[i].leave(app, d.windows[i].project.clone(), first, .None)
+            errands = d.save_before_leaving(d.windows[i].id, app)
+        } else {
             d.windows[i].account = first
-            if d.windows[i].bound is .Some(_) { d.windows[i].moving = .Some(Move {}) }
         }
     }
-    if !d.windows[i].is_moving() { return [] }
+    if !d.windows[i].is_moving() { return errands }
     let scope = live.sync.DraftScope {
         device: d.view.device_id.clone(), client: d.view.client_id.clone(), project: d.windows[i].project.clone()
         account: d.windows[i].account.clone(), binding: d.view.binding(d.windows[i].project)
     }
-    let next = d.windows[i].moving.clone() ?? Move {}
-    if next.asked == .Some(scope.clone()) { return [] }
+    let next = d.windows[i].moving.clone() ?? Move { thread: .None, carried: .None }
+    if next.asked == .Some(scope.clone()) { return errands }
     next.asked = .Some(scope.clone())
     d.windows[i].moving = .Some(move next)
     let window = d.windows[i].id
-    [.Load { ticket: d.wait(window, .Load), scope }]
+    errands.push(.Load { ticket: d.wait(window, .Load), scope })
+    errands
 }
 
 /// The account used last, then the newest connection, then any that works.
@@ -166,8 +173,8 @@ pub fn Desk.bind(
     let free = [w.clone() for w in loaded.windows if !taken.contains(.Some(w.id.clone()))]
     let value = d.windows[i].restore(free, loaded.session)
     let errands: Vec<Errand> = []
-    if next.carried is .Some(draft) {
-        let displaced = value.adopt(draft.clone())
+    if next.carried is .Some(carried) {
+        let displaced = value.adopt(carried.draft.clone())
         errands.push(.Save { ticket: d.ticket(), scope: loaded.scope.clone(), window: value.clone() })
         if displaced is .Some(old) {
             let kept = model.workspace.SavedWindow { id: "${new_window_id(loaded.session)}displaced", ..old.clone() }
@@ -175,9 +182,7 @@ pub fn Desk.bind(
             errands.push(.Save { ticket: d.ticket(), scope: loaded.scope.clone(), window: move kept })
         }
         // Last, so that a crash leaves the message in both places and not in none.
-        if next.from is .Some(left) {
-            errands.push(.Save { ticket: d.ticket(), scope: left.0.clone(), window: left.1.clone() })
-        }
+        errands.push(.Save { ticket: d.ticket(), scope: carried.from.clone(), window: carried.left.clone() })
     } else if next.thread is .Some(_) || d.windows[i].bound is .Some(_) {
         value.selected = next.thread.clone()
     }
