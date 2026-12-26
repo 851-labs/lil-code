@@ -293,6 +293,12 @@ priv fn State.reply(s: State, move e: ui.InputEvent, rows: Vec<Seen>, gutter: f3
             let room = if straight { s.held.most() } else { s.slide.most() }
             let moves = if straight { s.held.busy(e.time_ns) } else { s.slide.busy(e.time_ns) }
             if room <= 0.0 && !moves { return .Pass }
+            let leaves = if straight {
+                s.held.leaves(dy, phase, momentum, e.time_ns)
+            } else {
+                s.slide.leaves(dx, phase, momentum, e.time_ns)
+            }
+            if leaves { return .Pass }
             .Send(.Wheel { dx, dy, precise, phase, momentum, at_ns: e.time_ns })
         }
         .Key { key, .. } => {

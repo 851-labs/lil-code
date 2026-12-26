@@ -532,3 +532,33 @@ test "saving keeps an input method's unfinished text" {
 test "Copy has the caret's line before anything has moved" {
     assert State.open("ab\nc", Options {}).chosen == "ab\n"
 }
+
+/// An editor in a page that scrolls.
+struct Around { page: Page }
+impl ui.App<Msg> for Around {
+    fn draw(a: Around, mut v: ui.View<Msg>) {
+        v.scroll("page", ui.Box { w: .Fixed(W), h: .Fixed(H) }) { mut v =>
+            v.col("all", ui.Box { w: .Fixed(W), h: .Hug }) { mut v =>
+                v.stack("well", ui.Box { w: .Fixed(W), h: .Fixed(H) }) { mut v => a.page.draw(mut v) }
+                v.stack("rest", ui.Box { w: .Fixed(W), h: .Fixed(2000.0) }) { _ => () }
+            }
+        }
+    }
+    fn on(mut a: Around, m: Msg, mut cmds: ui.Cmds<Msg>) { a.page.on(m, mut cmds) }
+}
+test "a mouse wheel goes on to the page once the editor is at its end" {
+    let page = Page { s: State.open(std.text.repeat("a\n", 40), Options {}) }
+    let d = kit.testing.Desk.open(W, H, Around { page: move page }, kit.testing.QUICK_FRAME)
+    let wheel = ui.Input.Wheel { x: 300.0, y: 200.0, dx: 0.0, dy: 160.0 }
+    let page_at = ui.key("page")
+    for _ in 0..4 {
+        d.send(wheel)
+        d.wait(50)
+    }
+    // The steps that follow at once stay with it.
+    assert d.page.page.s.held.target() == d.page.page.s.held.most() && d.scene.scroll_of(page_at) == 0.0
+    d.wait(400)
+    d.send(wheel)
+    d.wait(300)
+    assert d.scene.scroll_of(page_at) > 0.0
+}

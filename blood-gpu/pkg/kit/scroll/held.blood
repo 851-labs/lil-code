@@ -12,6 +12,8 @@ pub struct Held {
     priv bar: Option<ui.engine.Bar> = .None
     /// The knob is under the hand, held this far below its top.
     priv grab: Option<f32> = .None
+    /// When a step of a mouse wheel last moved it.
+    priv stepped_ns: Option<u64> = .None
     /// The window's height, and the content's.
     pub view: f32 = 0.0
     pub all: f32 = 0.0
@@ -77,10 +79,23 @@ pub fn Held.on(mut h: Held, m: HeldMsg, now: u64) {
     }
 }
 
+/// How long the steps of a mouse wheel stay with content that has come to its end, so that the page around it
+/// doesn't take off.
+priv const STEPS_NS: u64 = 400_000_000
+
+/// Whether a wheel event is for what is around the box: a step of a mouse wheel that finds the content at its end,
+/// a moment after the last one that moved it. A swipe stays with the box and stretches it.
+pub fn Held.leaves(h: Held, by: f32, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, at_ns: u64) -> bool {
+    if !(phase is .None && momentum is .None) || h.goes(by) { return false }
+    match h.stepped_ns { .Some(last) => at_ns >= last + STEPS_NS, .None => true }
+}
+priv fn Held.goes(h: Held, by: f32) -> bool { std.num.clamp(h.target() + by, 0.0, h.most()) != h.target() }
+
 /// One event of a trackpad or a wheel, by the rules of the engine's own scroll views.
 priv fn Held.wheel(
     mut h: Held, by: f32, precise: bool, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, at_ns: u64, now: u64,
 ) {
+    if phase is .None && momentum is .None && h.goes(by) { h.stepped_ns = .Some(at_ns) }
     if !precise && phase is .None && momentum is .None {
         // A step of a mouse wheel eases, and steps add up.
         h.roll = h.roll.glide(std.num.clamp(h.target() + by, 0.0, h.most()), now, ui.engine.NOTCH_NS)
