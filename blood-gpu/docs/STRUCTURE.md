@@ -38,7 +38,7 @@ A package in the folder of an app is for that app alone. When a second one needs
 | A shortcut | `apps/chat/shortcuts` |
 | How the app talks to the server | `apps/chat/connection`, and `apps/chat/protocol` for what the server sends |
 | Which window shows which project and account | `apps/chat/desk` |
-| A page of the gallery | `apps/pixelbook/examples`, and `apps/miso-ui/sections` for the kit |
+| A page of the gallery | `apps/pixelbook/examples`, and the group in `apps/miso-ui/sections` for the kit |
 | Layout, text, input, Metal, the Mac's window | `pkg/ui` |
 
 A feature is one folder with up to three small packages:
@@ -76,7 +76,7 @@ The owner joins a part with `v.scope(key, OwnerMsg.Part)` for drawing and `cmds.
 
 ### A setting
 
-In Miso Code: an entry in `entries()` in `apps/code/settings.blood`, and the line that reads it with `s.settings.is_on`, `number` or `word`. The Settings window, its search, the settings file and its checks come from the entry, and `code --settings` prints all of them. A setting that could make something run gets `runs: true`, so that a project can't choose it. A new command gets its row on the page with the keyboard shortcuts by itself.
+In Miso Code: an entry in `entries()` in `apps/code/settings/settings.blood`, and the line that reads it with `s.settings.is_on`, `number` or `word`. The Settings window, its search, the settings file and its checks come from the entry, and `code --settings` prints all of them. A setting that could make something run gets `runs: true`, so that a project can't choose it. A new command gets its row on the page with the keyboard shortcuts by itself.
 
 In the chat, with the same `settings.Settings` below:
 
@@ -96,7 +96,7 @@ In the feature's folder:
 
 1. What the server or a sample says is a `Block` in `apps/chat/conversation/conversation.blood`. `transcript_plan.blood` beside it decides where the block goes in its turn.
 2. `row_of` in `apps/chat/conversation/screens/rows.blood` turns it into a `kit.transcript.Row`. Use one of the shapes there are, if one fits.
-3. A new look is a `Shape` with a constructor in `kit/transcript/rows.blood`. The compiler then asks for its height in `layout.blood` and its drawing in `view.blood`. `Row.read` has a `_`, so give the row its text there yourself.
+3. A new look is a `Shape` with a constructor in `kit/transcript/rows/rows.blood`. The compiler then asks for its height in `layout.blood` and its drawing in `view.blood`. `Row.read` has a `_`, so give the row its text there yourself.
 
 ### A server command
 
@@ -128,7 +128,7 @@ Tests sit beside the code as `*_tests.blood`. A few short ones stand at the end 
 
 ## The packages
 
-A package uses only those below it, and a folder in a package only those after it. `files` are those beside `package.blood`. The kit has a row for each folder, from top to bottom. `./b style` compares both tables with the code, so change them together.
+A package uses only those below it, and a folder in a package only those after it. `files` are those beside `package.blood`, and those in a folder that has no namespace of its own and no place in the table. The kit has a row for each folder, from top to bottom. `./b style` compares both tables with the code, so change them together.
 
 | Package | What it is | Uses |
 |---|---|---|

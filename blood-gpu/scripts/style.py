@@ -423,6 +423,14 @@ def layout():
     return wrong
 
 
+def is_plain(where, folder):
+    """Whether a folder of a package only sorts files, and has no namespace of its own."""
+    return all(
+        f"\nnamespace {called(ROOT / where / 'package.blood')}\n" in "\n" + path.read_text()
+        for path in (ROOT / where / folder).rglob("*.blood") if not path.name.endswith("_tests.blood")
+    )
+
+
 def uses():
     """What is wrong with who uses whom, by package and rule."""
     asked = subprocess.run(
@@ -445,6 +453,7 @@ def uses():
         if in_feature(where) and where not in order:
             continue
         folders = [(path.split("/") + ["files"])[where.count("/") + 1] for path in (source, target)]
+        folders = ["files" if f not in order.get(where, []) and is_plain(where, f) else f for f in folders]
         missing = [f for f in folders if f not in order.get(where, [])]
         if missing:
             wrong[where].append(f"{where}: docs/STRUCTURE.md has no place for `{missing[0]}`")
