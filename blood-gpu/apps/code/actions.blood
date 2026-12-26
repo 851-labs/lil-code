@@ -285,7 +285,7 @@ priv fn State.follow(mut s: State, from: str, to: str) needs { code.project.Look
         let what: Leaving = match l.what {
             .Tab(path) => .Tab(now_at(path, from, to))
             .Trash { path, undoes } => .Trash { path: now_at(path, from, to), undoes }
-            .Open(root) => .Open(root.clone()), .Folder => .Folder, .App => .App
+            .Open(root) => .Open(root.clone()), .Folder => .Folder, .App { anyway } => .App { anyway }
         }
         s.leaving = .Some(Leave {
             what: move what, round: l.round, saving: l.saving, asked: [now_at(path, from, to) for path in l.asked]

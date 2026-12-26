@@ -45,7 +45,7 @@ test "quitting asks when the last choice can't be saved" {
     let s = choosing(mut w)
     assert !s.told(mut w, .Do(.Quit), false) && !s.told(mut w, .Settings([]), true)
     assert s.ending is .Some(e) && e.asked && e.why == "settings.json couldn’t be saved."
-    assert !s.told(mut w, .End(.Stay), true) && s.ending is .None
+    assert !s.told(mut w, .End(.Stay(s.rounds)), true) && s.ending is .None
     // Its answer is here, and nobody asks about it again.
     assert s.told(mut w, .Do(.Quit), true)
 }
@@ -57,7 +57,7 @@ test "quitting asks when the disk takes too long, and goes on by itself once it 
     assert s.told(mut w, .Settings([]), true)
     let s = choosing(mut w)
     assert !s.told(mut w, .Do(.Quit), false) && !s.told(mut w, .End(.Late(s.rounds)), false)
-    assert s.told(mut w, .End(.Anyway), false)
+    assert s.told(mut w, .End(.Anyway(s.rounds)), false)
 }
 test "quitting starts over when the alert closed without an answer" {
     let w = settings.samples.SettingsWorld.new()
@@ -68,4 +68,26 @@ test "quitting starts over when the alert closed without an answer" {
     // It asks again if the disk still takes too long.
     assert !s.told(mut w, .End(.Late(s.rounds)), false) && s.ending is .Some(e) && e.asked
     assert s.told(mut w, .Settings([]), true)
+}
+test "quitting anyway counts for one try, and not after the person stayed for a text" {
+    let w = settings.samples.SettingsWorld.new()
+    let s = choosing(mut w)
+    // Something was typed while the alert about the settings was open.
+    s.project.root = "/p"
+    s.project.files.push(File { body: .Code, kept: true, ..File.new("a.rs", false) })
+    s.ending = .Some(Ending { round: s.rounds, asked: true })
+    assert !s.told(mut w, .End(.Anyway(s.rounds)), false) && s.leaving is .Some(_)
+    assert !s.told(mut w, .Answer(.Stay, s.rounds), false) && s.leaving is .None
+    // The file is closed later on, and the last choice is still on its way.
+    s.project.files.clear()
+    assert s.settings.waits() && !s.told(mut w, .Do(.CloseTab), false)
+}
+test "the answer of an old alert says nothing about the next try to quit" {
+    let w = settings.samples.SettingsWorld.new()
+    let s = choosing(mut w)
+    assert !s.told(mut w, .Do(.Quit), false) && !s.told(mut w, .End(.Late(s.rounds)), false)
+    let old = s.rounds
+    assert !s.told(mut w, .Do(.Quit), false) && s.rounds > old
+    assert !s.told(mut w, .End(.Anyway(old)), false) && !s.told(mut w, .End(.Stay(old)), false)
+    assert s.ending is .Some(_)
 }

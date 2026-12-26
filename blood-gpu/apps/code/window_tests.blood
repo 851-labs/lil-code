@@ -171,7 +171,7 @@ test "a question that closed without an answer is asked again, and only the last
     d.say(Msg.at("README.md", .Close))
     let first = d.page.inner.rounds
     d.say(.Do(.Quit))
-    assert d.page.inner.leaving is .Some(l) && l.what is .App
+    assert d.page.inner.leaving is .Some(l) && l.what is .App { .. }
     d.say(.Answer(.Drop, first))
     assert tabs(d) == ["README.md"] && d.page.inner.leaving is .Some(_)
     answer(mut d, .Stay)

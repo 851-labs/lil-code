@@ -258,14 +258,11 @@ fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs {
         .Save => if s.shown_at() is .Some((_, i)) { s.project.files[i].save(s.project.root) }
         // Without a tab it is the window's, as in other apps with tabs.
         .CloseTab => {
-            let what: Leaving = if s.shown() is .Some(f) { .Tab(f.path.clone()) } else { .App }
+            let what: Leaving = if s.shown() is .Some(f) { .Tab(f.path.clone()) } else { .App {} }
             s.leave(move what, mut cmds)
         }
         .ReopenTab => s.reopen_tab(mut cmds)
-        .CloseWindow | .Quit => {
-            s.anyway = false
-            s.leave(.App, mut cmds)
-        }
+        .CloseWindow | .Quit => s.leave(.App {}, mut cmds)
         .Find | .Replace => s.open_finder(act is .Replace, mut cmds)
         .FindNext | .FindPrevious => {
             let back = act is .FindPrevious

@@ -6,14 +6,17 @@ struct Ending { round: u64, why: str = "", asked: bool = false }
 @derive(Copy) enum EndMsg {
     /// This round of waiting takes too long.
     Late(u64)
-    Anyway, Stay
+    /// What the person says to the question of this round.
+    Anyway(u64), Stay(u64)
 }
 
 priv fn State.is_choosing(s: State) -> bool {
     s.settings.waits() || s.keys.waits()
 }
-fn State.quit(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    if s.anyway || !s.is_choosing() {
+/// Whether the person is still asked in this round.
+priv fn State.is_ending(s: State, round: u64) -> bool { s.ending is .Some(e) && e.round == round }
+fn State.quit(mut s: State, anyway: bool, mut cmds: ui.Cmds<Msg>) {
+    if anyway || !s.is_choosing() {
         s.ending = .None
         cmds.quit()
         return
@@ -41,28 +44,28 @@ fn State.end_after(
     }
     s.ending = .None
     // Something can have been typed since.
-    s.leave(.App, mut cmds)
+    s.leave(.App {}, mut cmds)
 }
 priv fn State.ask_to_end(mut s: State, why: str, mut cmds: ui.Cmds<Msg>) {
     let .Some(e) = s.ending else { return }
+    let round = e.round
     s.ending = .Some(Ending { asked: true, ..e.clone() })
     let a = ui.Alert.new<Msg>("Do you want to quit without your last settings?", why)
-    a.button("Cancel", .Cancel, .End(.Stay))
-    a.button("Quit Anyway", .Destructive, .End(.Anyway))
+    a.button("Cancel", .Cancel, .End(.Stay(round)))
+    a.button("Quit Anyway", .Destructive, .End(.Anyway(round)))
     cmds.alert(move a)
 }
 fn State.on_end(
     mut s: State, m: EndMsg, mut cmds: ui.Cmds<Msg>
 ) needs { code.project.Look, code.project.Trash, code.project.Recents, settings.Service } {
     match m {
-        .Late(round) => if s.ending is .Some(e) && e.round == round && !e.asked {
+        .Late(round) => if s.is_ending(round) && s.ending is .Some(e) && !e.asked {
             s.ask_to_end("They are still being saved.", mut cmds)
         }
-        .Anyway => {
+        .Anyway(round) => if s.is_ending(round) {
             s.ending = .None
-            s.anyway = true
-            s.leave(.App, mut cmds)
+            s.leave(.App { anyway: true }, mut cmds)
         }
-        .Stay => s.ending = .None
+        .Stay(round) => if s.is_ending(round) { s.ending = .None }
     }
 }

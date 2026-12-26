@@ -11,7 +11,7 @@ fn State.obey_vim(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs {
             .Save => if !s.is_moving() && s.project.at(path) is .Some(i) { s.project.files[i].save(s.project.root) }
             .SaveAll => s.save_all()
             .Close { save, force } => s.leave_by_vim(.Tab(path.clone()), save, force, mut cmds)
-            .Quit { save, force } => s.leave_by_vim(.App, save, force, mut cmds)
+            .Quit { save, force } => s.leave_by_vim(.App {}, save, force, mut cmds)
             .Open(name) => s.open_by_vim(path, name, mut cmds)
             .Definition => if s.project.files[i].has_names() { s.names.asks = true } else {
                 s.project.files[i].say_by_vim("No definitions are known in this kind of file")

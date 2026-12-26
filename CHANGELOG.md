@@ -72,6 +72,7 @@
 - Let two apps save the same settings, drafts or keys at once without an error, and remove what a save left that was cut off, in the Metal prototype.
 - Say so when an option of a command has nothing after it, so that `./b code --data` can’t open your own settings, in the Metal prototype.
 - Write “1 GB” for a file of 999,999,999 bytes instead of “1000 MB”, in the Metal prototype.
+- Ask again before Miso Code quits without your last settings if you chose Quit Anyway once and then stayed, in the Metal prototype.
 
 ## 0.2.0 · 2026-12-24
 

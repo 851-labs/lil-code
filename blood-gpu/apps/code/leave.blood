@@ -2,7 +2,9 @@
 namespace code
 
 @derive(Eq) enum Leaving {
-    Tab(str), Open(str), Folder, App
+    Tab(str), Open(str), Folder
+    /// With `anyway` the person wants to quit without what isn't saved of the settings. It ends with this try.
+    App { anyway: bool = false }
     /// The file or folder goes to the Trash. `undoes` is the step that made it, if that is taken back.
     Trash { path: str, undoes: Option<core.Ticket> }
 }
@@ -18,7 +20,7 @@ priv fn State.at_stake(s: State, what: Leaving) -> Vec<str> {
         f.path.clone() for f in s.project.files
         if f.is_changed() && match what {
             .Tab(path) => path == f.path, .Trash { path, .. } => code.project.is_in(f.path, path)
-            .Open(_) | .Folder | .App => true
+            .Open(_) | .Folder | .App { .. } => true
         }
     ]
 }
@@ -119,7 +121,7 @@ priv fn State.go(
             s.wants = .Some(s.chooser.focus_id())
             let _ = code.project.Recents.recents()
         }
-        .App => s.quit(mut cmds)
+        .App { anyway } => s.quit(anyway, mut cmds)
         .Trash { path, undoes } => s.trash(path, undoes)
     }
 }

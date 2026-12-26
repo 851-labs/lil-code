@@ -118,8 +118,6 @@ pub struct State {
     ending: Option<Ending> = .None
     /// How often leaving has asked and quitting has waited.
     rounds: u64 = 0
-    /// The person wants to quit without what isn't saved.
-    anyway: bool = false
     /// Gets the keyboard once it is on screen.
     wants: Option<ui.Id> = .None
     map: kit.commands.Keymap = kit.commands.Keymap.new(commands())
