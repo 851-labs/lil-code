@@ -237,7 +237,7 @@ priv fn Symbol.nudge(s: Symbol, pt: f32, weight: u8) -> (f32, f32) {
 
 /// An ornament: the symbol with the middle of its image at `x` across the open group and halfway down
 /// it. `weight` is one of the `ui.SYMBOL_*`.
-fn symbol_at<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, x: f32, pt: f32, weight: u8, ink: ui.Color) {
+pub fn symbol_at<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, x: f32, pt: f32, weight: u8, ink: ui.Color) {
     let (dx, dy) = symbol.nudge(pt, weight)
     // Padding can't start left of the group, so near its edge the square is smaller. Above and below
     // it goes past a low group.

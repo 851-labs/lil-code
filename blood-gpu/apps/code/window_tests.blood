@@ -1,0 +1,221 @@
+/// Miso Code as a person uses it, on a project without a disk.
+namespace code
+
+struct Page { inner: State, world: model.project.samples.ProjectWorld }
+impl ui.App<Msg> for Page {
+    fn draw(s: Page, mut v: ui.View<Msg>) { framed(s.inner, mut v) }
+    fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        let held = std.sync.Mutex.new(
+            std.mem.replace(mut s.world, model.project.samples.ProjectWorld.new("", []))
+        )
+        provide { model.project.samples.ProjectMock(held) } {
+            let done = on(mut s.inner, msg.clone(), std.mem.replace(mut cmds, ui.Cmds.new<Msg>()))
+            cmds = move done
+        }
+        s.world = std.sync.Mutex.into_inner(move held)
+    }
+}
+/// The chooser, before anything is open.
+fn started() -> kit.testing.Desk<Page, Msg> {
+    let page = Page { inner: State { home: "/Projects" }, world: model.project.samples.ProjectWorld.sample() }
+    let d = kit.testing.Desk.open(1100.0, 700.0, move page)
+    d.say(.Start)
+    d.frames(30)
+    d
+}
+/// With the sample open, and the folder `src` in it.
+fn opened() -> kit.testing.Desk<Page, Msg> {
+    let d = started()
+    d.say(.OpenFolder(SAMPLE.clone()))
+    d.frames(30)
+    d.click("src")
+    d.frames(30)
+    d
+}
+fn pause(mut d: kit.testing.Desk<Page, Msg>) {
+    d.wait(1000)
+    d.frames(4)
+}
+/// What another program did reaches the app.
+fn news(mut d: kit.testing.Desk<Page, Msg>) {
+    d.say(.Heard([]))
+    d.frames(4)
+}
+fn tabs(d: kit.testing.Desk<Page, Msg>) -> Vec<str> { [f.path.clone() for f in d.page.inner.project.files] }
+fn shown(d: kit.testing.Desk<Page, Msg>) -> str { d.page.inner.project.shown.clone() }
+/// Chooses a button of the question on screen.
+fn answer(mut d: kit.testing.Desk<Page, Msg>, choice: Choice) {
+    assert d.page.inner.leaving is .Some(_)
+    d.say(.Answer(choice))
+    d.frames(4)
+}
+
+test "the chooser has the last projects, and the first one opens with Return" {
+    let d = started()
+    assert d.shows("Open Folder…") && d.shows("lamp, ~") && d.shows("gone, Missing")
+    d.key(.Enter)
+    d.frames(30)
+    assert d.page.inner.project.root == SAMPLE && d.shows("README.md")
+}
+test "a folder that is gone says so and can be taken off the list" {
+    let d = started()
+    d.click("gone, Missing")
+    d.frames(4)
+    assert !d.page.inner.has_project() && d.page.inner.problem is .Some(_)
+    d.click("Remove")
+    d.frames(4)
+    assert d.page.inner.problem is .None && !d.shows("gone, Missing") && d.shows("lamp, ~")
+}
+test "a click looks at a file, and the next one takes its place" {
+    let d = opened()
+    d.click("README.md")
+    pause(mut d)
+    assert tabs(d) == ["README.md"] && d.page.inner.project.files[0].preview
+    d.click("main.rs")
+    pause(mut d)
+    assert tabs(d) == ["src/main.rs"] && shown(d) == "src/main.rs"
+    // Two clicks keep it, and it gets the keyboard.
+    d.click("main.rs")
+    d.click("main.rs")
+    pause(mut d)
+    d.click("README.md")
+    pause(mut d)
+    assert tabs(d) == ["src/main.rs", "README.md"]
+}
+test "typing keeps the file, marks it, and Save writes it" {
+    let d = opened()
+    d.click("main.rs")
+    d.click("main.rs")
+    pause(mut d)
+    d.kind("// ")
+    d.frames(4)
+    let f: view File = d.page.inner.project.files[0]
+    assert !f.preview && f.mark() is .Unsaved
+    d.say(.Do(.Save))
+    d.frames(4)
+    assert d.page.inner.project.files[0].mark() is .None
+    assert (d.page.world.text("src/main.rs") ?? "").starts_with("// mod lamp;")
+}
+test "two files of one name show their folder" {
+    let d = opened()
+    d.say(.Show("src/lamp/mod.rs"))
+    d.say(.Show("src/shade/mod.rs"))
+    d.say(.Show("README.md"))
+    d.frames(4)
+    let files: view Vec<File> = d.page.inner.project.files
+    assert [tab_title(files, i) for i in 0..3] == ["mod.rs — lamp", "mod.rs — shade", "README.md"]
+}
+test "closing a tab goes to its neighbour, and asks about edits first" {
+    let d = opened()
+    for path in ["README.md", "src/main.rs"] { d.say(.Show(path.clone())) }
+    pause(mut d)
+    d.kind("x")
+    d.say(.Do(.CloseTab))
+    answer(mut d, .Stay)
+    assert tabs(d).len() == 2
+    d.say(.Do(.CloseTab))
+    answer(mut d, .Drop)
+    assert tabs(d) == ["README.md"] && shown(d) == "README.md"
+    assert (d.page.world.text("src/main.rs") ?? "").starts_with("mod lamp;")
+    d.say(.Do(.CloseTab))
+    d.frames(4)
+    assert tabs(d).is_empty() && d.page.inner.leaving is .None
+}
+test "leaving the project saves every file first" {
+    let d = opened()
+    for path in ["README.md", "src/main.rs"] {
+        d.say(.Show(path.clone()))
+        pause(mut d)
+        d.kind("x")
+    }
+    d.say(.Do(.CloseFolder))
+    answer(mut d, .Save)
+    assert !d.page.inner.has_project()
+    assert (d.page.world.text("README.md") ?? "").starts_with("x#")
+    assert (d.page.world.text("src/main.rs") ?? "").starts_with("xmod")
+}
+test "a save that fails keeps the project open" {
+    let d = opened()
+    d.say(.Show("README.md"))
+    pause(mut d)
+    d.kind("x")
+    d.page.world.refuses = .Some(.NoRoom)
+    d.say(.Do(.CloseFolder))
+    answer(mut d, .Save)
+    assert d.page.inner.has_project() && d.page.inner.leaving is .None
+    assert d.page.inner.project.files[0].mark() is .Unsaved
+}
+test "a file that changed on disk is read again, or asked about after edits" {
+    let d = opened()
+    d.say(.Show("README.md"))
+    pause(mut d)
+    d.page.world.write("README.md", "one\n")
+    news(mut d)
+    assert d.page.inner.project.files[0].text.buffer.saved() == "one\n"
+    d.kind("x")
+    d.page.world.write("README.md", "two\n")
+    news(mut d)
+    assert d.shows("Keep Mine")
+    d.click("Keep Mine")
+    d.say(.Do(.Save))
+    d.frames(4)
+    assert (d.page.world.text("README.md") ?? "") == "xone\n" && !d.shows("Keep Mine")
+    d.kind("y")
+    d.page.world.write("README.md", "three\n")
+    news(mut d)
+    d.click("Read Again")
+    d.frames(4)
+    assert d.page.inner.project.files[0].text.buffer.saved() == "three\n"
+    assert d.page.inner.project.files[0].mark() is .None
+}
+test "a deleted file keeps its text and can be saved again" {
+    let d = opened()
+    d.say(.Show("README.md"))
+    pause(mut d)
+    d.page.world.remove("README.md")
+    news(mut d)
+    assert !d.shows("Choose one in the explorer.") && d.page.inner.project.files[0].disk is .Lost(_)
+    d.click("Save Again")
+    d.frames(4)
+    assert (d.page.world.text("README.md") ?? "").starts_with("# Lamp")
+    assert d.page.inner.project.files[0].disk is .Same
+}
+test "what can't be shown says why" {
+    let d = opened()
+    for (path, words) in [
+        ("assets/lamp.bin", "Binary File"), ("assets/log.txt", "The File Is Too Large")
+        ("assets/secret.txt", "No Permission")
+    ] {
+        d.say(.Show(path.clone()))
+        d.frames(4)
+        assert d.shows(words)
+    }
+    d.say(.Show("assets/lamp.png"))
+    assert d.page.inner.project.files[3].body is .Picture(_)
+}
+test "find looks in the shown file and Escape goes back to it" {
+    let d = opened()
+    d.say(.Show("src/main.rs"))
+    pause(mut d)
+    d.say(.Do(.Find))
+    d.frames(4)
+    d.kind("lamp")
+    d.frames(4)
+    assert d.page.inner.project.files[0].text.matches().1 == 2
+    d.key(.Escape)
+    d.frames(4)
+    assert !d.page.inner.project.files[0].finding
+    d.kind("x")
+    assert d.page.inner.project.files[0].is_changed()
+}
+test "the tree remembers its open folders, and follows new files" {
+    let d = opened()
+    assert d.shows("main.rs")
+    d.page.world.write("src/new.rs", "")
+    news(mut d)
+    assert d.shows("new.rs")
+    d.say(.Do(.CloseFolder))
+    d.say(.OpenFolder(SAMPLE.clone()))
+    d.frames(30)
+    assert d.shows("new.rs")
+}

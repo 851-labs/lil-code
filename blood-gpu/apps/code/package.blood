@@ -1,0 +1,16 @@
+/// Miso Code, a small code editor. `ffi` wakes the window from the task that works on the disk.
+Package {
+    name: "code"
+    entry: "code.main"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }
+        Dep { name: "replay", allow_ffi: true }, Dep { name: "text" }, Dep { name: "core" }
+        Dep { name: "model.project" }
+        Dep { name: "live.project", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    ffi: Ffi {
+        symbols: ["code_bell_*"]
+        macos: Link { c_sources: ["bell.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit"] }
+    }
+}

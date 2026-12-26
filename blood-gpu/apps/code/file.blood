@@ -1,0 +1,152 @@
+/// An open file: what it shows, and what it waits for.
+namespace code
+
+struct File {
+    path: str
+    name: str
+    /// Only looked at. The next file takes its place.
+    preview: bool = false
+    body: Body = .Reading
+    /// Its text, once `body` is `.Code`.
+    text: kit.editor.State = kit.editor.State.open("", kit.editor.Options {})
+    /// The version that the text comes from.
+    stamp: Option<model.project.Stamp> = .None
+    encoding: model.project.Encoding = .Utf8
+    disk: Disk = .Same
+    asked: Option<core.Ticket> = .None
+    saving: Option<Saving> = .None
+    /// The bar to find something, and whether it is open.
+    finder: kit.Finder = kit.Finder.new()
+    finding: bool = false
+}
+enum Body {
+    Reading, Code
+    Picture(kit.viewer.Zoom)
+    /// Why it can't be shown.
+    Excuse(model.project.Fault)
+}
+/// What another program did to a file with edits.
+enum Disk { Same, Other { contents: model.project.Contents, stamp: model.project.Stamp }, Lost(model.project.Fault) }
+/// `text` is what goes to the disk, as the editor's `version`. `again` is for a second wish to save meanwhile.
+struct Saving { ticket: core.Ticket, text: str, version: kit.editor.Version, again: bool = false }
+
+fn File.new(path: str, preview: bool) -> File {
+    File { path: path.clone(), name: model.project.name_of(path), preview }
+}
+fn File.is_changed(f: File) -> bool { f.body is .Code && f.text.is_changed() }
+/// All of its text is on its way to the disk.
+fn File.is_saving(f: File) -> bool {
+    let .Some(s) = f.saving else { return false }
+    f.text.buffer.saved() == s.text
+}
+fn File.mark(f: File) -> kit.strip.Mark {
+    if f.is_changed() { .Unsaved } else if f.disk is .Same { .None } else { .Attention }
+}
+
+fn File.ask(mut f: File) needs { model.project.Service } { f.asked = .Some(model.project.Service.read(f.path)) }
+
+/// Takes the answer to `ask`. Edits of the person's own stay until they decide.
+fn File.read(mut f: File, move contents: model.project.Contents, stamp: model.project.Stamp) {
+    f.asked = .None
+    if f.body is .Code {
+        // Its own save, which is answered in a moment.
+        if f.saving is .Some(s) && s.text == contents.text { return }
+        if f.stamp == .Some(stamp) {
+            f.disk = .Same
+            return
+        }
+        if f.text.is_changed() && f.text.buffer.saved() != contents.text {
+            f.disk = .Other { contents: move contents, stamp }
+            return
+        }
+        f.text.read_again(contents.text)
+    } else {
+        f.body = .Code
+        f.text = kit.editor.State.open(contents.text, kit.editor.Options {
+            language: text.Language.of_file(f.path).name(), name: f.name.clone()
+        })
+    }
+    f.disk = .Same
+    f.stamp = .Some(stamp)
+    f.encoding = contents.encoding
+}
+/// It couldn't be read. Text that is there stays.
+fn File.fail_read(mut f: File, why: model.project.Fault) {
+    f.asked = .None
+    if f.body is .Code {
+        f.disk = .Lost(why)
+    } else if why is .Image {
+        f.body = .Picture(kit.viewer.Zoom.new(.Never))
+    } else {
+        f.body = .Excuse(why)
+    }
+}
+/// The text of the disk in place of the person's own.
+fn File.take_theirs(mut f: File) {
+    let .Other { contents, stamp } = std.mem.replace(mut f.disk, .Same) else { return }
+    f.text.read_again(contents.text)
+    f.stamp = .Some(stamp)
+    f.encoding = contents.encoding
+}
+/// The person's own text stays, and the next save replaces what is on disk.
+fn File.keep_mine(mut f: File) {
+    let .Other { stamp, .. } = std.mem.replace(mut f.disk, .Same) else { return }
+    f.stamp = .Some(stamp)
+}
+
+/// Whether there is something to write and nothing to decide first. A file that was deleted is written anew.
+fn File.may_save(f: File) -> bool {
+    match f.disk { .Same => f.is_changed(), .Lost(why) => why is .Missing, .Other { .. } => false }
+}
+fn File.save(mut f: File) needs { model.project.Service } {
+    if !f.may_save() || f.is_saving() { return }
+    if std.mem.replace(mut f.saving, .None) is .Some(s) {
+        f.saving = .Some(Saving { again: true, ..s })
+        return
+    }
+    let .Some(stamp) = f.stamp else { return }
+    let (text, version) = f.text.to_save()
+    let contents = model.project.Contents { text: text.clone(), encoding: f.encoding }
+    let ticket = if f.disk is .Same {
+        model.project.Service.save(f.path, contents, stamp)
+    } else { model.project.Service.create(f.path, contents) }
+    f.saving = .Some(Saving { ticket, text: move text, version })
+}
+fn File.saved(mut f: File, stamp: model.project.Stamp) needs { model.project.Service } {
+    let .Some(s) = std.mem.replace(mut f.saving, .None) else { return }
+    f.stamp = .Some(stamp)
+    f.disk = .Same
+    f.text.saved_as(s.version)
+    if s.again { f.save() }
+}
+
+/// The name on its tab: with its folder if another open file has the same name, and with the whole path to it if that
+/// isn't enough.
+fn tab_title(files: Vec<File>, at: u64) -> str {
+    let f: view File = files[at]
+    let twins = [
+        model.project.folder_of(files[i].path) for i in 0..files.len() if i != at && files[i].name == f.name
+    ]
+    if twins.is_empty() { return f.name.clone() }
+    let folder = model.project.folder_of(f.path)
+    if folder.is_empty() { return f.name.clone() }
+    let short = model.project.name_of(folder)
+    if twins.any({ t => model.project.name_of(t) == short }) { "${f.name} — $folder" } else { "${f.name} — $short" }
+}
+/// Its symbol, and the words for one that can't be shown.
+fn excuse(why: model.project.Fault) -> (kit.Symbol, str, str) {
+    match why {
+        .Missing => (.QuestionmarkBubble, "The File Is Gone", "It was moved or deleted.")
+        .NoPermission => (.Lock, "No Permission", "Your account can’t read this file.")
+        .Outside => (.Link, "Outside the Project", "This link leads to something outside the folder.")
+        .WrongKind => (.Folder, "Not a File", "There is something else at this place now.")
+        .Binary => (.Cpu, "Binary File", "It has no text to show.")
+        .NotUtf8 => (.Textformat, "Unknown Encoding", "Only text in UTF-8 can be shown.")
+        .TooLarge => (.DocText, "The File Is Too Large", "Files of more than 20 MB aren’t opened.")
+        .Image | .Changed | .NoRoom | .Other => (.ExclamationmarkTriangle, "The File Can’t Be Read", "")
+    }
+}
+/// Whether another try could go better.
+fn may_retry(why: model.project.Fault) -> bool {
+    why is .Missing | .NoPermission | .WrongKind | .Image | .Changed | .NoRoom | .Other
+}

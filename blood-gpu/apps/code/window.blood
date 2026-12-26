@@ -1,0 +1,271 @@
+/// The window: the explorer, the tabs over the path and the file, or the chooser.
+namespace code
+
+priv const SIDE_LEAST: f32 = 170.0
+priv const SIDE_MOST: f32 = 480.0
+/// The project's name over the tree.
+priv const HEADER: f32 = 26.0
+priv const NEWS: f32 = 36.0
+
+priv fn side_most(wide: f32) -> f32 { std.num.max(SIDE_LEAST, std.num.min(SIDE_MOST, wide - 360.0)) }
+fn State.side_target(s: State) -> f32 { if s.side { std.num.min(s.side_width, side_most(s.wide)) } else { 0.0 } }
+
+priv fn stage_id() -> ui.Id { ui.key("window").child("code").child("stage") }
+/// Where a file's text takes the keyboard.
+fn code_id(path: str) -> ui.Id { stage_id().child("text").child("at").child("file $path").child("editor").child("code") }
+fn find_id(path: str) -> ui.Id { kit.find_field_id(stage_id().child("find $path").child("over").child("at").child("bar")) }
+
+/// The window with the frame HUD over it.
+fn framed(s: State, mut v: ui.View<Msg>) {
+    s.tools.frame(Msg.ToggleHud, mut v) { mut v => s.draw(s.tools.palette(v.look()), mut v) }
+}
+fn draw_window(_id: WinId, s: State, mut v: ui.View<Msg>) { framed(s, mut v) }
+fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
+    let pr: view Project = s.project
+    let title = if !s.has_project() { "Miso Code" } else if pr.shown.is_empty() { pr.name.clone() } else {
+        "${model.project.name_of(pr.shown)} — ${pr.name}"
+    }
+    let spec = replay.window.spec("Miso Code", ui.Size { w: WIDE, h: HIGH }, s.look)
+    spec.faces = kit.theme_faces()
+    sh.window(.Main, title, move spec, .Do(.CloseWindow))
+    sh.on_open(.Start)
+    sh.on_quit(.Do(.Quit), s.leaving is .Some(l) && l.what is .App)
+}
+
+fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (w, h) = (v.vw, v.vh)
+    if s.wide != w { v.tell(.Size(w)) }
+    if s.wants is .Some(id) && v.place_of(id) is .Some(_) { v.tell(.Take) }
+    s.strokes.bind(mut v, s.map, []) { m => .Key(m) }
+    let root = v.scope_id().child("code")
+    v.row("code", ui.Box { h: .Fill }) { mut v =>
+        if s.has_project() { s.draw_project(s.project, p, mut v) } else { s.draw_chooser(w, h, p, mut v) }
+    }
+    v.on_drop { move e =>
+        match e.phase {
+            .Enter | .Move => if e.items.any({ i => i.kind is .Folder }) { .Take } else { .Pass }
+            .Land => {
+                for i in e.items {
+                    if i.kind is .Folder && i.source.starts_with("file:") {
+                        return .Send(.OpenFolder(i.source[5..i.source.len()].clone()))
+                    }
+                }
+                .Pass
+            }
+            .Leave => .Pass
+        }
+    }
+    if s.has_project() { s.draw_over(p, mut v) }
+    if v.drop_over(root) {
+        kit.ornament(mut v, "drop", ui.Rect.new(4.0, 4.0, w - 8.0, h - 8.0), ui.Style {
+            border: .Some(p.accent), border_w: 2.0, radius: 8.0, blocks_input: false
+        }) { mut _v => }
+    }
+    if s.has_project() {
+        let tabs = s.project.tabs()
+        s.project.strip.draw_carried(mut v, s.project.carry, tabs, p)
+        s.project.carry.finish(mut v, .Nowhere) { move m => .Carry(move m) }
+    }
+}
+
+priv fn State.draw_project(s: State, pr: Project, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (w, h) = (v.vw, v.vh)
+    let left = s.slide.widths(mut v, p).left
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip }) { mut v =>
+        v.material("material", .Sidebar, ui.CornerRadii {})
+        // A closing sidebar slides out whole.
+        let whole = std.num.max(left, std.num.min(s.side_width, side_most(w)))
+        v.row("slide", ui.Box { h: .Fill, justify: .End }) { mut v =>
+            v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v =>
+                if left > 0.0 || s.side { pr.draw_side(whole, h, p.on_pane(), mut v) }
+            }
+        }
+    }
+    v.describe_name("Explorer")
+    let room = std.num.max(1.0, w - left)
+    let page = v.style(ui.Style { clip_children: true, bg: .Some(p.content) })
+    v.stack("stage", ui.Box { w: .Fixed(room), h: .Fill, style: page }) { mut v =>
+        pr.draw_stage(room, h, left, p, mut v)
+    }
+    v.describe_name("Editor")
+}
+/// The button for the sidebar, and the edge that changes its width.
+priv fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (w, h) = (v.vw, v.vh)
+    let left = s.slide.widths(mut v, p).left
+    v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        let side = p.m.toolbar_control
+        kit.place(mut v, "toggle", ui.Rect.new(TOGGLE, (kit.TOOLBAR_HEIGHT - side) / 2.0, side, side)) { mut v =>
+            kit.toolbar_button(mut v, "button", "Toggle Sidebar", .SidebarLeft, kit.Use {}, p, .Do(.Sidebar))
+        }
+        if left > 0.0 {
+            kit.place(mut v, "edge", ui.Rect.new(left - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, h)) { mut v =>
+                kit.panes.divider(
+                    mut v, "grip", s.grip
+                    kit.panes.Span { edge: .Leading, w: left, min: SIDE_LEAST, max: side_most(w) }, p
+                    |m| -> Msg { .Grip(m) }
+                )
+            }
+        }
+    }
+}
+/// After the window's three buttons.
+priv const TOGGLE: f32 = 90.0
+
+priv fn Project.draw_side(pr: Project, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let top = kit.TOOLBAR_HEIGHT
+    kit.place_text(
+        mut v, "name", pr.name, ui.Rect.new(14.0, top, std.num.max(1.0, w - 24.0), 18.0)
+        p.weight(.Subheadline, ui.FACE_SEMIBOLD), p.secondary
+    )
+    v.describe_heading(1)
+    let room = std.num.max(1.0, h - top - HEADER)
+    kit.place(mut v, "tree", ui.Rect.new(0.0, top + HEADER, w, room)) { mut v =>
+        v.scope("files", |move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut v =>
+            pr.explorer.tree.draw(pr.carry, p, mut v, w, room)
+        }
+    }
+}
+
+fn Project.tabs(pr: Project) -> Vec<kit.strip.Tab> {
+    [
+        kit.strip.Tab {
+            id: pr.files[i].path.clone(), title: tab_title(pr.files, i), symbol: kit.tree.symbol_of(pr.files[i].name)
+            mark: pr.files[i].mark(), preview: pr.files[i].preview, help: pr.files[i].path.clone()
+        } for i in 0..pr.files.len()
+    ]
+}
+/// The project, the folders and the file on screen.
+fn Project.steps(pr: Project) -> Vec<kit.bars.Step> {
+    let out: Vec<kit.bars.Step> = [kit.bars.Step { id: "", title: pr.name.clone() }]
+    if pr.shown.is_empty() { return move out }
+    let path = ""
+    for part in pr.shown.split("/") {
+        path = model.project.join(path, part)
+        let symbol = if path == pr.shown { kit.tree.symbol_of(part) } else { kit.Symbol.None }
+        out.push(kit.bars.Step { id: path.clone(), title: part.clone(), symbol })
+    }
+    out
+}
+fn Project.path_menu(pr: Project, path: str) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.item("Copy Path", .Copy("${pr.root}/$path"))
+    m.item("Copy Relative Path", .Copy(path.clone()))
+    m
+}
+fn Project.tab_menu(pr: Project, path: str) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.item("Close", .Close(path.clone()))
+    m.item("Close Others", .CloseOthers(path.clone()))
+    m.enabled(pr.files.len() > 1)
+    if pr.at(path) is .Some(i) && pr.files[i].preview { m.item("Keep Open", .Keep(path.clone())) }
+    m.line()
+    m.item("Copy Path", .Copy("${pr.root}/$path"))
+    m.item("Copy Relative Path", .Copy(path.clone()))
+    m
+}
+
+priv fn Project.draw_stage(pr: Project, w: f32, h: f32, left: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    // The tabs keep clear of the window's buttons when the sidebar is away.
+    let from = std.num.max(6.0, TOGGLE + p.m.toolbar_control + 8.0 - left)
+    let tabs = pr.tabs()
+    let wide = std.num.max(1.0, w - from - 6.0)
+    kit.place(
+        mut v, "tabs", ui.Rect.new(from, (kit.TOOLBAR_HEIGHT - kit.strip.HEIGHT) / 2.0, wide, kit.strip.HEIGHT)
+    ) { mut v =>
+        let bar = kit.strip.Bar { label: "Open Files", tabs, selected: pr.shown, w: wide, under: .Some(p.content) }
+        kit.strip.draw(mut v, "strip", pr.strip, pr.carry, bar, p) { move m => .Strip(move m) }
+    }
+    let .Some(i) = pr.at(pr.shown) else {
+        let none = kit.EmptyState { symbol: .DocText, title: "No File Open", text: "Choose one in the explorer." }
+        kit.empty_state(mut v, "none", none, p, .None, .None)
+        return
+    }
+    let f: view File = pr.files[i]
+    let y = kit.TOOLBAR_HEIGHT - 4.0
+    let steps = pr.steps()
+    kit.place(mut v, "path", ui.Rect.new(0.0, y, w, kit.bars.PATH_H)) { mut v =>
+        kit.bars.path_bar(mut v, "bar", kit.bars.Path { label: "Path", steps, w }, p) { move m => .Path(move m) }
+    }
+    y += kit.bars.PATH_H
+    if f.has_news() {
+        kit.place(mut v, "news", ui.Rect.new(0.0, y, w, NEWS)) { mut v => f.draw_news(w, p, mut v) }
+        y += NEWS
+    }
+    f.draw_body(pr.root, ui.Rect.new(0.0, y, w, std.num.max(1.0, h - y)), p, mut v)
+}
+
+priv fn File.has_news(f: File) -> bool { !(f.disk is .Same) }
+/// What another program did, and what can be done about it.
+priv fn File.draw_news(f: File, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (words, acts): (str, Vec<(str, Msg)>) = match f.disk {
+        .Lost(.Missing) => (
+            "The file was deleted on disk. Its text is still here.", [("Save Again", .SaveAnew(f.path.clone()))]
+        )
+        .Lost(_) => ("The file can’t be read any more. Its text is still here.", [])
+        _ => (
+            "The file has changed on disk, and you have edits of your own.",
+            [("Keep Mine", .KeepMine(f.path.clone())), ("Read Again", .ReadAgain(f.path.clone()))]
+        )
+    }
+    let look = v.style(ui.Style { bg: .Some(kit.Tone.Warning.wash(p)) })
+    let pad = ui.Insets { left: 14.0, right: 10.0 }
+    v.row("bar", ui.Box { w: .Fixed(w), h: .Fixed(NEWS), pad, gap: 8.0, align: .Center, style: look }) { mut v =>
+        v.stack("mark", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0) }) { mut v =>
+            kit.symbol_at(
+                mut v, "symbol", .ExclamationmarkTriangle, 9.0, 13.0, ui.SYMBOL_REGULAR, kit.Tone.Warning.color(p)
+            )
+        }
+        v.decorative()
+        let room = std.num.max(40.0, w - 24.0 - 26.0 - acts.len().to_f32() * 80.0)
+        let font = p.font(.Body)
+        v.text_box(
+            "words", kit.shorten(mut v, words, font, room, .End), .Fixed(room), .Fixed(18.0)
+            v.style(ui.Style { font, color: .Some(p.label) })
+        )
+        v.describe_name(words)
+        for (title, msg) in acts { kit.button(mut v, title, title, kit.Button { size: .Small }, p, msg.clone()) }
+    }
+    v.describe_name("Changed on Disk")
+}
+
+priv fn File.draw_body(f: File, root: str, r: ui.Rect, p: kit.Palette, mut v: ui.View<Msg>) {
+    let path = f.path.clone()
+    match f.body {
+        // It takes a moment at most, and a word that only flashes would be in the way.
+        .Reading => {}
+        .Code => {
+            kit.place(mut v, "text", r) { mut v =>
+                v.scope("file $path", |move m: kit.editor.Msg| -> Msg { .Edit(path.clone(), move m) }) { mut v =>
+                    f.text.draw(p, mut v, r.w, r.h)
+                }
+            }
+            if f.finding { f.draw_finder(r, p, mut v) }
+        }
+        .Picture(z) => kit.place(mut v, "picture", r) { mut v =>
+            let i = kit.images.Image { source: "file:$root/$path", name: f.name.clone(), width: 0, height: 0 }
+            kit.viewer.image(mut v, "image", z, i, ui.Size { w: r.w, h: r.h }, p) { m => .Zoom(path.clone(), m) }
+        }
+        .Excuse(why) => kit.place(mut v, "excuse", r) { mut v =>
+            let (symbol, title, text) = excuse(why)
+            let retry = may_retry(why)
+            let e = kit.EmptyState { symbol, title, text, action: if retry { "Try Again" } else { "" } }
+            kit.empty_state(mut v, "words", e, p, if retry { .Some(.Retry(path.clone())) } else { .None }, .None)
+        }
+    }
+}
+/// Over the end of the first lines, as in other editors.
+priv fn File.draw_finder(f: File, r: ui.Rect, p: kit.Palette, mut v: ui.View<Msg>) {
+    let path = f.path.clone()
+    let (at, of) = f.text.matches()
+    let some = !f.finder.wanted().text.is_empty()
+    let bar = kit.FindBar {
+        w: std.num.min(420.0, r.w - 32.0)
+        found: if some { .Places { at: if at is .Some(i) { i + 1 } else { 0 }, of } } else { .Nothing }
+    }
+    let place = ui.Rect.new(r.w - bar.w - 18.0, r.y + 6.0, bar.w, kit.find_bar_height(f.finder, bar))
+    v.scope("find $path", |move m: kit.FindMsg| -> Msg { .Find(path.clone(), move m) }) { mut v =>
+        kit.place(mut v, "over", place) { mut v => kit.find_bar(mut v, "bar", f.finder, bar, p) }
+    }
+}

@@ -1,8 +1,9 @@
 #!/bin/sh
-# Runs the pinned compiler in this workspace: ./b check, ./b test shell. And the galleries:
-# ./b pixelbook, ./b miso-ui, ./b review [section of Miso UI ...], ./b hot [miso-ui]. ./b pictures compares
-# both with approved pictures. ./b style checks line lengths, parameter counts, lint warnings and what each
-# package and folder uses. ./b headers writes the headers that the engine's C and Metal share with its Blood.
+# Runs the pinned compiler in this workspace: ./b check, ./b test shell. And the apps: ./b code [FOLDER] is an
+# editor, ./b pixelbook and ./b miso-ui are the galleries, with ./b review [section of Miso UI ...] and
+# ./b hot [miso-ui]. ./b pictures compares all three with approved pictures. ./b style checks line lengths,
+# parameter counts, lint warnings and what each package and folder uses. ./b headers writes the headers that the
+# engine's C and Metal share with its Blood.
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 blood=$(sh "$root/scripts/toolchain.sh")
@@ -13,7 +14,7 @@ if ! packages=$("$blood" pkg fetch 2>&1); then echo "$packages" >&2; exit 1; fi
 # The name of an app's package: a package can't have a dash.
 package() { echo "$1" | tr - _; }
 case "${1:-}" in
-pixelbook | miso-ui)
+pixelbook | miso-ui | code)
     app=$(package "$1")
     shift
     mkdir -p build
@@ -28,7 +29,7 @@ pixelbook | miso-ui)
 pictures)
     shift
     mkdir -p build
-    for app in miso_ui pixelbook; do "$blood" build $app.main -o build/$app ${BLOOD_FLAGS:-} >&2; done
+    for app in miso_ui pixelbook code; do "$blood" build $app.main -o build/$app ${BLOOD_FLAGS:-} >&2; done
     exec sh "$root/scripts/pictures.sh" "$@"
     ;;
 review)

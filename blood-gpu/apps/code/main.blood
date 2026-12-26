@@ -1,0 +1,89 @@
+/// Miso Code: a small editor for the files of one folder. ./b code [FOLDER]
+/// See docs/TOOLS.md for --light, --dark, --shot and --script.
+namespace code
+
+const USAGE: str = """
+Usage: code [FOLDER]
+       code --list
+
+A small code editor. Without a folder it asks for one.
+--data FOLDER keeps the list of recent projects in another place.
+--list shows the names for --pictures.
+--light, --dark, --theme, --hud, --shot and --script are explained in docs/TOOLS.md.
+"""
+
+shareable extern service Bell { fn wake() = "code_bell_ring" }
+/// The task that works on the disk rings here.
+layer Ringing: connection.link.Wake needs { Bell } { fn ring() { Bell.wake() } }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, std.os.Libc, std.Unsafe } {
+        let args = std.os.args()
+        if args.contains("--help") || args.contains("-h") {
+            replay.tools.print(USAGE)
+            return 0
+        }
+        if args.contains("--list") {
+            for p in Pose.values() { replay.tools.print("${p.name()}\n") }
+            return 0
+        }
+        let home = std.sys.Env.var("HOME") ?? ""
+        let s = State { home: home.clone() }
+        s.tools.theme = NIGHT
+        let problem = configure(mut s, args, std.sys.Fs.resolve(".") ?? "")
+        if problem.len > 0 {
+            std.sys.Stdio.eprintln("code: $problem")
+            return 1
+        }
+        if s.tools.album.on {
+            // They show a project that isn't on any disk.
+            s.tools.album.begin()
+            let held = std.sync.Mutex.new(sample_world())
+            let r = ui.app.Runner.headless<WinId, Msg>(.Scale1x)
+            provide { model.project.samples.ProjectMock(held) } {
+                while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (bool, u64) {
+                    turn(mut s, mut sh, mut w, t)
+                }) {}
+                r.close()
+            }
+            let _ = std.sync.Mutex.into_inner(move held)
+            return s.tools.album.finish([p.name().to_owned() for p in Pose.values()])
+        }
+        let data = data_folder(args, home)
+        let (line, way) = live.project.line()
+        let held = std.sync.Mutex.new(live.project.ProjectLink.new(line))
+        let r = ui.app.Runner.new<WinId, Msg>()
+        provide { std.tasks.PoolTasks, Bell, Ringing, live.project.Disk } {
+            scope {
+                let work = fork { live.project.serve(way, data) }
+                defer std.tasks.Task.cancel(move work)
+                provide { live.project.Files(held) } {
+                    while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (bool, u64) {
+                        turn(mut s, mut sh, mut w, t)
+                    }) {}
+                    r.close()
+                }
+                let until = connection.link.clock_millis() + connection.link.LAST_SAVES_MS
+                let _ = held.with { mut a => a.settle(until) }
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        0
+    }
+}
+/// The theme that is dense and nearly black.
+priv const NIGHT: u64 = 1
+
+priv fn turn(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
+    needs {
+        model.project.Service, ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } {
+    let news = model.project.Service.take()
+    if !news.is_empty() {
+        ui.dispatch_with(mut w, mut s, .Heard(move news), framed, on)
+        return (false, 0)
+    }
+    if s.tools.album.on { s.next_picture(mut sh, mut w) }
+    replay.tools.turn(mut s.tools, mut sh, mut w, t)
+}

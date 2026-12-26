@@ -1,0 +1,137 @@
+/// The commands, their keys, and the menu bar.
+namespace code
+
+@derive(Copy, Eq, std.Variants) enum Act {
+    OpenFolder, CloseFolder, Save, CloseTab, CloseWindow, Quit
+    Find, Replace, FindNext, FindPrevious
+    Sidebar, Explorer, NextTab, PreviousTab
+}
+/// Its name, its title in the menus, and its keys.
+fn Act.facts(a: Act) -> (view str, view str, view str) {
+    match a {
+        .OpenFolder => ("open", "Open Folder…", "cmd+o"), .CloseFolder => ("close-folder", "Close Folder", "")
+        .Save => ("save", "Save", "cmd+s"), .CloseTab => ("close", "Close Tab", "cmd+w")
+        .CloseWindow => ("close-window", "Close Window", "shift+cmd+w"), .Quit => ("quit", "Quit Miso Code", "cmd+q")
+        .Find => ("find", "Find…", "cmd+f"), .Replace => ("replace", "Replace…", "opt+cmd+f")
+        .FindNext => ("find-next", "Find Next", "cmd+g")
+        .FindPrevious => ("find-previous", "Find Previous", "shift+cmd+g")
+        .Sidebar => ("sidebar", "Toggle Sidebar", "cmd+b"), .Explorer => ("explorer", "Show Explorer", "shift+cmd+e")
+        .NextTab => ("next-tab", "Next Tab", "ctrl+tab")
+        .PreviousTab => ("previous-tab", "Previous Tab", "ctrl+shift+tab")
+    }
+}
+fn Act.command(a: Act) -> kit.commands.Command {
+    let (id, title, keys) = a.facts()
+    let c = kit.commands.Command.new(id, title)
+    if keys.is_empty() { move c } else { c.keys(keys) }
+}
+fn commands() -> Vec<kit.commands.Command> { [a.command() for a in Act.values()] }
+fn act_called(id: str) -> Option<Act> {
+    for a in Act.values() { if a.facts().0 == id { return .Some(a) } }
+    .None
+}
+
+/// Whether it can be done now.
+fn State.can(s: State, a: Act) -> bool {
+    match a {
+        .OpenFolder | .CloseWindow | .Quit => true
+        .CloseTab => true
+        .CloseFolder | .Sidebar | .Explorer => s.has_project()
+        .Save => s.shown() is .Some(f) && f.may_save()
+        .Find | .Replace => s.shown() is .Some(f) && f.body is .Code
+        .FindNext | .FindPrevious => s.shown() is .Some(f) && f.finding
+        .NextTab | .PreviousTab => s.project.files.len() > 1
+    }
+}
+
+/// What the menu bar says, and which of its items are on.
+@derive(Eq) struct Bar { on: Vec<bool>, recents: Vec<(str, str)>, look: ui.Appearance, theme: u64 }
+
+/// Gives macOS the menu bar when something in it has changed.
+fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let bar = Bar {
+        on: [s.can(a) for a in Act.values()], look: s.look, theme: s.tools.theme
+        recents: [
+            (r.root.clone(), "${r.name} — ${s.tilde(model.project.folder_of(r.root))}") for r in s.recents if !r.missing
+        ]
+    }
+    if s.bar is .Some(shown) && shown == bar { return }
+    cmds.menu_bar(bar.menus(s.map))
+    s.bar = .Some(move bar)
+}
+priv fn Bar.item(b: Bar, mut m: ui.Menu<Msg>, map: kit.commands.Keymap, a: Act) {
+    a.command().item(mut m, map, .Do(a))
+    let all = Act.values()
+    for i in 0..all.len() { if all[i] == a { m.enabled(b.on[i]) } }
+}
+fn Bar.menus(b: Bar, map: kit.commands.Keymap) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.menu("Miso Code") { mut a =>
+        a.standard(.About)
+        a.line()
+        a.standard(.Hide)
+        a.standard(.HideOthers)
+        a.standard(.ShowAll)
+        a.line()
+        b.item(mut a, map, .Quit)
+        a.app_wide()
+    }
+    m.menu("File") { mut f =>
+        b.item(mut f, map, .OpenFolder)
+        f.menu("Open Recent") { mut r =>
+            for (root, title) in b.recents { r.item(title, .OpenFolder(root.clone())) }
+            if b.recents.is_empty() {
+                r.item("No Recent Projects", .Take)
+                r.enabled(false)
+            }
+        }
+        f.line()
+        b.item(mut f, map, .Save)
+        f.line()
+        b.item(mut f, map, .CloseTab)
+        b.item(mut f, map, .CloseFolder)
+        b.item(mut f, map, .CloseWindow)
+    }
+    m.menu("Edit") { mut e =>
+        e.standard(.Undo)
+        e.standard(.Redo)
+        e.line()
+        e.standard(.Cut)
+        e.standard(.Copy)
+        e.standard(.Paste)
+        e.standard(.SelectAll)
+        e.line()
+        for a in [Act.Find, Act.Replace, Act.FindNext, Act.FindPrevious] { b.item(mut e, map, a) }
+    }
+    m.menu("View") { mut w =>
+        b.item(mut w, map, .Sidebar)
+        b.item(mut w, map, .Explorer)
+        w.line()
+        b.item(mut w, map, .NextTab)
+        b.item(mut w, map, .PreviousTab)
+        w.line()
+        w.menu("Appearance") { mut a =>
+            for (look, title) in [
+                (ui.Appearance.System, "Like the Mac"), (ui.Appearance.Light, "Light"), (ui.Appearance.Dark, "Dark")
+            ] {
+                a.item(title, .Look(look))
+                a.checked(look == b.look)
+            }
+        }
+        w.menu("Theme") { mut t =>
+            for i in 0..kit.THEMES.len() {
+                t.item(kit.THEMES[i].name, .Theme(i))
+                t.checked(i == b.theme)
+            }
+        }
+        w.line()
+        w.standard(.FullScreen)
+    }
+    m.menu("Window") { mut w =>
+        w.standard(.Minimize)
+        w.standard(.Zoom)
+        w.line()
+        w.standard(.BringAllToFront)
+    }
+    m
+}

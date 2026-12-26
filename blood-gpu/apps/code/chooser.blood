@@ -1,0 +1,105 @@
+/// What the window shows without a project: a way to open one, and the last ones.
+namespace code
+
+const COLUMN: f32 = 480.0
+/// More rows than this scroll.
+priv const MOST: u64 = 10
+
+/// A path as people write it, with "~" for the home folder.
+fn State.tilde(s: State, path: str) -> str {
+    if s.home.is_empty() { return path.clone() }
+    if path == s.home { return "~" }
+    if path.starts_with("${s.home}/") { "~${path[s.home.len()..path.len()]}" } else { path.clone() }
+}
+fn State.list_recents(mut s: State, now: u64) {
+    let was = s.chooser.chosen()
+    s.chooser.show([
+        kit.list.Item {
+            id: r.root.clone(), title: r.name.clone()
+            detail: if r.missing { "Missing" } else { s.tilde(model.project.folder_of(r.root)) }
+            symbol: if r.missing { .ExclamationmarkTriangle } else { .Folder }
+        } for r in s.recents
+    ])
+    // Return opens the last project at once.
+    if was.is_empty() && !s.recents.is_empty() { s.chooser.choose(s.recents[0].root, now) }
+}
+fn State.chose(mut s: State, move out: Option<kit.list.Out>, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    match move out {
+        .Some(.Opened(root)) => s.leave(.Open(move root), mut cmds)
+        // One click is enough.
+        .Some(.Chose { how: .Pointer }) => {
+            let all = s.chooser.chosen()
+            if !all.is_empty() { s.leave(.Open(all[0].clone()), mut cmds) }
+        }
+        .Some(.Menu(.Some(root))) => {
+            let m = ui.Menu.new<Msg>()
+            m.item("Open", .OpenFolder(root.clone()))
+            m.item("Copy Path", .Copy(root.clone()))
+            m.line()
+            m.item("Remove from Recents", .Forget(move root))
+            cmds.context_menu(move m)
+        }
+        _ => {}
+    }
+}
+fn folder_words(why: model.project.Fault) -> str {
+    match why {
+        .Missing => "The folder was moved or deleted."
+        .NoPermission => "You don’t have permission to see what is in it."
+        .WrongKind => "It is not a folder."
+        _ => "Something went wrong while opening the folder."
+    }
+}
+
+fn State.draw_chooser(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let wide = std.num.min(COLUMN, w - 48.0)
+    let rows = std.num.clamp(s.recents.len(), 1, MOST).to_f32()
+    let ground = v.style(ui.Style { bg: .Some(p.content) })
+    let bad = s.problem is .Some(_)
+    let list = rows * (kit.list.ROW + 6.0) + 12.0
+    let all = 96.0 + (if bad { 62.0 } else { 0.0 }) + 34.0 + list
+    let top = std.num.max(kit.TOOLBAR_HEIGHT, ((h - all) * 0.42).floor())
+    let left = ((w - wide) / 2.0).floor()
+    v.stack("chooser", ui.Box { w: .Fixed(w), h: .Fixed(h), style: ground }) { mut v =>
+        kit.place_text(
+            mut v, "title", "Miso Code", ui.Rect.new(left, top, wide, 32.0), p.weight(.Title, ui.FACE_SEMIBOLD)
+            p.label
+        )
+        v.describe_heading(1)
+        kit.place(mut v, "open", ui.Rect.new(left, top + 48.0, wide, 32.0)) { mut v =>
+            kit.button(
+                mut v, "button", "Open Folder…", kit.Button { role: .Primary, size: .Large, symbol: .FolderBadgePlus }, p
+                .Do(.OpenFolder)
+            )
+        }
+        kit.place_text(
+            mut v, "hint", "or drop one here", ui.Rect.new(left + 134.0, top + 52.0, wide - 134.0, 18.0), p.font(.Body)
+            p.secondary
+        )
+        let y = top + 96.0
+        if s.problem is .Some(b) {
+            kit.place(mut v, "problem", ui.Rect.new(left, y, wide, 54.0)) { mut v =>
+                let gone = b.why is .Missing
+                let words = kit.Callout {
+                    kind: .Warning, title: "“${model.project.name_of(b.root)}” couldn’t be opened"
+                    text: folder_words(b.why), action: if gone { "Remove" } else { "" }
+                }
+                let act: Option<Msg> = if gone { .Some(.Forget(b.root.clone())) } else { .None }
+                kit.callout(mut v, "words", words, p, move act, .None)
+            }
+            y += 62.0
+        }
+        kit.place_text(
+            mut v, "recent", "Recent", ui.Rect.new(left, y + 10.0, wide, 18.0), p.weight(.Subheadline, ui.FACE_SEMIBOLD)
+            p.secondary
+        )
+        v.describe_heading(2)
+        let room = std.num.max(40.0, std.num.min(list, h - y - 34.0))
+        kit.place(mut v, "recents", ui.Rect.new(left - 8.0, y + 32.0, wide + 16.0, room)) { mut v =>
+            v.scope("list", |move m: kit.list.Msg| -> Msg { .Recents(move m) }) { mut v =>
+                s.chooser.draw(p, mut v, wide + 16.0, room)
+            }
+        }
+    }
+    v.describe_name("Choose a Project")
+}

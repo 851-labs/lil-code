@@ -1,0 +1,81 @@
+/// `--pictures`: the window as it looks with a small project, compared with the approved pictures. See `replay.album`.
+namespace code
+
+@derive(Copy, Eq, std.Variants) enum Pose { Chooser, Project, Conflict }
+fn Pose.name(p: Pose) -> view str {
+    match p { .Chooser => "chooser", .Project => "project", .Conflict => "conflict" }
+}
+fn pose_called(name: str) -> Option<Pose> {
+    for p in Pose.values() { if p.name() == name { return .Some(p) } }
+    .None
+}
+fn State.pose(mut s: State, names: Vec<str>, approve: bool) {
+    for look in [ui.Appearance.Light, ui.Appearance.Dark] {
+        for p in Pose.values() { if names.is_empty() || names.contains(p.name().clone()) { s.poses.push((p, look)) } }
+    }
+    s.tools.album = replay.album.Album.of("code", names.is_empty(), approve)
+}
+/// Goes on to the next picture when the last one is there, and quits after the last.
+fn State.next_picture(
+    mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>
+) needs { ui.WindowHost, ui.ProbeHost, model.project.Service } {
+    if !s.tools.photographed() { return }
+    // Without what the last picture edited, so that nothing asks to be saved.
+    ui.dispatch_with(mut w, mut s, .Do(.CloseFolder), framed, on)
+    ui.dispatch_with(mut w, mut s, .Answer(.Drop), framed, on)
+    if s.poses.is_empty() {
+        let _ = sh.post_event(ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
+        return
+    }
+    let (pose, look) = s.poses.remove(0) catch { std.NotFound {} => return }
+    s.look = look
+    let steps: Vec<Msg> = match pose {
+        .Chooser => []
+        .Project | .Conflict => [
+            .OpenFolder(SAMPLE.clone()), .Show("README.md"), .Show("src/main.rs"), .Show("src/shade/mod.rs")
+            .Show("src/lamp/mod.rs"), .Tree(.Rows(.Beside))
+        ]
+    }
+    for m in move steps { ui.dispatch_with(mut w, mut s, move m, framed, on) }
+    if pose is .Conflict {
+        ui.dispatch_with(mut w, mut s, .Edit("src/lamp/mod.rs", .Text("// ")), framed, on)
+        if s.project.at("src/lamp/mod.rs") is .Some(i) {
+            let theirs = model.project.Contents { text: "// Not here any more.\n" }
+            s.project.files[i].read(move theirs, model.project.Stamp.new(1, 0, 0))
+        }
+        ui.dispatch_with(mut w, mut s, .Heard([]), framed, on)
+    }
+    s.tools.photograph("${pose.name()}-${if look is .Dark { "dark" } else { "light" }}", ui.key("window"))
+}
+
+const SAMPLE: str = "/Projects/lamp"
+/// The small project of the mock, with a file that has some code in it.
+fn sample_world() -> model.project.samples.ProjectWorld {
+    let w = model.project.samples.ProjectWorld.sample()
+    w.write("src/lamp/mod.rs", LAMP)
+    w
+}
+priv const LAMP: str = """
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Whether the light is on. Any thread may ask.
+static ON: AtomicBool = AtomicBool::new(false);
+
+/// Turns the light on if it is off, and the other way around.
+pub fn toggle() -> bool {
+    let was = ON.fetch_xor(true, Ordering::SeqCst);
+    println!("{}", if was { "off" } else { "on" });
+    !was
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn twice_is_nothing() {
+        let before = toggle();
+        assert_ne!(before, toggle());
+    }
+}
+"""

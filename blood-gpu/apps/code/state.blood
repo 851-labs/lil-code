@@ -1,0 +1,87 @@
+/// What the window remembers and what can happen to it.
+namespace code
+
+/// There is one window.
+@derive(Copy, Eq) enum WinId { Main }
+
+pub enum Msg {
+    Start, Size(f32)
+    /// Answers and news from the project service.
+    Heard(Vec<model.project.Heard>)
+    Do(Act), Key(kit.commands.StrokeMsg)
+    /// What waited for the keyboard is on screen.
+    Take
+    Recents(kit.list.Msg)
+    /// The panel for a folder has closed.
+    Picked
+    OpenFolder(str), Forget(str)
+    Tree(kit.tree.Msg), Grip(kit.panes.DividerMsg)
+    Strip(kit.strip.TabMsg), Carry(kit.reorder.CarryMsg), Nowhere
+    Path(kit.bars.BarMsg), Reveal(str)
+    Show(str), Keep(str), Close(str), CloseOthers(str), Copy(str)
+    /// For the open file with this path.
+    Edit(str, kit.editor.Msg), Find(str, kit.FindMsg), Zoom(str, kit.viewer.ZoomMsg)
+    KeepMine(str), ReadAgain(str), SaveAnew(str), Retry(str)
+    /// The answer to the question whether to save.
+    Answer(Choice)
+    Look(ui.Appearance), Theme(u64), ToggleHud
+}
+@derive(Copy, Eq) enum Choice { Save, Drop, Stay }
+
+pub struct State {
+    /// Follows the Mac unless told otherwise.
+    look: ui.Appearance = .System
+    tools: replay.tools.Tools = replay.tools.Tools.new()
+    wide: f32 = WIDE
+    /// The person's home folder, which paths show as "~".
+    home: str = ""
+    /// The folder of the command line.
+    first: str = ""
+
+    recents: Vec<model.project.Recent> = []
+    chooser: kit.list.State = kit.list.State.new("Recent Projects", kit.list.Options { empty: "No Recent Projects" })
+    /// The folder that is being opened, and the last one that couldn't be.
+    opening: Option<core.Ticket> = .None
+    problem: Option<Problem> = .None
+
+    /// Without a root there is none, and the window shows the chooser.
+    project: Project = Project {}
+    /// The trees of projects that were open before, by folder.
+    shelf: Vec<(str, Explorer)> = []
+
+    side: bool = true
+    side_width: f32 = SIDE_WIDTH
+    slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: SIDE_WIDTH })
+    grip: kit.panes.Divider = kit.panes.Divider.new()
+
+    leaving: Option<Leave> = .None
+    /// Gets the keyboard once it is on screen.
+    wants: Option<ui.Id> = .None
+    map: kit.commands.Keymap = kit.commands.Keymap.new(commands())
+    strokes: kit.commands.Strokes = kit.commands.Strokes.new()
+    /// What the menu bar shows.
+    bar: Option<Bar> = .None
+    /// `--pictures`: the pictures left to take.
+    poses: Vec<(Pose, ui.Appearance)> = []
+}
+
+struct Problem { root: str, why: model.project.Fault }
+
+struct Project {
+    root: str = ""
+    name: str = ""
+    explorer: Explorer = Explorer {}
+    strip: kit.strip.Strip = kit.strip.Strip.new()
+    carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    /// The open files in the order of their tabs.
+    files: Vec<File> = []
+    /// The path of the one on screen, or empty.
+    shown: str = ""
+}
+
+const WIDE: f32 = 1240.0
+const HIGH: f32 = 820.0
+const SIDE_WIDTH: f32 = 248.0
+
+fn State.has_project(s: State) -> bool { !s.project.root.is_empty() }
+fn Project.at(p: Project, path: str) -> Option<u64> { p.files.find_index({ f => f.path == path }) }

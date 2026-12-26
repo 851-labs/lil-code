@@ -1,0 +1,380 @@
+/// What the window does with each message and each answer.
+namespace code
+
+/// The mock has its answers at once. The live service rings for them, and `turn` brings them.
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { model.project.Service } {
+    s.handle(move msg, mut cmds)
+    loop {
+        let news = model.project.Service.take()
+        if news.is_empty() { break }
+        for heard in move news { s.hear(move heard, mut cmds) }
+    }
+    s.show_bar(mut cmds)
+    move cmds
+}
+
+priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    match move msg {
+        .Start => {
+            let _ = model.project.Service.recents()
+            s.wants = .Some(s.chooser.focus_id())
+            if !s.first.is_empty() { s.opening = .Some(model.project.Service.open(s.first)) }
+        }
+        .Size(w) => {
+            s.wide = w
+            s.slide.put(kit.panes.Widths { left: s.side_target() })
+        }
+        .Heard(all) => for heard in move all { s.hear(move heard, mut cmds) }
+        .Do(act) => s.act(act, mut cmds)
+        .Key(m) => {
+            let run = s.strokes.on(m, s.map, [], mut cmds) { move m => .Key(m) }
+            if run is .Some(r) && act_called(r.command) is .Some(act) { s.act(act, mut cmds) }
+        }
+        .Take => if std.mem.replace(mut s.wants, .None) is .Some(id) { cmds.focus(id) }
+        .Recents(m) => {
+            let out = cmds.scope(|move m: kit.list.Msg| -> Msg { .Recents(move m) }) { mut c =>
+                s.chooser.on(move m, mut c)
+            }
+            s.chose(move out, mut cmds)
+        }
+        .Picked => {
+            let paths = cmds.paths().to_vec()
+            if !paths.is_empty() { s.leave(.Open(paths[0].clone()), mut cmds) }
+        }
+        .OpenFolder(root) => s.leave(.Open(move root), mut cmds)
+        .Forget(root) => {
+            let _ = model.project.Service.forget(root)
+            if s.problem is .Some(b) && b.root == root { s.problem = .None }
+        }
+        .Grip(m) => match s.grip.on(m) {
+            .Some(.To(w)) => {
+                s.side_width = w
+                s.slide.put(kit.panes.Widths { left: s.side_target() })
+            }
+            .Some(.Reset) => {
+                s.side_width = SIDE_WIDTH
+                s.slide.go(kit.panes.Widths { left: s.side_target() }, cmds.now())
+            }
+            .None => {}
+        }
+        .Answer(choice) => s.answer(choice, mut cmds)
+        .Close(path) => s.leave(.Tab(move path), mut cmds)
+        .Copy(text) => cmds.copy_text(move text)
+        .Look(look) => s.look = look
+        .Theme(i) => s.tools.theme = i
+        .ToggleHud => s.tools.toggle_hud()
+        .Show(path) => s.show(path, true, mut cmds)
+        .Edit(path, m) => s.edit(path, move m, mut cmds)
+        .Find(path, m) => s.find(path, move m, mut cmds)
+        other => s.in_project(move other, mut cmds)
+    }
+}
+
+/// What only means something while a project is open.
+priv fn State.in_project(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    if !s.has_project() { return }
+    match move msg {
+        .Tree(m) => {
+            let out = cmds.scope(|move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut c =>
+                s.project.explorer.tree.on(move m, mut c)
+            }
+            match move out {
+                .Some(.Opened { id, keep }) => s.show(id, keep, mut cmds)
+                .Some(.Load(folder)) => s.project.explorer.list(folder)
+                .Some(.Menu(id)) => if id is .Some(path) { cmds.context_menu(s.project.path_menu(path)) }
+                _ => {}
+            }
+        }
+        .Strip(m) => match move s.project.strip.on(mut s.project.carry, move m, mut cmds) {
+            .Some(.Select(id)) => s.show(id, false, mut cmds)
+            .Some(.Close(id)) => s.leave(.Tab(move id), mut cmds)
+            .Some(.Menu(id)) => cmds.context_menu(s.project.tab_menu(id))
+            .Some(.Place { id, to }) => if s.project.at(id) is .Some(i) {
+                s.project.files[i].preview = false
+                kit.reorder.move_item(mut s.project.files, i, to)
+                s.show(id, true, mut cmds)
+            }
+            .None => {}
+        }
+        .Carry(m) => s.project.carry.on(move m, mut cmds)
+        .Nowhere => { let _ = s.project.carry.take() }
+        .Path(m) => match move kit.bars.answer(move m, mut cmds) {
+            .Some(.Item(path)) => s.step_to(path, mut cmds)
+            .Some(.More(hidden)) => cmds.pull_down(
+                kit.bars.more_steps(s.project.steps(), hidden) { move path => .Reveal(move path) }
+            )
+            .None => {}
+        }
+        .Reveal(path) => s.step_to(path, mut cmds)
+        .Keep(path) => if s.project.at(path) is .Some(i) { s.project.files[i].preview = false }
+        .CloseOthers(path) => {
+            for f in s.project.files { if f.path != path && !f.is_changed() { model.project.Service.let_go(f.path) } }
+            s.project.files.retain({ f => f.path == path || f.is_changed() })
+            s.show(path, true, mut cmds)
+        }
+        .Zoom(path, m) => if s.project.at(path) is .Some(i) && s.project.files[i].body is .Picture(was) {
+            let z = was
+            z.on(m, cmds.now())
+            s.project.files[i].body = .Picture(z)
+        }
+        .KeepMine(path) => if s.project.at(path) is .Some(i) {
+            s.project.files[i].keep_mine()
+            s.wants = .Some(code_id(path))
+        }
+        .ReadAgain(path) => if s.project.at(path) is .Some(i) {
+            s.project.files[i].take_theirs()
+            s.wants = .Some(code_id(path))
+        }
+        .SaveAnew(path) => if s.project.at(path) is .Some(i) { s.project.files[i].save() }
+        .Retry(path) => if s.project.at(path) is .Some(i) { s.project.files[i].ask() }
+        _ => {}
+    }
+}
+
+fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    if !s.can(act) { return }
+    match act {
+        .OpenFolder => cmds.open_files(
+            ui.FilePanel { message: "Choose a folder to work in", prompt: "Open", files: false, folders: true }, .Picked
+        )
+        .CloseFolder => s.leave(.Folder, mut cmds)
+        .Save => if s.shown_at() is .Some((_, i)) { s.project.files[i].save() }
+        // Without a tab it is the window's, as in other apps with tabs.
+        .CloseTab => {
+            let what: Leaving = if s.shown() is .Some(f) { .Tab(f.path.clone()) } else { .App }
+            s.leave(move what, mut cmds)
+        }
+        .CloseWindow | .Quit => s.leave(.App, mut cmds)
+        .Find | .Replace => s.open_finder(act is .Replace, mut cmds)
+        .FindNext | .FindPrevious => {
+            let back = act is .FindPrevious
+            if s.shown() is .Some(f) { s.find(f.path.clone(), if back { .Back } else { .Next }, mut cmds) }
+        }
+        .Sidebar => s.toggle_side(mut cmds)
+        .Explorer => {
+            if !s.side { s.toggle_side(mut cmds) }
+            s.wants = .Some(s.project.explorer.tree.focus_id())
+        }
+        .NextTab => s.step_tab(true, mut cmds)
+        .PreviousTab => s.step_tab(false, mut cmds)
+    }
+}
+priv fn State.toggle_side(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.side = !s.side
+    s.slide.go(kit.panes.Widths { left: s.side_target() }, cmds.now())
+    if !s.side && s.shown() is .Some(f) && f.body is .Code { s.wants = .Some(code_id(f.path)) }
+}
+priv fn State.step_tab(mut s: State, ahead: bool, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    let .Some((n, i)) = s.shown_at() else { return }
+    let to = if ahead { (i + 1) % n } else { (i + n - 1) % n }
+    let path = s.project.files[to].path.clone()
+    s.show(path, false, mut cmds)
+    s.wants = .Some(code_id(path))
+}
+
+/// How many files are open, and which one shows.
+fn State.shown_at(s: State) -> Option<(u64, u64)> {
+    let .Some(i) = s.project.at(s.project.shown) else { return .None }
+    .Some((s.project.files.len(), i))
+}
+fn State.shown(s: State) -> Option<view File> from { s } {
+    let .Some(i) = s.project.at(s.project.shown) else { return .None }
+    .Some(s.project.files[i])
+}
+
+/// Brings a file to the front. One that isn't open takes the place of the one that is only looked at. With `keep` it
+/// stays, and gets the keyboard.
+fn State.show(mut s: State, path: str, keep: bool, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    if !s.has_project() { return }
+    if s.project.at(path) is .Some(i) {
+        if keep { s.project.files[i].preview = false }
+    } else {
+        let f = File.new(path, !keep)
+        f.ask()
+        let after = match s.project.at(s.project.shown) { .Some(i) => i + 1, .None => s.project.files.len() }
+        if s.project.files.find_index({ f => f.preview }) is .Some(i) {
+            model.project.Service.let_go(s.project.files[i].path)
+            s.project.files[i] = move f
+        } else { kit.reorder.put_item(mut s.project.files, after, move f) }
+    }
+    s.project.shown = path.clone()
+    s.project.explorer.reveal(path, cmds.now())
+    if keep { s.wants = .Some(code_id(path)) }
+}
+/// A folder on the path is chosen in the tree, a file gets the keyboard.
+priv fn State.step_to(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    if !s.has_project() { return }
+    if s.project.at(path) is .Some(_) {
+        s.wants = .Some(code_id(path))
+        return
+    }
+    if !path.is_empty() { s.project.explorer.reveal(path, cmds.now()) }
+    s.wants = .Some(s.project.explorer.tree.focus_id())
+    if !s.side { s.toggle_side(mut cmds) }
+}
+/// Closes a tab. The next one comes to the front, or the one before.
+fn State.drop_file(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    if !s.has_project() { return }
+    let .Some(i) = s.project.at(path) else { return }
+    model.project.Service.let_go(path)
+    let _ = s.project.files.remove(i) catch { std.NotFound {} => return }
+    if s.project.shown != path { return }
+    s.project.shown = ""
+    if s.project.files.is_empty() {
+        s.wants = .Some(s.project.explorer.tree.focus_id())
+        return
+    }
+    let next = s.project.files[std.num.min(i, s.project.files.len() - 1)].path.clone()
+    s.show(next, false, mut cmds)
+    s.wants = .Some(code_id(next))
+}
+
+priv fn State.edit(mut s: State, path: str, move m: kit.editor.Msg, mut cmds: ui.Cmds<Msg>) {
+    if !s.has_project() { return }
+    let .Some(i) = s.project.at(path) else { return }
+    let out = cmds.scope(|move m: kit.editor.Msg| -> Msg { .Edit(path.clone(), move m) }) { mut c =>
+        s.project.files[i].text.on(move m, mut c)
+    }
+    if out is .Edited { s.project.files[i].preview = false }
+}
+
+priv fn State.open_finder(mut s: State, replacing: bool, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    let .Some((_, i)) = s.shown_at() else { return }
+    if !s.has_project() { return }
+    let path = s.project.files[i].path.clone()
+    let words = s.project.files[i].text.selected()
+    // More than a line is what to look in, not what to look for.
+    s.project.files[i].finder.start(if words.contains("\n") { "" } else { words }, replacing)
+    s.project.files[i].finding = true
+    s.project.files[i].look()
+    s.wants = .Some(find_id(path))
+}
+/// Finds what the bar has.
+priv fn File.look(mut f: File) {
+    let query = f.finder.wanted().query()
+    f.text.find(if !f.finding || query.words.is_empty() { .None } else { .Some(move query) })
+}
+priv fn State.find(mut s: State, path: str, move m: kit.FindMsg, mut cmds: ui.Cmds<Msg>) {
+    if !s.has_project() { return }
+    let .Some(i) = s.project.at(path) else { return }
+    let act = s.project.files[i].finder.on(move m)
+    let with = s.project.files[i].finder.replacement()
+    let edited = cmds.scope(|move m: kit.editor.Msg| -> Msg { .Edit(path.clone(), move m) }) { mut c =>
+        match act {
+            .Next => { let _ = s.project.files[i].text.run(.FindNext, mut c); false }
+            .Back => { let _ = s.project.files[i].text.run(.FindPrevious, mut c); false }
+            .Replace => s.project.files[i].text.replace(with, mut c) is .Edited
+            .ReplaceAll => s.project.files[i].text.replace_all(with) > 0
+            _ => false
+        }
+    }
+    if edited { s.project.files[i].preview = false }
+    if act is .Search { s.project.files[i].look() }
+    if act is .Close {
+        s.project.files[i].finding = false
+        s.project.files[i].look()
+        s.wants = .Some(code_id(path))
+    }
+}
+
+priv fn State.hear(mut s: State, move heard: model.project.Heard, mut cmds: ui.Cmds<Msg>)
+    needs { model.project.Service } {
+    let model.project.Heard { ticket, event } = move heard
+    if event is .Recents(_) || event is .Opened(_) || ticket is .Some(_) && ticket == s.opening {
+        s.hear_folder(ticket, move event, mut cmds)
+        return
+    }
+    if !s.has_project() { return }
+    let now = cmds.now()
+    let .Some(t) = ticket else {
+        if event is .Changed { folders, files } {
+            for folder in folders { if s.project.explorer.listed.contains(folder) { s.project.explorer.list(folder) } }
+            for f in mut s.project.files { if files.contains(f.path) && !(f.body is .Excuse(_)) { f.ask() } }
+        }
+        return
+    }
+    if s.project.explorer.hears(t) {
+        match event {
+            .Listed { folder, entries } => s.project.explorer.fill(folder, entries, now)
+            .Failed { path, .. } => s.project.explorer.lose(path)
+            _ => {}
+        }
+        return
+    }
+    let .Some(i) = s.project.files.find_index({ f =>
+        f.asked == .Some(t) || match f.saving { .Some(w) => w.ticket == t, .None => false }
+    }) else { return }
+    let path = s.project.files[i].path.clone()
+    match move event {
+        .Read { contents, stamp, .. } => s.project.files[i].read(move contents, stamp)
+        .Saved { stamp, .. } => {
+            s.project.files[i].saved(stamp)
+            s.go_on(mut cmds)
+        }
+        .Failed { why, .. } => if s.project.files[i].asked == .Some(t) { s.project.files[i].fail_read(why) } else {
+            s.project.files[i].saving = .None
+            s.leaving = .None
+            // The bar over the text asks what to do then.
+            let news = why is .Changed || why is .Missing && s.project.files[i].disk is .Same
+            if news { s.project.files[i].ask() } else { cmds.alert(refusal(path, why)) }
+            s.show(path, true, mut cmds)
+        }
+        _ => {}
+    }
+}
+priv fn refusal(path: str, why: model.project.Fault) -> ui.Alert<Msg> {
+    let text = match why {
+        .Missing => "The folder it was in is gone."
+        .NoPermission => "You don’t have permission to change it."
+        .NoRoom => "The disk is full, or it can’t be written."
+        _ => "Your changes are still in the editor."
+    }
+    let a = ui.Alert.new<Msg>("“${model.project.name_of(path)}” couldn’t be saved", text)
+    a.cancel("OK")
+    a
+}
+
+/// Answers about folders as a whole.
+priv fn State.hear_folder(
+    mut s: State, ticket: Option<core.Ticket>, move event: model.project.Event, mut cmds: ui.Cmds<Msg>
+) needs { model.project.Service } {
+    match move event {
+        .Recents(all) => {
+            s.recents = move all
+            s.list_recents(cmds.now())
+        }
+        .Opened(p) => if ticket == s.opening {
+            s.opening = .None
+            s.problem = .None
+            s.enter(move p)
+            let _ = model.project.Service.recents()
+        }
+        .Failed { path, why } => {
+            s.opening = .None
+            if s.has_project() {
+                let a = ui.Alert.new<Msg>("“${model.project.name_of(path)}” couldn’t be opened", folder_words(why))
+                a.cancel("OK")
+                cmds.alert(move a)
+            } else { s.problem = .Some(Problem { root: move path, why }) }
+            let _ = model.project.Service.recents()
+        }
+        _ => {}
+    }
+}
+priv fn State.enter(mut s: State, move p: model.project.Project) needs { model.project.Service } {
+    s.put_away()
+    let at = s.shelf.find_index({ kept => kept.0 == p.root })
+    let explorer = if at is .Some(i) {
+        match move (try s.shelf.remove(i)) { .Ok(kept) => kept.1, .Err(_) => Explorer {} }
+    } else { Explorer {} }
+    let explorer = move explorer
+    explorer.refresh()
+    s.wants = .Some(explorer.tree.focus_id())
+    s.project = Project { root: p.root.clone(), name: p.name.clone(), explorer: move explorer }
+}
+/// Leaves the project. Its tree stays as it is for the next time.
+fn State.put_away(mut s: State) {
+    if !s.has_project() { return }
+    let Project { root, explorer, .. } = std.mem.replace(mut s.project, Project {})
+    s.shelf.push((move root, move explorer))
+}

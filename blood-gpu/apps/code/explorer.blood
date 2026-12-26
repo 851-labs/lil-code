@@ -1,0 +1,69 @@
+/// The tree of the project's files. One level is read at a time.
+namespace code
+
+struct Explorer {
+    tree: kit.tree.State = kit.tree.State.new("Files", kit.tree.Options { many: false, edits: false, drags: false })
+    /// The folders whose entries are known, so that they can be read again.
+    listed: Vec<str> = []
+    waiting: Vec<core.Ticket> = []
+    /// The path to choose once the folders around it are there.
+    seeks: str = ""
+}
+
+fn Explorer.list(mut e: Explorer, folder: str) needs { model.project.Service } {
+    if !e.listed.contains(folder) { e.listed.push(folder.clone()) }
+    e.waiting.push(model.project.Service.list(folder))
+}
+/// Reads every folder again that was open before.
+fn Explorer.refresh(mut e: Explorer) needs { model.project.Service } {
+    e.waiting = []
+    if !e.listed.contains("") { e.listed.push("") }
+    for folder in e.listed.clone() { e.waiting.push(model.project.Service.list(folder)) }
+}
+/// Whether the answer was for the tree.
+fn Explorer.hears(mut e: Explorer, ticket: core.Ticket) -> bool {
+    let .Some(i) = e.waiting.find_index({ t => t == ticket }) else { return false }
+    let _ = e.waiting.remove(i) catch { std.NotFound {} => return false }
+    true
+}
+fn Explorer.fill(
+    mut e: Explorer, folder: str, entries: Vec<model.project.Entry>, now: u64
+) needs { model.project.Service } {
+    let nodes: Vec<kit.tree.Node> = []
+    for one in entries {
+        let path = model.project.join(folder, one.name)
+        let node = if one.kind.opens() {
+            kit.tree.Node.folder(path, one.name)
+        } else { kit.tree.Node.file(path, one.name) }
+        if one.kind is .Link(.Outside | .Missing) { node.mark = .Ignored }
+        nodes.push(move node)
+    }
+    e.tree.fill(if folder.is_empty() { .None } else { .Some(folder.clone()) }, move nodes)
+    if !e.seeks.is_empty() {
+        let path = e.seeks.clone()
+        e.reveal(path, now)
+    }
+}
+/// It can't be listed, or not any more.
+fn Explorer.lose(mut e: Explorer, folder: str) {
+    e.listed.retain({ f => f != folder })
+    if !folder.is_empty() { e.tree.fill(.Some(folder.clone()), []) }
+}
+/// Opens the folders around `path` and chooses it.
+fn Explorer.reveal(mut e: Explorer, path: str, now: u64) needs { model.project.Service } {
+    e.seeks = path.clone()
+    let folder = ""
+    let rest = model.project.folder_of(path)
+    if !rest.is_empty() {
+        for part in rest.split("/") {
+            folder = model.project.join(folder, part)
+            // The one before hasn't come yet, or it is gone.
+            if e.tree.name_of(folder) is .None { return }
+            if !e.listed.contains(folder) { e.list(folder) }
+            if !e.tree.is_open(folder) { e.tree.set_open(folder, true) }
+        }
+    }
+    if e.tree.name_of(path) is .None { return }
+    e.seeks = ""
+    if e.tree.chosen() != [path.clone()] { let _ = e.tree.choose(path, now) }
+}

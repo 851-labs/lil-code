@@ -53,7 +53,7 @@ pub fn open_at<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32) -> ui.Group {
 
 /// One line of text, or as many as fit, from the top left of `r`. What is wider than `r` is cut off:
 /// give it `kit.shorten(…)` for an ellipsis. `heading` makes it one of that level, from 1.
-fn place_text<Msg>(
+pub fn place_text<Msg>(
     mut v: ui.View<Msg>, key: str, text: str, r: ui.Rect, font: ui.Font, color: ui.Color, heading: u8 = 0,
 ) {
     if r.w < 1.0 || text.is_empty() { return }
