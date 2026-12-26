@@ -28,7 +28,13 @@ priv fn State.symbol(s: State) -> kit.Symbol {
 priv fn State.keyboard(s: State) -> Vec<str> {
     if s.is_writing() { ["text"] } else { [IN_FILES.clone()] }
 }
-priv fn State.is_writing(s: State) -> bool { s.list.is_editing() || s.grid.is_editing() || s.seeking }
+priv fn State.is_writing(s: State) -> bool {
+    let names = match s.look {
+        .Icons => s.grid.is_editing(), .List => s.list.is_editing()
+        .Columns => s.columns.is_editing(), .Gallery => s.gallery.is_editing()
+    }
+    names || s.seeking
+}
 
 priv fn State.leave(s: State) -> block.Leave {
     if s.jobs.is_empty() { return .Free }
@@ -52,9 +58,7 @@ fn State.can(s: State, a: Act) -> bool {
         .Eject => s.volume() is .Some(_)
         .Undo => !s.past.is_going() && s.past.undo() is .Some(_)
         .Redo => !s.past.is_going() && s.past.redo() is .Some(_)
-        // Waits for the parts that draw them.
-        .AsGallery => false
-        .AsIcons | .AsList | .AsColumns => true
+        .AsIcons | .AsList | .AsColumns | .AsGallery => true
         .SideBar | .PathBar | .StatusBar | .Hidden | .Find | .Groups | .Actions => true
         .Back => !s.back.is_empty(), .Forward => !s.ahead.is_empty()
         .Enclosing => s.folder() is .Some(path) && path != "/"

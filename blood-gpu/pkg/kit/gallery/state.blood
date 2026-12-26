@@ -216,6 +216,8 @@ pub fn State.begin_rename<M>(mut s: State, id: str, item: Item, mut cmds: ui.Cmd
     s.edit = .Some(Edit { id: id.clone(), name: kit.Renaming.of(item.name, item.whole) })
     cmds.focus(s.focus_id())
 }
+/// A name is being typed.
+pub fn State.is_editing(s: State) -> bool { s.edit is .Some(_) }
 /// What is wrong with the name that is typed, or "".
 pub fn State.set_problem(mut s: State, problem: str) {
     let .Some(e) = s.edit else { return }

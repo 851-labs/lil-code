@@ -13,7 +13,7 @@ priv fn symbol_of(l: model.browser.PlaceLook) -> kit.Symbol {
     match l {
         .Folder => .Folder, .Recents => .Clock, .Shared => .Custom { name: "person.2", width: 22.0 }
         .Home => .Custom { name: "house", width: 19.0 }
-        .Applications => .Custom { name: kit.APPLICATIONS.clone(), width: 16.0 }
+        .Applications => .Custom { name: interface_icons.APPLICATIONS.clone(), width: 16.0 }
         .Desktop => .Custom { name: "menubar.dock.rectangle", width: 18.0 }, .Documents => .Doc
         .Downloads => .Custom { name: "arrow.down.circle", width: 15.0 }
         .Movies => .Custom { name: "film", width: 18.0 }, .Music => .Custom { name: "music.note", width: 11.0 }

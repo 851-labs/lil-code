@@ -83,6 +83,7 @@ fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg
         }
         return
     }
+    if s.look is .Gallery { return s.draw_gallery(size, p, mut v) }
     if s.look is .Columns {
         s.columns.draw(s.carry, p, mut v, size, { move m => .Columns(move m) }, { c, i => s.column_item(c, i) }) {
             mut v, move part =>

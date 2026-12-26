@@ -136,6 +136,7 @@ fn State.begin_rename(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) {
     let chosen = if whole { i.title.len() } else { model.browser.split_name(i.title).0.len() }
     if s.look is .Icons { return s.grid.begin_rename(path, grid_item(i), mut cmds) }
     if s.look is .Columns { return s.columns.begin_rename(path, column_item(i), mut cmds) }
+    if s.look is .Gallery { return s.gallery.begin_rename(path, gallery_item(i), mut cmds) }
     // The side bar may have the keyboard. The field takes it from the list.
     cmds.focus(s.list.focus_id())
     s.list.edit(path, "name", i.title, chosen, cmds.now())
@@ -210,6 +211,7 @@ fn State.show_files(mut s: State, now: u64) {
     if s.look is .Columns { return s.show_columns(now) }
     let .Some(l) = s.listing else { return }
     let ids = [l.items[i].path.clone() for i in l.rows.order]
+    if s.look is .Gallery { return s.gallery.show(move ids) }
     if !(s.look is .Icons) { return s.list.show(move ids) }
     let groups: Vec<kit.grid.Group> = []
     for i in 0..l.rows.groups.len() {

@@ -134,9 +134,6 @@ priv fn Mark.draw(m: Mark, mut v: ui.View<Msg>, key: str, symbol: kit.Symbol) {
     let side = std.num.min(m.box + m.room, m.mid * 2.0)
     let r = ui.Rect.new(m.x + (m.box - side) / 2.0, m.mid - side / 2.0, side, side)
     kit.ornament(mut v, key, r, ui.Style {}) { mut v =>
-        if symbol is .Custom { name, .. } && name == kit.APPLICATIONS {
-            return kit.applications_mark(mut v, side, m.ink)
-        }
         v.system_symbol("image", symbol.name(), side, m.pt, 0u8, .Color { color: m.ink })
     }
 }

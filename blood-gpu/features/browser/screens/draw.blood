@@ -33,7 +33,7 @@ fn side_most(wide: f32) -> f32 { std.num.max(SIDE_LEAST, std.num.min(SIDE_MOST, 
 pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     match s.look {
         .Icons => s.grid.draw_carried(s.carry, p, mut v), .Columns => s.columns.draw_carried(s.carry, p, mut v)
-        .List | .Gallery => s.list.draw_carried(s.carry, p, mut v)
+        .List => s.list.draw_carried(s.carry, p, mut v), .Gallery => s.gallery.draw_carried(s.carry, p, mut v)
     }
     s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
 }
@@ -45,7 +45,8 @@ pub fn State.shelf(s: State, f: block.Frame) -> ui.Rect {
 fn State.id_of(s: State, w: Wants) -> ui.Id {
     match w {
         .Files => match s.look {
-            .Icons => s.grid.focus_id(), .Columns => s.columns.focus_id(), .List | .Gallery => s.list.focus_id()
+            .Icons => s.grid.focus_id(), .List => s.list.focus_id()
+            .Columns => s.columns.focus_id(), .Gallery => s.gallery.focus_id()
         }
         .Search => kit.field_id(s.box.child("files").child("at").child("search").child("at").child("field"))
     }

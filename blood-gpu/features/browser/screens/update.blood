@@ -25,6 +25,7 @@ fn State.look_there(mut s: State) needs { model.browser.Folders } {
     s.listing = .Some(model.browser.Listing.new(model.browser.Folders.look(s.spot, s.order)))
     s.list.show([])
     s.grid.show([])
+    s.gallery.show([])
     s.drop_deep()
     // It is there before its files, so that it can take the keyboard.
     let root = s.root()
@@ -109,6 +110,11 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
             let (listing, deep): (view Option<model.browser.Listing>, view Vec<Deep>) = (s.listing, s.deep)
             let out = s.columns.on(move m, mut cmds, { c, i => item_of(listing, deep, c, i) })
             if move out is .Some(o) { return s.heed_columns(move o, mut cmds) }
+        }
+        .Gallery(m) => {
+            let listing: view Option<model.browser.Listing> = s.listing
+            let out = s.gallery.on(move m, mut cmds, { i => gallery_cell(listing, i) })
+            if move out is .Some(o) { return s.heed_gallery(move o, mut cmds) }
         }
         .Path(m) => match kit.bars.answer(move m, mut cmds) {
             .Some(.Item(path)) => if !path.is_empty() && !(s.item(path) is .Some(i) && !i.kind.opens()) {

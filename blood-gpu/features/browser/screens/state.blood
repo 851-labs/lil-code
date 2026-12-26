@@ -9,6 +9,7 @@ pub enum Msg {
     List(kit.table.Msg)
     Grid(kit.grid.Msg)
     Columns(kit.columns.Msg)
+    Gallery(kit.gallery.Msg)
     Carry(kit.reorder.CarryMsg)
     Path(kit.bars.BarMsg)
     Run(str)
@@ -69,6 +70,7 @@ pub struct State {
     pub columns: kit.columns.State = kit.columns.State.new("Files", kit.columns.Options {})
     /// The folders of the columns after the first.
     pub deep: Vec<Deep> = []
+    pub gallery: kit.gallery.State = kit.gallery.State.new("Files", kit.gallery.Options { empty: "" })
     pub carry: kit.reorder.Carry = kit.reorder.Carry.new()
     pub path_bar: bool = true
     pub status_bar: bool = false
@@ -141,11 +143,15 @@ fn State.folder(s: State) -> Option<str> {
     if s.spot is .Folder(path) { .Some(path.clone()) } else { .None }
 }
 fn State.chosen(s: State) -> Vec<str> {
-    match s.look { .Icons => s.grid.chosen(), .Columns => s.columns.chosen(), .List | .Gallery => s.list.chosen() }
+    match s.look {
+        .Icons => s.grid.chosen(), .Columns => s.columns.chosen(), .List => s.list.chosen()
+        .Gallery => s.gallery.chosen()
+    }
 }
 fn State.count_chosen(s: State) -> u64 {
     match s.look {
-        .Icons => s.grid.count_chosen(), .Columns => s.columns.chosen().len(), .List | .Gallery => s.list.count()
+        .Icons => s.grid.count_chosen(), .Columns => s.columns.chosen().len(), .List => s.list.count()
+        .Gallery => s.gallery.chosen().len()
     }
 }
 /// The file that is chosen, if it is the only one.
@@ -156,7 +162,7 @@ fn State.chosen_one(s: State) -> Option<str> {
 fn State.choose_files(mut s: State, paths: Vec<str>, now: u64) {
     match s.look {
         .Icons => s.grid.choose_all(paths, now), .Columns => s.columns.choose_all(paths, now)
-        .List | .Gallery => s.list.choose_all(paths, now)
+        .List => s.list.choose_all(paths, now), .Gallery => s.gallery.choose_all(paths, now)
     }
 }
 /// Another view of the same files, with the same ones chosen.
