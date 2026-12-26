@@ -15,7 +15,7 @@ fn window(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let (w, h) = (v.vw, v.vh)
     if s.wide != w || s.dark != p.dark { v.tell(.Size(w, p.dark)) }
     let left = s.slide.widths(mut v, p).left
-    keys(mut v)
+    s.strokes.bind(mut v, s.map, []) { m => .Key(m) }
     v.row("miso", ui.Box { h: .Fill }) { mut v =>
         let clip = v.style(ui.Style { clip_children: true })
         let page = v.style(ui.Style { clip_children: true, bg: p.ground })

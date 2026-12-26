@@ -97,6 +97,10 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             if first && s.first > 0 { s.jump(s.first, false, mut cmds) }
         }
         .Live(m) => cmds.scope(|move m: LiveMsg| -> Msg { .Live(move m) }) { mut c => s.live.on(move m, mut c) }
+        .Key(m) => {
+            let run = s.strokes.on(m, s.map, [], mut cmds) { move m => .Key(m) }
+            if run is .Some(r) && act(r.command) is .Some(msg) { return on(mut s, move msg, move cmds) }
+        }
         .ToggleHud => s.tools.toggle_hud()
     }
     move cmds
@@ -141,16 +145,9 @@ priv fn State.hold(s: State, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
-/// The same shortcuts for a window whose menu bar is not in front.
-fn keys(mut v: ui.View<Msg>) {
-    v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, .Find)
-    v.key(.Char { ch: '[' }, ui.Mods { cmd: true }, .Step(-1))
-    v.key(.Char { ch: ']' }, ui.Mods { cmd: true }, .Step(1))
-    v.key(.Char { ch: 't' }, ui.Mods { cmd: true, ctrl: true }, .NextTheme)
-    v.key(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }, .ToggleSide)
-}
-
 fn menus() -> ui.Menu<Msg> {
+    let all = commands()
+    let map = kit.commands.Keymap.new(all)
     let m = ui.Menu.new<Msg>()
     m.menu("Miso UI") { mut a =>
         a.standard(.About)
@@ -171,18 +168,10 @@ fn menus() -> ui.Menu<Msg> {
         e.standard(.SelectAll)
     }
     m.menu("View") { mut w =>
-        w.item("Find Section…", .Find)
-        w.key(ui.cmd("f"))
-        w.item("Previous Section", .Step(-1))
-        w.key(ui.cmd("["))
-        w.item("Next Section", .Step(1))
-        w.key(ui.cmd("]"))
-        w.line()
-        w.item("Toggle Sidebar", .ToggleSide)
-        w.key(ui.keys(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }))
-        w.item("Switch Appearance", .Turn)
-        w.item("Next Theme", .NextTheme)
-        w.key(ui.keys(.Char { ch: 't' }, ui.Mods { cmd: true, ctrl: true }))
+        for c in all {
+            if c.id == "sidebar" { w.line() }
+            if act(c.id) is .Some(msg) { c.item(mut w, map, move msg) }
+        }
         w.line()
         w.standard(.FullScreen)
     }

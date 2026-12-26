@@ -253,6 +253,14 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Panels", id: "commands", title: "Commands and Keys", symbol: .Command
+            note: "Menus, the palette, tooltips and the keyboard read the same commands. A person can change their keys."
+            words: "shortcut keybinding sequence chord rebind conflict menu"
+            draw: { l, w, p, mut v =>
+                v.scope("commands", LiveMsg.Commands) { mut v => commands.draw(l.commands, w, p, mut v) }
+            }
+        }
+        Section {
             group: "Window", id: "toolbar", title: "Toolbar", symbol: .MenubarRectangle
             note: "Buttons on Liquid Glass for the top of a window."
             words: "glass history picker"
@@ -528,6 +536,7 @@ struct Live {
     toasts: toasts.State = toasts.State {}
     tips: tips.State = tips.State {}
     palette: palette.State = palette.State {}
+    commands: commands.State = commands.State {}
     toolbar: toolbar.State = toolbar.State {}
     navigation: navigation.State = navigation.start()
     panes: panes.State = panes.start()
@@ -591,6 +600,7 @@ enum LiveMsg {
     Toasts(toasts.Msg)
     Tips(tips.Msg)
     Palette(palette.Msg)
+    Commands(commands.Msg)
     Toolbar(toolbar.Msg)
     Navigation(navigation.Msg)
     Panes(panes.Msg)
@@ -632,6 +642,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     v.scope("dates", LiveMsg.Dates) { mut v => dates.draw_over(l.dates, p, mut v) }
     v.scope("tips", LiveMsg.Tips) { mut v => tips.draw_over(l.tips, p, mut v) }
     v.scope("palette", LiveMsg.Palette) { mut v => palette.draw_over(l.palette, p, mut v) }
+    v.scope("commands", LiveMsg.Commands) { mut v => commands.draw_over(l.commands, p, mut v) }
     v.scope("dialogs", LiveMsg.Dialogs) { mut v => dialogs.draw_over(l.dialogs, p, mut v) }
     v.scope("toasts", LiveMsg.Toasts) { mut v => toasts.draw_over(l.toasts, p, mut v) }
     v.scope("navigation", LiveMsg.Navigation) { mut v => navigation.draw_over(l.navigation, p, mut v) }
@@ -677,6 +688,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Toasts(m) => cmds.scope(LiveMsg.Toasts) { mut c => toasts.on(mut l.toasts, move m, mut c) }
         .Tips(m) => cmds.scope(LiveMsg.Tips) { mut c => tips.on(mut l.tips, move m, mut c) }
         .Palette(m) => cmds.scope(LiveMsg.Palette) { mut c => palette.on(mut l.palette, move m, mut c) }
+        .Commands(m) => cmds.scope(LiveMsg.Commands) { mut c => commands.on(mut l.commands, move m, mut c) }
         .Toolbar(m) => cmds.scope(LiveMsg.Toolbar) { mut c => toolbar.on(mut l.toolbar, move m, mut c) }
         .Navigation(m) => cmds.scope(LiveMsg.Navigation) { mut c => navigation.on(mut l.navigation, move m, mut c) }
         .Panes(m) => cmds.scope(LiveMsg.Panes) { mut c => panes.on(mut l.panes, move m, mut c) }

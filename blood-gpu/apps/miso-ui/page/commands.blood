@@ -1,0 +1,22 @@
+/// What the window can do besides its controls, with the keys for it.
+namespace miso_ui
+
+/// The commands of the window, for its keys and the menu bar.
+fn commands() -> Vec<kit.commands.Command> {
+    [
+        kit.commands.Command.new("find", "Find Section…").keys("cmd+f")
+        kit.commands.Command.new("previous", "Previous Section").keys("cmd+[")
+        kit.commands.Command.new("next", "Next Section").keys("cmd+]")
+        kit.commands.Command.new("sidebar", "Toggle Sidebar").keys("ctrl+cmd+s")
+        kit.commands.Command.new("look", "Switch Appearance")
+        kit.commands.Command.new("theme", "Next Theme").keys("ctrl+cmd+t")
+    ]
+}
+/// What a command says to the window.
+fn act(id: str) -> Option<Msg> {
+    match id {
+        "find" => .Some(.Find), "previous" => .Some(.Step(-1)), "next" => .Some(.Step(1))
+        "sidebar" => .Some(.ToggleSide), "look" => .Some(.Turn), "theme" => .Some(.NextTheme)
+        _ => .None
+    }
+}

@@ -23,7 +23,7 @@ enum Msg {
     /// What a frame showed.
     Saw(Sight), Measure, Measured(Vec<f32>)
     Live(LiveMsg)
-    ToggleHud
+    ToggleHud, Key(kit.commands.StrokeMsg)
 }
 
 struct State {
@@ -36,6 +36,8 @@ struct State {
     grip: kit.panes.Divider = kit.panes.Divider.new()
     list: kit.navigation.State = kit.navigation.State.new("Sections", top: 0.0)
     query: str = ""
+    map: kit.commands.Keymap = kit.commands.Keymap.new(commands())
+    strokes: kit.commands.Strokes = kit.commands.Strokes.new()
     page: Page = Page {}
     live: Live = Live {}
     /// The section to start at.

@@ -1,0 +1,188 @@
+/// Commands with their keys: in a place that hears them, in recorders that change them, in a menu and in the palette.
+namespace miso_ui.commands
+
+pub enum Msg {
+    Stroke(kit.commands.StrokeMsg)
+    /// The area that hears the keys got or lost the keyboard.
+    Hears(bool)
+    Place(u64)
+    Record(u64, kit.RecorderMsg)
+    Reset, Menu, Run(str)
+    Palette(kit.PaletteMsg)
+    Tip(kit.TipMsg)
+}
+
+pub struct State {
+    map: kit.commands.Keymap = kit.commands.Keymap.new(all(false))
+    strokes: kit.commands.Strokes = kit.commands.Strokes.new()
+    hears: bool = false
+    place: u64 = 1
+    recorder: kit.Recorder = kit.Recorder {}
+    /// What the last keys that a person chose get in the way of, and for which command.
+    clash: Option<(u64, str)> = .None
+    palette: kit.CommandPalette = kit.CommandPalette.new()
+    tips: kit.Tips = kit.Tips.new()
+    wraps: bool = false
+    ran: str = ""
+}
+
+priv const PLACES: [str; 2] = ["editor", "terminal"]
+priv const GLASS: u32 = miso_ui.NATIVE + 1300
+priv const ROW: f32 = 24.0
+priv const NAME_W: f32 = 120.0
+
+/// The commands of an editor with a terminal.
+priv fn all(wraps: bool) -> Vec<kit.commands.Command> {
+    let split = kit.commands.Command.new("split", "Split Pane").keys_in("terminal", "ctrl+b %")
+    split.symbol = .RectangleSplit3x1
+    let next = kit.commands.Command.new("next", "Next Pane").keys_in("terminal", "ctrl+b o")
+    let find = kit.commands.Command.new("find", "Find").keys_in("editor", "ctrl+f")
+    find.symbol = .Magnifyingglass
+    let wrap = kit.commands.Command.new("wrap", "Wrap Lines").keys_in("editor", "cmd+k w")
+    wrap.checked = wraps
+    let keys = kit.commands.Command.new("keys", "Show Shortcuts").keys("cmd+k cmd+s")
+    keys.symbol = .Keyboard
+    let close = kit.commands.Command.new("close", "Close Pane").keys_in("terminal", "ctrl+b x")
+    close.available = false
+    [split, next, find, wrap, keys, close]
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), 460.0)
+    miso_ui.shelf(mut v, "Place", ROW, w, p) { mut v =>
+        kit.segmented(
+            mut v, "place", "Place", kit.titled(["Editor", "Terminal"]).view_of(), [s.place], kit.Segmented {}, p
+        ) { i => .Place(i) }
+    }
+    miso_ui.shelf(mut v, "Press keys", 72.0, w, p) { mut v => area(s, room, p, mut v) }
+    let commands = all(s.wraps)
+    miso_ui.shelf(mut v, "Change them", ROW, w, p) { mut v =>
+        v.col("rows", ui.Box { gap: kit.SPACE_S }) { mut v =>
+            for i in 0..commands.len() { row(s, i, commands[i], p, mut v) }
+            let changed = commands.any { c => s.map.is_changed(c.id) }
+            let look = kit.Button { use: kit.Use { enabled: changed } }
+            kit.button(mut v, "reset", "Reset All", look, p, .Reset)
+        }
+    }
+    miso_ui.shelf(mut v, "Elsewhere", ROW, w, p) { mut v =>
+        v.row("buttons", ui.Box { gap: kit.SPACE_S }) { mut v =>
+            kit.button(mut v, "menu", "Menu", kit.Button { symbol: .ChevronDown, symbol_after: true }, p, .Menu)
+            kit.button(mut v, "palette", "Palette", kit.Button {}, p, .Palette(.Open { query: "" }))
+            kit.button(mut v, "tip", "Split Pane", kit.Button {}, p, .Run("split"))
+            kit.tip(mut v, "tip", s.tips, s.map.tip("split", "Split Pane")) { move m => .Tip(move m) }
+        }
+    }
+    miso_ui.shelf(mut v, "Saved", 17.0, w, p) { mut v =>
+        let saved = s.map.save()
+        let words = if saved.is_empty() { "Nothing is changed." } else { saved.trim().clone() }
+        let look = v.style(ui.Style { font: p.font(.MonoSmall), color: .Some(p.secondary) })
+        v.text_box("saved", words, .Fixed(room), .Hug, look)
+    }
+}
+
+/// Hears the keys while it has the keyboard, so they do nothing elsewhere on the page.
+priv fn area(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let id = v.scope_id().child("area")
+    let words = if !s.ran.is_empty() { "Ran ${s.ran}." } else if s.hears {
+        "Press ${s.map.label(if s.place == 0 { "wrap" } else { "split" })}, one after the other."
+    } else { "Click here first." }
+    let edge = if s.hears { p.accent } else { ui.Color.clear() }
+    let look = v.style(ui.Style {
+        bg: .Some(p.fill_weak), color: .Some(ui.Color.clear()), radius: p.m.radii.panel, squircle: true
+        border: .Some(edge), border_w: 2.0, focus_for: id
+    })
+    v.button_box("area", "Keys of commands", .Fixed(w), .Fixed(72.0), look, .Hears(true))
+    v.on_input { move e => match e.kind {
+        .Focus => .Send(.Hears(true)), .Blur => .Send(.Hears(false)), _ => .Pass
+    } }
+    kit.place_styled(
+        mut v, "words", ui.Rect.new(16.0, 28.0, w - 32.0, 16.0), ui.Style { blocks_input: false }
+    ) { mut v => miso_ui.say(mut v, "text", words, 0.0, p.font(.Body), p.secondary) }
+    if s.hears { s.strokes.bind(mut v, s.map, PLACES[s.place..s.place + 1]) { m => .Stroke(m) } }
+}
+
+/// A command with the control that changes its keys.
+priv fn row(s: State, i: u64, c: kit.commands.Command, p: kit.Palette, mut v: ui.View<Msg>) {
+    let problem = match s.clash { .Some((at, why)) if at == i => why.clone(), _ => "" }
+    v.row(c.id, ui.Box { h: .Fixed(ROW), gap: kit.SPACE_M, align: .Center }) { mut v =>
+        miso_ui.say(mut v, "name", c.title, NAME_W, p.font(.Body), p.label)
+        let look = kit.ShortcutRecorder { problem: problem.clone() }
+        kit.shortcut_recorder(mut v, "keys", "Keys for ${c.title}", s.map.first(c.id), s.recorder, look, p) { m => .Record(i, m) }
+        if !problem.is_empty() { miso_ui.say(mut v, "note", problem, 0.0, p.font(.Callout), p.secondary) }
+    }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    s.strokes.hint(mut v, "hint", s.map, PLACES[s.place..s.place + 1], p)
+    let look = kit.PaletteLook { glass: GLASS, prompt: "Search commands", label: "Commands of the example" }
+    let actions = kit.commands.palette_actions(all(s.wraps), s.map)
+    kit.command_palette(mut v, "palette", s.palette, actions, look, ui.Size { w: v.vw, h: v.vh }, p) { move m =>
+        .Palette(move m)
+    }
+    kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Stroke(m) => {
+            let at = s.place
+            let run = s.strokes.on(m, s.map, PLACES[at..at + 1], mut cmds) { move m => .Stroke(m) }
+            if run is .Some(r) { s.run(r.command) }
+        }
+        .Hears(on) => {
+            s.hears = on
+            if !on { s.strokes.cancel() }
+        }
+        .Place(i) => {
+            s.place = i
+            s.ran = ""
+            s.strokes.cancel()
+        }
+        .Record(i, m) => s.record(i, m, mut cmds)
+        .Reset => {
+            s.map.reset_all()
+            s.clash = .None
+        }
+        .Menu => {
+            let m = ui.Menu.new<Msg>()
+            for c in all(s.wraps) { c.item(mut m, s.map, .Run(c.id.clone())) }
+            cmds.pop_up(move m)
+        }
+        .Run(id) => s.run(id)
+        .Palette(m) => {
+            let actions = kit.commands.palette_actions(all(s.wraps), s.map)
+            let ran = s.palette.on(move m, actions, mut cmds) { move m => .Palette(move m) }
+            if ran is .Some(id) { s.run(id) }
+        }
+        .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
+    }
+}
+
+/// Takes the keys, and says what else they do.
+priv fn State.record(mut s: State, i: u64, m: kit.RecorderMsg, mut cmds: ui.Cmds<Msg>) {
+    let id = all(false)[i].id.clone()
+    match s.recorder.on(m, mut cmds) {
+        .Set(keys) => {
+            let others = s.map.conflicts(id, keys)
+            s.clash = if others.is_empty() { .None } else {
+                let one = others[0]
+                .Some((i, match one.clash {
+                    .Same => "${one.title} has it too."
+                    .Begins => "Waits, as ${one.title} is ${one.keys.label()}."
+                    .Follows => "${one.title} is ${one.keys.label()}."
+                }))
+            }
+            s.map.set(id, [keys])
+        }
+        .Clear => {
+            s.clash = .None
+            s.map.set(id, [])
+        }
+        .Nothing => ()
+    }
+}
+
+priv fn State.run(mut s: State, id: str) {
+    for c in all(s.wraps) { if c.id == id && c.available { s.ran = c.title.clone() } }
+    if id == "wrap" { s.wraps = !s.wraps }
+}
