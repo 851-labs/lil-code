@@ -1,0 +1,69 @@
+/// Every story under any use. Nothing may stop the app, whatever is pressed and typed.
+namespace pixelbook
+
+/// The list of stories ends here.
+priv const LEFT: f32 = 230.0
+
+priv fn stands(mut t: std.Tape, section: str) -> bool {
+    let all: Vec<Story> = []
+    for item in catalog() { if item.title == section { all.append_move(item.leaves()) } }
+    let story = all[t.pick(all.len())].id.clone()
+    t.show("story", story)
+    let d = Desk.make("transcript")
+    d.say(.Open(story))
+    d.wait(3)
+    for _ in 0..1 + t.pick(25) {
+        let (x, y) = (LEFT + t.pick(1200).to_f32(), t.pick(870).to_f32())
+        let does = t.pick(12)
+        t.show("does", does)
+        t.show("x", x)
+        t.show("y", y)
+        match does {
+            0 | 1 | 2 => {
+                d.send(.Move { x, y })
+                d.send(.Down { x, y })
+                d.send(.Up { x, y })
+            }
+            3 => {
+                d.send(.Move { x, y })
+                d.send(.Down { x, y })
+                d.send(.Move { x: x + t.pick(200).to_f32() - 100.0, y: y + t.pick(200).to_f32() - 100.0 })
+                if t.bool() { d.wait(t.pick(12)) }
+                d.send(.Up { x: x + 10.0, y: y + 10.0 })
+            }
+            4 => d.send(.Wheel {
+                x, y, dx: t.pick(300).to_f32() - 150.0, dy: t.pick(900).to_f32() - 450.0, precise: t.bool()
+            })
+            5 | 6 | 7 => {
+                let all: [ui.KeyIn; 14] = [
+                    .Up, .Down, .Left, .Right, .Home, .End, .PageUp, .PageDown, .Enter, .Space, .Tab, .Escape
+                    .Backspace, .Delete
+                ]
+                let mods = ui.Mods { shift: t.pick(3) == 0, opt: t.pick(5) == 0, cmd: t.pick(6) == 0 }
+                for _ in 0..1 + t.pick(4) { d.press(all[t.pick(14)], mods) }
+            }
+            8 | 9 => d.kind(["a", "12", " ", "\n", "é", "👩‍🚀 b", "-", ".5:", "日本"][t.pick(9)])
+            10 => {
+                let keys: [u32; 6] = ['z', 'a', 'x', 'v', 'c', 'd']
+                d.press(.Char { ch: keys[t.pick(6)] }, ui.Mods { cmd: true, shift: t.pick(4) == 0 })
+            }
+            _ => d.wait(t.pick(40))
+        }
+    }
+    true
+}
+test "nothing pressed or typed in a story stops the app: Conversation" {
+    verify.property(seed: 971, trials: 60) { mut t => stands(mut t, "Conversation") }
+}
+test "nothing pressed or typed in a story stops the app: Performance" {
+    verify.property(seed: 972, trials: 10) { mut t => stands(mut t, "Performance") }
+}
+test "nothing pressed or typed in a story stops the app: Navigation" {
+    verify.property(seed: 973, trials: 60) { mut t => stands(mut t, "Navigation") }
+}
+test "nothing pressed or typed in a story stops the app: Primitives" {
+    verify.property(seed: 974, trials: 60) { mut t => stands(mut t, "Primitives") }
+}
+test "nothing pressed or typed in a story stops the app: Foundations" {
+    verify.property(seed: 975, trials: 60) { mut t => stands(mut t, "Foundations") }
+}

@@ -1,0 +1,84 @@
+/// Every section under any use. Nothing may stop the app, whatever is pressed and typed.
+namespace miso_ui
+
+/// One section in a window of its own. The window with all of them draws too much for many turns.
+priv struct Single { at: u64, live: Live = Live {} }
+impl ui.App<LiveMsg> for Single {
+    fn draw(s: Single, mut v: ui.View<LiveMsg>) {
+        let p = kit.palette_of(v.look())
+        let draw = catalog()[s.at].draw
+        v.col("section", ui.Box { w: .Fixed(COLUMN) }) { mut v => draw(s.live, COLUMN, p, mut v) }
+        s.live.draw_over(p, mut v)
+    }
+    fn on(mut s: Single, msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) { s.live.on(msg.clone(), mut cmds) }
+}
+
+priv fn stands(mut t: std.Tape, group: str) -> bool {
+    let all = catalog()
+    let places = [i for i in 0..all.len() if all[i].group == group]
+    let at = places[t.pick(places.len())]
+    t.show("section", all[at].id)
+    let d = kit.testing.Desk.open(COLUMN, 700.0, Single { at })
+    // Most sections are shorter than the window.
+    let tall = 80 + t.pick(620)
+    for _ in 0..1 + t.pick(25) {
+        let (x, y) = (t.pick(COLUMN.to_u64()).to_f32(), t.pick(tall).to_f32())
+        let does = t.pick(12)
+        t.show("does", does)
+        t.show("x", x)
+        t.show("y", y)
+        match does {
+            0 | 1 | 2 => {
+                d.send(.Move { x, y })
+                d.send(.Down { x, y })
+                d.send(.Up { x, y })
+            }
+            3 => {
+                d.send(.Move { x, y })
+                d.send(.Down { x, y })
+                d.send(.Move { x: x + t.pick(200).to_f32() - 100.0, y: y + t.pick(200).to_f32() - 100.0 })
+                if t.bool() { d.frames(t.pick(12)) }
+                d.send(.Up { x: x + 10.0, y: y + 10.0 })
+            }
+            4 => d.send(.Wheel {
+                x, y, dx: t.pick(300).to_f32() - 150.0, dy: t.pick(900).to_f32() - 450.0, precise: t.bool()
+            })
+            5 | 6 | 7 => {
+                let all: [ui.KeyIn; 14] = [
+                    .Up, .Down, .Left, .Right, .Home, .End, .PageUp, .PageDown, .Enter, .Space, .Tab, .Escape
+                    .Backspace, .Delete
+                ]
+                let mods = ui.Mods { shift: t.pick(3) == 0, opt: t.pick(5) == 0, cmd: t.pick(6) == 0 }
+                for _ in 0..1 + t.pick(4) { d.key(all[t.pick(14)], mods) }
+            }
+            8 | 9 => d.send(.Commit { text: ["a", "12", " ", "\n", "é", "👩‍🚀 b", "-", ".5:", "日本"][t.pick(9)].clone() })
+            10 => {
+                let keys: [u32; 6] = ['z', 'a', 'x', 'v', 'c', 'd']
+                d.key(.Char { ch: keys[t.pick(6)] }, ui.Mods { cmd: true, shift: t.pick(4) == 0 })
+            }
+            _ => d.frames(t.pick(40))
+        }
+    }
+    true
+}
+test "nothing pressed or typed in a section stops the app: Controls" {
+    verify.property(seed: 981, trials: 40) { mut t => stands(mut t, "Controls") }
+}
+test "nothing pressed or typed in a section stops the app: Display" {
+    verify.property(seed: 982, trials: 40) { mut t => stands(mut t, "Display") }
+}
+test "nothing pressed or typed in a section stops the app: Panels" {
+    verify.property(seed: 983, trials: 40) { mut t => stands(mut t, "Panels") }
+}
+test "nothing pressed or typed in a section stops the app: Window" {
+    verify.property(seed: 984, trials: 40) { mut t => stands(mut t, "Window") }
+}
+test "nothing pressed or typed in a section stops the app: Content" {
+    verify.property(seed: 985, trials: 40) { mut t => stands(mut t, "Content") }
+}
+test "nothing pressed or typed in a section stops the app: Conversation" {
+    verify.property(seed: 986, trials: 40) { mut t => stands(mut t, "Conversation") }
+}
+test "nothing pressed or typed in a section stops the app: Foundations" {
+    verify.property(seed: 987, trials: 40) { mut t => stands(mut t, "Foundations") }
+}
