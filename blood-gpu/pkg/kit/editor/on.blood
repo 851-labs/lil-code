@@ -13,6 +13,7 @@ namespace kit.editor
     FindNext, FindPrevious
     /// The other bracket of the pair at the caret.
     GoToBracket
+    Fold, Unfold, FoldAll, UnfoldAll
 }
 
 /// Whether it changes the text.
@@ -21,7 +22,7 @@ fn Command.edits(c: Command) -> bool {
         .Undo | .Redo | .IndentLines | .OutdentLines | .ToggleComment | .DeleteLines => true
         .MoveLinesUp | .MoveLinesDown | .CopyLinesUp | .CopyLinesDown | .OpenLineAbove | .OpenLineBelow => true
         .SelectAll | .SelectLine | .AddCaretAbove | .AddCaretBelow | .AddNext | .SelectSame => false
-        .FindNext | .FindPrevious | .GoToBracket => false
+        .FindNext | .FindPrevious | .GoToBracket | .Fold | .Unfold | .FoldAll | .UnfoldAll => false
     }
 }
 
@@ -51,6 +52,10 @@ pub fn State.run(mut s: State, does: Command, mut cmds: ui.Cmds<Msg>) -> Out {
         .FindNext => s.find_next(false)
         .FindPrevious => s.find_next(true)
         .GoToBracket => s.go_to_bracket()
+        .Fold => s.fold_here(false)
+        .Unfold => s.fold_here(true)
+        .FoldAll => s.fold_all()
+        .UnfoldAll => s.unfold_all()
     }
     s.history.part()
     if does != .SelectAll { s.reveal(cmds.now()) }
@@ -64,6 +69,11 @@ priv fn command_of(key: ui.KeyIn, m: ui.Mods) -> Option<Command> {
         if m.cmd { return if m.shift { .None } else { .Some(if down { .AddCaretBelow } else { .AddCaretAbove }) } }
         if m.shift { return .Some(if down { .CopyLinesDown } else { .CopyLinesUp }) }
         return .Some(if down { .MoveLinesDown } else { .MoveLinesUp })
+    }
+    if m.cmd && m.opt && key is .Char { ch } {
+        // Option makes other characters of the brackets on some keyboards.
+        if ch == '[' || ch == 0x201c { return .Some(.Fold) }
+        if ch == ']' || ch == 0x2018 { return .Some(.Unfold) }
     }
     if !m.cmd || m.opt { return .None }
     if key is .Enter { return .Some(if m.shift { .OpenLineAbove } else { .OpenLineBelow }) }
@@ -254,6 +264,15 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             s.dragged(p.caret.head, p.up)
             s.pull_on(mut cmds)
             s.read()
+            return .Nothing
+        }
+        .Fold(line) => {
+            s.toggle_fold(line)
+            s.read()
+            return .Nothing
+        }
+        .AtGutter(on) => {
+            s.at_gutter = on
             return .Nothing
         }
         .Up => {

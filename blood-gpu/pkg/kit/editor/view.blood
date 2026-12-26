@@ -158,8 +158,15 @@ priv fn State.paint_gutter(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: 
         }
         kit.gutter_row(mut v, kit.GutterRow {
             y: r.y, w: gutter, h: LINE, pad: AFTER, font: font(), ink: if active { p.label } else { p.tertiary }
-            number: if r.first { .Some(r.line + 1) } else { .None }
+            number: if r.first { .Some(r.line + 1) } else { .None }, mark: s.change_of(r.line)
         }, p)
+        if !r.first { continue }
+        let folded = s.is_folded(r.line)
+        if folded || s.at_gutter && s.folds_at(r.line) {
+            let at = ui.Rect.new(gutter - AFTER + 4.0, r.y, AFTER, LINE)
+            let ink = if folded { p.secondary } else { p.tertiary }
+            let _ = v.paint_text(if folded { "›" } else { "⌄" }, ui.PaintText { at, color: ink, font: font() })
+        }
     }
 }
 
@@ -203,7 +210,15 @@ priv fn State.paint_text(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Ve
             }
         }
     }
+    s.paint_marks(mut v, p, rows, across)
     for r in rows { paint_row(mut v, p, r, across) }
+    for r in rows {
+        if !r.last || !s.is_folded(r.line) { continue }
+        let at = s.dots(r, across)
+        let _ = v.paint_rect(ui.PaintRect { at, fill: p.fill, radius: 4.0 })
+        let words = ui.Rect.new(at.x + s.frame.letter * 0.5, r.y, at.w, LINE)
+        let _ = v.paint_text("…", ui.PaintText { at: words, color: p.secondary, font: font() })
+    }
     if !s.focused || !p.key { return }
     for q in s.points {
         if !q.caret.is_empty() { continue }
@@ -237,6 +252,26 @@ priv fn paint_part(
     let x = r.flow.x_on(0, a)
     let at = ui.Rect.new(r.x + x - across, r.y, r.flow.x_on(0, b) - x + 80.0, LINE)
     let _ = v.paint_text(r.drawn.text[a..b], ui.PaintText { at, color: kit.code_ink(role, p), font: font() })
+}
+/// What stands for the lines that are folded, after the one that shows.
+priv fn State.dots(s: State, r: Seen, across: f32) -> ui.Rect {
+    ui.Rect.new(r.x_of(r.hi) - across + s.frame.letter, r.y + 3.0, 2.0 * s.frame.letter, LINE - 6.0)
+}
+/// Dots under the text that a mark is about.
+priv fn State.paint_marks(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Vec<Seen>, across: f32) {
+    for m in s.marks {
+        for r in rows {
+            // An empty place has the width of a letter.
+            let .Some(at) = band(r, m.lo, m.hi, s.frame.letter) else { continue }
+            let x = std.num.max(at.x - across, 0.0)
+            let end = std.num.min(at.x - across + at.w, s.frame.w)
+            while x < end {
+                let dot = ui.Rect.new(x, r.y + LINE - 3.5, 2.0, 2.0)
+                let _ = v.paint_rect(ui.PaintRect { at: dot, fill: m.kind.ink(p), radius: 1.0 })
+                x += 4.0
+            }
+        }
+    }
 }
 /// The top left of a caret, if its row is in sight.
 priv fn caret_at(rows: Vec<Seen>, q: Point) -> Option<(f32, f32)> {
@@ -279,6 +314,13 @@ priv fn State.reply(s: State, move e: ui.InputEvent, rows: Vec<Seen>, gutter: f3
     match move e.kind {
         .Down { button, clicks } => {
             if !(button is .Left) { return .Pass }
+            let r = rows[row_at(rows, e.y)]
+            if e.x >= gutter - AFTER && e.x < gutter && r.first && (s.is_folded(r.line) || s.folds_at(r.line)) {
+                return .Send(.Fold(r.line))
+            }
+            if r.last && s.is_folded(r.line) && s.dots(r, across).contains(e.x - gutter, e.y) {
+                return .Send(.Fold(r.line))
+            }
             let (at, up) = hit(rows, x, e.y)
             // A press on a line's number selects the line.
             let clicks = if e.x < gutter { 3u32 } else { clicks }
@@ -286,7 +328,8 @@ priv fn State.reply(s: State, move e: ui.InputEvent, rows: Vec<Seen>, gutter: f3
             .Send(.Down(Hit { at, up, x: e.x, y: e.y, clicks, mods: e.mods }))
         }
         .Move => {
-            if s.press is .None { return .Pass }
+            let on = e.x < gutter
+            if s.press is .None { return if on == s.at_gutter { .Pass } else { .Send(.AtGutter(on)) } }
             let (at, up) = hit(rows, x, e.y)
             .Send(.Drag { at, up, x: e.x, y: e.y })
         }
@@ -313,6 +356,7 @@ priv fn State.reply(s: State, move e: ui.InputEvent, rows: Vec<Seen>, gutter: f3
                 lo: s.buffer.byte_at_units(base + lo.to_u64()), hi: s.buffer.byte_at_units(base + hi.to_u64())
             })
         }
+        .Leave => if s.at_gutter { .Send(.AtGutter(false)) } else { .Pass }
         .Focus => .Send(.Focus)
         .Blur => .Send(.Blur)
         _ => .Pass

@@ -67,6 +67,11 @@ fn Rows.edited(mut r: Rows, e: text.LineEdit) {
     }
     for i in e.line + 1..e.line + 1 + e.came { r.count[i] = OPEN }
 }
+/// Has these lines measured again by `settle`.
+fn Rows.open(mut r: Rows, from: u64, to: u64) {
+    let end = std.num.min(to, r.count.len())
+    for i in std.num.min(from, end)..end { r.count[i] = OPEN }
+}
 /// Measures what is open.
 fn Rows.settle(mut r: Rows, rows_of: |u64| -> u64) {
     for i in 0..r.count.len() {

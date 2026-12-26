@@ -5,6 +5,7 @@ Package {
     deps: [
         Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }
         Dep { name: "brand", allow_ffi: true }, Dep { name: "replay", allow_ffi: true }, Dep { name: "terminal" }
+        Dep { name: "text" }
     ]
     ffi: Ffi { symbols: ["miso_ui_hot"] }
 }

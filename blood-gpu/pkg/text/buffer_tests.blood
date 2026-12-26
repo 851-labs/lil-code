@@ -55,8 +55,8 @@ test "a buffer finds lines, places and units" {
 test "an empty buffer has one empty line" {
     let b = Buffer.of("")
     assert b.line_count() == 1 && b.line(0) == "" && b.line_of(0) == 0 && b.len() == 0
-    assert b.edit(0, 0, "a\nb") == LineEdit { line: 0, gone: 0, came: 1 }
-    assert b.edit(0, 3, "") == LineEdit { line: 0, gone: 1, came: 0 }
+    assert b.edit(0, 0, "a\nb") == LineEdit { line: 0, gone: 0, came: 1, at: 0, cut: 0, put: 3 }
+    assert b.edit(0, 3, "") == LineEdit { line: 0, gone: 1, came: 0, at: 0, cut: 3, put: 0 }
     assert agrees(b, "") && b.pieces.is_empty()
 }
 test "a file keeps the ends of its lines" {

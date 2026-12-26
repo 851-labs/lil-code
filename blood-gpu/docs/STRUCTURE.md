@@ -7,7 +7,7 @@ Each package uses only those below it. `./b style` compares both tables here wit
 | Package | What it is | Uses |
 |---|---|---|
 | `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `core`, `model.accounts`, `model.server`, `client.chrome`, `client.accounts`, `client.server`, `text`, `ui` |
-| `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `ui` |
+| `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `text`, `ui` |
 | `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `core`, `model.accounts`, `model.server`, `client.chrome`, `client.accounts`, `client.server`, `ui` |
 | `pkg/chrome` | What the screens draw alike, and the symbols for what the model names | `kit`, `brand`, `model`, `model.accounts`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |

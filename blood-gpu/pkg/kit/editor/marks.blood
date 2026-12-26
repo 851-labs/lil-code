@@ -1,0 +1,68 @@
+/// What others have to say about places in the text: errors under it, and changed lines beside it.
+namespace kit.editor
+
+@derive(Copy, Eq, Show) pub enum MarkKind { Error, Warning, Note }
+/// `lo..hi` are bytes of the text. `words` say what is wrong.
+pub struct Mark { pub lo: u64, pub hi: u64, pub kind: MarkKind = .Error, pub words: str = "" }
+/// A line that differs from the file it came from, counted from 0.
+@derive(Copy, Eq, Show) pub struct Change { pub line: u64, pub mark: kit.GutterMark }
+
+/// Underlines these places instead of the ones before. They move with the text until the next call.
+pub fn State.set_marks(mut s: State, move marks: Vec<Mark>) { s.marks = move marks }
+/// The marks at a place, for a tooltip or a status bar.
+pub fn State.marks_at(s: State, at: u64) -> Vec<Mark> { [m.clone() for m in s.marks if m.lo <= at && at <= m.hi] }
+
+/// The lines that differ from the last commit, or from whatever the owner compares with. Lines that are edited
+/// after this get their marks by themselves, until the text is again as it was.
+pub fn State.set_changes(mut s: State, move changes: Vec<Change>) {
+    s.changes = changes.clone()
+    s.given = .Some(move changes)
+}
+fn State.change_of(s: State, line: u64) -> kit.GutterMark {
+    let lo: u64 = 0
+    let hi = s.changes.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if s.changes[mid].line < line { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < s.changes.len() && s.changes[lo].line == line { s.changes[lo].mark } else { .None }
+}
+
+/// Moves the marks along with an edit.
+fn State.marks_edited(mut s: State, e: text.LineEdit) {
+    let end = e.at + e.cut
+    let kept: Vec<Mark> = []
+    for m in std.mem.replace(mut s.marks, []) {
+        let (lo, hi, kind, words) = (m.lo, m.hi, m.kind, m.words.clone())
+        // What it was about is gone.
+        if e.cut > 0 && e.at <= lo && end >= hi { continue }
+        if end <= lo {
+            lo = lo - e.cut + e.put
+        } else if e.at < lo {
+            lo = e.at + e.put
+        }
+        if end <= hi && e.at < hi {
+            hi = hi - e.cut + e.put
+        } else if e.at < hi {
+            hi = e.at
+        }
+        if lo < hi { kept.push(Mark { lo, hi, kind, words: move words }) }
+    }
+    s.marks = move kept
+    if s.given is .None { return }
+    let old = s.change_of(e.line)
+    let next: Vec<Change> = [c for c in s.changes if c.line < e.line]
+    next.push(Change { line: e.line, mark: if old is .Added { .Added } else { .Changed } })
+    for i in 0..e.came { next.push(Change { line: e.line + 1 + i, mark: if i < e.gone { .Changed } else { .Added } }) }
+    for c in s.changes {
+        if c.line > e.line + e.gone { next.push(Change { line: c.line - e.gone + e.came, mark: c.mark }) }
+    }
+    s.changes = move next
+}
+/// The text is as it was when the changes were given.
+fn State.changes_undone(mut s: State) {
+    if s.given is .Some(given) && !s.is_changed() { s.changes = given.clone() }
+}
+fn MarkKind.ink(k: MarkKind, p: kit.Palette) -> ui.Color {
+    match k { .Error => p.red, .Warning => p.orange, .Note => p.blue }
+}

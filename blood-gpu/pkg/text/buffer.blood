@@ -28,7 +28,15 @@ pub struct Buffer {
 }
 
 /// What an edit did to the lines: from `line` on, `gone` line breaks went and `came` new ones took their place.
-@derive(Copy, Eq, Show) pub struct LineEdit { pub line: u64, pub gone: u64, pub came: u64 }
+/// In bytes, `cut` went from `at` on and `put` came.
+@derive(Copy, Eq, Show) pub struct LineEdit {
+    pub line: u64
+    pub gone: u64
+    pub came: u64
+    pub at: u64
+    pub cut: u64
+    pub put: u64
+}
 
 pub fn Buffer.of(source: str) -> Buffer {
     let b = Buffer {}
@@ -227,7 +235,7 @@ pub fn Buffer.edit(mut b: Buffer, lo: u64, hi: u64, with: str) -> LineEdit {
     b.breaks = b.breaks - gone + came
     splice(mut b.pieces, first, end, move fresh)
     let added = std.bytes.count_byte(with, '\n')
-    LineEdit { line, gone: before + added - b.breaks, came: added }
+    LineEdit { line, gone: before + added - b.breaks, came: added, at: lo, cut: hi - lo, put: with.len() }
 }
 priv fn cut(move value: str) -> Vec<Piece> {
     if value.is_empty() { return [] }

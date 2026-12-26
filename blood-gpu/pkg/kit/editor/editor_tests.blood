@@ -384,3 +384,87 @@ test "matches are counted, walked through and replaced" {
     d.page.s.find(.None)
     assert d.page.s.matches() == (.None, 0)
 }
+
+const NEST: str = "a {\n  b {\n    c\n  }\n\n  d\n}\ne"
+test "a block folds, and what goes into it opens it" {
+    let d = swift(NEST)
+    select(mut d, [(10, 10)])
+    d.key(.Char { ch: '[' }, ui.Mods { cmd: true, opt: true })
+    assert d.page.s.rows.total == 7 && carets(d) == "1:5"
+    d.key(.Char { ch: '[' }, ui.Mods { cmd: true, opt: true })
+    assert d.page.s.rows.total == 3 && carets(d) == "0:3"
+    d.key(.Down)
+    assert carets(d) == "6:1"
+    // The one inside stays folded.
+    let (_, y) = place(d.page.s, 0, 0)
+    d.click_at(d.page.s.gutter() - AFTER + 6.0, y)
+    assert d.page.s.rows.total == 7 && d.page.s.is_folded(1)
+    d.key(.Up, CMD)
+    d.kind("x")
+    d.key(.Enter)
+    assert d.page.s.is_folded(2) && d.page.s.rows.total == 8
+    select(mut d, [(11, 11)])
+    d.key(.Right)
+    assert carets(d) == "3:0" && d.page.s.rows.total == 9 && d.page.s.folds.is_empty()
+}
+test "deleting around a fold and folding everything keep the rows right" {
+    let d = swift(NEST)
+    d.page.s.fold_all()
+    assert d.page.s.rows.total == 3
+    d.key(.Char { ch: 'a' }, CMD)
+    assert d.page.s.rows.total == 3
+    d.key(.Char { ch: '/' }, CMD)
+    assert d.page.s.rows.total == 8 && d.page.s.folds.is_empty()
+    d.page.s.fold_all()
+    d.key(.Char { ch: 'a' }, CMD)
+    d.key(.Backspace)
+    assert all(d) == "" && d.page.s.rows.total == 1
+    d.key(.Char { ch: 'z' }, CMD)
+    assert d.page.s.rows.total == 8
+}
+test "marks move with the text and go with it" {
+    let d = swift("let a = b\nlet c")
+    d.page.s.set_marks([Mark { lo: 8, hi: 9, words: "no b" }, Mark { lo: 10, hi: 13, kind: .Warning }])
+    d.kind("x")
+    assert d.page.s.marks_at(9)[0].words == "no b" && d.page.s.marks[1].lo == 11
+    d.key(.Right, CMD)
+    d.key(.Backspace)
+    assert d.page.s.marks.len() == 1 && d.page.s.marks[0].lo == 10 && d.page.s.marks[0].hi == 13
+}
+test "lines that are edited get a mark until the text is as it was" {
+    let d = swift("a\nb\nc")
+    d.page.s.set_changes([Change { line: 2, mark: .Added }])
+    d.kind("x")
+    d.key(.Enter)
+    let marks = [d.page.s.change_of(i) for i in 0..4u64]
+    assert marks == [kit.GutterMark.Changed, .Added, .None, .Added]
+    d.key(.Char { ch: 'z' }, CMD)
+    d.key(.Char { ch: 'z' }, CMD)
+    assert !d.page.s.is_changed() && d.page.s.changes == [Change { line: 2, mark: .Added }]
+}
+
+test "selections stay on the text when it gets shorter under them" {
+    let d = swift("aa\nbb")
+    select(mut d, [(0, 3)])
+    d.key(.Down, OPT)
+    assert all(d) == "bb\naa" && carets(d) == "1:0-1:2"
+    d.kind("x")
+    assert all(d) == "bb\nx"
+    let e = swift("abc abc")
+    select(mut e, [(1, 1)])
+    e.page.s.find(.Some(text.Query { words: "abc" }))
+    assert e.page.s.replace_all("é") == 2 && all(e) == "é é" && carets(e) == "0:0"
+    for (language, words) in [("css", "/*/"), ("html", "<!-->")] {
+        let f = desk(words.clone(), Options { language: language.clone() })
+        f.key(.Char { ch: '/' }, CMD)
+        assert all(f).len() > words.len()
+        f.key(.Char { ch: '/' }, CMD)
+        assert all(f) == words
+    }
+}
+test "an editor that nobody touches draws no frames" {
+    let d = swift(NEST)
+    d.kind("(")
+    d.wait(2000)
+    assert d.scene.pending is .Idle
+}

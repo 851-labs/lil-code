@@ -41,6 +41,13 @@ fn State.amend(mut s: State, move edits: Vec<text.Edit>) {
 /// Does `edits`, in order, as one step, and puts the carets where `after` says.
 priv fn State.change(mut s: State, move edits: Vec<text.Edit>, move after: Vec<Point>) {
     let main = s.main
+    // A selection with the line break of what is now the last line has nothing to end at.
+    let len = s.buffer.len()
+    for e in edits { len = len + e.with.len() - (e.hi - e.lo) }
+    for i in 0..after.len() {
+        let c = after[i].caret
+        after[i].caret = text.Caret { anchor: std.num.min(c.anchor, len), head: std.num.min(c.head, len) }
+    }
     let step = text.Step { edits: move edits, before: s.carets(), after: [p.caret for p in after] }
     let lines = s.history.apply(mut s.buffer, move step)
     s.edited(lines)
@@ -52,7 +59,7 @@ fn moved(edits: Vec<text.Edit>, at: u64) -> u64 {
     let gone: u64 = 0
     for e in edits {
         if e.lo > at { break }
-        if e.hi > at { return e.lo + came - gone + std.num.min(e.with.len(), at - e.lo) }
+        if e.hi > at { return e.lo + came - gone + e.with.floor_char_boundary(std.num.min(e.with.len(), at - e.lo)) }
         came += e.with.len()
         gone += e.hi - e.lo
     }

@@ -21,7 +21,9 @@ fn State.toggle_comment(mut s: State) {
         let words = s.buffer.line(line)
         least = std.num.min(least, indent_bytes(words))
         let code = words.trim()
-        if !(code.starts_with(open) && code.ends_with(close)) { commented = false }
+        // `/*/` only starts one.
+        let whole = code.len() >= open.len() + close.len()
+        if !(whole && code.starts_with(open) && code.ends_with(close)) { commented = false }
     }
     let edits: Vec<text.Edit> = []
     for line in lines {
@@ -39,7 +41,7 @@ fn State.toggle_comment(mut s: State) {
         if after < words.len() && words[after..words.len()].starts_with(" ") { after += 1 }
         edits.push(text.Edit { lo: start + at, hi: start + after, with: "" })
         if !close.is_empty() {
-            let tail = words.find(close) ?? words.len()
+            let tail = words.trim_end().len() - close.len()
             let from = if tail > after && words[0..tail].ends_with(" ") { tail - 1 } else { tail }
             edits.push(text.Edit { lo: start + from, hi: start + tail + close.len(), with: "" })
         }
