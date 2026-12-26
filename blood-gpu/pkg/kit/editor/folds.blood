@@ -64,7 +64,7 @@ fn State.fold_here(mut s: State, open: bool) {
 }
 /// Folds every block that is in no other.
 fn State.fold_all(mut s: State) {
-    s.folds.clear()
+    s.unfold_all()
     let folds: Vec<Fold> = []
     // The line that the block before the current one would belong to.
     let head: Option<(u64, u32)> = .None
@@ -104,20 +104,20 @@ fn State.hide(mut s: State) {
     s.rows.add_up()
     s.measure()
 }
-/// A caret in lines that went out of sight goes to the end of the line that is left.
+/// A caret in lines that went out of sight goes to the end of the line above that is left.
 priv fn State.leave_folds(mut s: State) {
     let next: Vec<Point> = []
     let moves = false
     for p in s.points {
         let line = s.buffer.line_of(p.caret.head)
-        let to = p
-        // A fold in another one is out of sight itself.
-        for f in s.folds {
-            if line <= f.line || line > f.last || s.rows.of_line(f.line) == 0 { continue }
-            to = Point.at(s.buffer.line_end(f.line))
-            moves = true
+        if s.rows.of_line(line) > 0 {
+            next.push(p)
+            continue
         }
-        next.push(to)
+        // The first line always shows.
+        while s.rows.of_line(line) == 0 { line -= 1 }
+        next.push(Point.at(s.buffer.line_end(line)))
+        moves = true
     }
     let main = s.main
     if moves { s.set_points(move next, main) }
@@ -142,7 +142,8 @@ fn State.fold_edited(mut s: State, e: text.LineEdit) {
             kept.push(Fold { line: f.line + e.came - e.gone, last: f.last + e.came - e.gone })
         } else {
             // What is left of its lines gets rows again.
-            s.rows.open(std.num.min(f.line, e.line), std.num.max(f.last + e.came, e.gone) - e.gone + 1)
+            let last = std.num.max(f.last + e.came, e.gone) - e.gone
+            s.rows.open(std.num.min(f.line, e.line), std.num.max(last, e.line) + 1)
         }
     }
     s.folds = move kept

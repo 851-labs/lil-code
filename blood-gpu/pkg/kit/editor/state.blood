@@ -141,6 +141,8 @@ pub fn State.open(source: str, move options: Options) -> State {
     }
     s.lay_out()
     s.read()
+    s.chosen = s.to_copy()
+    s.find_pair()
     move s
 }
 /// What most of the first lines are indented with.
@@ -173,6 +175,8 @@ pub fn State.place(s: State) -> (u64, u64) {
 pub fn State.is_changed(s: State) -> bool { s.history.is_changed() }
 /// The file on disk has the text as it is now.
 pub fn State.saved(mut s: State) {
+    // Unfinished text of the input method is in the file too, so it can't just go away.
+    s.keep_marked()
     s.history.saved()
     // Undoing comes back to here.
     if s.tracks { s.given = .Some(s.changes.clone()) }

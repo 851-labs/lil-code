@@ -492,3 +492,43 @@ test "changes that come while there are edits aren't those of the saved file" {
     d.key(.Char { ch: 'z' }, CMD)
     assert !d.page.s.is_changed() && d.page.s.change_of(0) == .None
 }
+/// Every line in no fold has a row.
+fn none_lost(d: kit.testing.Desk<Page, Msg>) -> bool {
+    let s = d.page.s
+    for line in 0..s.buffer.line_count() {
+        if s.rows.of_line(line) == 0 && !s.folds.any({ f => line > f.line && line <= f.last }) { return false }
+    }
+    true
+}
+test "no line stays hidden once its fold is gone" {
+    let d = swift("a\n\n  b")
+    select(mut d, [(3, 5)])
+    d.say(.Paste("  c\n  d\n  e\n  f"))
+    d.page.s.toggle_fold(0)
+    d.key(.Char { ch: 'z' }, CMD)
+    assert none_lost(d)
+    let e = swift("\n  b")
+    e.kind("a")
+    e.page.s.toggle_fold(0)
+    e.key(.Char { ch: 'z' }, CMD)
+    e.page.s.fold_all()
+    assert none_lost(e)
+}
+test "a caret leaves a fold whose own line another fold hides" {
+    let d = swift("a\n  b\n  c\nd")
+    // As it is after an edit has made the lines of a fold less deep.
+    d.page.s.folds = [Fold { line: 1, last: 3 }]
+    d.page.s.points = [Point.at(d.page.s.buffer.len())]
+    d.page.s.toggle_fold(0)
+    assert carets(d) == "0:1"
+}
+test "saving keeps an input method's unfinished text" {
+    let d = swift("ab")
+    d.send(.Preedit { text: "に", cursor_start: 3u32, cursor_end: 3u32 })
+    d.page.s.saved()
+    d.send(.Preedit { text: "", cursor_start: 0u32, cursor_end: 0u32 })
+    assert all(d) == "にab" && !d.page.s.is_changed()
+}
+test "Copy has the caret's line before anything has moved" {
+    assert State.open("ab\nc", Options {}).chosen == "ab\n"
+}
