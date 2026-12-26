@@ -245,6 +245,12 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Window", id: "bars", title: "Editor Bars", symbol: .MenubarRectangle
+            note: "A rail of icons, a row of tools, the path to a file and a status bar."
+            words: "status activity rail toolbar overflow breadcrumbs path"
+            draw: { l, w, p, mut v => v.scope("bars", LiveMsg.Bars) { mut v => bars.draw(l.bars, w, p, mut v) } }
+        }
+        Section {
             group: "Window", id: "panes", title: "Dividers and Panes", symbol: .RectangleSplit2x1
             note: "Drag a divider or double-click it. The arrow keys move it too."
             words: "split resize inspector"
@@ -438,6 +444,7 @@ struct Live {
     navigation: navigation.State = navigation.start()
     panes: panes.State = panes.start()
     strips: strips.State = strips.start()
+    bars: bars.State = bars.start()
     scrolling: scrolling.State = scrolling.State {}
     materials: materials.State = materials.State {}
     glass: glass.State = glass.State {}
@@ -489,6 +496,7 @@ enum LiveMsg {
     Navigation(navigation.Msg)
     Panes(panes.Msg)
     Strips(strips.Msg)
+    Bars(bars.Msg)
     Scrolling(scrolling.Msg)
     Materials(materials.Msg)
     Glass(glass.Msg)
@@ -558,6 +566,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Navigation(m) => cmds.scope(LiveMsg.Navigation) { mut c => navigation.on(mut l.navigation, move m, mut c) }
         .Panes(m) => cmds.scope(LiveMsg.Panes) { mut c => panes.on(mut l.panes, move m, mut c) }
         .Strips(m) => cmds.scope(LiveMsg.Strips) { mut c => strips.on(mut l.strips, move m, mut c) }
+        .Bars(m) => cmds.scope(LiveMsg.Bars) { mut c => bars.on(mut l.bars, move m, mut c) }
         .Scrolling(m) => cmds.scope(LiveMsg.Scrolling) { mut c => scrolling.on(mut l.scrolling, move m, mut c) }
         .Materials(m) => cmds.scope(LiveMsg.Materials) { mut c => materials.on(mut l.materials, move m, mut c) }
         .Glass(m) => cmds.scope(LiveMsg.Glass) { mut c => glass.on(mut l.glass, move m, mut c) }

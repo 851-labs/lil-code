@@ -1,0 +1,100 @@
+/// The icons at the edge of an editor's window. One is chosen and decides what the side bar shows. The up and down
+/// arrow keys go from one to the next.
+namespace kit.bars
+
+pub const RAIL_W: f32 = 48.0
+priv const RAIL_FACE: f32 = 36.0
+priv const RAIL_GAP: f32 = 4.0
+priv const RAIL_PAD: f32 = 6.0
+priv const RAIL_ICON: f32 = 17.0
+
+pub struct RailItem {
+    pub id: str
+    pub label: str
+    pub symbol: kit.Symbol
+    /// In a badge, with what it counts: "changes".
+    pub count: u64 = 0
+    pub counts: str = ""
+    /// At the bottom, such as the settings. It opens something and can't be chosen.
+    pub foot: bool = false
+}
+priv fn RailItem.spoken(i: RailItem) -> str {
+    if i.count == 0 { i.label.clone() } else { "${i.label}, ${i.count} ${i.counts}" }
+}
+
+/// `selected` is empty while the side bar is closed.
+pub struct Rail { pub label: view str, pub items: view Vec<RailItem>, pub selected: view str, pub h: f32 }
+
+pub fn rail<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, b: Rail, p: kit.Palette, send: |move BarMsg| -> Msg
+) {
+    let bar = v.scope_id().child(key)
+    let items = b.items.view_of()
+    let wants = [RAIL_FACE for _ in items]
+    // The chosen one always shows, and those at the bottom stay longest.
+    let keep: Vec<u8> = [if i.id == b.selected { 2u8 } else if i.foot { 1u8 } else { 0u8 } for i in items]
+    let shows = fit(wants, keep, RAIL_GAP, b.h - RAIL_PAD * 2.0, RAIL_FACE + RAIL_GAP)
+    let hidden: Vec<str> = []
+    let keys: Vec<str> = []
+    for foot in [false, true] {
+        for i in 0..items.len() {
+            let item: view RailItem = items[i]
+            if item.foot != foot { continue }
+            if shows[i] { keys.push(item_key(item.id)) } else { hidden.push(item.id.clone()) }
+        }
+        if !foot && !hidden.is_empty() { keys.push(MORE.clone()) }
+    }
+    // Only something at the bottom is hidden.
+    if !hidden.is_empty() && !keys.contains(MORE) { keys.push(MORE.clone()) }
+    let stop = stop_of(mut v, bar, keys, item_key(b.selected))
+    let pad = ui.Insets { top: RAIL_PAD, bottom: RAIL_PAD }
+    let col = v.open_col(key, ui.Box { w: .Fixed(RAIL_W), h: .Fixed(b.h), pad, gap: RAIL_GAP, align: .Center })
+    for k in 0..keys.len() {
+        let own: view str = keys[k]
+        let at = items.find_index({ i => item_key(i.id) == own })
+        let foot = match at { .Some(i) => items[i].foot, .None => false }
+        let was = k > 0 && foots(b, keys[k - 1])
+        if foot && !was { v.rect("space", ui.Box { w: .Fixed(1.0), h: .Fill }) }
+        match at {
+            .Some(i) => rail_item(mut v, bar, items[i], b.selected, own == stop, beside(bar, keys, k), p, send)
+            .None => more(
+                mut v, bar, ui.Size { w: RAIL_FACE, h: RAIL_FACE }, own == stop, p, hidden.clone(), send
+            )
+        }
+    }
+    v.end(move col)
+    v.describe_role(.RadioGroup)
+    v.describe_name(b.label)
+}
+
+priv fn foots(b: Rail, key: str) -> bool { b.items.any({ i => i.foot && item_key(i.id) == key }) }
+
+/// What is over and under part `k`, around the ends.
+priv fn beside(bar: ui.Id, keys: [str], k: u64) -> (ui.Id, ui.Id) {
+    let n = keys.len()
+    (kit.touch_id(bar.child(keys[(k + n - 1) % n])), kit.touch_id(bar.child(keys[(k + 1) % n])))
+}
+
+priv fn rail_item<Msg: std.Clone>(
+    mut v: ui.View<Msg>, bar: ui.Id, item: RailItem, selected: str, stop: bool, beside: (ui.Id, ui.Id), p: kit.Palette,
+    send: |move BarMsg| -> Msg
+) {
+    let on = item.id == selected
+    let f = Face {
+        name: item.spoken(), help: "", symbol: item.symbol, words: "", font: kit.Text.Body.font()
+        size: RAIL_ICON, w: RAIL_FACE, h: RAIL_FACE, acts: if item.foot { .Button } else { .Choice }, on, stop
+        ink: if on { p.label } else { p.secondary }, count: item.count, above: beside.0, below: beside.1
+    }
+    face(mut v, bar, item_key(item.id), f, p, .Item(item.id.clone()), send)
+}
+
+/// The menu of the items that don't fit.
+pub fn more_items<Msg>(items: [RailItem], hidden: Vec<str>, send: |move str| -> Msg) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    for i in items {
+        if !hidden.contains(i.id) { continue }
+        m.item(i.label, send(i.id.clone()))
+        m.symbol("${i.symbol.name()}")
+    }
+    m
+}

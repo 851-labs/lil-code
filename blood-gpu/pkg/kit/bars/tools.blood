@@ -1,0 +1,125 @@
+/// A row of tools over the content, such as an editor's. What doesn't fit goes into a menu at the end. For the glass
+/// buttons in a window's title bar there are `kit.toolbar_button` and its kind.
+namespace kit.bars
+
+pub const TOOLS_H: f32 = 36.0
+priv const TOOL_FACE: f32 = 26.0
+priv const TOOL_ICON: f32 = 28.0
+priv const TOOL_GAP: f32 = 2.0
+priv const LINE_W: f32 = 9.0
+
+@derive(Copy, Eq) pub enum ToolKind {
+    Button
+    /// Stays down while it is `on`.
+    Toggle
+    /// Answer with `cmds.pull_down`.
+    Menu
+    /// Between two groups.
+    Line
+    /// What follows goes to the end of the row.
+    Space
+}
+
+pub struct Tool {
+    pub id: str = ""
+    /// What VoiceOver and the menu for the rest call it. A tool without a symbol shows it.
+    pub label: str = ""
+    pub symbol: kit.Symbol = .None
+    /// Beside the symbol, or instead of the label.
+    pub words: str = ""
+    pub kind: ToolKind = .Button
+    pub on: bool = false
+    pub enabled: bool = true
+    /// Those with less go into the menu first.
+    pub keep: u8 = 0
+}
+priv fn Tool.text(t: Tool) -> view str from { t } {
+    if !t.words.is_empty() || !t.symbol.is_none() { t.words } else { t.label }
+}
+priv fn Tool.acts(t: Tool) -> Acts { match t.kind { .Toggle => .Toggle, .Menu => .Menu, _ => .Button } }
+/// Lines and spaces only divide the row.
+priv fn Tool.divides(t: Tool) -> bool { t.kind is .Line | .Space }
+
+pub struct Tools { pub label: view str, pub tools: view Vec<Tool>, pub w: f32 }
+
+pub fn tool_row<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, b: Tools, p: kit.Palette, send: |move BarMsg| -> Msg
+) {
+    let bar = v.scope_id().child(key)
+    let tools = b.tools.view_of()
+    let font = kit.Text.Body.font()
+    let wants = [tool_width(mut v, t, font) for t in tools]
+    // Divisions hide with what they divide.
+    let keep: Vec<u8> = [if t.divides() { 255u8 } else { std.num.min(t.keep, 254u8) } for t in tools]
+    let shows = fit(wants, keep, TOOL_GAP, b.w - PAD * 2.0, TOOL_ICON + TOOL_GAP)
+    let hidden: Vec<str> = []
+    let keys: Vec<str> = []
+    for i in 0..tools.len() {
+        let t: view Tool = tools[i]
+        if t.divides() { continue }
+        if !shows[i] { hidden.push(t.id.clone()) } else if t.enabled { keys.push(item_key(t.id)) }
+    }
+    tidy(mut shows, [t.kind is .Line for t in tools])
+    if !hidden.is_empty() { keys.push(MORE.clone()) }
+    let stop = stop_of(mut v, bar, keys)
+    let on_more = stop == MORE
+    let pad = ui.Insets { left: PAD, right: PAD }
+    let row = v.open_row(key, ui.Box { w: .Fixed(b.w), h: .Fixed(TOOLS_H), pad, gap: TOOL_GAP, align: .Center })
+    for i in 0..tools.len() {
+        let t: view Tool = tools[i]
+        if !shows[i] { continue }
+        match t.kind {
+            .Space => v.rect("space $i", ui.Box { w: .Fill, h: .Fixed(1.0) })
+            .Line => line(mut v, i, p)
+            _ => {
+                let own = item_key(t.id)
+                let f = Face {
+                    name: t.label, help: "", symbol: t.symbol, words: t.text(), font, w: wants[i], h: TOOL_FACE
+                    acts: t.acts(), on: t.on, enabled: t.enabled, stop: own == stop
+                    ink: if t.on { p.label } else { p.secondary }
+                }
+                face(mut v, bar, own, f, p, .Item(t.id.clone()), send)
+            }
+        }
+    }
+    if !hidden.is_empty() {
+        more(mut v, bar, ui.Size { w: TOOL_ICON, h: TOOL_FACE }, on_more, p, move hidden, send)
+    }
+    v.end(move row)
+    v.describe_role(.Group)
+    v.describe_name(b.label)
+}
+
+priv fn line<Msg>(mut v: ui.View<Msg>, i: u64, p: kit.Palette) {
+    let box = v.open_stack("line $i", ui.Box { w: .Fixed(LINE_W), h: .Fixed(16.0) })
+    kit.plate(mut v, ui.Rect.new((LINE_W - 1.0) / 2.0, 0.0, 1.0, 16.0), 0.0, p.separator)
+    v.end(move box)
+}
+
+priv fn tool_width<Msg>(mut v: ui.View<Msg>, t: Tool, font: ui.Font) -> f32 {
+    match t.kind {
+        .Space => 0.0
+        .Line => LINE_W
+        _ => if t.text().is_empty() { TOOL_ICON } else { face_width(mut v, t.symbol, t.text(), font, t.acts()) }
+    }
+}
+
+/// The menu of the tools that don't fit, with the same checks. A tool with a menu of its own opens it from there.
+pub fn more_tools<Msg>(tools: [Tool], hidden: Vec<str>, send: |move str| -> Msg) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    let line = false
+    for t in tools {
+        if t.divides() {
+            line = !m.is_empty()
+            continue
+        }
+        if !hidden.contains(t.id) { continue }
+        if line { m.line() }
+        line = false
+        m.item(if t.label.is_empty() { t.words } else { t.label }, send(t.id.clone()))
+        if !t.symbol.is_none() { m.symbol("${t.symbol.name()}") }
+        m.checked(t.kind is .Toggle && t.on)
+        m.enabled(t.enabled)
+    }
+    m
+}

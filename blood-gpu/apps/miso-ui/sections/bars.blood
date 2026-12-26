@@ -1,0 +1,162 @@
+/// The bars around an editor. The slider makes them narrower, to see what stays.
+namespace miso_ui.bars
+
+pub enum Msg {
+    Width(f32)
+    Tools(kit.bars.BarMsg)
+    Path(kit.bars.BarMsg)
+    Rail(kit.bars.BarMsg)
+    Status(kit.bars.BarMsg)
+    Tool(str)
+    Step(str)
+    View(str)
+}
+
+pub struct State {
+    /// The part of the room that the window takes.
+    share: f32 = 1.0
+    tools: Vec<kit.bars.Tool>
+    steps: Vec<kit.bars.Step>
+    views: Vec<kit.bars.RailItem>
+    facts: Vec<kit.bars.StatusItem>
+    view: str = "files"
+    said: str = ""
+}
+
+pub fn start() -> State {
+    State {
+        tools: [
+            kit.bars.Tool { id: "back", label: "Back", symbol: .ChevronBackward, enabled: false, keep: 2 }
+            kit.bars.Tool { id: "forward", label: "Forward", symbol: .ChevronForward, enabled: false, keep: 2 }
+            kit.bars.Tool { kind: .Line }
+            kit.bars.Tool { id: "run", label: "Run", symbol: .PlayFill, words: "Run", keep: 3 }
+            kit.bars.Tool { id: "scheme", label: "Scheme", words: "Debug", kind: .Menu, keep: 1 }
+            kit.bars.Tool { kind: .Space }
+            kit.bars.Tool { id: "bold", label: "Bold", symbol: .Bold, kind: .Toggle, on: true }
+            kit.bars.Tool { id: "italic", label: "Italic", symbol: .Italic, kind: .Toggle }
+            kit.bars.Tool { id: "underline", label: "Underline", symbol: .Underline, kind: .Toggle }
+            kit.bars.Tool { kind: .Line }
+            kit.bars.Tool { id: "split", label: "Split Editor", symbol: .RectangleSplit2x1 }
+        ]
+        steps: [
+            kit.bars.Step { id: "project", title: "Project", symbol: .Folder }
+            kit.bars.Step { id: "sources", title: "Sources", symbol: .Folder }
+            kit.bars.Step { id: "window", title: "Window", symbol: .Folder }
+            kit.bars.Step { id: "layout", title: "Layout", symbol: .Folder }
+            kit.bars.Step { id: "file", title: "divider.blood", symbol: .DocText }
+        ]
+        views: [
+            kit.bars.RailItem { id: "files", label: "Files", symbol: .DocOnDoc }
+            kit.bars.RailItem { id: "search", label: "Search", symbol: .Magnifyingglass }
+            kit.bars.RailItem {
+                id: "changes", label: "Changes", symbol: .ArrowTriangleBranch, count: 12, counts: "changes"
+            }
+            kit.bars.RailItem { id: "run", label: "Run and Debug", symbol: .Play }
+            kit.bars.RailItem { id: "extensions", label: "Extensions", symbol: .Puzzlepiece }
+            kit.bars.RailItem { id: "account", label: "Account", symbol: .PersonCropCircle, foot: true }
+            kit.bars.RailItem { id: "settings", label: "Settings", symbol: .Gearshape, foot: true }
+        ]
+        facts: [
+            kit.bars.StatusItem { id: "branch", text: "main", symbol: .ArrowTriangleBranch, name: "Branch main", keep: 3 }
+            kit.bars.StatusItem {
+                id: "problems", text: "2", symbol: .ExclamationmarkTriangle, tone: .Warning, name: "2 problems", keep: 2
+            }
+            kit.bars.StatusItem { id: "saved", text: "Saved", acts: false }
+            kit.bars.StatusItem { id: "place", text: "Line 24, Column 8", side: .End, keep: 2 }
+            kit.bars.StatusItem { id: "indent", text: "Spaces: 4", side: .End }
+            kit.bars.StatusItem { id: "language", text: "Blood", side: .End, keep: 1 }
+        ]
+    }
+}
+
+priv const H: f32 = 330.0
+priv const LEAST: f32 = 200.0
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), 720.0)
+    miso_ui.shelf(mut v, "Width", 24.0, w, p) { mut v =>
+        kit.slider(
+            mut v, "width", "Width", s.share, kit.Slider { w: 220.0 }, p, |x| -> Msg { .Width(x) }
+        )
+    }
+    miso_ui.shelf(mut v, "Editor", 24.0, w, p) { mut v =>
+        window(s, std.f32.round(LEAST + (std.f32.max(room, LEAST) - LEAST) * s.share), p, mut v)
+    }
+    miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v =>
+        let said = if s.said.is_empty() { "Press something, or walk along with the arrow keys." } else { s.said }
+        miso_ui.say(mut v, "said", said, 0.0, kit.Text.Body.font(), p.secondary)
+    }
+}
+
+priv fn window(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let look = v.style(ui.Style {
+        bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, radius: kit.RADIUS_PANEL, squircle: true
+    })
+    let inner = w - kit.bars.RAIL_W - 1.0
+    let body = H - kit.bars.STATUS_H - 1.0
+    v.col("window", ui.Box { w: .Fixed(w), h: .Fixed(H), style: look }) { mut v =>
+        v.row("body", ui.Box { h: .Fixed(body) }) { mut v =>
+            let rail = kit.bars.Rail { label: "Views", items: s.views, selected: s.view, h: body }
+            kit.bars.rail(mut v, "rail", rail, p) { move m => .Rail(move m) }
+            rule(mut v, "edge", 1.0, body, p)
+            v.col("editor", ui.Box { w: .Fixed(inner), h: .Fill }) { mut v =>
+                let tools = kit.bars.Tools { label: "Editor Tools", tools: s.tools, w: inner }
+                kit.bars.tool_row(mut v, "tools", tools, p) { move m => .Tools(move m) }
+                rule(mut v, "under tools", inner, 1.0, p)
+                let path = kit.bars.Path { label: "Path", steps: s.steps, w: inner }
+                kit.bars.path_bar(mut v, "path", path, p) { move m => .Path(move m) }
+            }
+        }
+        rule(mut v, "over status", w, 1.0, p)
+        let status = kit.bars.Status { label: "Status", items: s.facts, w }
+        kit.bars.status_bar(mut v, "status", status, p) { move m => .Status(move m) }
+    }
+}
+
+priv fn rule(mut v: ui.View<Msg>, key: str, w: f32, h: f32, p: kit.Palette) {
+    v.rect(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(p.separator) }) })
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Width(x) => s.share = x
+        .Tool(id) => s.press(id)
+        .Step(id) => s.said = "Step $id"
+        .View(id) => s.view = move id
+        .Tools(m) => match kit.bars.answer(move m, mut cmds) {
+            .Some(.Item(id)) => if id == "scheme" { schemes(mut cmds) } else { s.press(id) }
+            .Some(.More(hidden)) => cmds.pull_down(kit.bars.more_tools(s.tools, hidden) { move id => .Tool(move id) })
+            .None => {}
+        }
+        .Path(m) => match kit.bars.answer(move m, mut cmds) {
+            .Some(.Item(id)) => s.said = "Step $id"
+            .Some(.More(hidden)) => cmds.pull_down(kit.bars.more_steps(s.steps, hidden) { move id => .Step(move id) })
+            .None => {}
+        }
+        .Rail(m) => match kit.bars.answer(move m, mut cmds) {
+            .Some(.Item(id)) => {
+                if s.views.any({ i => i.id == id && i.foot }) {
+                    s.said = "Opened $id"
+                } else {
+                    // The chosen one closes the side bar.
+                    s.view = if s.view == id { "" } else { move id }
+                }
+            }
+            .Some(.More(hidden)) => cmds.pull_down(kit.bars.more_items(s.views, hidden) { move id => .View(move id) })
+            .None => {}
+        }
+        .Status(m) => if kit.bars.answer(move m, mut cmds) is .Some(.Item(id)) { s.said = "Status $id" }
+    }
+}
+
+priv fn schemes(mut cmds: ui.Cmds<Msg>) {
+    let m = ui.Menu.new<Msg>()
+    m.item("Debug", .Tool("Debug"))
+    m.item("Release", .Tool("Release"))
+    cmds.pull_down(move m)
+}
+
+priv fn State.press(mut s: State, id: str) {
+    s.said = "Tool $id"
+    if s.tools.find_index({ t => t.id == id && t.kind is .Toggle }) is .Some(i) { s.tools[i].on = !s.tools[i].on }
+}

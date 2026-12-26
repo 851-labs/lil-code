@@ -1,0 +1,172 @@
+/// The bars around the content of an editor's window: a status bar, a rail of icons, a row of tools and the path to
+/// what is open. Each shows the app's own data and says what was picked.
+///
+/// ```blood
+/// let status = kit.bars.Status { label: "Status", items: s.items, w }
+/// kit.bars.status_bar(mut v, "status", status, p) { move m => .Bar(move m) }
+/// // in `on`:
+/// match kit.bars.answer(move m, mut cmds) {
+///     .Some(.Item(id)) => …
+///     .Some(.More(hidden)) => cmds.pull_down(kit.bars.more_tools(s.tools, hidden) { move id => .Tool(move id) })
+///     .None => {}
+/// }
+/// ```
+namespace kit.bars
+
+@derive(Eq) pub enum BarMsg {
+    Pick(Pick)
+    /// The keyboard goes to another part.
+    Walk(ui.Id)
+}
+@derive(Eq) pub enum Pick {
+    Item(str)
+    /// The button for what doesn't fit. Answer with `cmds.pull_down` and a menu of these.
+    More(Vec<str>)
+}
+
+pub fn answer<Msg>(move m: BarMsg, mut cmds: ui.Cmds<Msg>) -> Option<Pick> {
+    match move m {
+        .Pick(what) => .Some(move what)
+        .Walk(at) => {
+            cmds.focus(at)
+            .None
+        }
+    }
+}
+
+priv const PAD: f32 = 7.0
+priv const ICON_GAP: f32 = 4.0
+/// The arrow that says there is a menu.
+priv const ARROW: f32 = 11.0
+/// The key of the button for what doesn't fit. No item has it, because theirs start with "item".
+const MORE: str = "more"
+
+fn item_key(id: str) -> str { "item $id" }
+/// What has the keyboard in item `id` of the bar `bar`, for `cmds.focus`.
+pub fn item_id(bar: ui.Id, id: str) -> ui.Id { kit.touch_id(bar.child(item_key(id))) }
+
+/// How a part answers.
+@derive(Copy, Eq) enum Acts { Button, Menu, Toggle, Choice, Nothing }
+
+/// One part of a bar: a symbol, words, or both.
+struct Face {
+    /// What VoiceOver says, and what it adds.
+    name: view str
+    help: view str
+    symbol: view kit.Symbol
+    words: view str
+    font: ui.Font
+    /// How large the symbol is.
+    size: f32 = 13.0
+    w: f32
+    h: f32
+    acts: Acts = .Button
+    on: bool = false
+    enabled: bool = true
+    /// Tab stops here.
+    stop: bool = false
+    ink: ui.Color
+    /// In a badge at the corner.
+    count: u64 = 0
+    /// Where the up and down arrow keys go. The left and right ones go along any bar.
+    above: ui.Id = ui.NO_KEY
+    below: ui.Id = ui.NO_KEY
+}
+
+/// How wide a part with `symbol` and `words` comes out.
+fn face_width<Msg>(mut v: ui.View<Msg>, symbol: kit.Symbol, words: str, font: ui.Font, acts: Acts) -> f32 {
+    let icon = if symbol.is_none() { 0.0 } else { symbol.width(font.size_pt) }
+    let text = if words.is_empty() { 0.0 } else { v.measure_text(words, font) }
+    let gap = if icon > 0.0 && text > 0.0 { ICON_GAP } else { 0.0 }
+    std.f32.ceil(PAD * 2.0 + icon + gap + text + if acts is .Menu && text > 0.0 { ARROW } else { 0.0 })
+}
+
+/// Draws it as the child `key` of the bar `bar`, where the arrow keys go from part to part.
+fn face<Msg: std.Clone>(
+    mut v: ui.View<Msg>, bar: ui.Id, key: str, f: Face, p: kit.Palette, move what: Pick, send: |move BarMsg| -> Msg
+) {
+    let id = kit.touch_id(bar.child(key))
+    let quiet = f.acts is .Nothing
+    let feel = kit.feel(mut v, id, kit.Use { enabled: f.enabled && !quiet }, p)
+    let open = f.acts is .Menu && v.menu_open(id)
+    let look = v.style(ui.Style { radius: kit.RADIUS_CONTROL, focus_for: id })
+    let box = v.open_stack(key, ui.Box { w: .Fixed(f.w), h: .Fixed(f.h), style: look })
+    let r = ui.Rect.new(0.0, 0.0, f.w, f.h)
+    if f.on { kit.plate(mut v, r, kit.RADIUS_CONTROL, p.fill_strong) }
+    if feel.press || open {
+        kit.plate(mut v, r, kit.RADIUS_CONTROL, p.press)
+    } else if feel.hover && !f.on {
+        kit.plate(mut v, r, kit.RADIUS_CONTROL, p.hover)
+    }
+    let ink = if f.enabled { f.ink } else { p.tertiary }
+    let icon = if f.symbol.is_none() { 0.0 } else { f.symbol.width(f.size) }
+    let arrow = if f.acts is .Menu && !f.words.is_empty() { ARROW } else { 0.0 }
+    // Words are on the box itself, so they come before its children.
+    if !f.words.is_empty() {
+        let x = PAD + icon + if icon > 0.0 { ICON_GAP } else { 0.0 }
+        let text = kit.shorten(mut v, "${f.words}", f.font, f.w - x - PAD - arrow + 1.0, .Middle)
+        kit.line(mut v, text, x, f.w - x, f.font, ink)
+    }
+    if quiet {
+        if icon > 0.0 { kit.symbol_at(mut v, "symbol", f.symbol, PAD + icon / 2.0, f.size, 0u8, ink) }
+        v.end(move box)
+        v.describe_role(.Label)
+        v.describe_help(f.name, f.help)
+        return
+    }
+    let msg = send(.Pick(move what))
+    let asks = msg.clone()
+    kit.touch(mut v, f.name, kit.Use { enabled: f.enabled, tab: f.stop }, move msg)
+    if !f.help.is_empty() { v.describe_help(f.name, f.help) }
+    match f.acts {
+        .Toggle => {
+            v.describe_role(.CheckBox)
+            if f.on { v.describe(ui.CHECKED | if f.enabled { 0u8 } else { ui.DISABLED }, "") }
+        }
+        .Choice => {
+            v.describe_role(.Radio)
+            if f.on { v.describe(ui.CHECKED | if f.enabled { 0u8 } else { ui.DISABLED }, "") }
+        }
+        .Menu => if f.enabled { v.opens_menu(.PullDown, move asks) }
+        _ => {}
+    }
+    if f.enabled { v.walk_in(bar) }
+    for (arrow, to) in [(ui.KeyIn.Up, f.above), (ui.KeyIn.Down, f.below)] {
+        if to != ui.NO_KEY { v.on_key(arrow, ui.Mods {}, send(.Walk(to))) }
+    }
+    if icon > 0.0 {
+        let mid = if f.words.is_empty() { f.w / 2.0 } else { PAD + icon / 2.0 }
+        kit.symbol_at(mut v, "symbol", f.symbol, mid, f.size, 0u8, ink)
+    }
+    if arrow > 0.0 { kit.symbol_at(mut v, "arrow", .ChevronDown, f.w - PAD - 3.0, 8.0, ui.SYMBOL_SEMIBOLD, ink) }
+    if f.count > 0 {
+        let words = kit.count_text(f.count)
+        let look = kit.Badge { tone: .Accent }
+        let w = kit.badge_width(mut v, words, look)
+        kit.place(mut v, "count", ui.Rect.new(f.w - w + 4.0, f.h - 13.0, w, 16.0)) { mut v =>
+            kit.badge(mut v, "badge", words, look, p)
+        }
+        v.decorative()
+    }
+    v.end(move box)
+}
+
+/// The button for what doesn't fit.
+fn more<Msg: std.Clone>(
+    mut v: ui.View<Msg>, bar: ui.Id, size: ui.Size, stop: bool, p: kit.Palette, move hidden: Vec<str>,
+    send: |move BarMsg| -> Msg
+) {
+    let dots = kit.Symbol.Ellipsis
+    let f = Face {
+        name: "More", help: "", symbol: dots, words: "", font: kit.Text.Body.font(), w: size.w, h: size.h, acts: .Menu, stop
+        ink: p.secondary
+    }
+    face(mut v, bar, MORE, f, p, .More(move hidden), send)
+}
+
+/// The key of the part where Tab stops: the one with the keyboard, `usual`, or the first.
+fn stop_of<Msg>(mut v: ui.View<Msg>, bar: ui.Id, keys: [str], usual: str = "") -> str {
+    for k in keys { if v.is_focused(kit.touch_id(bar.child(k))) { return k.clone() } }
+    for k in keys { if k == usual { return k.clone() } }
+    if keys.is_empty() { "" } else { keys[0].clone() }
+}
