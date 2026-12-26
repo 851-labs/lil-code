@@ -1,0 +1,18 @@
+/// What it costs to read a reply again, as each part of it that comes in does.
+namespace kit.markdown
+
+test "a reply that is twice as long takes twice as long" {
+    let grew = kit.testing.growth(500) { n =>
+        let words = std.text.repeat("Some **bold** text and `code` with a few more words in it.\n\n", n)
+        let from = std.perf.now_ns()
+        assert Doc.markdown(words).blocks.len() == n
+        std.perf.now_ns() - from
+    }
+    assert grew < kit.testing.MOST_GROWTH
+}
+
+test "an image is found wherever it is in a reply" {
+    let line = "[a](b) **c**\n\n"
+    let d = Doc.markdown("$line![x](one.png)\n\n$line> ![y](two.png)\n\n$line- ![z](three.png)\n\n![no](four.png) text")
+    assert [b.image.clone() for b in d.blocks if !b.image.is_empty()] == ["one.png", "two.png", "three.png"]
+}

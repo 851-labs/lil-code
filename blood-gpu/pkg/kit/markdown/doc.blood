@@ -236,7 +236,7 @@ priv fn Reader.block(mut r: Reader, parsed: text.MarkdownDocument, i: u64, befor
         }
         .Paragraph => {
             block.kind = .Prose(kit.BODY)
-            block.image = only_image(parsed, source.range)
+            block.image = r.only_image(parsed, source.range)
         }
         .Code { language, info } => {
             block.kind = .Code { title: code_title(language), language: language.clone() }
@@ -265,8 +265,13 @@ priv fn Reader.block(mut r: Reader, parsed: text.MarkdownDocument, i: u64, befor
 }
 
 /// Where the image is from that a paragraph consists of, or "".
-priv fn only_image(parsed: text.MarkdownDocument, range: text.Range) -> str {
-    for i in parsed.inlines { if i.range == range && i.kind is .Image { source } { return source.clone() } }
+priv fn Reader.only_image(r: Reader, parsed: text.MarkdownDocument, range: text.Range) -> str {
+    // They are in the order they start in, and those before `low` ended before this paragraph.
+    for i in r.low..parsed.inlines.len() {
+        let one: view text.MarkdownInline = parsed.inlines[i]
+        if one.range.start > range.start { break }
+        if one.range == range && one.kind is .Image { source } { return source.clone() }
+    }
     ""
 }
 
