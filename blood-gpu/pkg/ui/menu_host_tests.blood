@@ -359,3 +359,28 @@ test "a cut or unknown record is refused" {
     let refused = try { let _ = ui.decode_menu(bad.view_of())?; false } catch { ui.MenuDecodeError.UnknownCommand { command } => command == 99u8, _ => false }
     assert refused
 }
+
+test "a window without a screen keeps its menus and dialogs, and the answer comes back as from macOS" {
+    provide { ui.WindowHost } {
+        let sh = ui.Window.open(400.0, 300.0, "Test", .Dark, .Headless { scale: .Scale1x })
+        let d = Desk.open()
+        d.w.keep_natives()
+        d.send(.Alert)
+        ui.engine.run_errands(sh.host_handle(), mut d.w)
+        assert d.w.native() is .Some(.Alert { title, buttons, .. }) && title == "Delete?" && buttons == ["Delete", "Cancel"]
+        d.send(.Files)
+        ui.engine.run_errands(sh.host_handle(), mut d.w)
+        d.w.answer_native(sh.host_handle(), 0, [])
+        assert d.w.native() is .Some(.Files { folders, files, save, .. }) && folders && !files && !save
+        d.w.answer_native(sh.host_handle(), 1, ["/Projects/lamp"])
+        assert d.w.native() is .None
+        sh.close()
+    }
+}
+
+test "the outline has every control with its place in the window" {
+    let d = Desk.open()
+    let all = d.w.outline()
+    assert all.any({ f => f.name == "Model" && f.role is .Button && f.place == ui.Rect.new(0.0, 80.0, 200.0, 40.0) })
+    assert all.any({ f => f.name == "Draft" && f.value == "abc" && !f.focused })
+}

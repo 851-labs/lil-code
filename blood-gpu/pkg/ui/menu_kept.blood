@@ -1,0 +1,80 @@
+/// The menus, alerts and file panels of a window without a screen. macOS opens none of them there. The window keeps
+/// what they would show, and a tool reads it and answers for the person.
+namespace ui
+
+@derive(Eq, Show)
+pub enum Native {
+    /// `pick` takes the number of an item.
+    Menu { pub items: Vec<ui.MenuNode> }
+    /// The buttons count from 1.
+    Alert { pub title: str, pub text: str, pub buttons: Vec<str> }
+    Files { pub save: bool, pub message: str, pub folder: str, pub name: str, pub files: bool, pub folders: bool, pub many: bool }
+}
+
+/// From now on the window keeps them. Before its first frame.
+pub fn Scene.keep_natives<Msg>(mut w: ui.Scene<Msg>) { w.menus.keeps = true }
+
+/// The one in front. The app waits for its answer.
+pub fn Scene.native<Msg>(w: ui.Scene<Msg>) -> Option<Native> {
+    let .Some(k) = w.menus.front() else { return .None }
+    let bytes = w.menus.kept[k].wire.view_of()
+    match w.menus.kept[k].kind {
+        .Menu => .Some(.Menu { items: ui.decode_menu(bytes) catch { _ => [] } })
+        .Alert => {
+            // [critical: u8][title][text]([role: u8][label])*
+            let at: u64 = 1u64
+            let title = ui.engine.kept_text(bytes, mut at)
+            let text = ui.engine.kept_text(bytes, mut at)
+            let buttons: Vec<str> = []
+            while at < bytes.len() {
+                at += 1u64
+                buttons.push(ui.engine.kept_text(bytes, mut at))
+            }
+            .Some(.Alert { title: move title, text: move text, buttons: move buttons })
+        }
+        .Files => {
+            // [flags: u8][message][prompt][directory][name][type]*
+            let flags = bytes[0u64]
+            let at: u64 = 1u64
+            let message = ui.engine.kept_text(bytes, mut at)
+            let _ = ui.engine.kept_text(bytes, mut at)
+            let folder = ui.engine.kept_text(bytes, mut at)
+            let name = ui.engine.kept_text(bytes, mut at)
+            .Some(.Files {
+                save: (flags & 1u8) != 0u8, message: move message, folder: move folder, name: move name
+                files: (flags & 2u8) != 0u8, folders: (flags & 4u8) != 0u8, many: (flags & 8u8) != 0u8
+            })
+        }
+    }
+}
+
+/// Answers the one in front: the number of a menu item or a button, or 0 to close it. A file panel takes `paths`, and
+/// none cancel it. The app hears of it with its next events.
+pub fn Scene.answer_native<Msg>(mut w: ui.Scene<Msg>, host: u64, choice: u32, move paths: Vec<str>) needs { ui.WindowHost } {
+    let .Some(k) = w.menus.front() else { return }
+    let one = w.menus.kept.remove(k) catch { std.NotFound {} => return }
+    let mods = if one.kind is .Menu { ui.engine.ANSWER_POPUP } else { ui.engine.ANSWER_DIALOG }
+    w.menus.chosen = move paths
+    let _ = ui.WindowHost.post_event(host, ui.engine.EV_MENU.to_u64(), mods.to_u64(), choice.to_i64(), one.token.to_i64())
+}
+
+namespace ui.engine
+
+@derive(Copy, Eq)
+enum KeptKind { Menu, Alert, Files }
+struct Kept { kind: KeptKind, token: u32, wire: std.bytes.Bytes }
+
+/// Which of `MenuDesk.kept` is in front: a menu, or the sheet that came first.
+fn MenuDesk.front<Msg>(d: MenuDesk<Msg>) -> Option<u64> {
+    for i in 0u64..d.kept.len() { if d.kept[i].kind is .Menu { return .Some(i) } }
+    if d.kept.is_empty() { .None } else { .Some(0u64) }
+}
+
+/// One text after its `u32` length. Empty at the end of the bytes.
+fn kept_text(bytes: [u8], mut at: u64) -> str {
+    if bytes.len() - at < 4u64 { at = bytes.len(); return "" }
+    let end = std.num.min<u64>(at + 4u64 + std.bytes.load_u32_le(bytes, at).to_u64(), bytes.len())
+    let text = std.text.from_utf8_lossy(bytes[at + 4u64..end])
+    at = end
+    text
+}

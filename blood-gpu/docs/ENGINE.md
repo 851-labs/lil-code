@@ -39,6 +39,7 @@ Blood, in `pkg/ui`:
 | `glass.blood` | glass and materials, declared as views |
 | `look.blood` | how the Mac looks now: appearance, accent, accessibility options, system colors |
 | `menu_host.blood` | the menu bar, context menus, alerts and file panels as data |
+| `menu_kept.blood` | the menus, alerts and file panels of a window without a screen, for a tool to answer |
 | `picture.blood` | pictures by name, which the renderer paints and keeps |
 | `touch.blood` | which control is pressed, held, dragged or focused, for `draw` |
 | `walk.blood` | a row of buttons that is one stop for Tab, with the arrow keys inside it |
@@ -50,6 +51,7 @@ Blood, in `pkg/ui`:
 | `field/press.blood` | what a held press selects, for both kinds of editor |
 | `field/text_input.blood` | tells input methods and the clipboard about an editor that the app draws itself |
 | `inspect/access_lint.blood` | finds controls that a screen reader can't name |
+| `inspect/outline.blood` | what a screen reader finds, as data for tools |
 | `motion/roll.blood` | how scrolled content moves by itself, with AppKit's numbers |
 | `routing/first_press.blood` | the press that brings a window forward, which presses nothing but scrollers and the edges of panes |
 | `routing/scroll_input.blood` | wheels, trackpads and keys on scroll views |

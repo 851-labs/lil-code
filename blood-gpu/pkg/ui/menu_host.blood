@@ -315,6 +315,11 @@ struct MenuDesk<Msg> {
     answers: Vec<str> = []
     /// What the host knows of `has_sheet`.
     told_sheet: Option<bool> = .None
+    /// Without a screen macOS shows none of them, and they wait here (`menu_kept.blood`).
+    keeps: bool = false
+    kept: Vec<ui.engine.Kept> = []
+    /// The paths of the last answer to one of `kept`.
+    chosen: Vec<str> = []
 }
 
 fn MenuDesk.new<Msg>() -> MenuDesk<Msg> { MenuDesk<Msg> { bar_wire: std.bytes.Bytes.new() } }
@@ -484,6 +489,10 @@ fn menu_answer<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: HostEvent) -> Option<Ms
 fn fetch_answers<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: HostEvent) needs { ui.WindowHost } {
     w.menus.answers.clear()
     if ev.mods != ANSWER_DIALOG || ev.b <= 0 { return }
+    if w.menus.keeps {
+        w.menus.answers = std.mem.replace(mut w.menus.chosen, [])
+        return
+    }
     let token = ev.b.to_u64()
     let none: buf<u8> = std.buf.filled<u8>(1u64, 0u8)
     let need = ui.WindowHost.answers(host, token, mut std.buf.slice_mut<u8>(mut none, 0u64, 0u64))
@@ -505,6 +514,13 @@ fn run_errands<Msg>(host: u64, mut w: ui.Scene<Msg>) needs { ui.WindowHost } {
     w.menus.errands = []
     for errand in move errands {
         match move errand {
+            .Popup { token, wire, .. } if w.menus.keeps => w.menus.kept.push(Kept { kind: .Menu, token, wire: move wire })
+            .Ask { kind, token, wire } if w.menus.keeps => {
+                if kind != ASK_BAR { w.menus.kept.push(Kept { kind: if kind == ASK_ALERT { .Alert } else { .Files }, token, wire: move wire }) }
+            }
+            .Pick { id } if w.menus.keeps => {
+                if w.menus.popup is .Some(_) { w.answer_native(host, id, []) }
+            }
             .Popup { token, owner, style, pointer, wire } => {
                 let at = ui.menu_place(style, w.rect_of(owner) ?? ui.Rect.zero(), pointer)
                 let kind: u64 = match style { .Context => 0u64, .PullDown => 1u64, .PopUp => 2u64 }
