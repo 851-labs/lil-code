@@ -18,6 +18,7 @@ pub fn on(
     for i in 0..s.project.files.len() {
         let closes = s.closes(s.project.files[i].path)
         s.project.files[i].text.options.read_only = locked || closes
+        s.project.files[i].follow_vim()
     }
     s.project.explorer.tree.mark_current(s.project.shown)
     // What it has is of another folder.
@@ -375,7 +376,7 @@ priv fn State.edit(mut s: State, path: str, move m: kit.editor.Msg, mut cmds: ui
     if !s.has_project() { return }
     let .Some(i) = s.project.at(path) else { return }
     let out = cmds.scope(|move m: kit.editor.Msg| -> Msg { .Edit(path.clone(), move m) }) { mut c =>
-        s.project.files[i].text.on(move m, mut c)
+        s.project.files[i].edit(mut s.vim, move m, mut c)
     }
     if out is .Edited {
         s.project.files[i].preview = false

@@ -31,6 +31,7 @@ fn State.set_points(mut s: State, move points: Vec<Point>, main: u64) {
     while i + 1 < out.len() && out[i].caret.hi() < last.caret.hi() { i += 1 }
     s.main = i
     s.points = move out
+    s.stand = .None
     s.beat += 1
     s.show_carets()
     s.chosen = s.to_copy()

@@ -1,0 +1,360 @@
+/// What the machine remembers of one text, and what it asks for.
+namespace kit.vim
+
+@derive(Copy, Eq, Show) pub enum Mode { Normal, Insert, Replace, Visual, VisualLine, VisualBlock }
+pub fn Mode.is_visual(m: Mode) -> bool { m is .Visual | .VisualLine | .VisualBlock }
+pub fn Mode.types(m: Mode) -> bool { m is .Insert | .Replace }
+
+/// The column that `j` and `k` keep to: so many cells, or the end of every line.
+@derive(Copy, Eq) enum Goal { Col(u64), End }
+/// Where a caret goes once the text has changed: where it is, or to the first letter of its line.
+@derive(Copy, Eq) enum Land { Here, Code }
+/// In Normal and in the Visual modes `at` is the letter that the caret is on. `anchor` is the other end of a selection.
+@derive(Copy) pub struct Cursor {
+    pub at: u64
+    pub anchor: u64 = 0
+    priv goal: Option<Goal> = .None
+    priv land: Land = .Here
+}
+fn Cursor.new(at: u64) -> Cursor { Cursor { at, anchor: at } }
+
+/// What the machine can't see in the text. Lines count from 0, and those of a closed fold are from the one that
+/// shows to its last.
+pub struct Sight {
+    /// The first and the last line that show in full, and how many fit.
+    pub top: u64 = 0
+    pub bottom: u64 = 0
+    pub rows: u64 = 24
+    pub folds: Vec<(u64, u64)> = []
+    /// How many columns a tab takes, and what one step of indentation is.
+    pub tab: u64 = 8
+    pub step: str = "\t"
+    /// What a comment starts and ends with.
+    pub comment: Option<(str, str)> = .None
+    /// A new line starts with the indentation of the one beside it.
+    pub indents: bool = true
+    pub locked: bool = false
+}
+
+@derive(Copy, Eq, Show) pub enum ScrollTo { Top, Middle, Bottom }
+@derive(Copy, Eq, Show) pub enum FoldDo { Toggle, Open, Close, OpenAll, CloseAll }
+/// What only the owner of the text can do, in this order, after the edits.
+@derive(Eq, Show) pub enum Act {
+    Undo(u64), Redo(u64)
+    /// Types a key at the carets, as without Vim.
+    Type(Key)
+    /// Puts the text on the Mac's clipboard.
+    Copy(str)
+    /// Scrolls by so many lines, or until the caret's line is there.
+    Scroll(i64), Show(ScrollTo)
+    /// Moves the carets by rows on the screen.
+    Rows(i64)
+    Fold(FoldDo)
+    /// What is typed from here on is undone apart from what was typed before.
+    Part
+    /// What the person should know, such as that a command isn't there.
+    Say(str)
+}
+pub struct Step {
+    pub edits: Vec<text.Edit> = []
+    pub acts: Vec<Act> = []
+    pub failed: bool = false
+    /// Where the carets were for the edits, if undoing them doesn't go back to where they are now.
+    pub from: Vec<u64> = []
+}
+
+/// What a command still waits for.
+@derive(Copy, Eq) enum Wait {
+    None, Register, G, Z, Find { forward: bool, till: bool }, Letter, Mark, Jump { exact: bool }
+    Object { around: bool }
+    Record, Play, Bracket { forward: bool }, Typed
+}
+@derive(Copy, Eq, Show) enum Op { None, Delete, Change, Yank, Right, Left, Align, Upper, Lower, Toggle, Comment }
+/// The keys of a command that isn't whole yet.
+struct Pending {
+    /// The number that is being typed, and the one before the operator.
+    count: u64 = 0
+    before: u64 = 0
+    register: u32 = 0
+    op: Op = .None
+    /// `v`, `V` or Control-V between an operator and its motion.
+    force: Option<Mode> = .None
+    wait: Wait = .None
+    shown: str = ""
+}
+fn Pending.times(p: Pending) -> Option<u64> {
+    if p.count == 0 && p.before == 0 { return .None }
+    .Some(std.num.min(std.num.max(p.count, 1) * std.num.max(p.before, 1), MOST))
+}
+fn Pending.n(p: Pending) -> u64 { p.times() ?? 1 }
+priv const MOST: u64 = 1_000_000
+
+pub struct State {
+    pub mode: Mode = .Normal
+    /// In the order of the text. `main` is the one that the view follows.
+    pub cursors: Vec<Cursor> = [Cursor.new(0)]
+    pub main: u64 = 0
+    priv pending: Pending = Pending {}
+    /// Keys that a macro, a count or a period still has to press, the next one last.
+    priv queue: Vec<Key> = []
+    /// The keys of this command for the next period.
+    priv tape: Vec<Key> = []
+    /// Since where in `tape` keys were typed as text, and how often they still go in.
+    priv typed_from: u64 = 0
+    /// Where the text that is being typed starts.
+    priv typed_at: Option<u64> = .None
+    priv times: u64 = 1
+    /// The keys come from a count, and are on the tape already.
+    priv echoes: bool = false
+    priv count: u64 = 0
+    priv register: u32 = 0
+    /// The period is at work, so what it does isn't remembered again.
+    priv redoing: bool = false
+    /// The next key comes from a macro, a period or a count.
+    priv played: bool = false
+    /// What the command was about, for the period.
+    priv over: Option<Stretch> = .None
+    /// Many carets type for a block, and only the first one stays: the place where it was.
+    priv block: Option<BlockEnd> = .None
+    /// Goes back to typing after one command, as Control-O asks for.
+    priv once: bool = false
+    /// The indentation of a new line goes if nothing is typed after it.
+    priv fresh: bool = false
+    /// It began with a new line, and so does each time that a count asks for.
+    priv opened: bool = false
+    /// Control-R waits for the name of a register.
+    priv waits_register: bool = false
+    priv keeps_place: bool = false
+    /// What Replace has typed over, for Backspace: a text for each caret.
+    priv under: Vec<Vec<str>> = []
+    priv marks: Vec<(u32, u64)> = []
+    /// The places before jumps, and how far back Control-O is in them.
+    priv jumps: Vec<u64> = []
+    priv jump: u64 = 0
+    priv changes: Vec<u64> = []
+    priv change: u64 = 0
+    /// What `gv` selects again.
+    priv last: Option<(Mode, Cursor)> = .None
+}
+pub fn State.new() -> State { State {} }
+
+/// The next key of a macro, a period or a count. The owner presses them until there are none.
+pub fn State.next(mut s: State) -> Option<Key> {
+    let .Some(key) = s.queue.try_pop() else { return .None }
+    s.played = true
+    .Some(key)
+}
+/// Nothing is under way, so what comes next is undone apart.
+pub fn State.is_done(s: State) -> bool { s.queue.is_empty() && !s.mode.types() && !s.once }
+/// The keys of a command that isn't whole yet, for the status bar.
+pub fn State.pending(s: State) -> str { s.pending.shown.clone() }
+/// Whether an operator or a letter is still to come.
+fn State.is_waiting(s: State) -> bool { s.pending.op != .None || s.pending.wait != .None }
+/// Stops a macro, after something went wrong in it.
+pub fn State.stop(mut s: State) { s.queue.clear() }
+fn State.press_later(mut s: State, keys: Vec<Key>) {
+    let i = keys.len()
+    while i > 0 {
+        i -= 1
+        s.queue.push(keys[i])
+    }
+}
+
+/// The owner took a step back, or did it `again`, with these edits. `line` and `col`, a byte in it, are where the caret
+/// was before that step.
+pub fn State.undone(mut s: State, b: text.Buffer, edits: Vec<text.LineEdit>, again: bool, line: u64, col: u64) {
+    let first = std.u64.MAX
+    let last: u64 = 0
+    for e in edits {
+        first = std.num.min(first, e.line)
+        if !again { last = std.num.max(last, e.line + e.came) }
+    }
+    let near = line + 1 >= first && line <= std.num.max(first, last)
+    let to = std.num.min(if near { line } else { first }, b.line_count() - 1)
+    let start = b.line_start(to)
+    let c = Cursor.new(if to == line { std.num.min(start + col, b.line_end(to)) } else { start })
+    s.cursors = [if to == line { c } else { Cursor { land: .Code, ..c } }]
+    s.main = 0
+    s.mode = .Normal
+    s.settle(b)
+}
+/// Puts every caret on a letter of the text as it is now, and joins those at one place.
+pub fn State.settle(mut s: State, b: text.Buffer) {
+    let out: Vec<Cursor> = []
+    let main: u64 = 0
+    for i in 0..s.cursors.len() {
+        let c = s.cursors[i]
+        let at = s.fit(b, c.at)
+        if c.land == .Code {
+            at = code_of(b, b.line_of(at))
+        }
+        let next = Cursor { at, anchor: if s.mode.is_visual() { s.fit(b, c.anchor) } else { at }, goal: c.goal }
+        let n = out.len()
+        if n > 0 && out[n - 1].at == at {
+            if i <= s.main { main = n - 1 }
+            continue
+        }
+        if i <= s.main { main = n }
+        out.push(next)
+    }
+    s.cursors = move out
+    s.main = main
+}
+/// The nearest place at or before `at` that a caret can have.
+fn State.fit(s: State, b: text.Buffer, at: u64) -> u64 {
+    let at = std.num.min(at, b.len())
+    let line = b.line_of(at)
+    let start = b.line_start(line)
+    let words = b.line(line)
+    let within = at - start
+    if within > 0 && within < words.len() {
+        // Into the letter that has this byte.
+        let floor = words.floor_char_boundary(within)
+        let start = before(words, floor)
+        within = if floor == within && after(words, start) == within {
+            within
+        } else if after(words, start) > floor {
+            start
+        } else {
+            floor
+        }
+    }
+    if within > 0 && within >= words.len() && s.mode == .Normal && !s.once { within = before(words, words.len()) }
+    start + within
+}
+
+/// The carets were moved by something else, such as the pointer: `at` is where each is, and `anchor` where its
+/// selection starts, as an editor has them.
+pub fn State.moved(mut s: State, b: text.Buffer, carets: Vec<text.Caret>, main: u64) {
+    let selects = carets.any({ c => !c.is_empty() })
+    if !s.mode.types() {
+        s.pending = Pending {}
+        s.tape.clear()
+        s.queue.clear()
+        s.mode = if selects { .Visual } else { .Normal }
+        s.once = false
+    }
+    s.cursors = [cursor_of(b, c, !s.mode.types()) for c in carets]
+    s.main = std.num.min(main, s.cursors.len() - 1)
+    s.settle(b)
+}
+/// The owner typed, or moved the carets for `Act.Rows`: this is where they are. The mode and the selection stay.
+pub fn State.placed(mut s: State, b: text.Buffer, places: Vec<u64>, main: u64) {
+    let keeps = s.mode.is_visual() && places.len() == s.cursors.len()
+    s.cursors = [
+        Cursor { at: places[i], anchor: if keeps { s.cursors[i].anchor } else { places[i] } } for i in 0..places.len()
+    ]
+    s.main = std.num.min(main, s.cursors.len() - 1)
+    s.settle(b)
+}
+priv fn cursor_of(b: text.Buffer, c: text.Caret, blocks: bool) -> Cursor {
+    if !blocks || c.is_empty() { return Cursor.new(c.head) }
+    // The letter before the end of a selection is the last one that belongs to it.
+    if c.head > c.anchor {
+        Cursor { at: last_before(b, c.head), anchor: c.anchor }
+    } else {
+        Cursor { at: c.head, anchor: last_before(b, c.anchor) }
+    }
+}
+fn last_before(b: text.Buffer, at: u64) -> u64 {
+    let w = Walk.of(b, at)
+    if w.dec(b) == .Edge { at } else { w.place() }
+}
+
+/// What to show as selected, and where the carets are drawn. A block has a selection on each of its lines.
+pub fn State.selections(s: State, b: text.Buffer, see: Sight) -> Vec<text.Caret> {
+    if !s.mode.is_visual() { return [text.Caret.at(c.at) for c in s.cursors] }
+    let out: Vec<text.Caret> = []
+    for c in s.cursors {
+        for a in s.areas(b, see, c) {
+            let (lo, hi) = if a.lines {
+                (b.line_start(b.line_of(a.lo)), b.line_start(b.line_of(a.hi) + 1))
+            } else {
+                (a.lo, a.hi)
+            }
+            out.push(if c.at < c.anchor {
+                text.Caret { anchor: hi, head: lo }
+            } else {
+                text.Caret { anchor: lo, head: hi }
+            })
+        }
+    }
+    move out
+}
+
+/// The areas that the selection of `c` has: one, or in a block one for each line.
+fn State.areas(s: State, b: text.Buffer, see: Sight, c: Cursor) -> Vec<Area> {
+    let (lo, hi) = (std.num.min(c.at, c.anchor), std.num.max(c.at, c.anchor))
+    if s.mode == .VisualLine {
+        // The caret comes back to its column if it went up.
+        let from = if b.line_of(c.at) < b.line_of(c.anchor) { lo } else { b.line_start(b.line_of(lo)) }
+        return [Area { lo: fold_start(b, see, from), hi: fold_last(b, see, hi), lines: true }]
+    }
+    if s.mode != .VisualBlock {
+        let w = Walk.of(b, hi)
+        // A caret at the end of a line has the line break.
+        let end = if w.is_end() { std.num.min(hi + 1, b.len()) } else { w.start + after(w.words, w.at) }
+        return [Area { lo, hi: end }]
+    }
+    let x = Columns.of(b, see, c)
+    let out: Vec<Area> = []
+    for line in b.line_of(lo)..b.line_of(hi) + 1 {
+        let start = b.line_start(line)
+        let words = b.line(line)
+        let from = byte_at(words, x.left, see.tab, true)
+        let to = if x.to_end { words.len() } else { byte_after(words, x.right, see.tab) }
+        let short = kit.cells.column_of(words, words.len(), see.tab) < x.left
+        out.push(Area { lo: start + from, hi: start + std.num.max(from, to), short })
+    }
+    move out
+}
+/// The columns of a block, both included.
+@derive(Copy) struct Columns { left: u64, right: u64, to_end: bool }
+fn Columns.of(b: text.Buffer, see: Sight, c: Cursor) -> Columns {
+    let (a, z) = (cell_of(b, c.anchor, see.tab), cell_of(b, c.at, see.tab))
+    Columns { left: std.num.min(a.0, z.0), right: std.num.max(a.1, z.1), to_end: c.goal == .Some(.End) }
+}
+
+/// The first and the last column of the letter at `at`.
+fn cell_of(b: text.Buffer, at: u64, tab: u64) -> (u64, u64) {
+    let w = Walk.of(b, at)
+    let from = kit.cells.column_of(w.words, w.at, tab)
+    if w.is_end() { return (from, from) }
+    let to = kit.cells.column_of(w.words, after(w.words, w.at), tab)
+    (from, std.num.max(to, from + 1) - 1)
+}
+/// The column that `j` keeps to from `at`: where the letter starts, but for a tab where it ends.
+fn goal_of(b: text.Buffer, c: Cursor, visual: bool, tab: u64) -> Goal {
+    let cell = cell_of(b, c.at, tab)
+    let ends = Walk.of(b, c.at).letter() == '\t' && !(visual && c.at <= c.anchor)
+    .Col(if ends { cell.1 } else { cell.0 })
+}
+/// The letter that covers column `col`, or the end of the line. With `whole` one that starts before `col` is left out.
+fn byte_at(words: str, col: u64, tab: u64, whole: bool) -> u64 {
+    let at = kit.cells.byte_near(words, 0, words.len(), col, tab)
+    while at > 0 && kit.cells.column_of(words, at, tab) > col { at = before(words, at) }
+    while at < words.len() {
+        let next = after(words, at)
+        if kit.cells.column_of(words, next, tab) > col { break }
+        at = next
+    }
+    if whole && at < words.len() && kit.cells.column_of(words, at, tab) < col { after(words, at) } else { at }
+}
+priv fn byte_after(words: str, col: u64, tab: u64) -> u64 {
+    let at = byte_at(words, col, tab, false)
+    if at < words.len() { after(words, at) } else { at }
+}
+
+/// The closed fold that a line is in.
+fn fold_of(see: Sight, line: u64) -> Option<(u64, u64)> {
+    for f in see.folds { if line >= f.0 && line <= f.1 { return .Some(f) } }
+    .None
+}
+fn fold_start(b: text.Buffer, see: Sight, at: u64) -> u64 {
+    if see.folds.is_empty() { return at }
+    if fold_of(see, b.line_of(at)) is .Some(f) { b.line_start(f.0) } else { at }
+}
+fn fold_last(b: text.Buffer, see: Sight, at: u64) -> u64 {
+    if see.folds.is_empty() { return at }
+    if fold_of(see, b.line_of(at)) is .Some(f) && f.1 > b.line_of(at) { b.line_start(f.1) } else { at }
+}

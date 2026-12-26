@@ -1,0 +1,151 @@
+/// A place for something that takes the keys first and decides what they do, such as a machine with modes.
+///
+/// The editor doesn't know what leads it. While it is led, it sends every key that isn't a shortcut of the Mac, and
+/// draws the carets where and how it is told. The owner gives `Msg.Key` and `Msg.Text` to the machine instead of
+/// `State.on`, and everything else to `State.on` as always.
+namespace kit.editor
+
+@derive(Copy, Eq, Show) pub enum CaretLook { Bar, Block, Underline }
+@derive(Copy, Eq) struct Lead {
+    look: CaretLook = .Block
+    /// Whether letters are text. Otherwise they are commands, and the input method stays out of it.
+    types: bool = false
+}
+/// Carets that aren't at the end of what is selected. `main` is the one that the view follows.
+@derive(Eq) struct Stand { carets: Vec<u64>, main: u64 }
+
+/// Starts leading, or changes how it looks. `.None` stops it.
+fn State.led_by(mut s: State, lead: Option<Lead>) {
+    if s.lead == lead { return }
+    s.lead = lead
+    s.stand = .None
+    s.news.clear()
+    s.beat += 1
+}
+fn State.is_led(s: State) -> bool { s.lead is .Some(_) }
+/// Which of `carets` the view follows.
+fn State.main_caret(s: State) -> u64 { s.main }
+/// What a comment in this language starts and ends with.
+fn State.comment_marks(s: State) -> Option<(str, str)> { marks_of(s.language) }
+/// What happened to the text since this was asked last.
+fn State.take_news(mut s: State) -> Vec<text.LineEdit> { std.mem.take(mut s.news) }
+
+/// Selects, and draws the carets where `stand` says or else at the ends of the selections. A caret that is there
+/// already keeps what the editor knows about it.
+fn State.put_carets(mut s: State, carets: Vec<text.Caret>, main: u64, move stand: Option<Stand>) {
+    if s.carets() != carets { s.set_points([Point { caret: c } for c in carets], main) }
+    if s.stand != stand { s.beat += 1 }
+    s.stand = move stand
+}
+/// Does `edits` as one step. Undoing it puts the carets to `before`.
+fn State.edit_from(mut s: State, move edits: Vec<text.Edit>, before: Vec<u64>) {
+    let at = moved(edits, before[0])
+    let step = text.Step { edits: move edits, before: [text.Caret.at(x) for x in before], after: [text.Caret.at(at)] }
+    let lines = s.history.apply(mut s.buffer, move step)
+    s.edited(lines)
+    s.set_points([Point.at(std.num.min(at, s.buffer.len()))], 0)
+}
+/// Until `end_group` everything is undone as one.
+fn State.begin_group(mut s: State) { s.history.begin_group() }
+fn State.end_group(mut s: State) { s.history.end_group() }
+/// What a step back changed, and the line and the byte in it where the caret was before that step.
+struct Back { lines: Vec<text.LineEdit>, line: u64, col: u64 }
+/// Takes a step back, or does one again.
+fn State.step_back(mut s: State, again: bool) -> Option<Back> {
+    let next: Option<Vec<text.Caret>> = if again { s.history.next_carets() } else { .None }
+    let from = s.place_in(next ?? [])
+    let went = if again { s.history.redo(mut s.buffer) } else { s.history.undo(mut s.buffer) }
+    let .Some(t) = move went else { return .None }
+    if !again { from = s.place_in(t.carets) }
+    let lines = t.lines.clone()
+    s.travel(.Some(move t))
+    .Some(Back { lines: move lines, line: from.0, col: from.1 })
+}
+priv fn State.place_in(s: State, carets: Vec<text.Caret>) -> (u64, u64) {
+    let at = if carets.is_empty() { 0 } else { std.num.min(carets[0].head, s.buffer.len()) }
+    let line = s.buffer.line_of(at)
+    (line, at - s.buffer.line_start(line))
+}
+
+/// The place that the view follows.
+fn State.stands_at(s: State) -> (u64, bool) {
+    if s.stand is .Some(x) { return (x.main, false) }
+    let p = s.points[s.main]
+    (p.caret.head, p.up)
+}
+/// The first and the last line that show in full, and how many rows fit.
+fn State.in_sight(s: State) -> (u64, u64, u64) {
+    let down = s.held.target()
+    let from = down + s.covered(down) - PAD_Y
+    let first = std.f32.ceil(std.num.max(from, 0.0) / s.line()).to_u64()
+    let end = ((down + s.frame.h - PAD_Y) / s.line()).to_u64()
+    let last = std.num.min(std.num.max(end, first + 1), s.rows.total) - 1
+    let first = std.num.min(first, last)
+    let fit = std.num.max(((s.frame.h - PAD_Y) / s.line()).to_u64(), 1)
+    let (top, within) = s.rows.at(first)
+    let (bottom, _) = s.rows.at(last)
+    (if within > 0 && top < bottom { top + 1 } else { top }, bottom, fit)
+}
+fn State.scroll_rows(mut s: State, by: i64) {
+    s.held.put(s.held.target() + by.to_f32() * s.line())
+    s.read()
+}
+@derive(Copy, Eq) enum Spot { Top, Middle, Bottom }
+/// Scrolls until the row that the view follows is there.
+fn State.scroll_to(mut s: State, spot: Spot) {
+    let (at, up) = s.stands_at()
+    let (row, _) = s.spot(at, up)
+    let y = PAD_Y + row.to_f32() * s.line()
+    s.held.put(match spot {
+        .Top => s.top_for(row)
+        .Middle => std.num.max(y - (s.frame.h - s.line()) / 2.0, 0.0)
+        .Bottom => std.num.max(y + s.line() - s.frame.h, 0.0)
+    })
+    s.read()
+}
+/// Moves the carets by rows, which are parts of a line if long lines wrap.
+fn State.go_rows(mut s: State, by: i64) {
+    for _ in 0..std.num.min(by.abs().to_u64(), s.rows.total) {
+        let p = s.points[s.main]
+        let (row, _) = s.spot(p.caret.head, p.up)
+        if if by > 0i64 { row + 1 >= s.rows.total } else { row == 0 } { return }
+        s.go(if by > 0i64 { .Down } else { .Up }, false)
+    }
+}
+/// The folds, each as the line that shows and its last one.
+fn State.folded(s: State) -> Vec<(u64, u64)> { [(f.line, f.last) for f in s.folds] }
+
+/// The carets of something that leads, where it says.
+fn State.paint_led(s: State, mut v: ui.View<Msg>, p: kit.Palette, look: CaretLook, rows: Vec<Seen>, across: f32) {
+    let places = match s.stand { .Some(x) => x.carets.clone(), .None => [q.caret.head for q in s.points] }
+    for at in places {
+        let .Some((x, y)) = caret_at(rows, Point.at(at)) else { continue }
+        let line = s.buffer.line_of(at)
+        let end = s.buffer.line_end(line)
+        let letter = if at < end { s.buffer.slice(at, s.step(at, true, .Grapheme)) } else { "" }
+        // A tab has the caret where it ends, which is where the next letter comes.
+        let wide = if letter.is_empty() { s.frame.letter } else {
+            (caret_at(rows, Point { up: true, ..Point.at(at + letter.len()) }) ?? (x + s.frame.letter, y)).0 - x
+        }
+        let w = if letter == "\t" { s.frame.letter } else { std.num.max(wide, s.frame.letter) }
+        let left = x - across + (if letter == "\t" { std.num.max(wide - w, 0.0) } else { 0.0 })
+        let box = ui.Rect.new(left, y, w, s.line())
+        if !s.focused || !p.key {
+            // Only its outline, as the caret of a window that waits.
+            if look != .Bar {
+                let _ = v.paint_rect(ui.PaintRect {
+                    at: box, fill: p.fill_weak, border_w: 1.0, border_color: p.secondary
+                })
+            }
+            continue
+        }
+        if look == .Underline {
+            let at = ui.Rect.new(left, y + s.line() - 2.0, w, 2.0)
+            let _ = v.paint_rect(ui.PaintRect { at, fill: p.label, beat: s.beat })
+            continue
+        }
+        let _ = v.paint_rect(ui.PaintRect { at: box, fill: p.label })
+        if letter.trim().is_empty() { continue }
+        let _ = v.paint_text(letter, ui.PaintText { at: box, color: p.content, font: s.font() })
+    }
+}

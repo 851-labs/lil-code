@@ -1,0 +1,192 @@
+/// Vim in an editor: keys, the text before and the text after. "|" is the caret, and "[" and "]" are around what is
+/// selected.
+namespace kit.vim
+
+struct Bench { e: kit.editor.State, v: Session, m: Memory, cmds: ui.Cmds<kit.editor.Msg> }
+
+fn Bench.of(words: str) -> Bench {
+    let at = words.find("|") ?? 0
+    let options = kit.editor.Options { indent: .Some(.Spaces(4)) }
+    let e = kit.editor.State.open(words.replace("|", ""), move options)
+    e.put_carets([text.Caret.at(at)], 0, .None)
+    Bench { e: move e, v: Session.new(), m: Memory.new(), cmds: ui.Cmds.new<kit.editor.Msg>() }
+}
+fn Bench.keys(mut b: Bench, words: str) {
+    for k in spelled(words) {
+        let msg: kit.editor.Msg = match k {
+            .Char(c) => .Text(std.text.from_scalar(c))
+            .Ctrl(c) => .Key(.Char { ch: c }, ui.Mods { ctrl: true })
+            .Enter => .Key(.Enter, ui.Mods {})
+            .Escape => .Key(.Escape, ui.Mods {})
+            _ => match editor_key(k) { .Some(key) => .Key(key, ui.Mods {}), .None => continue }
+        }
+        let _ = b.v.on(mut b.e, mut b.m, move msg, mut b.cmds)
+    }
+}
+fn Bench.shown(b: Bench) -> str {
+    let marks: Vec<(u64, str)> = []
+    for c in b.e.carets() {
+        if c.is_empty() { marks.push((c.head, "|")) } else {
+            marks.push((c.lo(), "["))
+            marks.push((c.hi(), "]"))
+        }
+    }
+    let out = ""
+    let at: u64 = 0
+    for m in marks {
+        out.push(b.e.buffer.slice(at, m.0))
+        out.push(m.1)
+        at = m.0
+    }
+    out.push(b.e.buffer.slice(at, b.e.buffer.len()))
+    move out
+}
+fn after_keys(words: str, keys: str) -> str {
+    let b = Bench.of(words)
+    b.keys(keys)
+    b.shown()
+}
+/// Every row is the text before, the keys and the text after.
+fn hold(rows: [(str, str, str)]) needs { std.r#test.Asserts } {
+    let wrong: Vec<str> = []
+    for r in rows {
+        let got = after_keys(r.0, r.1)
+        if got != r.2 { wrong.push("${r.1}\n  from ${plain(r.0)}\n  want ${plain(r.2)}\n  got  ${plain(got)}") }
+    }
+    for w in wrong { dbg(w.clone()) }
+    assert wrong.is_empty()
+}
+
+test "motions by letters, words and lines" {
+    hold([
+        ("ab|cd", "h", "a|bcd"), ("|abcd", "h", "|abcd"), ("a|bcd", "l", "ab|cd"), ("abc|d", "l", "abc|d")
+        ("|abcdef", "3l", "abc|def"), ("abcde|f", "2h", "abc|def"), ("a|b\ncd", "j", "ab\nc|d"), ("ab\nc|d", "k", "a|b\ncd")
+        ("abc|d\ne\nfghi", "jj", "abcd\ne\nfgh|i"), ("ab|c\nd", "$$j", "abc\n|d"), ("a|bc\nd\nefg", "$$jj", "abc\nd\nef|g")
+        ("|foo bar", "w", "foo |bar"), ("|foo, bar", "w", "foo|, bar"), ("|foo, bar", "W", "foo, |bar")
+        ("|foo\n\nbar", "w", "foo\n|\nbar"), ("|foo\n\nbar", "2w", "foo\n\n|bar"), ("|a b c d", "3w", "a b c |d")
+        ("|foo bar", "e", "fo|o bar"), ("fo|o bar", "e", "foo ba|r"), ("|a.b c", "E", "a.|b c"), ("foo b|ar", "b", "foo |bar")
+        ("foo |bar", "b", "|foo bar"), ("a.b |c", "B", "|a.b c"), ("foo ba|r", "ge", "fo|o bar"), ("a.b |c", "gE", "a.|b c")
+        ("  fo|o", "0", "|  foo"), ("  fo|o", "^", "  |foo"), ("|foo  ", "$", "foo | "), ("|foo  ", "g_", "fo|o  ")
+        ("|a\nbc", "2$", "a\nb|c"), ("a\n  |b", "-", "|a\n  b"), ("|a\n  b", "+", "a\n  |b"), ("|a\n  b", "<CR>", "a\n  |b")
+        ("a\n  b|b", "_", "a\n  |bb"), ("|a\nb\nc", "G", "a\nb\n|c"), ("a\nb\n|c", "gg", "|a\nb\nc"), ("|a\nb\nc", "2G", "a\n|b\nc")
+        ("|a\nb\nc", "2gg", "a\n|b\nc"), ("|a\nb\nc\nd", "50%", "a\n|b\nc\nd"), ("ab|cd\nef", "3|", "ab|cd\nef")
+        ("|a\nb\nc", "L", "a\nb\n|c"), ("a\nb\n|c", "H", "|a\nb\nc"), ("|a\nb\nc", "M", "a\n|b\nc")
+        ("a|b", "<BS>", "|ab"), ("a\n|b", "<BS>", "|a\nb"), ("|a\nb", " ", "a\n|b")
+    ])
+}
+test "motions to a letter, a bracket, a sentence and a paragraph" {
+    hold([
+        ("|a.b.c", "f.", "a|.b.c"), ("|a.b.c", "2f.", "a.b|.c"), ("|a.b.c", "t.", "|a.b.c"), ("|ab.c", "t.", "a|b.c")
+        ("a.b.|c", "F.", "a.b|.c"), ("a.b.|c", "2F.", "a|.b.c"), ("a.bc|d", "T.", "a.|bcd"), ("|a.b.c", "f.;", "a.b|.c")
+        ("|a.b.c", "2f.,", "a|.b.c"), ("|a.b.c", "f.;;", "a.b|.c"), ("|abc", "fx", "|abc"), ("|ab.cd.e", "t.;", "ab.c|d.e")
+        ("|(a)", "%", "(a|)"), ("(a|)", "%", "|(a)"), ("|a (b)", "%", "a (b|)"), ("|{\n a\n}", "%", "{\n a\n|}")
+        ("(a (b) |c)", "[(", "|(a (b) c)"), ("(|a (b) c)", "])", "(a (b) c|)"), ("{ |a }", "[{", "|{ a }")
+        ("|a\nb\n\nc", "}", "a\nb\n|\nc"), ("a\n\nb\n|c", "{", "a\n|\nb\nc"), ("|a\n\nb\n\nc", "2}", "a\n\nb\n|\nc")
+        ("|One. Two.", ")", "One. |Two."), ("One. Tw|o.", "(", "One. |Two."), ("One. |Two.", "(", "|One. Two.")
+    ])
+}
+test "deleting" {
+    hold([
+        ("a|bc", "x", "a|c"), ("ab|c", "x", "a|b"), ("a|bcd", "2x", "a|d"), ("ab|c", "X", "a|c"), ("|abc", "9x", "|")
+        ("|foo bar", "dw", "|bar"), ("foo |bar", "dw", "foo| "), ("|foo bar baz", "2dw", "|baz"), ("|a b c d e", "d3w", "|d e")
+        ("|a b c d e", "2d2w", "|e"), ("fo|o\nbar", "dw", "f|o\nbar"), ("|foo bar", "de", "| bar"), ("foo b|ar", "db", "foo |ar")
+        ("fo|o bar", "D", "f|o"), ("fo|o bar", "d$", "f|o"), ("fo|o bar", "d0", "|o bar"), ("  fo|o", "d^", "  |o")
+        ("a\n|b\nc", "dd", "a\n|c"), ("a\nb\n|c", "dd", "a\n|b"), ("|a\nb\nc", "2dd", "|c"), ("|a\nb\nc", "dj", "|c")
+        ("a\nb|\nc", "dk", "|c"), ("|a", "dd", "|"), ("a\n|b\nc", "dG", "|a"), ("a\nb\n|c", "dgg", "|")
+        ("|foo(bar)", "df(", "|bar)"), ("|foo(bar)", "dt(", "|(bar)"), ("f|(a b) c", "d%", "f| c"), ("|a\nb\n\nc", "d}", "|\nc")
+        ("a|b\ncd", "dvj", "a|d"), ("|ab cd", "dvw", "|d"), ("a|b\n  c", "J", "ab| c"), ("|a\nb\nc", "3J", "a b| c")
+        ("|a\n  b", "gJ", "a|  b"), ("|a\n)", "J", "a|)"), ("|a \nb", "J", "a |b")
+    ])
+}
+test "text objects" {
+    hold([
+        ("foo b|ar baz", "diw", "foo | baz"), ("foo b|ar baz", "daw", "foo |baz"), ("foo b|ar", "daw", "fo|o")
+        ("a.b|c d", "diW", "| d"), ("foo | bar", "diw", "foo|bar"), ("a |b c d", "d2aw", "a |d")
+        ("x(a, |b)", "di(", "x(|)"), ("x(a, |b)", "da(", "|x"), ("x(a, |b)", "dib", "x(|)"), ("(a (|b) c)", "d2i(", "(|)")
+        ("a[|1]", "di[", "a[|]"), ("a{|1}", "daB", "|a"), ("<a|b>", "di<lt>", "<|>"), ("{\n  a|\n}", "di{", "{\n|}")
+        ("say \"h|i\" x", "di\"", "say \"|\" x"), ("say \"h|i\" x", "da\"", "say |x"), ("|say \"hi\"", "di\"", "say \"|\"")
+        ("a 'b|c'", "di'", "a '|'"), ("a `b|c`", "di`", "a `|`"), ("<b>h|i</b>", "dit", "<b>|</b>"), ("x<b>h|i</b>y", "dat", "x|y")
+        ("a\n\nb|\nc\n\nd", "dip", "a\n\n|\nd"), ("a\n\nb|\nc\n\nd", "dap", "a\n\n|d"), ("One. T|wo. Three.", "dis", "One. | Three.")
+        ("One. T|wo. Three.", "das", "One. |Three."), ("f(|a)", "ci(b<Esc>", "f(|b)"), ("f(|)", "ci(b<Esc>", "f(|b)")
+        ("foo b|ar baz", "viw", "foo [bar] baz"), ("foo b|ar baz", "vaw", "foo [bar ]baz"), ("f(a|b)", "vi(", "f([ab])")
+        ("f(a|b)", "va(", "f[(ab)]"), ("a|b cd ef", "viwiw", "[ab ]cd ef"), ("a |(b (c|))", "%", "a (b (c)|)")
+        ("a|\nb\n\nc", "vip", "[a\nb\n]\nc")
+    ])
+}
+test "changing and typing" {
+    hold([
+        ("|foo bar", "cwx<Esc>", "|x bar"), ("|foo bar", "cWxy<Esc>", "x|y bar"), ("fo|o bar", "ccx<Esc>", "|x")
+        ("  a|b", "ccx<Esc>", "  |x"), ("fo|o bar", "Cx<Esc>", "fo|x"), ("f|oo", "sx<Esc>", "f|xo"), ("f|oo", "2sx<Esc>", "f|x")
+        ("f|oo", "Sx<Esc>", "|x"), ("|ab", "ix<Esc>", "|xab"), ("|ab", "ax<Esc>", "a|xb"), ("  a|b", "Ix<Esc>", "  |xab")
+        ("|ab", "Ax<Esc>", "ab|x"), ("|ab", "ox<Esc>", "ab\n|x"), ("|ab", "Ox<Esc>", "|x\nab"), ("  a|b", "ox<Esc>", "  ab\n  |x")
+        ("|ab", "3ix<Esc>", "xx|xab"), ("|ab", "2ox<Esc>", "ab\nx\n|x"), ("a|b", "rx", "a|x"), ("|abc", "2rx", "x|xc")
+        ("|abc", "4rx", "|abc"), ("a|b", "r<CR>", "a\n|"), ("|abcd", "Rxy<Esc>", "x|ycd"), ("a|b", "Rxyz<Esc>", "axy|z")
+        ("|abcd", "Rxy<BS><BS><Esc>", "|abcd"), ("|aB", "~", "A|B"), ("|aB", "2~", "A|b"), ("|foo", "cwa b<C-w>c<Esc>", "a |c")
+        ("|foo", "cwabc<C-u>d<Esc>", "|d"), ("|ab", "ix<C-o>$$y<Esc>", "xab|y"), ("|a", "Ab<CR>c<Esc>", "ab\n|c")
+        ("|foo", "ddia<Esc>", "|a"), ("|", "ihello<Esc>", "hell|o"), ("|a b", "i<Right>x<Esc>", "a|x b")
+    ])
+}
+test "yanking and putting" {
+    hold([
+        ("|ab cd", "ywP", "ab| ab cd"), ("|ab cd", "ywp", "aab| b cd"), ("|a\nb", "yyp", "a\n|a\nb"), ("|a\nb", "yyP", "|a\na\nb")
+        ("|a\nb", "yyjp", "a\nb\n|a"), ("|a\nb", "yy2p", "a\n|a\na\nb"), ("|a\nb", "ddp", "b\n|a"), ("|ab", "xp", "b|a")
+        ("|a\nb\nc", "2yyGp", "a\nb\nc\n|a\nb"), ("|a b", "yw$$gp", "a ba| "), ("|a\nb", "yygp", "a\na\n|b"), ("a |b", "yiwP", "a |bb")
+        ("a |b", "Yp", "a b\n|a b"), ("|ab cd", "\"ayw\"byyw\"ap", "ab cab| d"), ("|a\nb", "\"ayyj\"Ayy\"ap", "a\nb\n|a\nb")
+        ("|a\nb\nc", "dddd\"2p", "c\n|a"), ("|ab c", "dw\"_x\"-p", "ab| "), ("|a b", "yw\"_dwP", "a| b"), ("|ab cd", "yewviwp", "ab a|b")
+        ("|ab cd", "yewviwpbbviwp", "c|d ab"), ("|a\nb", "yyjVp", "a\n|a"), ("|ab cd", "yewviwPP", "ab aa|bb")
+        ("|abc\nabc", "<C-v>jlyP", "|ababc\nababc"), ("|ab\ncd", "<C-v>jd$$p", "b|a\ndc")
+    ])
+}
+test "operators" {
+    hold([
+        ("|a\nb\nc", ">>", "    |a\nb\nc"), ("|a\nb\nc", ">j", "    |a\n    b\nc"), ("    a|b", "<lt><lt>", "|ab")
+        ("|a\nb", "2>>", "    |a\n    b"), ("|foo bar", "gUw", "|FOO bar"), ("|Foo bar", "guw", "|foo bar"), ("|fOo bar", "g~w", "|FoO bar")
+        ("fo|o bar", "gUU", "|FOO BAR"), ("FO|O BAR", "guu", "|foo bar"), ("f|oo bar", "g~~", "|FOO BAR"), ("foo b|ar", "gUiw", "foo |BAR")
+        ("|7", "<C-a>", "|8"), ("a |7", "5<C-a>", "a 1|2"), ("|a 7", "<C-x>", "a |6"), ("|0", "<C-x>", "-|1"), ("|-1", "<C-a>", "|0")
+        ("|0x0f", "<C-a>", "0x1|0"), ("|a", "<C-a>", "|a"), ("x|\n1", "<C-a>", "|x\n1")
+    ])
+}
+test "selecting" {
+    hold([
+        ("|abc", "v", "[a]bc"), ("|abc", "vl", "[ab]c"), ("ab|c", "vh", "a[bc]"), ("a|b\nc", "V", "[ab\n]c"), ("|a\nb\nc", "Vj", "[a\nb\n]c")
+        ("|abc\nabc", "<C-v>jl", "[ab]c\n[ab]c"), ("|abc\nabc", "<C-v>j$", "[abc]\n[abc]"), ("|abc", "vl<Esc>", "a|bc"), ("|abc", "vlo", "[ab]c")
+        ("|abc", "vlod", "|c"), ("|abc", "vld", "|c"), ("|abc", "vlcx<Esc>", "|xc"), ("|a\nb\nc", "Vjd", "|c"), ("|a\nb", "Vcx<Esc>", "|x\nb")
+        ("|abc\nabc", "<C-v>jd", "|bc\nbc"), ("|abc\nabc", "<C-v>jcx<Esc>", "|xbc\nxbc"), ("|abc\nabc", "<C-v>jIx<Esc>", "|xabc\nxabc")
+        ("|abc\nabc", "<C-v>jAx<Esc>", "|axbc\naxbc"), ("|abc\nab", "<C-v>j$$Ax<Esc>", "|abcx\nabx"), ("|abc", "vlrx", "|xxc")
+        ("|abc", "vl~", "|ABc"), ("|abc", "vlU", "|ABc"), ("|ABC", "vlu", "|abC"), ("|a\nb\nc", "VjJ", "a| b\nc"), ("|a\nb", "Vj>", "    |a\n    b")
+        ("|ab cd", "vey$$p", "ab cda|b"), ("|abc", "vl<Esc>gv", "[ab]c"), ("|abc", "vV", "[abc]"), ("|abc", "vv", "|abc"), ("|ab\ncd", "vjd", "|d")
+        ("|a b c", "vwd.", "|"), ("|1\n1\n1", "VG<C-a>", "|2\n2\n2"), ("|a\n1", "vjy", "|a\n1")
+    ])
+}
+test "taking back, doing again and the period" {
+    hold([
+        ("|abc", "xxu", "|bc"), ("|abc", "xxuu", "|abc"), ("|abc", "xx2u", "|abc"), ("|abc", "xxuu<C-r>", "|bc"), ("|abc", "xxuu2<C-r>", "|c")
+        ("|ab", "ixyz<Esc>u", "|ab"), ("|a", "ob<CR>c<Esc>u", "|a"), ("|a b c", "dw.", "|c"), ("|a b c d", "dw2.", "|d"), ("|a b c d e", "2dw.", "|e")
+        ("|ab", "ax<Esc>.", "ax|xb"), ("|a\nb\nc", "dd.", "|c"), ("|a b", "cwx<Esc>w.", "x |x"), ("|a\nb", "Ax<Esc>j.", "ax\nb|x")
+        ("|abcd", "x3.", "|"), ("|(a) (b)", "ci(x<Esc>f(.", "(x) (|x)"), ("|a\nb\nc", "Vd.", "|c"), ("|ab ab", "vlUw.", "AB |AB")
+        ("|a\nb\nc\nd", "dd2u", "|a\nb\nc\nd"), ("|abc", "~.", "AB|c"), ("|ab", "3ix<Esc>u", "|ab"), ("|a\nb", ">>j.", "    a\n    |b")
+        ("|abc\nabc", "<C-v>jIx<Esc>u", "|abc\nabc"), ("|a,b,c", "f,r;;.", "a;b|;c"), ("|a", "ax<C-o>hy<Esc>u", "|ax")
+    ])
+}
+test "marks, jumps, changes and macros" {
+    hold([
+        ("a|b\nc", "majx`ax", "|a\n"), ("  a|b\nc", "maj'a", "  |ab\nc"), ("a|\nb\nc", "maG'a", "|a\nb\nc"), ("|a\nb\nc", "G``", "|a\nb\nc")
+        ("|a\nb\nc", "G<C-o>", "|a\nb\nc"), ("|a\nb\nc", "G<C-o><Tab>", "a\nb\n|c"), ("|a\nb\nc", "xG`.", "|\nb\nc"), ("|a b", "xG0$$g;", "| b")
+        ("|a b\nc", "Ax<Esc>j`]", "a b|x\nc"), ("|a b c", "ywP`[", "|a a b c"), ("|a\nb\nc\nd", "qqddq@q", "|c\nd"), ("|a\nb\nc\nd", "qqddq2@q", "|d")
+        ("|a\nb\nc\nd", "qqddq@q@@", "|d"), ("|1\n1\n1", "qq<C-a>jq@q", "2\n2\n|1"), ("|a a a", "qqxwq5@q", "|"), ("|ab", "ix<Esc>$$gix<Esc>", "x|xab")
+        ("|a\nb", "maOx<Esc>'a", "x\n|a\nb"), ("|a\nb\nc", "jmbggdG`b", "|")
+    ])
+}
+test "letters of more than one byte stay whole" {
+    hold([
+        ("|é👩🏾‍💻e\u{301}x", "ll", "é👩🏾‍💻|e\u{301}x"), ("é👩🏾‍💻|e\u{301}x", "x", "é👩🏾‍💻|x"), ("é|👩🏾‍💻x", "x", "é|x"), ("é👩🏾‍💻|x", "X", "é|x")
+        ("|日本 語", "w", "日本 |語"), ("|日本 語", "dw", "|語"), ("|éa", "~", "É|a"), ("|👩🏾‍💻b", "rx", "|xb"), ("👩🏾‍💻|", "ax<Esc>", "👩🏾‍💻|x")
+        ("|👩🏾‍💻b", "vd", "|b"), ("|ab\n日", "$$j", "ab\n|日"), ("|ab👩🏾‍💻c", "f👩🏾‍💻", "ab|👩🏾‍💻c")
+    ])
+}
+test "commands that can't be done change nothing" {
+    hold([
+        ("|abc", "dfx", "|abc"), ("|abc", "di(", "|abc"), ("|a", "J", "|a"), ("|a", "dj", "|a"), ("|a", "dk", "|a"), ("|a", "5j", "|a"), ("|abc", "d<Esc>x", "|bc")
+        ("|abc", "2<Esc>x", "|bc"), ("|abc", "\"a<Esc>x", "|bc"), ("|abc", "u", "|abc"), ("|abc", "<C-r>", "|abc"), ("|abc", "\"zp", "|abc"), ("|abc", "@z", "|abc")
+    ])
+}

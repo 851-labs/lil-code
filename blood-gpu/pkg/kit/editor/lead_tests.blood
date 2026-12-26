@@ -1,0 +1,47 @@
+/// An editor that something else leads.
+namespace kit.editor
+
+/// Hears every key, and does nothing with those that aren't the Mac's.
+priv struct Led { s: State, heard: Vec<str> = [] }
+impl ui.App<Msg> for Led {
+    fn draw(a: Led, mut v: ui.View<Msg>) { a.s.draw(kit.palette_of(v.look()), mut v, W, H) }
+    fn on(mut a: Led, m: Msg, mut cmds: ui.Cmds<Msg>) {
+        match m {
+            .Key(key, mods) => if mods.cmd { let _ = a.s.on(m.clone(), mut cmds) } else { a.heard.push("$key") }
+            .Text(words) => a.heard.push(words.clone())
+            _ => { let _ = a.s.on(m.clone(), mut cmds) }
+        }
+    }
+}
+priv fn led(lead: Lead) -> kit.testing.Desk<Led, Msg> {
+    let page = Led { s: State.open("one\ntwo", Options { language: "swift" }) }
+    page.s.led_by(.Some(lead))
+    let d = kit.testing.Desk.open(W, H, move page, kit.testing.QUICK_FRAME)
+    let (x, y) = place(d.page.s, 0, 0)
+    d.click_at(x, y)
+    d.wait(600)
+    move d
+}
+
+test "every key but the Mac's shortcuts goes to what leads" {
+    let d = led(Lead {})
+    d.kind("d")
+    for key in [ui.KeyIn.Escape, .Tab, .Enter, .Left, .PageDown, .Backspace] { d.key(key) }
+    for ch in [100u32, 114u32, 118u32] { d.key(.Char { ch }, ui.Mods { ctrl: true }) }
+    assert d.page.heard.len() == 10 && d.page.heard[0] == "d" && d.page.s.buffer.to_str() == "one\ntwo"
+    d.key(.Tab, ui.Mods { ctrl: true })
+    d.key(.Char { ch: 'a' }, CMD)
+    assert d.page.heard.len() == 10 && d.page.s.carets()[0].hi() == 7
+}
+test "carets stand where they are told, until something else moves them" {
+    let s = State.open("one\ntwo", Options {})
+    s.led_by(.Some(Lead {}))
+    s.put_carets([text.Caret { anchor: 0, head: 3 }], 0, .Some(Stand { carets: [2], main: 2 }))
+    assert s.stands_at().0 == 2 && s.carets() == [text.Caret { anchor: 0, head: 3 }]
+    s.put_carets([text.Caret.at(5)], 0, .None)
+    assert s.stands_at().0 == 5
+    s.edit_from([text.Edit { lo: 4, hi: 7, with: "2" }], [5])
+    assert s.buffer.to_str() == "one\n2" && s.take_news().len() == 1 && s.take_news().is_empty()
+    let .Some(back) = s.step_back(false) else { assert false }
+    assert s.buffer.to_str() == "one\ntwo" && (back.line, back.col) == (1, 1) && s.step_back(false) is .None
+}

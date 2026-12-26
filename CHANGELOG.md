@@ -7,6 +7,7 @@
 - Switch providers in Accounts while Miso checks for tools on your Mac.
 - Save a reply about once a second while it’s being written instead of on every piece of text. If the server is killed, the last second of a reply can be lost.
 - Save a conversation as one ordered history of messages, tool calls, plans and answered questions. Tool calls keep their command and exit code, or the file and the lines changed. `thread.read` returns `entries` instead of `items`, and `interaction.read` is gone. This version needs a new profile: it won’t open one from an earlier version, and leaves it untouched.
+- Edit with the keys of Vim in Miso Code, in the Metal prototype: turn on Vim Mode in its settings. All modes, counts, registers, marks, macros, operators and text objects are there. Searching and the command line come later.
 - Read the whole workspace at once with `workspace.read`, then follow every change to it with `/v1/events?after=CURSOR` or `miso api events --after CURSOR` instead of reading again. It replaces the hints from `/v1/events`, which now needs a cursor. Without one, `miso api events` starts from now.
 - Follow changes in the Mac app as they happen, so a reply appears while it’s written and conversations aren’t read again after every change.
 - Start a prototype of the Mac app that draws its content with Metal, in the `blood-gpu` folder. It isn’t part of the release.

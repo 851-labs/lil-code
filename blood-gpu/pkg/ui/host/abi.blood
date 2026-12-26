@@ -203,7 +203,8 @@ pub struct ImeCursor {
     h: f32
     sel_start: u32
     sel_end: u32
-    /// 0 without an editor, else `IME_ON` with what its Undo and Redo can do, or `IME_READ_ONLY`.
+    /// 0 without an editor, else `IME_ON` with what its Undo and Redo can do, or `IME_READ_ONLY`. Both can have
+    /// `IME_COMMANDS` too.
     active: u32
     pad: u32
 }
@@ -215,6 +216,8 @@ pub const IME_CAN_REDO: u32 = 4u32
 pub const IME_READ_ONLY: u32 = 8u32
 /// With or without an editor: every key comes to the app as it is, past input methods and the menu bar.
 pub const IME_HOLDS_KEYS: u32 = 16u32
+/// Keys are commands in it now. They come past the input method, each as the letter that the layout has for it.
+pub const IME_COMMANDS: u32 = 32u32
 
 /// `ImeCursor.active` for an editor with these steps to take back and to repeat.
 @budget(max_heap_allocs: 0)

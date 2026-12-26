@@ -154,7 +154,7 @@ priv fn State.paint_heads(s: State, mut v: ui.View<Msg>, p: kit.Palette, heads: 
 }
 
 priv fn State.paint_gutter(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Vec<Seen>) {
-    let here = s.buffer.line_of(s.points[s.main].caret.head)
+    let here = s.buffer.line_of(s.stands_at().0)
     let lone = s.points.len() == 1 && s.points[0].caret.is_empty()
     let gutter = s.gutter()
     for r in rows {
@@ -229,6 +229,7 @@ priv fn State.paint_text(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Ve
     }
 }
 priv fn State.paint_carets(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Vec<Seen>, across: f32) {
+    if s.lead is .Some(lead) && lead.look != .Bar { return s.paint_led(mut v, p, lead.look, rows, across) }
     if !s.focused || !p.key { return }
     for q in s.points {
         if !q.caret.is_empty() { continue }
@@ -267,7 +268,7 @@ priv fn State.paint_marks(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: V
     }
 }
 /// The top left of a caret, if its row is in sight.
-priv fn caret_at(rows: Vec<Seen>, q: Point) -> Option<(f32, f32)> {
+fn caret_at(rows: Vec<Seen>, q: Point) -> Option<(f32, f32)> {
     let at = q.caret.head
     for r in rows {
         if at < r.start + r.run.lo || at > r.start + r.run.hi { continue }
@@ -387,6 +388,7 @@ priv fn State.describe(s: State, mut v: ui.View<Msg>, rows: Vec<Seen>, across: f
     let at = ui.Rect.new(gutter + x - across, y, 1.0, s.line())
     v.text_input(at, s.unit_in(told, start), s.unit_in(told, end), chosen, s.epoch)
     if s.options.read_only { v.text_read_only() } else { v.text_history(s.history.can_undo(), s.history.can_redo()) }
+    if s.lead is .Some(lead) && !lead.types { v.text_commands() }
     if s.focused {
         for r in rows {
             let words = s.buffer.slice(r.start + r.run.lo, r.start + r.run.hi)

@@ -1,0 +1,70 @@
+/// The keys of Vim in Miso Code, once they are turned on.
+namespace code
+
+priv fn vim() -> kit.testing.Desk<Page, Msg> {
+    let d = editing("README.md")
+    by_hand(mut d, .Person, "{ \"editor.vimMode\": true }")
+    d
+}
+priv fn words(d: kit.testing.Desk<Page, Msg>) -> str { d.page.inner.project.files[0].text.buffer.to_str() }
+
+test "Vim is off until it is turned on, and goes again" {
+    let d = editing("README.md")
+    let before = words(d)
+    assert d.page.inner.project.files[0].vim is .None && !d.shows("Normal Mode")
+    d.kind("x")
+    assert words(d) == "x$before"
+    by_hand(mut d, .Person, "{ \"editor.vimMode\": true }")
+    assert d.shows("Normal Mode")
+    d.kind("0")
+    d.kind("x")
+    assert words(d) == before
+    d.kind("i")
+    assert d.shows("Insert Mode")
+    d.kind("é")
+    d.key(.Escape)
+    assert d.shows("Normal Mode") && words(d) == "é$before"
+    d.kind("u")
+    assert words(d) == before
+    by_hand(mut d, .Person, "{}")
+    assert !d.shows("Normal Mode")
+    d.kind("u")
+    assert words(d) == "u$before"
+}
+test "a file that opens later has Vim too, and registers are shared" {
+    let d = vim()
+    d.kind("yy")
+    let line = words(d).lines()[0].clone()
+    d.say(.Show("src/main.rs"))
+    pause(mut d)
+    d.kind("P")
+    let i = d.page.inner.project.files.len() - 1
+    assert d.page.inner.project.files[i].text.buffer.to_str().starts_with("$line\n")
+}
+test "the menus and the Mac's shortcuts work beside Vim" {
+    let d = vim()
+    let before = words(d)
+    d.kind("x")
+    d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert words(d) == before
+    d.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    assert d.shows("Visual Mode")
+    d.kind("d")
+    assert words(d).trim().is_empty()
+    d.kind("u")
+    assert words(d) == before && d.shows("Normal Mode")
+    d.key(.Char { ch: 's' }, ui.Mods { cmd: true })
+    d.frames(4)
+    assert !d.page.inner.project.files[0].is_changed()
+}
+test "fields keep their own keys" {
+    let d = vim()
+    let before = words(d)
+    d.key(.Char { ch: 'f' }, ui.Mods { cmd: true })
+    d.frames(30)
+    d.kind("dd")
+    assert words(d) == before && d.page.inner.project.files[0].finding
+    d.key(.Escape)
+    d.frames(30)
+    assert !d.page.inner.project.files[0].finding
+}

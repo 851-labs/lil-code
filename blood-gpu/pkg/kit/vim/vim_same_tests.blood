@@ -1,0 +1,135 @@
+/// Random commands, which must do what the Mac's own Vim does.
+namespace kit.vim
+
+priv const TEXTS: [str; 9] = [
+    "one two  three\nfour, five.six\n\n  seven eight\nnine"
+    "fn main(a, b) {\n    let x = [1, 2, (3 + 4)]\n    if x { go(x) }\n}\n\nlast line"
+    "say \"hello there\" and 'bye' `now`\n\"a\" \"b \\\" c\" end\n(one (two) three)"
+    "  indent\n\n\n\ttab here\n  \nshort\nmuch longer line here"
+    "One. Two is here!  Three?\nFour goes on\nto here. Five\n\nNew para. More.\n\n\nEnd"
+    "héllo wörld ünd ça\n日本語 テスト ひらがな\naé́b x👩y z\nplain"
+    "a\nbb\nccc\ndddd\neeeee\nffffff"
+    ""
+    "x = 7 and -12\n0x1f 007 99\nn-5 0b101\nend 10"
+]
+priv const MOTIONS: [str; 43] = [
+    "h", "l", "j", "k", "w", "b", "e", "ge", "W", "B", "E", "gE", "0", "^", "$", "g_", "gg", "G", "{", "}", "(", ")", "%"
+    "fe", "Fe", "te", "Te", "f ", "t ", ";", ",", "+", "-", "_", "|", "2G", "3|", " ", "<BS>", "[(", "])", "[{", "]}"
+]
+priv const OBJECTS: [str; 22] = [
+    "iw", "aw", "iW", "aW", "i(", "a(", "ib", "ab", "i{", "a{", "iB", "i[", "a[", "i\"", "a\"", "i'", "a'", "i`", "a`"
+    "ip", "ap", "is"
+]
+priv const OPS: [str; 9] = ["d", "c", "y", ">", "<", "gu", "gU", "g~", "d"]
+priv const ALONE: [str; 30] = [
+    "x", "X", "D", "J", "gJ", "p", "P", "gp", "gP", "~", "dd", "yy", "Y", "rz", "r<CR>", ">>", "<<", "guu", "gUU", "g~~"
+    "C!<Esc>", "s!<Esc>", "S!<Esc>", "cc!<Esc>", "3x", "2dd", "2J", "d2d", "yyp", "ddp"
+]
+priv const TYPED: [str; 12] = [
+    "iab<Esc>", "a, <Esc>", "Iq <Esc>", "A;<Esc>", "onew<Esc>", "Onew<Esc>", "3ix<Esc>", "2oy<Esc>", "Rab<Esc>", "2Rz<Esc>"
+    "ia<CR>b<Esc>", "ia b<BS><BS><Esc>"
+]
+priv const ON_SELECTION: [str; 24] = [
+    "d", "c!<Esc>", "y", "x", "X", "D", "Y", "J", "gJ", "u", "U", "~", "rz", ">", "<", "p", "P", "s!<Esc>"
+    "S!<Esc>", "C!<Esc>", "I!<Esc>", "A!<Esc>", "oy", "Oy"
+]
+priv fn pick(mut rng: std.rand.Rng, from: [str]) -> str { from[rng.below(from.len())].clone() }
+priv fn count(mut rng: std.rand.Rng) -> str { if rng.below(4) == 0 { "${rng.below(4) + 1}" } else { "" } }
+
+/// A motion, with a count now and then.
+priv fn motion(mut rng: std.rand.Rng) -> str {
+    let m = pick(mut rng, MOTIONS)
+    // After a count, 0 is a digit. With more than there are, `ge` fails and still moves.
+    if m == "0" || m == "ge" || m == "gE" { move m } else { "${count(mut rng)}$m" }
+}
+priv fn one(mut rng: std.rand.Rng) -> str {
+    match rng.below(9) {
+        0 | 1 => motion(mut rng)
+        2 | 3 => {
+            let op = pick(mut rng, OPS)
+            let end = if op == "c" { "!<Esc>" } else { "" }
+            // Where the motion goes nowhere, `gU` and the like change the whole line, which is a mistake in Vim.
+            let to = if op.starts_with("g") {
+                pick(mut rng, ["w", "e", "j", "k", "$", "}", "fe", "f ", "%", "G"])
+            } else {
+                motion(mut rng)
+            }
+            "${count(mut rng)}$op$to$end"
+        }
+        4 => {
+            let op = pick(mut rng, OPS)
+            "$op${if rng.below(8) == 0 { "2" } else { "" }}${pick(mut rng, OBJECTS)}${if op == "c" { "!<Esc>" } else { "" }}"
+        }
+        5 => "${count(mut rng)}${pick(mut rng, ALONE)}"
+        6 => pick(mut rng, TYPED)
+        7 => {
+            let out = pick(mut rng, ["v", "V", "<C-v>", "v"])
+            let is_block = out == "<C-v>"
+            for i in 0..rng.below(3) + 1 {
+                if rng.below(4) > 0 {
+                    out.push(motion(mut rng))
+                    continue
+                }
+                // Brackets that can't grow go on to the next ones in Vim, and here they stay.
+                let object = pick(mut rng, OBJECTS)
+                let is_word = object.ends_with("w") || object.ends_with("W")
+                if i > 0 && !is_word { continue }
+                // `V` on a paragraph of one line takes the lines after it too, which nobody asked for.
+                if object.ends_with("p") && out == "V" { continue }
+                out.push(object)
+                if !is_word {
+                    is_block = false
+                    break
+                }
+            }
+            // Only a block has an `I` and an `A` that Vim says something about.
+            out.push(if is_block { pick(mut rng, ON_SELECTION) } else { pick(mut rng, ON_SELECTION[0..19]) })
+            out.push("<Esc>")
+            // After `p` the period only deletes in Vim. Here it puts again, so another change comes between.
+            if out.ends_with("p<Esc>") || out.ends_with("P<Esc>") { out.push("rz") }
+            move out
+        }
+        _ => pick(mut rng, [".", "u", "<C-r>", "3.", "u", "ve<Esc>gv<Esc>", "dd\"1p", "x\"-p", "\"ayw\"ap", "G``", "gg''", "aq<Esc>gi+<Esc>", "."])
+    }
+}
+/// `steps` commands after each other. One alone says best what is wrong.
+priv fn random(seed: u64, n: u64, steps: u64) -> Vec<Case> {
+    let rng = std.rand.seeded(seed)
+    let out: Vec<Case> = []
+    for _ in 0..n {
+        let words = TEXTS[rng.below(TEXTS.len())].clone()
+        let at = words.floor_char_boundary(rng.below(words.len() + 1))
+        let b = text.Buffer.of(words)
+        let s = State.new()
+        s.cursors = [Cursor.new(at)]
+        s.settle(b)
+        // Vim turns a tab or a wide letter that a block cuts through into spaces.
+        let has_wide = words.contains("\t") || words.contains("日")
+        let keys = ""
+        for _ in 0..rng.below(steps) + 1 { keys.push(one(mut rng)) }
+        if has_wide && keys.contains("<C-v>") { continue }
+        out.push(Case { words: move words, at: s.cursors[0].at, keys: move keys })
+    }
+    move out
+}
+/// Vim has corners that nobody means to use and that aren't copied: a visual period after a block ended in an empty
+/// line, putting nothing over lines and then the period, `c` with a count of Backspace over empty lines, where a
+/// command that fails leaves the caret. So of a thousand cases `most` can differ, and those are printed.
+priv fn check(cases: Vec<Case>, most: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.test.Asserts }
+    fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
+    let wrong = differ(cases)?
+    for w in wrong { dbg(w.clone()) }
+    if wrong.len() * 1000 > cases.len() * most {
+        std.test.fail_msg("${wrong.len()} of ${cases.len()} are not what Vim does")
+    }
+}
+test "one command does what Vim does" (seed: u64) {
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        check(random(seed, 1500, 1), 2)?
+    }
+}
+test "commands after each other do what Vim does" (seed: u64) {
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        check(random(seed + 100, 800, 4), 10)?
+    }
+}

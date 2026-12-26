@@ -1,0 +1,289 @@
+/// A text with the machine and nothing else, and the Mac's own Vim to compare with.
+namespace kit.vim
+
+struct Rig {
+    b: text.Buffer, h: text.History, s: State, m: Memory, see: Sight
+    /// A command couldn't be done, and one changed nothing.
+    failed: bool = false, hollow: bool = false
+}
+
+/// `at` is where "|" is in `words`.
+fn Rig.of(words: str) -> Rig {
+    let at = words.find("|") ?? words.len()
+    let clean = words.replace("|", "")
+    let rig = Rig.at(clean, at)
+    rig.see.step = "    "
+    move rig
+}
+fn Rig.at(words: str, at: u64) -> Rig {
+    let b = text.Buffer.of(words)
+    let s = State.new()
+    s.cursors = [Cursor.new(at)]
+    s.settle(b)
+    let bottom = std.num.min(b.line_count(), 24) - 1
+    Rig { b: move b, h: text.History.new(), s: move s, m: Memory.new(), see: Sight { bottom } }
+}
+fn Rig.edit(mut r: Rig, move edits: Vec<text.Edit>, before: Vec<u64>) {
+    if edits.is_empty() { return }
+    let step = text.Step { edits: move edits, before: [text.Caret.at(x) for x in before], after: [] }
+    let lines = r.h.apply(mut r.b, move step)
+    r.s.heard(r.b, lines)
+}
+/// What an editor does with a key, without its brackets.
+fn Rig.type_key(mut r: Rig, key: Key, from: Vec<u64>) {
+    let edits: Vec<text.Edit> = []
+    let after_: Vec<u64> = []
+    let shift: i64 = 0
+    let end: u64 = 0
+    for c in r.s.cursors {
+        let w = Walk.of(r.b, c.at)
+        let indent = if r.see.indents {
+            w.words[0..std.num.min(kit.cells.indent_bytes(w.words), w.at)].clone()
+        } else {
+            ""
+        }
+        let (lo, hi, with): (u64, u64, str) = match key {
+            .Char(x) => (c.at, c.at, std.text.from_scalar(x))
+            .Enter => (c.at, c.at, "\n$indent")
+            .Tab => (c.at, c.at, r.see.step.clone())
+            .Backspace => (if w.at > 0 {
+                w.start + before(w.words, w.at)
+            } else {
+                c.at - std.num.min(c.at, 1)
+            }, c.at, "")
+            .Delete => (c.at, if w.is_end() {
+                std.num.min(c.at + 1, r.b.len())
+            } else {
+                w.start + after(w.words, w.at)
+            }, "")
+            .Left => (w.start + (if w.at > 0 { before(w.words, w.at) } else { 0 }), 0, "")
+            .Right => (w.start + (if w.is_end() { w.at } else { after(w.words, w.at) }), 0, "")
+            _ => (c.at, 0, "")
+        }
+        if key is .Left | .Right || lo < end {
+            after_.push((lo.to_i64() + shift).to_u64())
+            continue
+        }
+        end = hi
+        after_.push((lo.to_i64() + shift).to_u64() + with.len())
+        shift += with.len().to_i64() - (hi - lo).to_i64()
+        if hi > lo || !with.is_empty() { edits.push(text.Edit { lo, hi, with: move with }) }
+    }
+    r.edit(move edits, from)
+    r.s.cursors = [Cursor.new(x) for x in after_]
+    r.s.settle(r.b)
+}
+fn Rig.press(mut r: Rig, key: Key) {
+    let next: Option<Key> = .Some(key)
+    let steps: u64 = 0
+    while next is .Some(key) {
+        steps += 1
+        if steps > 5000 { r.s.stop() }
+        r.h.begin_group()
+        let here = [c.at for c in r.s.cursors]
+        let changes = key == .Char('~') || key == .Char('p') || key == .Char('P')
+            || r.s.mode.is_visual() || !(r.s.pending.op is .None | .Yank)
+        let step = r.s.press(r.b, r.see, mut r.m, key)
+        if step.failed { r.failed = true }
+        let is_over = r.s.mode == .Normal && r.s.pending.op == .None
+        if changes && is_over && step.edits.is_empty() { r.hollow = true }
+        let from = if step.from.is_empty() { here } else { step.from.clone() }
+        r.edit(step.edits.clone(), from)
+        r.s.settle(r.b)
+        for act in step.acts {
+            match act {
+                .Type(k) => r.type_key(k, from)
+                .Undo(n) => for _ in 0..n { r.travel(true) }
+                .Redo(n) => for _ in 0..n { r.travel(false) }
+                .Part => r.h.end_group()
+                _ => {}
+            }
+        }
+        next = r.s.next()
+    }
+    if r.s.is_done() { r.h.end_group() }
+}
+priv fn Rig.travel(mut r: Rig, back: bool) {
+    r.h.end_group()
+    let was: Option<Vec<text.Caret>> = if back { .None } else { r.h.next_carets() }
+    let place = was is .Some(c) && !c.is_empty()
+    let (line, col): (u64, u64) = if place { r.place_of(was ?? []) } else { (0, 0) }
+    let .Some(t) = (if back { r.h.undo(mut r.b) } else { r.h.redo(mut r.b) }) else { return }
+    if back {
+        let was = r.place_of(t.carets)
+        line = was.0
+        col = was.1
+    }
+    r.s.heard(r.b, t.lines)
+    r.s.undone(r.b, t.lines, !back, line, col)
+}
+priv fn Rig.place_of(r: Rig, carets: Vec<text.Caret>) -> (u64, u64) {
+    let at = if carets.is_empty() { 0 } else { std.num.min(carets[0].head, r.b.len()) }
+    let line = r.b.line_of(at)
+    (line, at - r.b.line_start(line))
+}
+/// Keys as Vim writes them, with `<Esc>`, `<CR>`, `<C-v>` and the like.
+fn Rig.keys(mut r: Rig, words: str) {  for k in spelled(words) { r.press(k) }  }
+priv const NAMES: [(str, Key); 10] = [
+    ("<Esc>", .Escape), ("<CR>", .Enter), ("<Tab>", .Tab), ("<BS>", .Backspace), ("<Del>", .Delete), ("<Left>", .Left)
+    ("<Right>", .Right), ("<Up>", .Up), ("<Down>", .Down), ("<lt>", .Char('<'))
+]
+fn spelled(words: str) -> Vec<Key> {
+    let out: Vec<Key> = []
+    let i: u64 = 0
+    while i < words.len() {
+        let rest = words[i..words.len()]
+        if NAMES.find_index({ n => rest.starts_with(n.0) }) is .Some(n) {
+            out.push(NAMES[n].1)
+            i += NAMES[n].0.len()
+            continue
+        }
+        if rest.starts_with("<C-") && rest.len() > 4 {
+            out.push(.Ctrl(rest.byte(3).to_u32()))
+            i += 5
+            continue
+        }
+        let d = std.text.decode_char(words, i)
+        out.push(.Char(d.c))
+        i += d.len
+    }
+    move out
+}
+/// The text with "|" before the caret, or "[" and "]" around what is selected.
+fn Rig.shown(r: Rig) -> str {
+    let marks: Vec<(u64, str)> = []
+    if r.s.mode.is_visual() {
+        for c in r.s.selections(r.b, r.see) {
+            marks.push((c.lo(), "["))
+            marks.push((c.hi(), "]"))
+        }
+    } else { for c in r.s.cursors { marks.push((c.at, "|")) } }
+    let out = ""
+    let at: u64 = 0
+    for m in marks {
+        out.push(r.b.slice(at, m.0))
+        out.push(m.1)
+        at = m.0
+    }
+    out.push(r.b.slice(at, r.b.len()))
+    move out
+}
+
+/// Keys for both, from `at` in `words`.
+struct Case { words: str, at: u64, keys: str }
+priv const VIMS: [str; 1] = ["/usr/bin/vim"]
+/// What the Mac's Vim makes of the cases: the text, the caret, the unnamed register and its kind. It runs without
+/// anybody's settings, in a folder of its own.
+fn ask_vim(cases: Vec<Case>) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Process, std.sys.Env }
+    fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
+    if !std.sys.Fs.exists(VIMS[0])? { return .None }
+    let folder = std.r#test.TempDir.with_prefix("miso-keys")?
+    defer std.r#test.TempDir.close_quiet(move folder)
+    let root = folder.path()
+    let lines = ""
+    for c in cases {
+        let b = text.Buffer.of(c.words)
+        let line = b.line_of(c.at)
+        lines.push("${c.words.replace("\n", "\x01")}\n${line + 1},${c.at - b.line_start(line) + 1}\n")
+        for k in spelled(c.keys) { lines.push(if k == .Backspace { "\x08" } else { std.text.from_scalar(k.letter()) }) }
+        // Vim drops a carriage return at the end of a line that it reads.
+        lines.push("\x03\n")
+    }
+    std.sys.write_text("$root/cases", lines)?
+    std.sys.write_text("$root/ask.vim", ASK)?
+    let c = std.sys.command(VIMS[0])
+    c.args = ["-u", "NONE", "-i", "NONE", "-N", "-n", "-es", "-S", "$root/ask.vim"]
+    c.cwd = root.clone()
+    c.env = .Some(["PATH=/usr/bin:/bin", "TERM=dumb", "LANG=en_US.UTF-8", "HOME=$root"])
+    // Commands that fail make it end with an error, which is no matter.
+    try { let _ = std.sys.Process.run(c)? } catch {
+        std.sys.Nonzero { .. } => {}
+        _ => ?
+    }
+    let out: str = std.sys.Fs.read_text("$root/out")?
+    let answers = [x.replace("\x01", "\n") for x in out.split("\n")]
+    // After the last line break.
+    let _ = answers.try_pop()
+    .Some(move answers)
+}
+priv const ASK: str = r#"
+set encoding=utf-8 nocompatible backspace=indent,eol,start nojoinspaces undolevels=1000 shiftwidth=4 expandtab
+set nostartofline startofline noautoindent nrformats=bin,hex ambiwidth=single belloff=all shortmess=aoOtTIF
+let s:in = readfile('cases')
+let s:out = []
+let s:i = 0
+while s:i + 2 < len(s:in)
+  enew!
+  silent! call feedkeys("ix\<Esc>fx", 'tx')
+  %bwipeout!
+  enew!
+  set shiftwidth=4 expandtab softtabstop=0
+  let s:ul = &undolevels
+  set undolevels=-1
+  if s:in[s:i] != ''
+    call setline(1, split(s:in[s:i], "\x01", 1))
+  endif
+  let &undolevels = s:ul
+  let s:p = split(s:in[s:i + 1], ',')
+  call setreg('"', '')
+  call setreg('-', '')
+  for s:n in range(0, 9)
+    call setreg(string(s:n), '')
+  endfor
+  call cursor(s:p[0], s:p[1])
+  silent! call feedkeys(s:in[s:i + 2][:-2], 'tx')
+  let s:q = getpos('.')
+  call add(s:out, join([join(getline(1, '$'), "\x01"), s:q[1] . ',' . s:q[2], getreg('"') == '' ? 'v' : getregtype('"')[0:0], substitute(getreg('"'), "\n", "\x01", 'g')], "\x02"))
+  silent! call feedkeys("\<Esc>", 'tx')
+  let s:i += 3
+endwhile
+call writefile(s:out, 'out')
+qa!
+"#
+
+fn Rig.told(r: Rig) -> str {
+    let at = r.s.cursors[r.s.main].at
+    let line = r.b.line_of(at)
+    let (kind, words): (str, str) = if r.m.get(0) is .Some(x) && !x.text().is_empty() {
+        (match x.shape { .Letters => "v", .Lines => "V", .Block(_) => "\x16" }, x.text())
+    } else { ("v", "") }
+    "${r.b.to_str()}\x02${line + 1},${at - r.b.line_start(line) + 1}\x02$kind\x02$words"
+}
+/// The cases where the machine and Vim don't agree.
+fn differ(cases: Vec<Case>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env }
+    fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
+    let .Some(theirs) = ask_vim(cases)? else { return [] }
+    let out: Vec<str> = []
+    if theirs.len() != cases.len() { return ["Vim answered ${theirs.len()} of ${cases.len()}"] }
+    for i in 0..cases.len() {
+        let c = cases[i]
+        let r = Rig.at(c.words, c.at)
+        r.see.step = "    "
+        r.see.indents = false
+        for c in "123456789-\"".chars() { r.m.store(c, Register { parts: [""], shape: .Letters }) }
+        r.m.repeat = .Some(Repeat { keys: spelled("ix<Esc>"), count: 0, register: 0, over: .None })
+        r.m.seek = .Some(Seek { letter: 'x', forward: true, till: false })
+        r.keys(c.keys)
+        // Vim takes back a change that changed nothing too.
+        if r.hollow && c.keys.contains("u") { continue }
+        let ours = r.told()
+        if trimmed(ours) != trimmed(theirs[i]) && !(r.failed && unplaced(ours) == unplaced(theirs[i])) {
+            out.push("${c.keys}\n  from ${plain(marked(c.words, c.at))}\n  vim  ${plain(theirs[i])}\n  ours ${plain(ours)}")
+        }
+    }
+    move out
+}
+/// Without the spaces that Vim sometimes fills a yanked block with.
+priv fn trimmed(told: str) -> str {
+    let at = told.find("\x02\x16\x02") ?? return told.clone()
+    let rest = told[at..told.len()].clone()
+    let rows = ["${x.trim_end()}" for x in rest.split("\n")]
+    "${told[0..at]}${std.text.join(rows, "\n")}"
+}
+/// Without the caret. Some commands that can't be done leave it where they gave up, and here it stays.
+priv fn unplaced(told: str) -> Vec<str> {
+    let parts = trimmed(told).split("\x02")
+    [parts[i].clone() for i in 0..parts.len() if i != 1]
+}
+priv fn marked(words: str, at: u64) -> str { "${words[0..at]}|${words[at..words.len()]}" }
+priv fn plain(words: str) -> str { words.replace("\n", "⏎").replace("\x02", " ¦ ").replace("\t", "→").replace("\x16", "^V") }

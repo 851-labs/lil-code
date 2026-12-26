@@ -51,7 +51,7 @@ fn State.covered(s: State, down: f32) -> f32 {
     if heads.is_empty() { 0.0 } else { heads[heads.len() - 1].y + s.line() }
 }
 /// How far to scroll so that `row` is the first one below the lines that stay.
-priv fn State.top_for(s: State, row: u64) -> f32 {
+fn State.top_for(s: State, row: u64) -> f32 {
     let top = PAD_Y + row.to_f32() * s.line()
     if !s.options.sticky { return top }
     let (line, i) = s.rows.at(row)
@@ -64,8 +64,8 @@ fn State.uncover(mut s: State) {
     s.read()
     // Lines that weren't read yet can bring more of them.
     s.follows = s.reading
-    let p = s.points[s.main]
-    let (row, _) = s.spot(p.caret.head, p.up)
+    let (at, up) = s.stands_at()
+    let (row, _) = s.spot(at, up)
     let top = PAD_Y + row.to_f32() * s.line()
     let was = s.held.target()
     let to = was

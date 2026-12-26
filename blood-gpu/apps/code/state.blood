@@ -102,6 +102,8 @@ pub struct State {
     wants: Option<ui.Id> = .None
     map: kit.commands.Keymap = kit.commands.Keymap.new(commands())
     strokes: kit.commands.Strokes = kit.commands.Strokes.new()
+    /// The registers of Vim and what else its keys share between files.
+    vim: kit.vim.Memory = kit.vim.Memory.new()
     /// What the menu bar shows.
     bar: Option<Bar> = .None
     /// `--pictures`: the pictures left to take.

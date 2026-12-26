@@ -124,6 +124,8 @@ priv fn go_for(unit: ui.CaretUnit, right: bool) -> Go {
 }
 /// Whether the editor does something with a key. What it leaves alone is for the window around it.
 fn State.takes(s: State, key: ui.KeyIn, m: ui.Mods) -> bool {
+    // What leads has all keys but the shortcuts of the Mac, and those that switch tabs.
+    if s.lead is .Some(_) && !m.cmd { return !(key is .F { .. } | .Hotkey { .. } || key is .Tab && m.ctrl) }
     if command_of(key, m) is .Some(does) {
         // Without anything to find, the keys for it go to the window.
         return match does { .FindNext | .FindPrevious => s.search is .Some(_), _ => true }

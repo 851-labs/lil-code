@@ -1,0 +1,496 @@
+/// One key at a time: what a key means where the command is, and what is done once the command is whole.
+namespace kit.vim
+
+/// The text, what else there is to see, and what was learned, for as long as a key takes.
+pub fn State.press(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, key: Key) -> Step {
+    let step = Step {}
+    if !std.mem.replace(mut s.played, false) { if m.recording is .Some(_) { m.record(key) } }
+    match s.mode {
+        .Insert => s.press_insert(b, see, mut m, key, mut step)
+        .Replace => s.press_replace(b, mut m, key, mut step)
+        _ => s.press_command(b, see, mut m, key, mut step)
+    }
+    if step.failed {
+        s.queue.clear()
+        s.redoing = false
+        s.echoes = false
+        s.times = 1
+        if !s.mode.types() {
+            s.pending = Pending {}
+            s.tape.clear()
+        }
+    }
+    move step
+}
+priv fn Memory.record(mut m: Memory, key: Key) {
+    let .Some((name, keys)) = std.mem.take(mut m.recording) else { return }
+    keys.push(key)
+    m.recording = .Some((name, move keys))
+}
+
+/// The command is over. What changed the text is what the period does again.
+fn State.done(mut s: State, mut m: Memory, change: bool) {
+    let p = std.mem.replace(mut s.pending, Pending {})
+    if change && !s.echoes {
+        s.count = p.times() ?? 0
+        s.register = p.register
+    }
+    if s.mode.types() { return }
+    if change { s.remember(mut m) } else if !s.echoes {
+        s.tape.clear()
+        s.over = .None
+    }
+    if s.once && s.mode == .Normal {
+        s.once = false
+        s.begin_typing(.Insert, 1)
+        s.tape = [.Char('i')]
+        s.typed_from = 1
+    }
+}
+/// Keeps the command for the period, unless the period did it.
+fn State.remember(mut s: State, mut m: Memory) {
+    let keys = std.mem.take(mut s.tape)
+    let over = std.mem.take(mut s.over)
+    if std.mem.replace(mut s.redoing, false) { return }
+    m.repeat = .Some(Repeat { keys: move keys, count: s.count, register: s.register, over })
+}
+fn State.begin_typing(mut s: State, mode: Mode, times: u64) {
+    s.mode = mode
+    s.times = times
+    s.typed_from = s.tape.len()
+    s.typed_at = .None
+    s.fresh = false
+    s.under.clear()
+    for c in mut s.cursors { c.goal = .None }
+}
+
+priv fn State.press_command(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, key: Key, mut step: Step) {
+    let p = s.pending.clone()
+    let key: Key = if key == .Ctrl('[') || key == .Ctrl('c') { .Escape } else { key }
+    if key == .Escape {
+        let waits = !p.shown.is_empty()
+        s.pending = Pending {}
+        s.tape.clear()
+        if waits { return }
+        if s.mode.is_visual() { s.leave_visual(b) } else if s.cursors.len() > 1 {
+            s.cursors = [s.cursors[s.main]]
+            s.main = 0
+        }
+        return s.done(mut m, false)
+    }
+    s.pending.shown.push(key.shown())
+    if p.wait == .Register {
+        let .Char(c) = key else { return step.failed = true }
+        if !is_register(c) { return step.failed = true }
+        s.pending.register = c
+        s.pending.wait = .None
+        return
+    }
+    if p.wait == .None {
+        if key is .Char(c) && c >= '0' && c <= '9' && (c != '0' || p.count > 0) {
+            s.pending.count = std.num.min(p.count * 10 + (c - 48u32).to_u64(), MOST)
+            return
+        }
+        if key == .Char('"') {
+            s.pending.wait = .Register
+            return
+        }
+    }
+    if !s.echoes { s.tape.push(key) }
+    s.pending.wait = .None
+    match p.wait {
+        .None => s.press_first(b, see, mut m, key, mut step)
+        .G => s.press_g(b, see, mut m, key, mut step)
+        .Z => s.press_z(mut m, key, mut step)
+        .Find { forward, till } => {
+            let .Some(c) = typed_letter(key) else { return step.failed = true }
+            let k = Seek { letter: c, forward, till }
+            m.seek = .Some(k)
+            s.travel(b, see, mut m, mut step) { _, at, a => seek(b, at.at, k, a.n(), false) }
+        }
+        .Letter => {
+            let .Some(c) = typed_letter(key) else { return step.failed = true }
+            s.replace_letters(b, see, mut m, c, mut step)
+        }
+        .Mark => {
+            let .Char(c) = key else { return step.failed = true }
+            if !(c >= 'a' && c <= 'z' || c == '\'' || c == '`' || c == '[' || c == ']' || c == '<' || c == '>') {
+                return step.failed = true
+            }
+            s.set_mark(if c == '`' { '\'' } else { c }, s.cursors[s.main].at)
+            s.done(mut m, false)
+        }
+        .Jump { exact } => {
+            let .Char(c) = key else { return step.failed = true }
+            // Before the first jump, the place before it is the start.
+            let found: Option<u64> = if c == '`' || c == '\'' { .Some(s.mark('\'') ?? 0) } else { s.mark(c) }
+            let .Some(at) = found else { return step.failed = true }
+            let at = std.num.min(at, b.len())
+            s.travel(b, see, mut m, mut step) { _, _, _ =>
+                if exact { Move { to: at, jumps: true, large: true } } else { to_line(b, b.line_of(at)) }
+            }
+        }
+        .Object { around } => {
+            let .Char(c) = key else { return step.failed = true }
+            s.press_object(b, see, mut m, c, around, mut step)
+        }
+        .Bracket { forward } => {
+            s.travel(b, see, mut m, mut step) { _, c, a => bracket_motion(b, c.at, key, forward, a) }
+        }
+        .Record => {
+            let .Char(c) = key else { return step.failed = true }
+            let is_name = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '"'
+            if !is_name { return step.failed = true }
+            m.recording = .Some((c, []))
+            s.done(mut m, false)
+        }
+        .Play => {
+            let .Char(c) = key else { return step.failed = true }
+            s.play(mut m, c, p.n(), mut step)
+        }
+        .Register | .Typed => step.failed = true
+    }
+}
+priv fn typed_letter(key: Key) -> Option<u32> {
+    match key {
+        .Char(c) => .Some(c), .Tab => .Some(9), .Enter => .Some(10), _ => .None
+    }
+}
+priv fn State.play(mut s: State, mut m: Memory, name: u32, n: u64, mut step: Step) {
+    let name = if name == '@' { m.played } else { name }
+    let .Some(r) = m.get(name) else { return step.failed = true }
+    m.played = name
+    let keys = keys_of(r.text())
+    s.done(mut m, false)
+    // More than anybody waits for is a mistake.
+    for _ in 0..std.num.min(n, MOST / std.num.max(keys.len(), 1)) { s.press_later(keys) }
+}
+
+fn State.mark(s: State, name: u32) -> Option<u64> {
+    let .Some(i) = s.marks.find_index({ x => x.0 == name }) else { return .None }
+    .Some(s.marks[i].1)
+}
+fn State.set_mark(mut s: State, name: u32, at: u64) {
+    if s.marks.find_index({ x => x.0 == name }) is .Some(i) { s.marks[i].1 = at } else { s.marks.push((name, at)) }
+}
+/// The text was edited, here or by its owner, and is `b` now: every place that is remembered goes along.
+pub fn State.heard(mut s: State, b: text.Buffer, lines: Vec<text.LineEdit>) {
+    let at = std.u64.MAX
+    let end: u64 = 0
+    for e in lines {
+        at = std.num.min(at, e.at)
+        end = std.num.max(shifted(e, end), e.at + e.put)
+        if s.mode.types() {
+            s.typed_at = .Some(if s.typed_at is .Some(x) { std.num.min(shifted(e, x), e.at) } else { e.at })
+        }
+        for x in mut s.marks { x.1 = shifted(e, x.1) }
+        for x in mut s.jumps { x = shifted(e, x) }
+        for x in mut s.changes { x = shifted(e, x) }
+        if s.last is .Some((mode, c)) {
+            s.last = .Some((mode, Cursor { at: shifted(e, c.at), anchor: shifted(e, c.anchor), ..c }))
+        }
+    }
+    if lines.is_empty() { return }
+    s.set_mark('.', at)
+    // Around what came. What is typed letter by letter is one text.
+    let from = if s.mode.types() { s.typed_at ?? at } else { at }
+    // Lines that came after the last one start with a line break that isn't theirs.
+    if end > from && Walk.of(b, from).is_end() { from += 1 }
+    s.set_mark('[', from)
+    let last = if end > from { last_before(b, end) } else { from }
+    s.set_mark(']', if Walk.of(b, last).is_end() { b.line_start(b.line_of(last)) } else { last })
+    let n = s.changes.len()
+    // As in Vim, changes that are close to each other in a line are one.
+    if n > 0 && b.line_of(std.num.min(s.changes[n - 1], b.len())) == b.line_of(std.num.min(at, b.len()))
+        && std.num.max(s.changes[n - 1], at) - std.num.min(s.changes[n - 1], at) < NEAR {
+        s.changes[n - 1] = at
+    } else { s.changes.push(at) }
+    if s.changes.len() > LIST { s.changes.drop_front(s.changes.len() - LIST) }
+    s.change = s.changes.len()
+}
+priv const NEAR: u64 = 79
+priv fn shifted(e: text.LineEdit, at: u64) -> u64 {
+    if at < e.at { return at }
+    if at < e.at + e.cut { return e.at + std.num.min(e.put, at - e.at) }
+    at + e.put - e.cut
+}
+/// How many places the lists of jumps and changes have.
+priv const LIST: u64 = 100
+/// Control-O comes back to `at`.
+fn State.add_jump(mut s: State, b: text.Buffer, at: u64) {
+    let line = b.line_of(at)
+    s.jumps = [x for x in s.jumps if x <= b.len() && b.line_of(x) != line]
+    s.jumps.push(at)
+    if s.jumps.len() > LIST { s.jumps.drop_front(s.jumps.len() - LIST) }
+    s.jump = s.jumps.len()
+    s.set_mark('\'', at)
+}
+
+priv fn State.add_jump_of(mut s: State, b: text.Buffer, m: Move) {
+    let here = s.cursors[s.main].at
+    let to = if m.code { code_of(b, b.line_of(m.to)) } else { m.to }
+    if m.jumps && m.ok && to != here { s.add_jump(b, here) }
+}
+
+fn State.leave_visual(mut s: State, b: text.Buffer) {
+    let c = s.cursors[s.main]
+    s.last = .Some((s.mode, c))
+    s.set_mark('<', std.num.min(c.at, c.anchor))
+    s.set_mark('>', std.num.max(c.at, c.anchor))
+    s.mode = .Normal
+    for x in mut s.cursors { if x.goal == .Some(.End) { x.goal = .None } }
+    s.settle(b)
+}
+fn State.enter_visual(mut s: State, mode: Mode) {
+    if !s.mode.is_visual() { for c in mut s.cursors { c.anchor = c.at } }
+    s.mode = mode
+}
+
+/// Takes every caret along a motion, or lets the operator that waits have what it goes over.
+fn State.travel(
+    mut s: State, b: text.Buffer, see: Sight, mut m: Memory, mut step: Step
+    move_of: |State, Cursor, Ask| -> Move
+) {
+    let p = s.pending.clone()
+    let ask = Ask { count: p.times(), op: p.op, visual: s.mode.is_visual() }
+    // Control-O at the end of a line works from the last letter.
+    let from = [if s.once { Cursor { at: s.last_letter(b, c.at), ..c } } else { c } for c in s.cursors]
+    let moves = [move_of(s, c, ask) for c in from]
+    if !moves.any({ x => x.ok }) { return step.failed = true }
+    if p.op != .None {
+        s.add_jump_of(b, moves[s.main])
+        let all: Vec<Vec<Area>> = []
+        let large = false
+        let kept: Vec<Cursor> = []
+        for i in 0..moves.len() {
+            if !moves[i].ok { continue }
+            if moves[i].large { large = true }
+            let to = if moves[i].code { code_of(b, b.line_of(moves[i].to)) } else { moves[i].to }
+            all.push([area_of(b, see, s.cursors[i].at, Move { to, ..moves[i] }, p.op, p.force)])
+            kept.push(s.cursors[i])
+        }
+        s.main = std.num.min(s.main, kept.len() - 1)
+        s.cursors = move kept
+        return s.operate(b, see, mut m, p.op, all, large, mut step)
+    }
+    s.add_jump_of(b, moves[s.main])
+    for i in 0..moves.len() {
+        let x = moves[i]
+        if !x.ok { continue }
+        let c = s.cursors[i]
+        if x.to == from[i].at && x.to != c.at { continue }
+        s.cursors[i] = Cursor { at: x.to, anchor: c.anchor, goal: x.goal, land: if x.code { .Code } else { .Here } }
+        if x.area is .Some(a) { s.cursors[i] = Cursor { at: a.hi, anchor: a.lo } }
+    }
+    s.settle(b)
+    for c in mut s.cursors { c.land = .Here }
+    if s.once { for c in mut s.cursors { if c.goal == .Some(.End) { c.at = b.line_end(b.line_of(c.at)) } } }
+    s.done(mut m, false)
+}
+priv fn State.last_letter(s: State, b: text.Buffer, at: u64) -> u64 {
+    let w = Walk.of(b, at)
+    if w.at > 0 && w.is_end() { w.start + before(w.words, w.at) } else { at }
+}
+
+priv fn State.press_object(
+    mut s: State, b: text.Buffer, see: Sight, mut m: Memory, c: u32, around: bool, mut step: Step
+) {
+    let p = s.pending.clone()
+    let visual = s.mode.is_visual()
+    let found = [object(b, x.at, c, Asked { count: p.n(), around, anchor: x.anchor, visual }) for x in s.cursors]
+    if !found.any({ x => x is .Some(_) }) { return step.failed = true }
+    if p.op != .None {
+        let all: Vec<Vec<Area>> = []
+        let kept: Vec<Cursor> = []
+        for i in 0..found.len() {
+            let .Some(a) = found[i] else { continue }
+            let shape: Move = Move { to: a.hi, area: .Some(a) }
+            // Brackets and tags are no motion over lines, so only words and sentences take whole lines.
+            let area = if a.lines || p.force is .Some(_) {
+                area_of(b, see, a.lo, shape, p.op, p.force)
+            } else {
+                tidy(b, a, c, p.op)
+            }
+            all.push([area])
+            kept.push(s.cursors[i])
+        }
+        s.main = std.num.min(s.main, kept.len() - 1)
+        s.cursors = move kept
+        return s.operate(b, see, mut m, p.op, all, false, mut step)
+    }
+    let lines = false
+    let grew = false
+    for i in 0..found.len() {
+        let .Some(a) = found[i] else { continue }
+        let x = s.cursors[i]
+        if a.grew { grew = true }
+        let back = x.at < x.anchor && (c == 'w' || c == 'W' || c == 's')
+        if a.lines && a.grew {
+            let up = x.at < x.anchor
+            s.cursors[i] = Cursor { at: b.line_start(b.line_of(if up { a.lo } else { a.hi })), anchor: x.anchor }
+        } else if a.lines {
+            lines = true
+            s.cursors[i] = if x.at < x.anchor {
+                Cursor { at: a.lo, anchor: a.hi }
+            } else {
+                Cursor { at: a.hi, anchor: a.lo }
+            }
+        } else if back { s.cursors[i] = Cursor { at: a.lo, anchor: x.anchor } } else {
+            if a.hi > a.lo { s.cursors[i] = Cursor { at: last_before(b, a.hi), anchor: a.lo } }
+        }
+    }
+    if lines {
+        s.mode = .VisualLine
+    } else if !grew && (s.mode == .VisualLine || !(c == 'w' || c == 'W' || c == '"' || c == '\'' || c == '`')) {
+        s.mode = .Visual
+    }
+    s.settle(b)
+    s.done(mut m, false)
+}
+/// An object that ends right after a line break ends before it, and from an indentation it is whole lines.
+priv fn tidy(b: text.Buffer, a: Area, c: u32, op: Op) -> Area {
+    let first = b.line_of(a.lo)
+    let last = b.line_of(a.hi)
+    if last == first { return a }
+    let in_indent = a.lo - b.line_start(first) <= kit.cells.indent_bytes(b.line(first))
+    if a.hi == b.line_start(last) && !a.full {
+        if in_indent { return Area { lo: a.lo, hi: b.line_start(last - 1), lines: true } }
+        return Area { lo: a.lo, hi: b.line_end(last - 1) }
+    }
+    if op == .Delete && in_indent && b.slice(a.hi, b.line_end(last)).trim().is_empty() {
+        return Area { lo: a.lo, hi: a.hi, lines: true }
+    }
+    a
+}
+
+/// Puts what each caret does together. A caret whose edits run into those of the one before does nothing.
+fn State.combine(mut s: State, move parts: Vec<Part>, mut step: Step) {
+    let out: Vec<Cursor> = []
+    let main: u64 = 0
+    let end: u64 = 0
+    let came: u64 = 0
+    let gone: u64 = 0
+    for i in 0..parts.len() {
+        let part = parts[i]
+        let free = part.edits.is_empty() || step.edits.is_empty() || part.edits[0].lo >= end
+        if !free {
+            if i == s.main { main = std.num.max(out.len(), 1) - 1 }
+            continue
+        }
+        if i == s.main { main = out.len() }
+        out.push(Cursor { at: part.at + came - gone, anchor: part.at + came - gone, land: part.land })
+        for x in part.more {
+            let at = kit.editor.moved(part.edits, x) + came - gone
+            // What a block put in at the very place comes after its caret.
+            out.push(Cursor.new(at))
+        }
+        for e in part.edits {
+            came += e.with.len()
+            gone += e.hi - e.lo
+            end = e.hi
+            step.edits.push(e.clone())
+        }
+    }
+    s.cursors = move out
+    s.main = main
+}
+
+/// Does an operator to what each caret took.
+fn State.operate(
+    mut s: State, b: text.Buffer, see: Sight, mut m: Memory, op: Op, all: Vec<Vec<Area>>, large: bool, mut step: Step
+) {
+    let visual = s.mode.is_visual()
+    if visual {
+        s.over = .Some(s.stretch(b, see))
+        s.leave_visual(b)
+    }
+    if op != .Yank && see.locked { return step.failed = true }
+    let first = all[0]
+    if op == .Delete || op == .Change || op == .Yank {
+        let shape: Shape = if first[0].lines {
+            .Lines
+        } else if first.len() > 1 || s.was_block(visual) {
+            .Block(widest(b, see, first))
+        } else {
+            .Letters
+        }
+        let r = Register { parts: [taken(b, areas) for areas in all], shape }
+        let name = s.pending.register
+        let empty = r.parts.all({ x => x.is_empty() })
+        let is_gone = op != .Yank && b.len() == 0
+        if !is_gone && (!empty || op == .Yank || first[0].full) {
+            if (name == '+' || name == '*') { step.acts.push(.Copy(r.text())) }
+            if op == .Yank { m.yank(name, move r) } else { m.keep_deleted(name, move r, large) }
+        }
+    }
+    let times = if visual { s.pending.n() } else { 1 }
+    let parts: Vec<Part> = []
+    for i in 0..all.len() {
+        let areas = all[i]
+        let a = areas[0]
+        parts.push(match op {
+            .Delete => delete(b, areas)
+            .Change => clear(b, areas, see.indents)
+            .Yank | .None => Part { at: a.lo }
+            .Right | .Left if !a.lines && s.was_block(visual) => shift_block(b, see, areas, times, op == .Right)
+            .Right | .Left => shift(b, see, a, times, op == .Right)
+            .Align => align(b, see, a)
+            .Upper | .Lower | .Toggle => recase(b, areas, op, a.lo)
+            .Comment => comment(b, see, a, a.lo)
+        })
+    }
+    s.set_mark('[', first[0].lo)
+    s.set_mark(']', first[first.len() - 1].hi)
+    step.from = [areas[0].lo for areas in all]
+    // Vim empties the first of the lines last.
+    if op == .Change && first[0].lines && first[0].last(b) > first[0].first(b) {
+        step.from = [b.line_start(areas[0].first(b) + 1) for areas in all]
+    }
+    s.combine(move parts, mut step)
+    if op == .Change {
+        let blocks = first.len() > 1
+        s.begin_typing(.Insert, 1)
+        s.fresh = first[0].lines
+        s.block = if blocks { .Some(.After) } else { .None }
+    }
+    s.done(mut m, op != .Yank)
+}
+priv fn State.was_block(s: State, visual: bool) -> bool { visual && s.last is .Some((.VisualBlock, _)) }
+priv fn widest(b: text.Buffer, see: Sight, areas: Vec<Area>) -> u64 {
+    let most: u64 = 0
+    for a in areas {
+        let start = b.line_start(b.line_of(a.lo))
+        let words = b.line(b.line_of(a.lo))
+        let from = kit.cells.column_of(words, a.lo - start, see.tab)
+        most = std.num.max(most, kit.cells.column_of(words, a.hi - start, see.tab) - from)
+    }
+    most
+}
+
+/// How much is selected at the main caret.
+fn State.stretch(s: State, b: text.Buffer, see: Sight) -> Stretch {
+    let c = s.cursors[s.main]
+    let (lo, hi) = (std.num.min(c.at, c.anchor), std.num.max(c.at, c.anchor))
+    let lines = b.line_of(hi) - b.line_of(lo) + 1
+    let to_end = c.goal == .Some(.End)
+    if s.mode == .VisualBlock {
+        let x = Columns.of(b, see, c)
+        return Stretch { mode: s.mode, lines, cols: x.right - x.left + 1, to_end }
+    }
+    let before = if lines == 1 { cell_of(b, lo, see.tab).0 } else { 0 }
+    Stretch { mode: s.mode, lines, cols: cell_of(b, hi, see.tab).1 + 1 - before, to_end }
+}
+/// Selects as much from the main caret on.
+fn State.select_again(mut s: State, b: text.Buffer, see: Sight, over: Stretch) {
+    let at = s.cursors[s.main].at
+    let first = b.line_of(at)
+    let line = std.num.min(first + over.lines - 1, b.line_count() - 1)
+    let start = b.line_start(line)
+    let words = b.line(line)
+    let left = if over.lines == 1 || over.mode == .VisualBlock { cell_of(b, at, see.tab).0 } else { 0 }
+    let to = start + byte_at(words, left + over.cols - 1, see.tab, false)
+    if over.to_end { to = b.line_end(line) }
+    s.mode = over.mode
+    s.cursors = [Cursor { at: to, anchor: at, goal: if over.to_end { .Some(.End) } else { .None } }]
+    s.main = 0
+}

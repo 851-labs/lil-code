@@ -75,6 +75,27 @@ int main(void) {
         hear((Key){ @"y", kVK_ANSI_Y, CMD });
         CHECK(g_offered == 0 && g_count == 1u && g_got[0].kind == GOT_KEY);
 
+        // An editor whose letters are commands: past the input method, as the letter of the layout.
+        UiImeCursor commands = { .w = 1.0f, .h = 16.0f, .active = 1u | 32u };
+        CHECK(blood_ui_set_ime_cursor(g_host, &commands, 1u) == 1u);
+        take(GOT_KEY);
+        g_offered = 0;
+        const struct { Key key; uint32_t kind; int32_t letter; } plain[] = {
+            { { @"d", kVK_ANSI_D, 0 }, GOT_TEXT, 'd' }, { { @"$", kVK_ANSI_4, SHIFT }, GOT_TEXT, '$' },
+            { { @"[", kVK_ANSI_5, OPT }, GOT_TEXT, '[' }, { { @"r", kVK_ANSI_R, CTRL }, GOT_KEY, 'r' },
+            { { @"y", kVK_ANSI_Y, CMD }, GOT_KEY, 'y' },
+        };
+        for (size_t i = 0; i < sizeof plain / sizeof *plain; i++) {
+            hear(plain[i].key);
+            CHECK(g_offered == 0 && g_count == 1u && g_got[0].kind == plain[i].kind, "%zu: %llu", i, g_count);
+            int32_t letter = g_got[0].kind == GOT_TEXT ? g_got[0].b : g_got[0].a;
+            CHECK(letter == plain[i].letter, "%zu: %d", i, letter);
+        }
+        // An accent that waits for its letter has no characters yet.
+        hear((Key){ @"", kVK_ANSI_A, 0 });
+        CHECK(g_count == 1u && g_got[0].kind == GOT_TEXT && g_got[0].b != 0);
+        set_editing(true);
+
         // What the input method takes, such as an arrow among its candidates, the app never sees.
         Class view = g_window.firstResponder.class;
         IMP takes = imp_implementationWithBlock(^(id self, NSArray *events) { (void)self; (void)events; g_offered++; });

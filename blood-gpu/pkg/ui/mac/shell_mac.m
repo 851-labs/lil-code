@@ -308,9 +308,10 @@ static inline void shell_borrow_cleanup(MacShell **sp) {
 
 // `ui.SECRET_INPUT`: the editor with the keyboard holds a secret.
 #define UI_IME_SECRET 0xFFFFFFFFu
-// ui.IME_CAN_UNDO, ui.IME_CAN_REDO, ui.IME_READ_ONLY and ui.IME_HOLDS_KEYS, in UiImeCursor.active.
+// ui.IME_CAN_UNDO, ui.IME_CAN_REDO, ui.IME_READ_ONLY, ui.IME_HOLDS_KEYS and ui.IME_COMMANDS, in UiImeCursor.active.
 #define UI_IME_CAN_UNDO 2u
 #define UI_IME_HOLDS_KEYS 16u
+#define UI_IME_COMMANDS 32u
 #define UI_IME_CAN_REDO 4u
 #define UI_IME_READ_ONLY 8u
 
@@ -3243,6 +3244,7 @@ static uint64_t blood_ui_poll_impl(
                             if (!by_menu) dst = borrow_shell(dst_handle);
                         }
                         bool by_ime = false;
+                        bool commands = false;
                         if (dst && !by_menu && dst->metal_view) {
                             pthread_mutex_lock(&dst->mu);
                             bool bound = dst->ime_cursor.active != 0u && is_bound(e);
@@ -3250,7 +3252,8 @@ static uint64_t blood_ui_poll_impl(
                             // it leaves alone comes back through doCommandBySelector:. Then the app gets it as is.
                             bool composing = dst->ime_preedit_len > 0u;
                             bool offered = (mods & 1u) == 0 && (composing || !quotes_next_key(e));
-                            bool ime_on = dst->ime_cursor.active != 0u && !waits && (bound || offered);
+                            commands = (dst->ime_cursor.active & UI_IME_COMMANDS) != 0u;
+                            bool ime_on = dst->ime_cursor.active != 0u && !waits && !commands && (bound || offered);
                             // Default to true so candidate-panel navigation keys consumed silently by
                             // the IME without calling insertText:/setMarkedText:/doCommandBySelector:
                             // never leak through to the app; doCommandBySelector: clears it to false.
@@ -3290,14 +3293,14 @@ static uint64_t blood_ui_poll_impl(
                         } else if (named != 0) {
                             if (e.keyCode == kVK_Tab) refresh_look_input(dst);
                             inbox_push(dst, (HostEvent){ .kind = 7u, .mods = key_mods, .a = named, .b = hw_kc, .t_ns = ts });
-                        } else if ((mods & (1u | 4u | 8u)) != 0) {
+                        } else if ((mods & (commands ? 1u | 8u : 1u | 4u | 8u)) != 0) {
                             // Active IME Option input ran above.
                             uint32_t ch = chord_key(e);
                             if (ch >= 32u && ch < 0xF700u) inbox_push(dst, (HostEvent){ .kind = 7u, .mods = key_mods, .a = (int32_t)ch, .b = hw_kc, .t_ns = ts });
                         } else {
                             // Typed text: the character with Shift and Option applied; AppKit's private-use
                             // function keys (F1, Home, ...) are not text.
-                            uint32_t ch = first_scalar(e.characters);
+                            uint32_t ch = commands ? plain_letter(e) : first_scalar(e.characters);
                             if (ch >= 32u && ch != 127u && (ch < 0xF700u || ch > 0xF8FFu)) {
                                 inbox_push(dst, (HostEvent){ .kind = 8u, .mods = key_mods, .b = (int32_t)ch, .t_ns = ts });
                             }

@@ -162,6 +162,33 @@ test "erasing both ways joins, and typing after it doesn't" {
     let _ = h.undo(mut b)
     assert b.to_str() == "abcdef\nabcdef" && !h.can_undo()
 }
+test "a group of steps goes back and comes again as one" {
+    let b = Buffer.of("one\n")
+    let h = History {}
+    let _ = type_at(mut h, mut b, [Caret.at(3)], "x")
+    h.begin_group()
+    assert h.undo(mut b) is .Some(_) && b.to_str() == "one\n"
+    let _ = h.redo(mut b)
+    h.begin_group()
+    let carets = erase_at(mut h, mut b, [Caret.at(1)], false)
+    carets = type_at(mut h, mut b, carets, "a")
+    // Beginning again changes nothing.
+    h.begin_group()
+    let _ = type_at(mut h, mut b, carets, "\n")
+    h.end_group()
+    let _ = type_at(mut h, mut b, [Caret.at(0)], "z")
+    assert b.to_str() == "za\nnex\n"
+    let _ = h.undo(mut b)
+    assert b.to_str() == "a\nnex\n"
+    let .Some(back) = h.undo(mut b) else { assert false }
+    assert b.to_str() == "onex\n" && back.carets == [Caret.at(1)] && back.lines.len() == 3
+    assert h.next_carets() == .Some([Caret.at(1)])
+    let .Some(again) = h.redo(mut b) else { assert false }
+    assert b.to_str() == "a\nnex\n" && again.carets == [Caret.at(2)] && again.lines.len() == 3
+    let _ = h.undo(mut b)
+    let _ = h.undo(mut b)
+    assert b.to_str() == "one\n" && !h.can_undo() && !h.is_changed()
+}
 test "a file is unchanged again once its edits are undone" {
     let b = Buffer.of("a")
     let h = History {}

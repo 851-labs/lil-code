@@ -1,0 +1,243 @@
+/// Insert and Replace. In Insert the owner of the text types, with all it does for brackets and indentation.
+namespace kit.vim
+
+/// Where the only caret goes after typing on every line of a block: where the block was, or after what was typed.
+@derive(Copy) enum BlockEnd { At(u64), After }
+
+fn State.press_insert(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, key: Key, mut step: Step) {
+    if !s.echoes { s.tape.push(key) }
+    if s.waits_register {
+        s.waits_register = false
+        if key is .Char(c) && m.get(c) is .Some(r) {
+            // As typed, but without the brackets and the indentation that typing adds.
+            let words = r.text()
+            return s.insert([words.clone() for _ in s.cursors], mut step)
+        }
+        return
+    }
+    match key {
+        .Escape | .Ctrl('[') | .Ctrl('c') => return s.end_typing(b, mut m, mut step)
+        .Ctrl('o') => {
+            // One command, and then more typing.
+            let _ = s.tape.try_pop()
+            m.typed = s.typed_keys()
+            s.tape.push(.Escape)
+            s.remember(mut m)
+            s.mode = .Normal
+            s.once = true
+            s.times = 1
+            s.block = .None
+            step.acts.push(.Part)
+            return
+        }
+        .Ctrl('w') | .Ctrl('u') => {
+            let edits: Vec<text.Edit> = []
+            for c in s.cursors {
+                let w = Walk.of(b, c.at)
+                let to = if key == .Ctrl('w') { word_before(w) } else {
+                    // First up to the code, then the indentation too.
+                    let code = kit.cells.indent_bytes(w.words)
+                    if w.at > code { code } else { 0 }
+                }
+                if w.at == 0 && c.at > 0 { edits.push(text.Edit { lo: c.at - 1, hi: c.at, with: "" }) }
+                else if to < w.at { edits.push(text.Edit { lo: w.start + to, hi: c.at, with: "" }) }
+            }
+            s.apply_typed(move edits, mut step)
+        }
+        .Ctrl('h') => step.acts.push(.Type(.Backspace))
+        .Ctrl('j') | .Ctrl('m') => step.acts.push(.Type(.Enter))
+        .Ctrl('i') => step.acts.push(.Type(.Tab))
+        .Ctrl('t') | .Ctrl('d') => {
+            let edits: Vec<text.Edit> = []
+            let last: Option<u64> = .None
+            for c in s.cursors {
+                let line = b.line_of(c.at)
+                if last == .Some(line) { continue }
+                last = .Some(line)
+                let words = b.line(line)
+                let old = kit.cells.indent_bytes(words)
+                let col = kit.cells.column_of(words, old, see.tab)
+                let step = if see.step == "\t" { see.tab } else { see.step.len() }
+                let to = if key == .Ctrl('t') {
+                    (col / step + 1) * step
+                } else if col == 0 {
+                    0
+                } else {
+                    (col - 1) / step * step
+                }
+                let with = blanks(to, see)
+                if with != words[0..old] {
+                    edits.push(text.Edit { lo: b.line_start(line), hi: b.line_start(line) + old, with: move with })
+                }
+            }
+            s.apply_typed(move edits, mut step)
+        }
+        .Ctrl('r') => {
+            s.waits_register = true
+            return
+        }
+        .Ctrl('e') | .Ctrl('y') => {
+            let texts: Vec<str> = []
+            for c in s.cursors {
+                let line = b.line_of(c.at)
+                let from = if key == .Ctrl('y') {
+                    line - std.num.min(line, 1)
+                } else {
+                    std.num.min(line + 1, b.line_count() - 1)
+                }
+                let words = b.line(from)
+                let at = byte_at(words, cell_of(b, c.at, see.tab).0, see.tab, false)
+                let taken: str = if from == line || at >= words.len() {
+                    ""
+                } else {
+                    words[at..after(words, at)].clone()
+                }
+                texts.push(move taken)
+            }
+            s.insert(texts, mut step)
+        }
+        .Ctrl('a') => {
+            let _ = s.tape.try_pop()
+            s.press_later(m.typed)
+            return
+        }
+        .Ctrl(_) | .Insert => return
+        _ => step.acts.push(.Type(key))
+    }
+    s.fresh = key == .Enter
+}
+/// Where the word before the caret starts, with the blanks after it.
+priv fn word_before(w: Walk) -> u64 {
+    let at = w.at
+    while at > 0 && class_of(letter_at(w.words, before(w.words, at)), false) == 0 { at = before(w.words, at) }
+    if at == 0 { return 0 }
+    let class = class_of(letter_at(w.words, before(w.words, at)), false)
+    while at > 0 && class_of(letter_at(w.words, before(w.words, at)), false) == class { at = before(w.words, at) }
+    at
+}
+priv fn State.typed_keys(s: State) -> Vec<Key> { [s.tape[i] for i in s.typed_from..s.tape.len()] }
+
+/// Types a text at each caret.
+priv fn State.insert(mut s: State, texts: Vec<str>, mut step: Step) {
+    let edits: Vec<text.Edit> = []
+    let came: u64 = 0
+    for i in 0..s.cursors.len() {
+        let at = s.cursors[i].at
+        if !texts[i].is_empty() { edits.push(text.Edit { lo: at, hi: at, with: texts[i].clone() }) }
+        came += texts[i].len()
+        s.cursors[i] = Cursor.new(at + came)
+    }
+    step.edits = move edits
+}
+priv fn State.apply_typed(mut s: State, move edits: Vec<text.Edit>, mut step: Step) {
+    for c in mut s.cursors { c = Cursor.new(kit.editor.moved(edits, c.at)) }
+    step.edits = move edits
+}
+
+priv fn State.end_typing(mut s: State, b: text.Buffer, mut m: Memory, mut step: Step) {
+    if s.times > 1 {
+        // What was typed goes in as often as the count said, and then this key comes again.
+        let typed = s.typed_keys()
+        let _ = typed.try_pop()
+        let all: Vec<Key> = []
+        for _ in 1..s.times {
+            if s.opened { all.push(.Enter) }
+            all.append_cloned(typed)
+        }
+        all.push(.Escape)
+        s.times = 1
+        s.echoes = true
+        s.press_later(all)
+        return
+    }
+    s.echoes = false
+    let typed = s.typed_keys()
+    let _ = typed.try_pop()
+    if !typed.is_empty() || !s.redoing { m.typed = move typed }
+    let edits: Vec<text.Edit> = []
+    if s.fresh {
+        // Nothing was typed on the new line, so its indentation goes.
+        for c in s.cursors {
+            let w = Walk.of(b, c.at)
+            if w.at > 0 && w.words.trim().is_empty() {
+                edits.push(text.Edit { lo: w.start, hi: w.start + w.words.len(), with: "" })
+            }
+        }
+        for c in mut s.cursors { c = Cursor.new(kit.editor.moved(edits, c.at)) }
+    }
+    s.set_mark('^', s.cursors[s.main].at)
+    if s.block is .Some(end) {
+        let at = match end {
+            .At(at) => at
+            .After => s.cursors[0].at
+        }
+        s.cursors = [Cursor.new(at)]
+        s.main = 0
+        if end is .At(_) { s.keeps_place = true }
+    }
+    if edits.is_empty() && !s.keeps_place {
+        for i in 0..s.cursors.len() {
+            let w = Walk.of(b, s.cursors[i].at)
+            if w.at > 0 { s.cursors[i] = Cursor.new(w.start + before(w.words, w.at)) }
+        }
+    }
+    s.keeps_place = false
+    s.block = .None
+    s.opened = false
+    s.fresh = false
+    s.mode = .Normal
+    s.under.clear()
+    step.edits = move edits
+    s.remember(mut m)
+}
+
+fn State.press_replace(mut s: State, b: text.Buffer, mut m: Memory, key: Key, mut step: Step) {
+    if !s.echoes { s.tape.push(key) }
+    match key {
+        .Escape | .Ctrl('[') | .Ctrl('c') => s.end_typing(b, mut m, mut step)
+        .Char(_) | .Enter | .Tab => {
+            let with = match key {
+                .Char(c) => std.text.from_scalar(c)
+                .Enter => "\n"
+                _ => "\t"
+            }
+            let edits: Vec<text.Edit> = []
+            let came: u64 = 0
+            let gone: u64 = 0
+            for i in 0..s.cursors.len() {
+                let w = Walk.of(b, s.cursors[i].at)
+                // A new line is put in, and everything else takes the place of a letter.
+                let hi = if key == .Enter || w.is_end() { w.at } else { after(w.words, w.at) }
+                s.under[i].push(w.words[w.at..hi].clone())
+                edits.push(text.Edit { lo: w.place(), hi: w.start + hi, with: with.clone() })
+                came += with.len()
+                s.cursors[i] = Cursor.new(w.place() + came - gone)
+                gone += hi - w.at
+            }
+            step.edits = move edits
+        }
+        .Backspace | .Ctrl('h') => {
+            let edits: Vec<text.Edit> = []
+            let came: u64 = 0
+            let gone: u64 = 0
+            for i in 0..s.cursors.len() {
+                let w = Walk.of(b, s.cursors[i].at)
+                if w.dec(b) == .Edge { continue }
+                let at = w.place()
+                let was = s.cursors[i].at
+                s.cursors[i] = Cursor.new(at + came - gone)
+                // Before where it started there is nothing to bring back, so it only moves.
+                let .Some(old) = s.under[i].try_pop() else { continue }
+                came += old.len()
+                gone += was - at
+                edits.push(text.Edit { lo: at, hi: was, with: move old })
+            }
+            step.edits = move edits
+        }
+        .Left | .Right | .Up | .Down | .Home | .End => {
+            step.acts.push(.Type(key))
+            s.under = [[] for _ in s.cursors]
+        }
+        _ => {}
+    }
+}

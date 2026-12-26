@@ -160,6 +160,15 @@ pub fn View.text_read_only<Msg>(mut v: ui.View<Msg>) {
     v.decl.inputs[n - 1u64].active = ui.IME_ON | ui.IME_READ_ONLY
 }
 
+/// Letters are commands in the editor just given to `View.text_input`, and not text. They come past the input method,
+/// and an accent that would wait for its letter comes at once. Call it after `View.text_history` and
+/// `View.text_read_only`.
+pub fn View.text_commands<Msg>(mut v: ui.View<Msg>) {
+    let n = v.decl.inputs.len()
+    if n == 0u64 || v.decl.inputs[n - 1u64].node != v.last_closed { return }
+    v.decl.inputs[n - 1u64].active = v.decl.inputs[n - 1u64].active | ui.IME_COMMANDS
+}
+
 /// Adds a letter that is in sight to the editor just given to `View.text_input`, in the order of
 /// the text: `at` in UTF-16 units, `x` and `y` from the caret's top left. The end of a line counts as
 /// a letter. Screen readers and input methods ask for these places.

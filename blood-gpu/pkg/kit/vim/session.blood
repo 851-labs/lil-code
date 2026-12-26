@@ -1,0 +1,268 @@
+/// The machine and an editor: keys go to the machine, and what it asks for is done to the editor.
+namespace kit.vim
+
+/// What one open file has of Vim.
+pub struct Session {
+    priv s: State = State.new()
+    /// The carets of the editor as they were left. Others mean that something else moved them.
+    priv left: Vec<text.Caret> = []
+    priv edited: bool = false
+    /// The pointer selected something while text is typed, so the next letter takes its place.
+    priv replaces: bool = false
+    /// What the person should know, until the next key.
+    pub said: str = ""
+}
+pub fn Session.new() -> Session { Session {} }
+pub fn Session.mode(v: Session) -> Mode { v.s.mode }
+/// Leaves the editor to itself.
+pub fn Session.let_go(v: Session, mut e: kit.editor.State) {
+    e.led_by(.None)
+    e.end_group()
+    if v.s.mode.is_visual() { e.put_carets([text.Caret.at(v.s.cursors[v.s.main].at)], 0, .None) }
+}
+
+/// So many keys can come from one, as from a macro that plays itself.
+priv const KEYS: u64 = 100_000
+
+/// Does what `msg` says to the editor. Keys go through Vim, unless Command is down.
+pub fn Session.on(
+    mut v: Session, mut e: kit.editor.State, mut m: Memory, move msg: kit.editor.Msg, mut cmds: ui.Cmds<kit.editor.Msg>
+) -> kit.editor.Out {
+    v.follow(mut e)
+    let types = v.s.mode.types()
+    let keys: Vec<Key> = []
+    if msg is .Text(words) { keys = keys_of(words) }
+    if msg is .Key(key, mods) && !mods.cmd {
+        if key_of(key, mods, types) is .Some(k) { keys.push(k) } else if !types && !is_way(key) {
+            // The editor would type it, or erase something.
+            return .Nothing
+        }
+    }
+    if keys.is_empty() {
+        let out = e.on(move msg, mut cmds)
+        if !e.is_composing() { v.follow(mut e) }
+        return out
+    }
+    // What the input method had is typed now, or was given up.
+    e.unmark()
+    let _ = v.hear(mut e)
+    v.edited = false
+    v.said = ""
+    let was = v.s.mode
+    for k in keys { v.press(mut e, mut m, k, mut cmds) }
+    v.show(mut e)
+    if v.s.mode != was { cmds.announce(v.s.mode.spoken()) }
+    if !v.said.is_empty() { cmds.announce(v.said) }
+    e.reveal(cmds.now())
+    e.read()
+    if v.edited { .Edited } else { .Nothing }
+}
+
+/// Catches up with what was done to the editor by something else, such as the pointer or a menu.
+pub fn Session.follow(mut v: Session, mut e: kit.editor.State) {
+    // A shorter line can leave a caret that didn't move after its last letter.
+    let edited = v.hear(mut e)
+    if !edited && e.is_led() && e.carets() == v.left { return }
+    e.end_group()
+    v.s.moved(e.buffer, e.carets(), e.main_caret())
+    v.replaces = v.s.mode.types()
+    v.show(mut e)
+}
+/// Moves the marks along with what changed.
+priv fn Session.hear(mut v: Session, mut e: kit.editor.State) -> bool {
+    let news = e.take_news()
+    if news.is_empty() { return false }
+    v.edited = true
+    v.s.heard(e.buffer, news)
+    true
+}
+
+/// Shows the carets and the selections of the machine.
+priv fn Session.show(mut v: Session, mut e: kit.editor.State) {
+    let mode = v.s.mode
+    let look: kit.editor.CaretLook = match mode {
+        .Insert => .Bar
+        .Replace => .Underline
+        _ => if v.s.is_waiting() { .Underline } else { .Block }
+    }
+    e.led_by(.Some(kit.editor.Lead { look, types: mode.types() }))
+    let places = [c.at for c in v.s.cursors]
+    if !v.replaces || [c.head for c in e.carets()] != places {
+        let carets = v.s.selections(e.buffer, sight_of(e))
+        let at = v.s.cursors[v.s.main]
+        // Each line of a block has a selection of its own.
+        let main = if mode != .VisualBlock { v.s.main } else if at.at < at.anchor { 0 } else { carets.len() - 1 }
+        let stand: Option<kit.editor.Stand> = if mode.is_visual() {
+            .Some(kit.editor.Stand { carets: move places, main: at.at })
+        } else { .None }
+        e.put_carets(carets, main, move stand)
+    }
+    v.left = e.carets()
+}
+priv fn sight_of(e: kit.editor.State) -> Sight {
+    let (top, bottom, rows) = e.in_sight()
+    Sight {
+        top, bottom, rows, folds: e.folded(), tab: e.options.tab, step: e.unit(), comment: e.comment_marks()
+        locked: e.options.read_only
+    }
+}
+
+/// Presses a key, and then those that it plays.
+priv fn Session.press(
+    mut v: Session, mut e: kit.editor.State, mut m: Memory, key: Key, mut cmds: ui.Cmds<kit.editor.Msg>
+) {
+    let next: Option<Key> = .Some(key)
+    let count: u64 = 0
+    while next is .Some(k) {
+        count += 1
+        if count > KEYS {
+            v.s.stop()
+            v.said = "Stopped after $KEYS keys"
+        }
+        e.begin_group()
+        let here = [c.at for c in v.s.cursors]
+        let step = v.s.press(e.buffer, sight_of(e), mut m, k)
+        let Step { edits, acts, from, .. } = move step
+        if !edits.is_empty() { e.edit_from(move edits, if from.is_empty() { here } else { from }) }
+        let _ = v.hear(mut e)
+        v.s.settle(e.buffer)
+        for act in move acts { v.act(mut e, move act, mut cmds) }
+        next = v.s.next()
+    }
+    if v.s.is_done() { e.end_group() }
+}
+
+priv fn Session.act(mut v: Session, mut e: kit.editor.State, move act: Act, mut cmds: ui.Cmds<kit.editor.Msg>) {
+    match move act {
+        .Undo(n) => for _ in 0..n { v.step_back(mut e, false) }
+        .Redo(n) => for _ in 0..n { v.step_back(mut e, true) }
+        .Type(key) => {
+            v.place(mut e)
+            match key {
+                .Char(c) => if !e.options.read_only { e.type_text(std.text.from_scalar(c)) }
+                .Enter => if !e.options.read_only { e.new_line() }
+                .BackTab => { let _ = e.key(.Tab, ui.Mods { shift: true }, mut cmds) }
+                _ => if editor_key(key) is .Some(k) { let _ = e.key(k, ui.Mods {}, mut cmds) }
+            }
+            v.replaces = false
+            let _ = v.hear(mut e)
+            v.take_places(e)
+        }
+        .Copy(words) => cmds.copy_text(move words)
+        .Scroll(by) => e.scroll_rows(by)
+        .Show(to) => {
+            v.show(mut e)
+            e.scroll_to(match to { .Top => .Top, .Middle => .Middle, .Bottom => .Bottom })
+        }
+        .Rows(by) => {
+            v.place(mut e)
+            e.go_rows(by)
+            v.take_places(e)
+        }
+        .Fold(what) => {
+            if v.s.mode.is_visual() { v.s.leave_visual(e.buffer) }
+            v.place(mut e)
+            match what {
+                .Open => e.fold_here(true)
+                .Close => e.fold_here(false)
+                .Toggle => e.fold_here(e.is_folded(e.buffer.line_of(v.s.cursors[v.s.main].at)))
+                .OpenAll => e.unfold_all()
+                .CloseAll => e.fold_all()
+            }
+            v.take_places(e)
+        }
+        .Part => e.end_group()
+        .Say(words) => v.said = move words
+    }
+}
+priv fn Session.step_back(mut v: Session, mut e: kit.editor.State, again: bool) {
+    if e.options.read_only { return }
+    let .Some(back) = e.step_back(again) else {
+        v.said = if again { "Nothing to redo" } else { "Nothing to undo" }
+        return
+    }
+    let _ = v.hear(mut e)
+    v.s.undone(e.buffer, back.lines, again, back.line, back.col)
+}
+/// Puts the editor's carets where those of the machine are, unless they are there.
+priv fn Session.place(v: Session, mut e: kit.editor.State) {
+    let places = [c.at for c in v.s.cursors]
+    if v.replaces && [c.head for c in e.carets()] == places { return }
+    e.put_carets([text.Caret.at(x) for x in places], v.s.main, .None)
+}
+priv fn Session.take_places(mut v: Session, e: kit.editor.State) {
+    v.s.placed(e.buffer, [c.head for c in e.carets()], e.main_caret())
+}
+
+/// The key that Vim has for one of the Mac's. `.None` leaves it to the editor: words with Option, selecting with Shift.
+priv fn key_of(key: ui.KeyIn, m: ui.Mods, types: bool) -> Option<Key> {
+    if m.ctrl {
+        let ui.KeyIn.Char { ch } = key else { return .None }
+        return .Some(.Ctrl(if ch >= 'A' && ch <= 'Z' { ch + 32u32 } else { ch }))
+    }
+    if m.opt || m.shift && is_way(key) { return .None }
+    match key {
+        .Char { ch } => .Some(.Char(ch))
+        .Space => .Some(.Char(' '))
+        .Enter => .Some(.Enter)
+        .Escape => .Some(.Escape)
+        .Tab => .Some(if m.shift { .BackTab } else { .Tab })
+        .Backspace => .Some(.Backspace)
+        .Delete => .Some(.Delete)
+        .Insert => .Some(.Insert)
+        .Left => .Some(.Left)
+        .Right => .Some(.Right)
+        .Up => .Some(.Up)
+        .Down => .Some(.Down)
+        .Home => .Some(.Home)
+        .End => .Some(.End)
+        .PageUp => if types { .None } else { .Some(.PageUp) }
+        .PageDown => if types { .None } else { .Some(.PageDown) }
+        _ => .None
+    }
+}
+/// Whether a key moves the caret.
+priv fn is_way(key: ui.KeyIn) -> bool {
+    key is .Left | .Right | .Up | .Down | .Home | .End | .PageUp | .PageDown
+}
+priv fn editor_key(key: Key) -> Option<ui.KeyIn> {
+    match key {
+        .Tab => .Some(.Tab), .Backspace => .Some(.Backspace), .Delete => .Some(.Delete)
+        .Left => .Some(.Left), .Right => .Some(.Right), .Up => .Some(.Up), .Down => .Some(.Down)
+        .Home => .Some(.Home), .End => .Some(.End), .PageUp => .Some(.PageUp), .PageDown => .Some(.PageDown)
+        _ => .None
+    }
+}
+
+priv fn Mode.spoken(m: Mode) -> str {
+    match m {
+        .Normal => "Normal Mode", .Insert => "Insert Mode", .Replace => "Replace Mode", .Visual => "Visual Mode"
+        .VisualLine => "Visual Line Mode", .VisualBlock => "Visual Block Mode"
+    }
+}
+/// What the line under the text says: the mode, a macro on its way or news, and at the end the keys of a command that
+/// isn't whole yet and where the caret is.
+pub fn Session.status(v: Session, m: Memory, e: kit.editor.State) -> Vec<kit.bars.StatusItem> {
+    let name = match v.s.mode {
+        .Normal => "NORMAL", .Insert => "INSERT", .Replace => "REPLACE", .Visual => "VISUAL"
+        .VisualLine => "V-LINE", .VisualBlock => "V-BLOCK"
+    }
+    let out: Vec<kit.bars.StatusItem> = [kit.bars.StatusItem {
+        id: "mode", text: name, name: v.s.mode.spoken(), acts: false, keep: 3
+        tone: if v.s.mode == .Normal { .Quiet } else { .Accent }
+    }]
+    if m.is_recording() is .Some(c) {
+        let text = "Recording @${std.text.from_scalar(c)}"
+        out.push(kit.bars.StatusItem { id: "macro", text, acts: false, keep: 2, tone: .Alert })
+    }
+    if !v.said.is_empty() { out.push(kit.bars.StatusItem { id: "news", text: v.said.clone(), acts: false, keep: 1 }) }
+    let keys = v.s.pending()
+    if !keys.is_empty() {
+        out.push(kit.bars.StatusItem { id: "keys", text: move keys, side: .End, acts: false, keep: 2, name: "Keys So Far" })
+    }
+    let (line, col) = e.place()
+    out.push(kit.bars.StatusItem {
+        id: "place", text: "${line + 1}:${col + 1}", side: .End, acts: false, name: "Line ${line + 1}, Column ${col + 1}"
+    })
+    move out
+}

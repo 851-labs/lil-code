@@ -1,0 +1,110 @@
+/// What was deleted and yanked, and what stays between files.
+namespace kit.vim
+
+/// How a text was taken, and so how it is put: into a line, as lines, or as a block so many columns wide.
+@derive(Copy, Eq, Show) pub enum Shape { Letters, Lines, Block(u64) }
+/// `parts` has one text for each caret that yanked. They are put again at as many carets, or else all together.
+/// Lines end with a line break, and those of a block have one between them.
+pub struct Register { pub parts: Vec<str>, pub shape: Shape }
+
+fn Register.text(r: Register) -> str { std.text.join(r.parts, if r.shape == .Lines { "" } else { "\n" }) }
+/// The text for caret `i` of `n`.
+fn Register.part(r: Register, i: u64, n: u64) -> str {
+    if n > 1 && r.parts.len() == n { r.parts[i].clone() } else { r.text() }
+}
+
+/// What a person taught Vim. Every file that is open shares it.
+pub struct Memory {
+    priv registers: Vec<(u32, Register)> = []
+    /// The last `f`, `F`, `t` or `T`.
+    priv seek: Option<Seek> = .None
+    priv repeat: Option<Repeat> = .None
+    /// The register that is being recorded, and the keys so far.
+    priv recording: Option<(u32, Vec<Key>)> = .None
+    /// The macro that `@@` plays.
+    priv played: u32 = 0
+    /// What was typed last, for Control-A.
+    priv typed: Vec<Key> = []
+    /// What is on the Mac's clipboard, as far as it is known.
+    priv clipboard: Option<Register> = .None
+}
+pub fn Memory.new() -> Memory { Memory {} }
+
+@derive(Copy) struct Seek { letter: u32, forward: bool, till: bool }
+
+/// The last change, for the period. The keys have neither the count nor the register.
+struct Repeat { keys: Vec<Key>, count: u64, register: u32, over: Option<Stretch> }
+/// How much was selected for it. `cols` are the columns on the last line, or those of a block.
+@derive(Copy) struct Stretch { mode: Mode, lines: u64, cols: u64, to_end: bool }
+
+fn is_register(c: u32) -> bool {
+    c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '"' || c == '-' || c == '_' || c == '+'
+        || c == '*' || c == '.' || c == ':' || c == '/'
+}
+
+fn Memory.get(m: Memory, name: u32) -> Option<Register> {
+    let name = if name == 0 { 0x22 } else if name >= 'A' && name <= 'Z' { name + 32u32 } else { name }
+    if name == '+' || name == '*' { return m.clipboard.clone() }
+    if name == '.' { return .Some(Register { parts: [words_of(m.typed)], shape: .Letters }) }
+    let .Some(i) = m.registers.find_index({ r => r.0 == name }) else { return .None }
+    .Some(m.registers[i].1.clone())
+}
+priv fn Memory.set(mut m: Memory, name: u32, move r: Register) {
+    if m.registers.find_index({ x => x.0 == name }) is .Some(i) {
+        m.registers[i].1 = move r
+    } else {
+        m.registers.push((name, move r))
+    }
+}
+/// Puts `r` into the register that was asked for, after what is there if its name is a capital letter.
+fn Memory.store(mut m: Memory, name: u32, move r: Register) {
+    if !(name >= 'A' && name <= 'Z') {
+        m.set(name, move r)
+        return
+    }
+    let low = name + 32u32
+    let .Some(old) = m.get(low) else {
+        m.set(low, move r)
+        return
+    }
+    let words = old.text()
+    let more = r.text()
+    let lines = old.shape == .Lines || r.shape == .Lines
+    if lines && !words.ends_with("\n") { words.push("\n") }
+    words.push(more)
+    if lines && !words.ends_with("\n") { words.push("\n") }
+    m.set(low, Register { parts: [move words], shape: if lines { .Lines } else { .Letters } })
+}
+/// The name of the register that `"` now stands for is the one that was written last.
+fn Memory.yank(mut m: Memory, name: u32, move r: Register) {
+    if name == '_' { return }
+    if name == '+' || name == '*' {
+        m.clipboard = .Some(r.clone())
+    } else {
+        m.store(if name == 0 { '0' } else { name }, r.clone())
+    }
+    if name >= 'A' && name <= 'Z' { if m.get(name) is .Some(all) { m.set('"', move all) } } else { m.set('"', move r) }
+}
+/// Text that an operator took out. `large` is what spans lines, or what some motions went over.
+fn Memory.keep_deleted(mut m: Memory, name: u32, move r: Register, large: bool) {
+    if name == '_' { return }
+    let small = r.shape != .Lines && !r.parts.any({ p => p.contains("\n") })
+    if name == '+' || name == '*' { m.clipboard = .Some(r.clone()) } else if name != 0 { m.store(name, r.clone()) }
+    if large || !small {
+        let n: u32 = '9'
+        while n > '1' {
+            if m.get(n - 1u32) is .Some(older) { m.set(n, move older) }
+            n -= 1u32
+        }
+        m.set('1', r.clone())
+    }
+    if small && name == 0 { m.set('-', r.clone()) }
+    if name >= 'A' && name <= 'Z' { if m.get(name) is .Some(all) { m.set('"', move all) } } else { m.set('"', move r) }
+}
+/// The other apps put this on the clipboard.
+pub fn Memory.heard_clipboard(mut m: Memory, words: str) {
+    if m.clipboard is .Some(r) && r.text() == words { return }
+    let shape: Shape = if words.ends_with("\n") { .Lines } else { .Letters }
+    m.clipboard = .Some(Register { parts: [words.clone()], shape })
+}
+pub fn Memory.is_recording(m: Memory) -> Option<u32> { if m.recording is .Some(r) { .Some(r.0) } else { .None } }

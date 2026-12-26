@@ -66,6 +66,7 @@ fn entries() -> Vec<model.settings.Entry> {
             "editor.stickyHeaders", EDITOR, "Sticky Headers", "Keeps the first lines of the blocks around the top in sight."
             true
         )
+        switch_of("editor.vimMode", EDITOR, "Vim Mode", "Moves and edits with the keys of Vim.", false)
         choice_of(
             "files.autoSave", FILES, "Auto Save", "Saves edits without Command-S."
             [("off", "Off"), ("afterDelay", "After a Delay"), ("onFocusChange", "When the Window Loses Focus")]
@@ -110,7 +111,12 @@ fn State.dress(mut s: State, i: u64) {
     s.project.files[i].tidy = kit.editor.Tidy {
         blanks: s.settings.is_on("files.trimBlanks"), last_break: s.settings.is_on("files.lastLineBreak")
     }
-    if s.project.files[i].body is .Code { s.project.files[i].text.choose(options) }
+    if !(s.project.files[i].body is .Code) { return }
+    s.project.files[i].text.choose(options)
+    let vim = s.settings.is_on("editor.vimMode")
+    if vim == (s.project.files[i].vim is .Some(_)) { return }
+    if s.project.files[i].vim is .Some(v) { v.let_go(mut s.project.files[i].text) }
+    s.project.files[i].vim = if vim { .Some(kit.vim.Session.new()) } else { .None }
 }
 /// Shows what is chosen now, everywhere.
 fn State.use_settings(mut s: State) needs { model.project.Service } {

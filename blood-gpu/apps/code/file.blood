@@ -24,6 +24,8 @@ struct File {
     /// The bar to find something, and whether it is open.
     finder: kit.Finder = kit.Finder.new()
     finding: bool = false
+    /// Its text is edited with the keys of Vim.
+    vim: Option<kit.vim.Session> = .None
 }
 enum Body {
     Reading, Code
@@ -222,4 +224,22 @@ fn excuse(why: model.project.Fault) -> (kit.Symbol, str, str) {
 /// Whether another try could go better.
 fn may_retry(why: model.project.Fault) -> bool {
     why is .Missing | .NoPermission | .WrongKind | .Changed | .NoRoom | .Exists | .BadName | .NoTrash | .Other
+}
+
+fn File.edit(
+    mut f: File, mut m: kit.vim.Memory, move msg: kit.editor.Msg, mut cmds: ui.Cmds<kit.editor.Msg>
+) -> kit.editor.Out {
+    let .Some(vim) = std.mem.take(mut f.vim) else { return f.text.on(move msg, mut cmds) }
+    let vim = move vim
+    let out = vim.on(mut f.text, mut m, move msg, mut cmds)
+    f.vim = .Some(move vim)
+    out
+}
+/// The menus, the bar to find something and other programs move the carets too.
+fn File.follow_vim(mut f: File) {
+    if f.text.is_composing() { return }
+    let .Some(vim) = std.mem.take(mut f.vim) else { return }
+    let vim = move vim
+    vim.follow(mut f.text)
+    f.vim = .Some(move vim)
 }

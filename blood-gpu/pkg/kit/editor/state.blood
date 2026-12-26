@@ -100,6 +100,11 @@ pub struct State {
     priv pair: Option<(u64, u64)> = .None
     /// A line copied without a selection, which is pasted as a line.
     priv copied: str = ""
+    /// Something else decides what the keys do.
+    priv lead: Option<Lead> = .None
+    priv stand: Option<Stand> = .None
+    /// What was done to the text that it hasn't heard of.
+    priv news: Vec<text.LineEdit> = []
 }
 
 /// Tells a text from any other, but for a rare accident.
@@ -210,7 +215,7 @@ priv fn indent_of(b: text.Buffer, usual: u64) -> Indent {
 pub fn State.carets(s: State) -> Vec<text.Caret> { [p.caret for p in s.points] }
 /// The caret that was made last, as a line and a column, both from 0.
 pub fn State.place(s: State) -> (u64, u64) {
-    let at = s.points[s.main].caret.head
+    let at = s.stands_at().0
     let line = s.buffer.line_of(at)
     (line, kit.cells.column_of(s.buffer.line(line), at - s.buffer.line_start(line), s.options.tab))
 }
@@ -320,6 +325,7 @@ priv fn columns(line: [u8], known: u64, tab: u64) -> u64 {
 /// Lays out the lines that were edited.
 fn State.edited(mut s: State, lines: Vec<text.LineEdit>) {
     for e in lines {
+        if s.lead is .Some(_) { s.news.push(e) }
         s.rows.edited(e)
         s.colors.edited(e)
         s.blocks.edited(e)
@@ -373,8 +379,8 @@ fn State.read(mut s: State) {
 
 /// Scrolls just far enough that the main caret shows.
 fn State.reveal(mut s: State, now: u64) {
-    let p = s.points[s.main]
-    let (row, x) = s.spot(p.caret.head, p.up)
+    let (at, up) = s.stands_at()
+    let (row, x) = s.spot(at, up)
     let top = PAD_Y + row.to_f32() * s.line()
     let at = s.held.target()
     let to = std.num.min(top, std.num.max(at, top + s.line() - s.held.view))

@@ -34,6 +34,29 @@ static uint32_t chord_key(NSEvent *e) {
     return ch >= 'A' && ch <= 'Z' ? ch + 32u : ch;
 }
 
+// The letter a key types past input methods. An accent that waits for its letter stands for itself.
+static uint32_t plain_letter(NSEvent *e) {
+    uint32_t ch = first_scalar(e.characters);
+    if (ch != 0u) return ch;
+    TISInputSourceRef source = TISCopyCurrentKeyboardLayoutInputSource();
+    if (!source) return 0u;
+    CFDataRef layout = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+    if (layout) {
+        NSEventModifierFlags flags = e.modifierFlags;
+        UInt32 dead = 0, state = 0;
+        if ((flags & NSEventModifierFlagShift) != 0) state |= shiftKey >> 8;
+        if ((flags & NSEventModifierFlagOption) != 0) state |= optionKey >> 8;
+        if ((flags & NSEventModifierFlagCapsLock) != 0) state |= alphaLock >> 8;
+        UniChar out[8];
+        UniCharCount n = 0;
+        (void)UCKeyTranslate((const UCKeyboardLayout *)CFDataGetBytePtr(layout), e.keyCode, kUCKeyActionDown, state,
+                             LMGetKbdType(), kUCKeyTranslateNoDeadKeysMask, &dead, 8, &n, out);
+        ch = first_scalar([NSString stringWithCharacters:out length:n]);
+    }
+    CFRelease(source);
+    return ch;
+}
+
 static bool event_is_close_key(NSEvent *e) { return chord_key(e) == 'w'; }
 
 // Keys a menu item or the system can have as a shortcut. The arrows, Home and their neighbors count as function

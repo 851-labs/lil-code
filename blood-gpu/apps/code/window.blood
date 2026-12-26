@@ -106,7 +106,7 @@ priv fn State.draw_project(s: State, pr: Project, p: kit.Palette, mut v: ui.View
         let (before, after): (f32, f32) = if s.left {
             (std.num.max(6.0, s.toggle_at(w, side, full, p) + toggle_room(p) - side), 0.0)
         } else { (buttons(full), std.num.max(0.0, toggle_room(p) - side)) }
-        pr.draw_stage(ui.Size { w: room, h }, before, after, s.slow_words(), p, mut v)
+        pr.draw_stage(ui.Size { w: room, h }, before, after, s.slow_words(), s.vim, p, mut v)
     }
     v.describe_name("Editor")
     if !s.left { s.draw_side(side, p, mut v) }
@@ -215,7 +215,8 @@ fn Project.tab_menu(pr: Project, path: str) -> ui.Menu<Msg> {
 /// `before` and `after` are what other things take of the title bar over it. `slow` says which folder takes its time to
 /// open.
 priv fn Project.draw_stage(
-    pr: Project, size: ui.Size, before: f32, after: f32, slow: str, p: kit.Palette, mut v: ui.View<Msg>
+    pr: Project, size: ui.Size, before: f32, after: f32, slow: str, memory: kit.vim.Memory, p: kit.Palette
+    mut v: ui.View<Msg>
 ) {
     let ui.Size { w, h } = size
     let tabs = pr.tabs()
@@ -243,6 +244,15 @@ priv fn Project.draw_stage(
     if news is .Some(n) {
         kit.place(mut v, "news", ui.Rect.new(0.0, y, w, NEWS)) { mut v => n.draw(w, p, mut v) }
         y += NEWS
+    }
+    if f.vim is .Some(vim) {
+        h -= kit.bars.STATUS_H
+        kit.place(mut v, "status", ui.Rect.new(0.0, h, w, kit.bars.STATUS_H)) { mut v =>
+            let status = kit.bars.Status { label: "Vim", items: vim.status(memory, f.text), w }
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 1.0), fill: p.separator })
+            // Nothing in it can be pressed.
+            kit.bars.status_bar(mut v, "bar", status, p) { move _m => .Take }
+        }
     }
     f.draw_body(pr.root, ui.Rect.new(0.0, y, w, std.num.max(1.0, h - y)), p, mut v)
 }

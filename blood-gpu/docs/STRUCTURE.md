@@ -155,6 +155,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/kit` | `transcript` |
 | `pkg/kit` | `diff` |
 | `pkg/kit` | `markdown` |
+| `pkg/kit` | `vim` |
 | `pkg/kit` | `editor` |
 | `pkg/kit` | `terminal` |
 | `pkg/kit` | `navigation` |

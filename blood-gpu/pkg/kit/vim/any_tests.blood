@@ -1,0 +1,88 @@
+/// Vim under any keys, the pointer and the shortcuts of the Mac, in any order: what holds after every step.
+namespace kit.vim
+
+priv const LINES: [str; 13] = [
+    "", "a", "a {", "  a, b", "  b {", "    a(b)", "    c 12", "  }", "}", "// a. b", "\tb \"q\"", "é a👩🏾‍💻 é e\u{301}"
+    "日本 a.b <b>x</b>"
+]
+priv const PRESSED: [str; 96] = [
+    "h", "j", "k", "l", "w", "b", "e", "ge", "W", "B", "E", "0", "^", "$$", "g_", "gg", "G", "H", "M", "L", "f ", "tb"
+    "Fa", ";", ",", "%", "(", ")", "{", "}", "[(", "]}", "d", "c", "y", ">", "<lt>", "=", "gu", "gU", "g~", "gc"
+    "iw", "aw", "ip", "ap", "i(", "a{", "i\"", "it", "is", "x", "X", "s", "S", "r\u{e9}", "R", "~", "J", "gJ", "p", "P", "gp"
+    "o", "O", "i", "a", "A", "I", "v", "V", "<C-v>", "<Esc>", "<Esc>", "u", "<C-r>", ".", "2", "3", "\"a", "\"_"
+    "ma", "`a", "'a", "qq", "@q", "q", "<C-a>", "<C-x>", "<C-d>", "<C-u>", "<C-o>", "<Tab>", "gv", "zc", "zo"
+]
+priv const RARER: [str; 14] = [
+    "zR", "zM", "zt", "zb", "zz", "gj", "gk", "gi", "g;", "``", "<CR>", "<BS>", "<C-w>", "xyz"
+]
+
+/// What is wrong with it, or "".
+priv fn fault(b: Bench) -> str {
+    let whole = b.e.buffer.to_str()
+    if b.v.s.cursors.is_empty() || b.v.s.main >= b.v.s.cursors.len() { return "main" }
+    for c in b.v.s.cursors {
+        if c.at > whole.len() || !whole.is_char_boundary(c.at) { return "caret at ${c.at}" }
+        let w = Walk.of(b.e.buffer, c.at)
+        if b.v.s.mode == .Normal && !b.v.s.once && w.at > 0 && w.is_end() { return "caret after the line" }
+        if b.v.s.fit(b.e.buffer, c.at) != c.at { return "caret in a letter" }
+    }
+    for c in b.e.carets() {
+        if c.hi() > whole.len() || !whole.is_char_boundary(c.lo()) || !whole.is_char_boundary(c.hi()) { return "selection" }
+    }
+    if !b.v.s.queue.is_empty() { return "keys left" }
+    ""
+}
+priv fn step(mut t: std.Tape, mut b: Bench) -> str {
+    match t.pick(24) {
+        0 => {
+            let at = b.e.buffer.to_str().floor_char_boundary(t.pick(b.e.buffer.len() + 1))
+            let to = b.e.buffer.to_str().floor_char_boundary(t.pick(b.e.buffer.len() + 1))
+            let _ = b.v.on(mut b.e, mut b.m, .Select { lo: at, hi: if t.bool() { at } else { to } }, mut b.cmds)
+            "select $at $to"
+        }
+        1 => {
+            let key: ui.KeyIn = [ui.KeyIn.Char { ch: 'z' }, .Backspace, .Char { ch: 'd' }, .Down][t.pick(4)]
+            let _ = b.v.on(mut b.e, mut b.m, .Key(key, ui.Mods { cmd: true, shift: t.bool() }), mut b.cmds)
+            "Command $key"
+        }
+        2 => {
+            let _ = b.v.on(mut b.e, mut b.m, .Paste(LINES[t.pick(LINES.len())].clone()), mut b.cmds)
+            "paste"
+        }
+        3 | 4 => {
+            let keys = RARER[t.pick(RARER.len())]
+            b.keys(keys)
+            keys.clone()
+        }
+        _ => {
+            let keys = PRESSED[t.pick(PRESSED.len())]
+            b.keys(keys)
+            keys.clone()
+        }
+    }
+}
+
+test "no keys break the text, and undoing leads back to its start" {
+    verify.property(seed: 4711, trials: 3000) { mut t =>
+        let before = std.text.join([LINES[t.pick(LINES.len())].clone() for _ in 0..t.pick(10)], "\n")
+        t.show("text", before)
+        let b = Bench.of(before)
+        for _ in 0..t.pick(30) {
+            let did = step(mut t, mut b)
+            t.show("did", did)
+            let wrong = fault(b)
+            if !wrong.is_empty() {
+                t.show("wrong", wrong)
+                return false
+            }
+        }
+        b.keys("<Esc><Esc><Esc>")
+        let after = b.e.buffer.to_str()
+        let steps: u64 = 0
+        while b.e.step_back(false) is .Some(_) { steps += 1 }
+        t.show("undone", b.e.buffer.to_str())
+        if b.e.buffer.to_str() != before { return false }
+        for _ in 0..steps { let _ = b.e.step_back(true) }
+        b.e.buffer.to_str() == after
+    }
+}

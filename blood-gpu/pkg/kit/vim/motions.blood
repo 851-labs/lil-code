@@ -1,0 +1,283 @@
+/// Where a key takes a caret.
+namespace kit.vim
+
+@derive(Copy, Eq) enum Kind { Exclusive, Inclusive, Lines }
+/// What a motion found. `ok` is false if it couldn't go all the way, which ends a macro.
+@derive(Copy) struct Move {
+    to: u64
+    kind: Kind = .Exclusive
+    goal: Option<Goal> = .None
+    /// To the first letter of the line.
+    code: bool = false
+    /// Control-O comes back from it.
+    jumps: bool = false
+    /// What it goes over is worth a numbered register.
+    large: bool = false
+    ok: bool = true
+    area: Option<Area> = .None
+    /// It ends right where it says, even at the start of a line.
+    exact: bool = false
+}
+fn Move.none(at: u64) -> Move { Move { to: at, ok: false } }
+
+/// How a motion is asked for.
+@derive(Copy) struct Ask { count: Option<u64>, op: Op, visual: bool }
+fn Ask.n(a: Ask) -> u64 { a.count ?? 1 }
+
+/// The keys that move on their own. `.None` if `key` is none of them.
+fn State.motion(s: State, b: text.Buffer, see: Sight, c: Cursor, key: Key, a: Ask) -> Option<Move> {
+    let at = c.at
+    let n = a.n()
+    let operates = a.op != .None
+    match key {
+        .Char('h') | .Left => .Some(sideways(b, at, n, false, false, a))
+        .Char('l') | .Right => .Some(sideways(b, at, n, true, false, a))
+        .Char(' ') => .Some(sideways(b, at, n, true, true, a))
+        .Backspace | .Ctrl('h') => .Some(sideways(b, at, n, false, true, a))
+        .Char('j') | .Down | .Ctrl('j') | .Ctrl('n') => .Some(up_down(b, see, c, n, true, a.visual))
+        .Char('k') | .Up | .Ctrl('p') => .Some(up_down(b, see, c, n, false, a.visual))
+        .Char('+') | .Enter | .Ctrl('m') => {
+            .Some(Move { code: true, goal: .None, ..up_down(b, see, c, n, true, a.visual) })
+        }
+        .Char('-') => .Some(Move { code: true, goal: .None, ..up_down(b, see, c, n, false, a.visual) })
+        .Char('_') => {
+            let m = if n > 1 { up_down(b, see, c, n - 1, true, a.visual) } else { Move { to: at, kind: .Lines } }
+            .Some(Move { code: true, goal: .None, ..m })
+        }
+        .Char('0') | .Home => .Some(Move { to: b.line_start(b.line_of(at)) })
+        .Char('^') => .Some(Move { to: code_of(b, b.line_of(at)) })
+        .Char('|') => {
+            let w = Walk.of(b, at)
+            let to = byte_at(w.words, n - 1, see.tab, false)
+            if !a.visual && to > 0 && to == w.words.len() { to = before(w.words, to) }
+            .Some(Move { to: w.start + to, goal: .Some(.Col(n - 1)) })
+        }
+        .Char('$') | .End => {
+            let line = b.line_of(at)
+            let m = if n > 1 { up_down(b, see, c, n - 1, true, a.visual) } else { Move { to: at } }
+            if n > 1 { line = b.line_of(m.to) }
+            .Some(Move { to: end_letter(b, line, a.visual), kind: .Inclusive, goal: .Some(.End), ok: m.ok })
+        }
+        .Char('w') => .Some(word(b, at, false, a)), .Char('W') => .Some(word(b, at, true, a))
+        .Char('e') => .Some(word_end(b, at, false, false, a)), .Char('E') => .Some(word_end(b, at, true, false, a))
+        .Char('b') | .Char('B') => {
+            let w = Walk.of(b, at)
+            let ok = w.word_back(b, n, key == .Char('B'), false)
+            .Some(Move { to: w.place(), ok: ok || !operates && w.place() != at })
+        }
+        .Char('(') | .Char(')') => {
+            let w = Walk.of(b, at)
+            if !w.sentence(b, n, key == .Char(')')) { return .Some(Move.none(at)) }
+            .Some(on_letter(b, Move { to: w.place(), jumps: true, large: true }, a))
+        }
+        .Char('{') | .Char('}') => {
+            let forward = key == .Char('}')
+            let (line, ok) = paragraph(b, b.line_of(at), n, forward)
+            if !ok { return .Some(Move.none(at)) }
+            let start = b.line_start(line)
+            let end = b.line_end(line)
+            // At the last line it goes to the last letter, and takes it.
+            let last = forward && line + 1 == b.line_count() && end > start
+            .Some(Move {
+                to: if last {
+                    end_letter(b, line, false)
+                } else {
+                    start
+                }, kind: if last { .Inclusive } else { .Exclusive }
+                jumps: true, large: true
+            })
+        }
+        .Char('G') => {
+            let last = b.line_count() - 1
+            let line = if a.count is .Some(n) { std.num.min(n - 1, last) } else { last }
+            .Some(to_line(b, line))
+        }
+        .Char('H') => .Some(to_line(b, std.num.min(see.top + n - 1, see.bottom)))
+        .Char('L') => .Some(to_line(b, std.num.max(see.bottom - std.num.min(see.bottom, n - 1), see.top)))
+        .Char('M') => .Some(to_line(b, see.top + (see.bottom - see.top) / 2))
+        .Char('%') => {
+            if a.count is .Some(n) {
+                if n > 100 { return .Some(Move.none(at)) }
+                return .Some(to_line(b, std.num.max((n * b.line_count() + 99) / 100, 1) - 1))
+            }
+            let .Some(to) = match_of(b, at) else { return .Some(Move.none(at)) }
+            .Some(Move { to, kind: .Inclusive, jumps: true, large: true })
+        }
+        _ => .None
+    }
+}
+/// The keys that move after `g`.
+fn g_motion(b: text.Buffer, c: Cursor, key: Key, a: Ask) -> Option<Move> {
+    let at = c.at
+    match key {
+        .Char('g') => .Some(to_line(b, std.num.min(a.n() - 1, b.line_count() - 1)))
+        .Char('e') | .Char('E') => {
+            let w = Walk.of(b, at)
+            let ok = w.end_back(b, a.n(), key == .Char('E'), false)
+            .Some(Move { to: w.place(), kind: .Inclusive, ok: ok || a.op == .None && w.place() != at })
+        }
+        .Char('_') => {
+            let line = std.num.min(b.line_of(at) + a.n() - 1, b.line_count() - 1)
+            if a.n() > 1 && line == b.line_of(at) { return .Some(Move.none(at)) }
+            let words = b.line(line)
+            let end = words.trim_end().len()
+            let to = b.line_start(line) + (if end > 0 { before(words, end) } else { 0 })
+            .Some(Move { to, kind: .Inclusive, goal: .Some(.End) })
+        }
+        .Char('o') => {
+            let w = Walk.of(b, std.num.min(a.n() - 1, b.len()))
+            .Some(on_letter(b, Move { to: w.start + w.words.floor_char_boundary(w.at), jumps: true }, a))
+        }
+        .Char('0') => .Some(Move { to: b.line_start(b.line_of(at)) })
+        .Char('^') => .Some(Move { to: code_of(b, b.line_of(at)) })
+        _ => .None
+    }
+}
+/// `[(`, `[{`, `])` and `]}`. A count goes as far as there are brackets.
+fn bracket_motion(b: text.Buffer, at: u64, key: Key, forward: bool, a: Ask) -> Move {
+    let (open, close): (u8, u8) = match key {
+        .Char('(') if !forward => ('(', ')'), .Char('{') if !forward => ('{', '}')
+        .Char(')') if forward => ('(', ')'), .Char('}') if forward => ('{', '}')
+        _ => return Move.none(at)
+    }
+    let to = at
+    for _ in 0..a.n() {
+        let found = if forward {
+            forward_to(b, std.num.min(to + 1, b.len()), open, close, 1)
+        } else {
+            back_to(b, to, open, close, 1)
+        }
+        let .Some(next) = found else { break }
+        to = next
+    }
+    if to == at { return Move.none(at) }
+    Move { to, jumps: true }
+}
+
+fn code_of(b: text.Buffer, line: u64) -> u64 {
+    let words = b.line(line)
+    let at = kit.cells.indent_bytes(words)
+    b.line_start(line) + (if at == words.len() && at > 0 { before(words, at) } else { at })
+}
+fn to_line(b: text.Buffer, line: u64) -> Move {
+    Move { to: b.line_start(std.num.min(line, b.line_count() - 1)), kind: .Lines, code: true, jumps: true }
+}
+/// The last letter of a line, or with `past` the place after it.
+priv fn end_letter(b: text.Buffer, line: u64, past: bool) -> u64 {
+    let start = b.line_start(line)
+    let words = b.line(line)
+    if past || words.is_empty() { start + words.len() } else { start + before(words, words.len()) }
+}
+/// A caret at the end of a line goes back to its last letter, and the operator still takes that.
+priv fn on_letter(b: text.Buffer, m: Move, a: Ask) -> Move {
+    if a.visual { return m }
+    let w = Walk.of(b, m.to)
+    if !w.is_end() || w.at == 0 { return m }
+    Move { to: w.start + before(w.words, w.at), kind: .Inclusive, ..m }
+}
+
+/// `h` and `l`, and with `wraps` Backspace and Space, which go on in the next line.
+priv fn sideways(b: text.Buffer, at: u64, n: u64, right: bool, wraps: bool, a: Ask) -> Move {
+    let w = Walk.of(b, at)
+    let left = n
+    let exact = false
+    while left > 0 {
+        if right {
+            // An operator and a selection can take the last letter, and other carets stay on it.
+            let past = a.op != .None || a.visual
+            let next = after(w.words, w.at)
+            let stops = if past { w.is_end() } else { w.is_end() || next >= w.words.len() }
+            if stops {
+                if !wraps || w.line + 1 >= b.line_count() { break }
+                w.go(b, w.line + 1)
+                // The line break counts as a letter for an operator, but it isn't one that a caret stops at.
+                if past && !w.on_empty() && a.visual { w.at = 0 }
+            } else {
+                w.at = next
+            }
+        } else {
+            if w.at == 0 {
+                if !wraps || w.line == 0 { break }
+                w.go(b, w.line - 1)
+                if !w.on_empty() { exact = true }
+                w.at = if a.op == .Delete || a.op == .Change || a.visual {
+                    w.words.len()
+                } else {
+                    before(w.words, w.words.len())
+                }
+            } else {
+                w.at = before(w.words, w.at)
+            }
+        }
+        left -= 1
+    }
+    let ok = left < n || a.op != .None
+    // The line breaks it went over are letters like any other, unless it ran into the start of the text.
+    let takes = a.op == .Delete || a.op == .Change
+    Move { to: w.place(), ok, exact: exact && left == 0 && takes }
+}
+
+/// `j` and `k`. A closed fold is one line.
+priv fn up_down(b: text.Buffer, see: Sight, c: Cursor, n: u64, down: bool, visual: bool) -> Move {
+    let line = b.line_of(c.at)
+    let last = b.line_count() - 1
+    let to = line
+    if see.folds.is_empty() {
+        to = if down { std.num.min(line + n, last) } else { line - std.num.min(n, line) }
+    } else {
+        for _ in 0..std.num.min(n, last) {
+            let next = if down {
+                std.num.min((if fold_of(see, to) is .Some(f) { f.1 } else { to }) + 1, last)
+            } else {
+                to - std.num.min(to, 1)
+            }
+            if fold_of(see, next) is .Some(f) { next = f.0 }
+            if next == to { break }
+            to = next
+        }
+    }
+    let goal = c.goal ?? goal_of(b, c, visual, see.tab)
+    Move { to: on_goal(b, see, to, goal), kind: .Lines, goal: .Some(goal), ok: to != line }
+}
+fn on_goal(b: text.Buffer, see: Sight, line: u64, goal: Goal) -> u64 {
+    match goal {
+        .End => b.line_end(line)
+        .Col(col) => b.line_start(line) + byte_at(b.line(line), col, see.tab, false)
+    }
+}
+
+priv fn word(b: text.Buffer, at: u64, big: bool, a: Ask) -> Move {
+    let w = Walk.of(b, at)
+    // `cw` on a word is `ce`, which Vi did and everybody is used to.
+    if a.op == .Change && w.class(big) != 0 { return word_end(b, at, big, true, a) }
+    let ok = w.next_word(b, a.n(), big, a.op != .None)
+    on_letter(b, Move { to: w.place(), ok: ok || a.op != .None || w.place() != at }, a)
+}
+priv fn word_end(b: text.Buffer, at: u64, big: bool, stays: bool, a: Ask) -> Move {
+    let w = Walk.of(b, at)
+    let ok = w.word_end(b, a.n(), big, stays, false)
+    Move { kind: .Inclusive, ..on_letter(b, Move { to: w.place(), ok: ok || a.op != .None || w.place() != at }, a) }
+}
+
+/// `f`, `F`, `t` and `T`. `again` is for `;`, which goes past a letter that `t` stopped before.
+fn seek(b: text.Buffer, at: u64, k: Seek, n: u64, again: bool) -> Move {
+    let w = Walk.of(b, at)
+    let to = w.at
+    let left = n
+    let first = true
+    while left > 0 {
+        if k.forward {
+            to = after(w.words, to)
+            if to >= w.words.len() { return Move.none(at) }
+        } else {
+            if to == 0 { return Move.none(at) }
+            to = before(w.words, to)
+        }
+        let here = letter_at(w.words, to) == k.letter
+        // The one right beside the caret is where `t` stopped the last time.
+        if here && !(first && again && k.till && n == 1) { left -= 1 }
+        first = false
+    }
+    if k.till { to = if k.forward { before(w.words, to) } else { after(w.words, to) } }
+    Move { to: w.start + to, kind: if k.forward { .Inclusive } else { .Exclusive } }
+}

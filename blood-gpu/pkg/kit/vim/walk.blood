@@ -1,0 +1,268 @@
+/// Going through a text letter by letter, as Vim's own commands are written.
+namespace kit.vim
+
+/// A place and the line it is on. The end of a line is a place too, with no letter: 0.
+struct Walk { line: u64, start: u64, words: str, at: u64 }
+
+fn Walk.of(b: text.Buffer, at: u64) -> Walk {
+    let line = b.line_of(at)
+    let start = b.line_start(line)
+    Walk { line, start, words: b.line(line), at: at - start }
+}
+fn Walk.place(w: Walk) -> u64 { w.start + w.at }
+fn Walk.go(mut w: Walk, b: text.Buffer, line: u64) {
+    w.line = line
+    w.start = b.line_start(line)
+    w.words = b.line(line)
+    w.at = 0
+}
+fn Walk.letter(w: Walk) -> u32 { letter_at(w.words, w.at) }
+fn letter_at(words: str, at: u64) -> u32 { if at < words.len() { std.text.decode_char(words, at).c } else { 0 } }
+fn Walk.is_end(w: Walk) -> bool { w.at >= w.words.len() }
+
+/// What a step did. `Edge` is the start or the end of the text, where nothing moved.
+@derive(Copy, Eq) enum Went { Step, ToEnd, Line, Edge }
+
+/// One place forward. The end of a line comes before the next line.
+priv fn Walk.inc(mut w: Walk, b: text.Buffer) -> Went {
+    if !w.is_end() {
+        w.at = after(w.words, w.at)
+        return if w.is_end() { .ToEnd } else { .Step }
+    }
+    if w.line + 1 >= b.line_count() { return .Edge }
+    let start = w.start + w.words.len() + 1
+    w.line += 1
+    w.words = b.slice(start, b.line_end(w.line))
+    w.start = start
+    w.at = 0
+    .Line
+}
+fn Walk.dec(mut w: Walk, b: text.Buffer) -> Went {
+    if w.at > 0 {
+        w.at = before(w.words, w.at)
+        return .Step
+    }
+    if w.line == 0 { return .Edge }
+    w.go(b, w.line - 1)
+    w.at = w.words.len()
+    .Line
+}
+/// The same, but the end of a line that has letters is no place.
+fn Walk.incl(mut w: Walk, b: text.Buffer) -> Went {
+    let went = w.inc(b)
+    if went == .ToEnd || went == .Line && w.at > 0 { return w.inc(b) }
+    went
+}
+fn Walk.decl(mut w: Walk, b: text.Buffer) -> Went {
+    let went = w.dec(b)
+    if went == .Line && w.at > 0 { return w.dec(b) }
+    went
+}
+fn after(words: str, at: u64) -> u64 { ui.next_utf8_cluster(words, at, words.len()) }
+fn before(words: str, at: u64) -> u64 { ui.prev_utf8_cluster(words, 0, at) }
+
+fn is_word(c: u32) -> bool { if std.text.Char.check(c) is .Some(x) { std.text.is_alphanumeric(x) } else { false } }
+fn is_blank(c: u32) -> bool { c == ' ' || c == '\t' }
+/// 0 for blanks and the end of a line, and else what a letter is a word with. Every script of its own that is
+/// written without spaces is a word of its own.
+fn class_of(c: u32, big: bool) -> u32 {
+    if c == 0 || is_blank(c) || c == 0xa0 || c == 0x3000 { return 0 }
+    if big { return 1 }
+    if c < 0x80 { return if c == '_' || is_word(c) { 2 } else { 1 } }
+    if c >= 0x3040 && c <= 0x309f { return 0x3040 }
+    if c >= 0x30a0 && c <= 0x30ff { return 0x30a0 }
+    if c >= 0x4e00 && c <= 0x9fff { return 0x4e00 }
+    if c >= 0xac00 && c <= 0xd7a3 { return 0xac00 }
+    if c >= 0x1f000 && c <= 0x1faff { return 3 }
+    if is_word(c) || c >= 0x300 && c <= 0x36f { 2 } else { 1 }
+}
+fn Walk.class(w: Walk, big: bool) -> u32 { class_of(w.letter(), big) }
+fn Walk.on_empty(w: Walk) -> bool { w.words.is_empty() }
+
+/// Skips letters of one class. False at the edge of the text.
+priv fn Walk.skip(mut w: Walk, b: text.Buffer, class: u32, big: bool, forward: bool) -> bool {
+    while w.class(big) == class {
+        let went = if forward { w.inc(b) } else { w.dec(b) }
+        if went == .Edge { return false }
+    }
+    true
+}
+/// `w`. With `stops` it stays on the line of the last word, as for an operator.
+fn Walk.next_word(mut w: Walk, b: text.Buffer, count: u64, big: bool, stops: bool) -> bool {
+    for left in 0..count {
+        let last = left + 1 == count
+        let class = w.class(big)
+        let last_line = w.line + 1 >= b.line_count()
+        let went = w.inc(b)
+        if went == .Edge || went != .Step && last_line { return false }
+        if went != .Step && stops && last { return true }
+        if class != 0 {
+            while w.class(big) == class {
+                let went = w.inc(b)
+                if went == .Edge || went != .Step && stops && last { return true }
+            }
+        }
+        while w.class(big) == 0 {
+            if w.on_empty() { break }
+            let went = w.inc(b)
+            let ends = stops && last || w.line + 1 >= b.line_count() && w.is_end()
+            if went == .Edge || went != .Step && ends { return true }
+        }
+    }
+    true
+}
+/// `e`. `stays` lets it stop where it is when that is the end of a word, and `empty` on an empty line.
+fn Walk.word_end(mut w: Walk, b: text.Buffer, count: u64, big: bool, stays: bool, empty: bool) -> bool {
+    let stays = stays
+    for _ in 0..count {
+        let class = w.class(big)
+        if w.inc(b) == .Edge { return false }
+        let found = false
+        if w.class(big) == class && class != 0 {
+            if !w.skip(b, class, big, true) { return false }
+        } else if !stays || class == 0 {
+            while w.class(big) == 0 {
+                if empty && w.on_empty() {
+                    found = true
+                    break
+                }
+                if w.inc(b) == .Edge { return false }
+            }
+            if !found && !w.skip(b, w.class(big), big, true) { return false }
+        }
+        if !found { let _ = w.dec(b) }
+        stays = false
+    }
+    true
+}
+/// `b`.
+fn Walk.word_back(mut w: Walk, b: text.Buffer, count: u64, big: bool, stays: bool) -> bool {
+    let stays = stays
+    for _ in 0..count {
+        let class = w.class(big)
+        if w.dec(b) == .Edge { return false }
+        let found = false
+        if !stays || class == w.class(big) || class == 0 {
+            while w.class(big) == 0 {
+                if w.on_empty() {
+                    found = true
+                    break
+                }
+                if w.dec(b) == .Edge { return true }
+            }
+            if !found && !w.skip(b, w.class(big), big, false) { return true }
+        }
+        if !found { let _ = w.inc(b) }
+        stays = false
+    }
+    true
+}
+/// `ge`. With `stops` it goes no farther than the end of the line before.
+fn Walk.end_back(mut w: Walk, b: text.Buffer, count: u64, big: bool, stops: bool) -> bool {
+    for _ in 0..count {
+        let class = w.class(big)
+        let went = w.dec(b)
+        if went == .Edge { return false }
+        if stops && went == .Line { return true }
+        if class != 0 {
+            while w.class(big) == class {
+                let went = w.dec(b)
+                if went == .Edge || stops && went == .Line { return true }
+            }
+        }
+        while w.class(big) == 0 {
+            if w.on_empty() { break }
+            let went = w.dec(b)
+            if went == .Edge || stops && went == .Line { return true }
+        }
+    }
+    true
+}
+
+/// `(` and `)`: the start of a sentence. A sentence ends with `.`, `!` or `?`, any closing brackets and quotes,
+/// and a blank or the end of the line. An empty line is a sentence too.
+fn Walk.sentence(mut w: Walk, b: text.Buffer, count: u64, forward: bool) -> bool {
+    for left in 0..count {
+        let last = left + 1 == count
+        let (line, at) = (w.line, w.at)
+        let found = false
+        let skips = true
+        if w.is_end() {
+            loop {
+                let went = if forward { w.incl(b) } else { w.decl(b) }
+                if went == .Edge || !w.is_end() { break }
+            }
+            if forward { found = true }
+        } else if forward && w.on_empty() {
+            if w.line + 1 >= b.line_count() { return false }
+            w.go(b, w.line + 1)
+            found = true
+        } else if !forward {
+            let _ = w.decl(b)
+        }
+        if !found {
+            let dot = false
+            while is_blank(w.letter()) || is_stop(w.letter()) || is_closer(w.letter()) {
+                let c = w.letter()
+                let t = w.clone()
+                if t.decl(b) == .Edge || t.on_empty() && forward { break }
+                if dot { break }
+                if is_stop(c) { dot = true }
+                if is_closer(c) && !is_stop(t.letter()) && !is_closer(t.letter()) { break }
+                w = move t
+            }
+            let from = w.line
+            loop {
+                let c = w.letter()
+                if c == 0 || w.on_empty() {
+                    if !forward && w.line != from { w.go(b, w.line + 1) }
+                    break
+                }
+                if is_stop(c) {
+                    let t = w.clone()
+                    let went = t.inc(b)
+                    while went != .Edge && is_closer(t.letter()) { went = t.inc(b) }
+                    if went == .Edge || is_blank(t.letter()) || t.letter() == 0 {
+                        w = move t
+                        if w.is_end() { let _ = w.inc(b) }
+                        break
+                    }
+                }
+                let went = if forward { w.incl(b) } else { w.decl(b) }
+                if went == .Edge {
+                    if !last { return false }
+                    skips = false
+                    break
+                }
+            }
+        }
+        while skips && is_blank(w.letter()) { if w.incl(b) == .Edge { break } }
+        if !last && w.line == line && w.at == at { return false }
+    }
+    true
+}
+priv fn is_stop(c: u32) -> bool { c == '.' || c == '!' || c == '?' }
+priv fn is_closer(c: u32) -> bool { c == ')' || c == ']' || c == '"' || c == '\'' }
+
+fn is_white(b: text.Buffer, line: u64) -> bool { b.line(line).trim().is_empty() }
+/// `}` and `{`: the empty line after or before a paragraph. The answer says whether there were so many.
+fn paragraph(b: text.Buffer, line: u64, count: u64, forward: bool) -> (u64, bool) {
+    let last = b.line_count() - 1
+    let at = line
+    for left in 0..count {
+        let inside = false
+        let first = true
+        loop {
+            let empty = b.line_start(at) == b.line_end(at)
+            if !empty { inside = true }
+            if !first && inside && empty { break }
+            if if forward { at == last } else { at == 0 } {
+                if left + 1 < count { return (at, false) }
+                break
+            }
+            if forward { at += 1 } else { at -= 1 }
+            first = false
+        }
+    }
+    (at, true)
+}

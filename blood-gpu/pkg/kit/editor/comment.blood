@@ -2,7 +2,7 @@
 namespace kit.editor
 
 /// What a comment starts with, and what ends it unless the line does. Nothing for a language without comments.
-priv fn marks_of(language: text.Language) -> Option<(str, str)> {
+fn marks_of(language: text.Language) -> Option<(str, str)> {
     let marks = language.comment_marks()
     if marks.line is .Some(line) { return .Some((line, "")) }
     marks.block

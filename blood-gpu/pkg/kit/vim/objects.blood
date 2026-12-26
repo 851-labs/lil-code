@@ -1,0 +1,515 @@
+/// Text objects, such as the word, the quotes, the brackets or the paragraph around the caret.
+namespace kit.vim
+
+/// What an operator or a selection takes: from `lo` up to `hi`, or the whole lines both are on.
+@derive(Copy, Eq) struct Area {
+    lo: u64
+    hi: u64
+    lines: bool = false
+    /// It only made a selection longer, which stays the kind it was.
+    grew: bool = false
+    /// The line ends before the block it is in.
+    short: bool = false
+    /// It has a place, even if that is the end of an empty line, so a register gets it.
+    full: bool = false
+}
+
+/// The bracket that belongs to the one at byte `at`, which is `c`.
+priv fn partner(b: text.Buffer, at: u64, c: u8) -> Option<u64> {
+    let (other, forward): (u8, bool) = match c {
+        '(' => (')', true), '[' => (']', true), '{' => ('}', true)
+        ')' => ('(', false), ']' => ('[', false), '}' => ('{', false)
+        _ => return .None
+    }
+    if forward { forward_to(b, at + 1, c, other, 1) } else { back_to(b, at, other, c, 1) }
+}
+/// The place of the `count`th `close` from `at` on that nothing after `at` has opened.
+fn forward_to(b: text.Buffer, at: u64, open: u8, close: u8, count: u64) -> Option<u64> {
+    let line = b.line_of(at)
+    let start = b.line_start(line)
+    let skip = at - start
+    let depth = count
+    let found: Option<u64> = .None
+    b.each_line(line) { _, words =>
+        let bytes: [u8] = words
+        for i in skip..bytes.len() {
+            if bytes[i] == open { depth += 1 }
+            if bytes[i] == close {
+                depth -= 1
+                if depth == 0 {
+                    found = .Some(start + i)
+                    return false
+                }
+            }
+        }
+        start += bytes.len() + 1
+        skip = 0
+        true
+    }
+    found
+}
+/// The place of the `count`th `open` before `at` that nothing before `at` has closed.
+fn back_to(b: text.Buffer, at: u64, open: u8, close: u8, count: u64) -> Option<u64> {
+    let depth = count
+    let hi = at
+    // In pieces, so that a bracket nearby costs little in a long file.
+    while hi > 0 {
+        let lo = b.line_start(b.line_of(hi - std.num.min(hi, 4096)))
+        let part = b.slice(lo, hi)
+        let bytes: [u8] = part
+        let i = bytes.len()
+        while i > 0 {
+            i -= 1
+            if bytes[i] == close { depth += 1 }
+            if bytes[i] == open {
+                depth -= 1
+                if depth == 0 { return .Some(lo + i) }
+            }
+        }
+        hi = lo
+    }
+    .None
+}
+/// `%`: the partner of the first bracket at or after the caret on its line.
+fn match_of(b: text.Buffer, at: u64) -> Option<u64> {
+    let end = b.line_end(b.line_of(at))
+    let rest = b.slice(at, end)
+    let bytes: [u8] = rest
+    for i in 0..bytes.len() {
+        let c = bytes[i]
+        if c == '(' || c == '[' || c == '{' || c == ')' || c == ']' || c == '}' { return partner(b, at + i, c) }
+    }
+    .None
+}
+
+/// How the object under way extends: a selection that has more than a letter grows.
+@derive(Copy) struct Asked { count: u64, around: bool, anchor: u64, visual: bool }
+fn Asked.grows(a: Asked, at: u64) -> bool { a.visual && a.anchor != at }
+
+/// The area of the object that `c` names, `.None` if there is none.
+fn object(b: text.Buffer, at: u64, c: u32, a: Asked) -> Option<Area> {
+    match c {
+        'w' => word_object(b, at, a, false)
+        'W' => word_object(b, at, a, true)
+        'p' => paragraph_object(b, at, a)
+        's' => sentence_object(b, at, a)
+        '"' | '\'' | '`' => quote_object(b, at, c.to_u8(), a)
+        '(' | ')' | 'b' => block_object(b, at, '(', ')', a)
+        '{' | '}' | 'B' => block_object(b, at, '{', '}', a)
+        '[' | ']' => block_object(b, at, '[', ']', a)
+        '<' | '>' => block_object(b, at, '<', '>', a)
+        't' => tag_object(b, at, a)
+        _ => .None
+    }
+}
+
+priv fn Walk.to_run_start(mut w: Walk, big: bool) {
+    let class = w.class(big)
+    while w.at > 0 {
+        let to = before(w.words, w.at)
+        if class_of(letter_at(w.words, to), big) != class { break }
+        w.at = to
+    }
+}
+/// The place after the letter that `w` is on, or after the line break.
+priv fn Walk.past(w: Walk) -> u64 { w.start + (if w.is_end() { w.at + 1 } else { after(w.words, w.at) }) }
+
+priv fn word_object(b: text.Buffer, at: u64, a: Asked, big: bool) -> Option<Area> {
+    let w = Walk.of(b, at)
+    let lo = std.num.min(a.anchor, at)
+    let left = a.count
+    let white_after = false
+    let inclusive = true
+    if !a.grows(at) {
+        w.to_run_start(big)
+        lo = w.place()
+        if (w.class(big) == 0) == a.around {
+            if !w.word_end(b, 1, big, true, true) { return .None }
+        } else {
+            let _ = w.next_word(b, 1, big, true)
+            if w.at == 0 { let _ = w.decl(b) } else { w.at = before(w.words, w.at) }
+            if a.around { white_after = true }
+        }
+        left -= 1
+    } else if at < a.anchor {
+        // The selection grows at its start.
+        for _ in 0..left {
+            if w.decl(b) == .Edge { return .None }
+            if a.around != (w.class(big) != 0) {
+                if !w.word_back(b, 1, big, true) { return .None }
+            } else {
+                // From the first word of the text, all there is before it.
+                if !w.end_back(b, 1, big, true) { break }
+                let _ = w.incl(b)
+            }
+        }
+        return .Some(Area { lo: w.place(), hi: a.anchor })
+    }
+    for _ in 0..left {
+        inclusive = true
+        if w.incl(b) == .Edge { return .None }
+        if a.around == (w.class(big) == 0) {
+            if !w.word_end(b, 1, big, true, true) { return .None }
+        } else {
+            if !w.next_word(b, 1, big, true) && !w.is_end() { return .None }
+            if w.at == 0 { inclusive = false } else { w.at = before(w.words, w.at) }
+        }
+    }
+    let hi = if a.visual || inclusive && !w.is_end() { std.num.min(w.past(), b.len()) } else { w.place() }
+    if white_after && (w.class(big) != 0 || w.at == 0 && !inclusive) {
+        // Without white space after it, the white space before goes along, but not the indentation.
+        let s = Walk.of(b, lo)
+        if s.at > 0 {
+            s.at = before(s.words, s.at)
+            s.to_run_start(big)
+            if s.class(big) == 0 && s.at > 0 { lo = s.place() }
+        }
+    }
+    .Some(Area { lo, hi, full: inclusive && hi > lo })
+}
+
+priv fn beside(line: u64, forward: bool) -> u64 { if forward { line + 1 } else { line - 1 } }
+priv fn paragraph_object(b: text.Buffer, at: u64, a: Asked) -> Option<Area> {
+    let last = b.line_count() - 1
+    let line = b.line_of(at)
+    let from = b.line_of(a.anchor)
+    if a.visual && line != from {
+        let forward = line > from
+        let edge = if forward { last } else { 0 }
+        for _ in 0..a.count {
+            if line == edge { return .None }
+            let was: Option<bool> = .None
+            for _ in 0..2 {
+                if line == edge { break }
+                let next = beside(line, forward)
+                let white = is_white(b, next)
+                if was == .Some(white) { break }
+                line = next
+                while line != edge && is_white(b, beside(line, forward)) == white { line = beside(line, forward) }
+                if !a.around { break }
+                was = .Some(white)
+            }
+        }
+        let (lo, hi) = (b.line_start(std.num.min(line, from)), b.line_start(std.num.max(line, from)))
+        return .Some(Area { lo, hi, lines: true, grew: true })
+    }
+    let first = line
+    let white_first = is_white(b, line)
+    while first > 0 && is_white(b, first - 1) == white_first { first -= 1 }
+    // One past the lines taken so far.
+    let end = first
+    while end <= last && is_white(b, end) { end += 1 }
+    let left = a.count
+    if !a.around && white_first { left -= 1 }
+    while left > 0 {
+        left -= 1
+        if end > last { return .None }
+        let white = !a.around && is_white(b, end)
+        if !white { while end <= last && !is_white(b, end) { end += 1 } }
+        if left == 0 && white_first && a.around { break }
+        if a.around || white { while end <= last && is_white(b, end) { end += 1 } }
+    }
+    if a.around && !white_first && !is_white(b, end - 1) { while first > 0 && is_white(b, first - 1) { first -= 1 } }
+    .Some(Area { lo: b.line_start(first), hi: b.line_start(end - 1), lines: true })
+}
+
+/// Back to the first of the blanks before a place.
+priv fn Walk.first_blank(mut w: Walk, b: text.Buffer) {
+    while w.decl(b) != .Edge {
+        if !is_blank(w.letter()) {
+            let _ = w.incl(b)
+            break
+        }
+    }
+}
+/// Over sentences and the white space between them, one after the other.
+priv fn Walk.over_sentences(mut w: Walk, b: text.Buffer, count: u64, at_start: bool) {
+    let at_start = at_start
+    for left in 0..count {
+        let _ = w.sentence(b, 1, true)
+        if at_start { w.first_blank(b) }
+        if left + 1 == count || at_start { let _ = w.decl(b) }
+        at_start = !at_start
+    }
+}
+priv fn sentence_object(b: text.Buffer, at: u64, a: Asked) -> Option<Area> {
+    if a.grows(at) { return .Some(more_sentences(b, at, a)) }
+    let lo = Walk.of(b, at)
+    let w = lo.clone()
+    let _ = w.sentence(b, 1, true)
+    let p = lo.clone()
+    while is_blank(p.letter()) { if p.incl(b) == .Edge { break } }
+    let from_blank = p.place() == w.place()
+    if from_blank { lo.first_blank(b) } else {
+        let _ = w.sentence(b, 1, false)
+        lo = w.clone()
+    }
+    let n = if a.around { a.count * 2 } else if from_blank { a.count - 1 } else { a.count }
+    if n > 0 { w.over_sentences(b, n, true) } else { let _ = w.decl(b) }
+    if a.around {
+        // The white space is before it or after it, not both.
+        if from_blank {
+            w.first_blank(b)
+            if is_blank(w.letter()) { let _ = w.decl(b) }
+        } else if !is_blank(w.letter()) { lo.first_blank(b) }
+    }
+    if a.visual {
+        if lo.place() == w.place() { return .Some(more_sentences(b, at, a)) }
+        return .Some(Area { lo: lo.place(), hi: std.num.min(w.past(), b.len()) })
+    }
+    let hi = if w.incl(b) == .Edge { std.num.min(w.past(), b.len()) } else { w.place() }
+    .Some(Area { lo: lo.place(), hi })
+}
+/// The selection from `a.anchor` to `at`, with more sentences at the end where the caret is.
+priv fn more_sentences(b: text.Buffer, at: u64, a: Asked) -> Area {
+    let n = if a.around { a.count * 2 } else { a.count }
+    let here = Walk.of(b, at)
+    let w = here.clone()
+    let _ = w.sentence(b, 1, true)
+    let p = here.clone()
+    if at < a.anchor {
+        let at_start = true
+        let _ = p.decl(b)
+        while p.place() < w.place() {
+            if !is_blank(p.letter()) {
+                at_start = false
+                break
+            }
+            if p.incl(b) == .Edge { break }
+        }
+        if !at_start {
+            let _ = w.sentence(b, 1, false)
+            if w.place() == at { at_start = true } else { let _ = w.sentence(b, 1, true) }
+        }
+        for _ in 0..n {
+            if at_start { w.first_blank(b) }
+            if !at_start || !a.around && !is_blank(w.letter()) { let _ = w.sentence(b, 1, false) }
+            at_start = !at_start
+        }
+        return Area { lo: w.place(), hi: a.anchor, grew: true }
+    }
+    let _ = p.incl(b)
+    let at_start = true
+    if p.place() != w.place() {
+        at_start = false
+        while p.place() < w.place() {
+            if !is_blank(p.letter()) {
+                at_start = true
+                break
+            }
+            if p.incl(b) == .Edge { break }
+        }
+        if at_start { let _ = w.sentence(b, 1, false) } else { w = move here }
+    }
+    w.over_sentences(b, n, at_start)
+    Area { lo: a.anchor, hi: std.num.min(w.past(), b.len()), grew: true }
+}
+
+/// Whether the byte at `at` is after an odd number of backslashes.
+priv fn escaped(bytes: [u8], at: u64) -> bool {
+    let n: u64 = 0
+    while n < at && bytes[at - n - 1] == '\\' { n += 1 }
+    n % 2 == 1
+}
+priv fn next_quote(bytes: [u8], from: u64, mark: u8) -> Option<u64> {
+    let i = from
+    while i < bytes.len() {
+        if bytes[i] == '\\' {
+            i += 2
+            continue
+        }
+        if bytes[i] == mark { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+priv fn quote_object(b: text.Buffer, at: u64, mark: u8, a: Asked) -> Option<Area> {
+    let w = Walk.of(b, at)
+    let bytes: [u8] = w.words
+    let open: Option<u64> = .None
+    if w.at < bytes.len() && bytes[w.at] == mark {
+        // On a quote, the ones before it on the line say whether it opens or closes.
+        let i: u64 = 0
+        loop {
+            let .Some(first) = next_quote(bytes, i, mark) else { return .None }
+            let .Some(second) = next_quote(bytes, first + 1, mark) else { return .None }
+            if first > w.at { return .None }
+            if second >= w.at {
+                open = .Some(first)
+                break
+            }
+            i = second + 1
+        }
+    } else {
+        let i = std.num.min(w.at, bytes.len())
+        while i > 0 {
+            i -= 1
+            if bytes[i] == mark && !escaped(bytes, i) {
+                open = .Some(i)
+                break
+            }
+        }
+        // Without one before it, the next one on the line.
+        if open is .None { open = next_quote(bytes, w.at, mark) }
+    }
+    let .Some(lo) = open else { return .None }
+    let .Some(hi) = next_quote(bytes, lo + 1, mark) else { return .None }
+    if !a.around {
+        if a.count > 1 { return .Some(Area { lo: w.start + lo, hi: w.start + hi + 1 }) }
+        return .Some(Area { lo: w.start + lo + 1, hi: w.start + hi })
+    }
+    let end = hi + 1
+    while end < bytes.len() && kit.cells.is_blank(bytes[end]) { end += 1 }
+    if end == hi + 1 { while lo > 0 && kit.cells.is_blank(bytes[lo - 1]) { lo -= 1 } }
+    .Some(Area { lo: w.start + lo, hi: w.start + end })
+}
+
+/// The next `open` from `at` on, and with a count one inside it.
+priv fn next_open(b: text.Buffer, at: u64, open: u8, close: u8, count: u64) -> Option<u64> {
+    let .Some(found) = find_byte(b, at, open) else { return .None }
+    for _ in 1..count {
+        let .Some(end) = forward_to(b, found + 1, open, close, 1) else { return .None }
+        let .Some(next) = find_byte(b, found + 1, open) else { return .None }
+        if next > end { return .None }
+        found = next
+    }
+    .Some(found)
+}
+priv fn find_byte(b: text.Buffer, at: u64, c: u8) -> Option<u64> {
+    let line = b.line_of(at)
+    let start = b.line_start(line)
+    let skip = at - start
+    let found: Option<u64> = .None
+    b.each_line(line) { _, words =>
+        let bytes: [u8] = words
+        for i in skip..bytes.len() {
+            if bytes[i] == c {
+                found = .Some(start + i)
+                return false
+            }
+        }
+        start += bytes.len() + 1
+        skip = 0
+        true
+    }
+    found
+}
+priv fn block_object(b: text.Buffer, at: u64, open: u8, close: u8, a: Asked) -> Option<Area> {
+    let from = at
+    let to = at
+    if a.grows(at) {
+        from = std.num.min(a.anchor, at)
+        to = std.num.max(a.anchor, at)
+    }
+    let here = Walk.of(b, from).letter()
+    let count = a.count
+    let lo: u64 = 0
+    // The bracket under the caret is the first one.
+    if !a.grows(at) && here == open.to_u32() {
+        lo = from
+        count -= 1
+    } else if !a.grows(at) && here == close.to_u32() {
+        let .Some(found) = back_to(b, from, open, close, 1) else { return .None }
+        lo = found
+        count -= 1
+    } else {
+        // Without one around it, the next one that opens.
+        let around = back_to(b, from, open, close, 1)
+        if around is .None {
+            around = next_open(b, from, open, close, count)
+            count = 1
+        }
+        let .Some(found) = around else { return .None }
+        lo = found
+        count -= 1
+    }
+    loop {
+        if count > 0 {
+            let .Some(found) = back_to(b, lo, open, close, count) else { return .None }
+            lo = found
+            count = 0
+        }
+        let .Some(hi) = forward_to(b, lo + 1, open, close, 1) else { return .None }
+        let area = if a.around { Area { lo, hi: hi + 1 } } else { inside_block(b, lo, hi) }
+        // An object that is selected already gives way to the one around it.
+        if a.grows(at) && area.lo >= from && area.hi <= to + 1 {
+            count = 1
+            continue
+        }
+        break .Some(area)
+    }
+}
+/// Without the line break after the bracket and the indentation before the other one.
+priv fn inside_block(b: text.Buffer, lo: u64, hi: u64) -> Area {
+    let start = lo + 1
+    if start < b.len() && b.line_end(b.line_of(start)) == start { start += 1 }
+    let line = b.line_start(b.line_of(hi))
+    let end = hi
+    if line > start && b.slice(line, hi).trim().is_empty() { end = line }
+    if start >= end { return Area { lo: start, hi: start } }
+    Area { lo: start, hi: end }
+}
+
+/// A tag of HTML or XML from `lo` to `hi`.
+@derive(Copy) priv struct Tag { lo: u64, hi: u64, name: (u64, u64), closes: bool }
+priv fn tags_of(words: [u8]) -> Vec<Tag> {
+    let out: Vec<Tag> = []
+    let i: u64 = 0
+    while i < words.len() {
+        if words[i] != '<' {
+            i += 1
+            continue
+        }
+        let closes = i + 1 < words.len() && words[i + 1] == '/'
+        let from = if closes { i + 2 } else { i + 1 }
+        let to = from
+        while to < words.len() && !kit.cells.is_blank(words[to])
+            && !(words[to] == '\n' || words[to] == '>' || words[to] == '/') {
+            to += 1
+        }
+        let end = to
+        while end < words.len() && words[end] != '>' { end += 1 }
+        if end >= words.len() { break }
+        let first = if from < to { words[from] } else { 0u8 }
+        let is_name = first >= 'a' && first <= 'z' || first >= 'A' && first <= 'Z'
+        if is_name && words[end - 1] != '/' { out.push(Tag { lo: i, hi: end + 1, name: (from, to), closes }) }
+        i = if is_name { end + 1 } else { i + 1 }
+    }
+    move out
+}
+/// How much of the text is read for the tags around a place.
+priv const TAG_REACH: u64 = 256 * 1024
+priv fn tag_object(b: text.Buffer, at: u64, a: Asked) -> Option<Area> {
+    let base = b.line_start(b.line_of(at - std.num.min(at, TAG_REACH)))
+    let near = b.slice(base, b.line_end(b.line_of(std.num.min(at + TAG_REACH, b.len()))))
+    let words: [u8] = near
+    let from = std.num.min(a.anchor, at) - std.num.min(base, std.num.min(a.anchor, at))
+    let to = std.num.max(a.anchor, at) - base
+    if !a.grows(at) {
+        from = at - base
+        to = from
+        // On the indentation, the tag after it.
+        while from < words.len() && kit.cells.is_blank(words[from]) { from += 1 }
+        if from >= words.len() || words[from] != '<' { from = at - base }
+        to = from
+    }
+    let open: Vec<Tag> = []
+    let left = a.count
+    for t in tags_of(words) {
+        if !t.closes {
+            open.push(t)
+            continue
+        }
+        let i = open.len()
+        while i > 0 && words[open[i - 1].name.0..open[i - 1].name.1] != words[t.name.0..t.name.1] { i -= 1 }
+        if i == 0 { continue }
+        let o = open[i - 1]
+        open.truncate(i - 1)
+        if !(o.lo <= from && t.hi > to) { continue }
+        let (lo, hi) = if a.around { (o.lo, t.hi) } else { (o.hi, t.lo) }
+        if a.grows(at) && lo >= from && hi <= to + 1 { continue }
+        left -= 1
+        if left == 0 { return .Some(Area { lo: base + lo, hi: base + hi }) }
+    }
+    .None
+}

@@ -1,0 +1,424 @@
+/// What operators do to an area of the text.
+namespace kit.vim
+
+/// What one caret does: its edits in order, and where it is then, counted as if no other caret edited anything.
+struct Part { edits: Vec<text.Edit> = [], at: u64 = 0, land: Land = .Here, more: Vec<u64> = [] }
+
+priv fn cut(lo: u64, hi: u64) -> text.Edit { text.Edit { lo, hi, with: "" } }
+
+/// What an operator takes when a motion went from `from` to `m.to`, by Vim's rules for motions over lines.
+fn area_of(b: text.Buffer, see: Sight, from: u64, m: Move, op: Op, force: Option<Mode>) -> Area {
+    if m.area is .Some(a) && force is .None { return a }
+    let (lo, hi) = if m.area is .Some(a) { (a.lo, a.hi) } else { (std.num.min(from, m.to), std.num.max(from, m.to)) }
+    let kind: Kind = if m.area is .Some(_) { .Exclusive } else { m.kind }
+    if force == .Some(.Visual) { kind = if kind == .Exclusive { .Inclusive } else { .Exclusive } }
+    if force == .Some(.VisualLine) { kind = .Lines }
+    if kind == .Lines { return Area { lo: fold_start(b, see, lo), hi: fold_last(b, see, hi), lines: true } }
+    let start = b.line_of(lo)
+    let in_indent = lo - b.line_start(start) <= kit.cells.indent_bytes(b.line(start))
+    let w = Walk.of(b, hi)
+    if kind == .Inclusive {
+        hi = w.start + after(w.words, w.at)
+    } else if w.at == 0 && w.line > start && force is .None && !m.exact {
+        // Up to the start of a line means up to the end of the one before, and that is whole lines from an indentation.
+        if in_indent { return Area { lo, hi: b.line_start(w.line - 1), lines: true } }
+        hi = b.line_end(w.line - 1)
+    }
+    // Deleting all that a few lines have deletes the lines.
+    if op == .Delete && force is .None && b.line_of(hi) > start && in_indent {
+        let end = b.line_end(b.line_of(hi))
+        if b.slice(hi, end).trim().is_empty() { return Area { lo, hi, lines: true } }
+    }
+    Area { lo, hi, full: kind == .Inclusive }
+}
+
+fn Area.first(a: Area, b: text.Buffer) -> u64 { b.line_of(a.lo) }
+fn Area.last(a: Area, b: text.Buffer) -> u64 {
+    let last = b.line_of(a.hi)
+    // Letters up to the start of a line don't touch it.
+    if !a.lines && last > b.line_of(a.lo) && b.line_start(last) == a.hi { last - 1 } else { last }
+}
+/// The text of the areas of one caret, for a register.
+fn taken(b: text.Buffer, areas: Vec<Area>) -> str {
+    let out = ""
+    for i in 0..areas.len() {
+        let a = areas[i]
+        if a.lines {
+            out.push(b.slice(b.line_start(a.first(b)), b.line_end(a.last(b))))
+            out.push("\n")
+        } else {
+            if i > 0 { out.push("\n") }
+            out.push(b.slice(a.lo, a.hi))
+        }
+    }
+    move out
+}
+
+fn delete(b: text.Buffer, areas: Vec<Area>) -> Part {
+    let a = areas[0]
+    if !a.lines { return Part { edits: [cut(x.lo, x.hi) for x in areas if x.hi > x.lo], at: a.lo } }
+    let (first, last) = (a.first(b), a.last(b))
+    let start = b.line_start(first)
+    if last + 1 < b.line_count() { return Part { edits: [cut(start, b.line_start(last + 1))], at: start, land: .Code } }
+    // The last line takes the line break before it along.
+    if first == 0 { return Part { edits: [cut(0, b.len())], at: 0 } }
+    Part { edits: [cut(start - 1, b.len())], at: b.line_start(first - 1), land: .Code }
+}
+/// Empties the area for new text. Of whole lines an empty one stays, with its indentation if `keeps`.
+fn clear(b: text.Buffer, areas: Vec<Area>, keeps: bool) -> Part {
+    let a = areas[0]
+    if !a.lines {
+        let edits = [cut(x.lo, x.hi) for x in areas if x.hi > x.lo]
+        // Every line of a block gets a caret, but for those that end before it.
+        let more = [x.lo for x in areas[1..areas.len()] if !x.short]
+        return Part { edits: move edits, at: a.lo, more: move more }
+    }
+    let line = a.first(b)
+    let start = b.line_start(line)
+    let from = start + (if keeps { kit.cells.indent_bytes(b.line(line)) } else { 0 })
+    Part { edits: [cut(from, b.line_end(a.last(b)))], at: from }
+}
+
+/// Moves lines in or out by `times` steps. Empty lines stay empty.
+fn shift(b: text.Buffer, see: Sight, a: Area, times: u64, right: bool) -> Part {
+    let edits: Vec<text.Edit> = []
+    let tabs = see.step == "\t"
+    let step = if tabs { see.tab } else { see.step.len() } * times
+    for line in a.first(b)..a.last(b) + 1 {
+        let words = b.line(line)
+        if words.is_empty() { continue }
+        let start = b.line_start(line)
+        let old = kit.cells.indent_bytes(words)
+        let col = kit.cells.column_of(words, old, see.tab)
+        let to = if right { col + step } else { col - std.num.min(col, step) }
+        push_change(mut edits, start, words[0..old], blanks(to, see))
+    }
+    Part { edits: move edits, at: b.line_start(a.first(b)), land: .Code }
+}
+/// Moves what is right of the start of a block, on every line that goes so far.
+fn shift_block(b: text.Buffer, see: Sight, areas: Vec<Area>, times: u64, right: bool) -> Part {
+    let edits: Vec<text.Edit> = []
+    let step = (if see.step == "\t" { see.tab } else { see.step.len() }) * times
+    for a in areas {
+        let w = Walk.of(b, a.lo)
+        if a.short || w.on_empty() { continue }
+        let rest = w.words[w.at..w.words.len()]
+        let end = w.at + kit.cells.indent_bytes(rest)
+        let from = kit.cells.column_of(w.words, w.at, see.tab)
+        let wide = kit.cells.column_of(w.words, end, see.tab) - from
+        let to = if right { wide + step } else { wide - std.num.min(wide, step) }
+        push_change(mut edits, a.lo, w.words[w.at..end], std.text.repeat(" ", to))
+    }
+    Part { edits: move edits, at: areas[0].lo }
+}
+fn blanks(cols: u64, see: Sight) -> str {
+    if see.step == "\t" {
+        "${std.text.repeat("\t", cols / see.tab)}${std.text.repeat(" ", cols % see.tab)}"
+    } else { std.text.repeat(" ", cols) }
+}
+priv fn push_change(mut edits: Vec<text.Edit>, at: u64, old: str, new: str) {
+    if old != new { edits.push(text.Edit { lo: at, hi: at + old.len(), with: new.clone() }) }
+}
+/// Gives lines the indentation of the code before them: a step more after a bracket that opens, and a step less for
+/// one that closes.
+fn align(b: text.Buffer, see: Sight, a: Area) -> Part {
+    let edits: Vec<text.Edit> = []
+    let first = a.first(b)
+    let col: u64 = 0
+    let opens = false
+    let above = first
+    while above > 0 {
+        above -= 1
+        let words = b.line(above)
+        if words.trim().is_empty() { continue }
+        col = kit.cells.column_of(words, kit.cells.indent_bytes(words), see.tab)
+        opens = ends_open(words)
+        break
+    }
+    let step = if see.step == "\t" { see.tab } else { see.step.len() }
+    for line in first..a.last(b) + 1 {
+        let words = b.line(line)
+        let old = kit.cells.indent_bytes(words)
+        let code = words.trim()
+        if code.is_empty() {
+            push_change(mut edits, b.line_start(line), words[0..old], "")
+            continue
+        }
+        if opens { col += step }
+        if code.starts_with("}") || code.starts_with(")") || code.starts_with("]") { col -= std.num.min(col, step) }
+        push_change(mut edits, b.line_start(line), words[0..old], blanks(col, see))
+        opens = ends_open(words)
+    }
+    Part { edits: move edits, at: b.line_start(first), land: .Code }
+}
+priv fn ends_open(words: str) -> bool {
+    let w = words.trim_end()
+    w.ends_with("{") || w.ends_with("(") || w.ends_with("[") || w.ends_with(":")
+}
+
+/// `gU`, `gu` and `g~`.
+fn recase(b: text.Buffer, areas: Vec<Area>, op: Op, caret: u64) -> Part {
+    let edits: Vec<text.Edit> = []
+    for a in areas {
+        let (lo, hi) = if a.lines { (b.line_start(a.first(b)), b.line_end(a.last(b))) } else { (a.lo, a.hi) }
+        let old = b.slice(lo, hi)
+        push_change(mut edits, lo, old, cased(old, op))
+    }
+    Part { edits: move edits, at: caret }
+}
+fn cased(words: str, op: Op) -> str {
+    if op == .Upper { return std.text.upper(words) }
+    if op == .Lower { return std.text.lower(words) }
+    let out = ""
+    for c in words.chars() {
+        let one = std.text.from_scalar(c)
+        let low = std.text.lower(one)
+        out.push(if low != one { low } else { std.text.upper(one) })
+    }
+    move out
+}
+
+/// `gc`: puts lines in comments, or takes them out if all are.
+fn comment(b: text.Buffer, see: Sight, a: Area, caret: u64) -> Part {
+    let .Some((open, close)) = see.comment.clone() else { return Part { at: caret } }
+    let lines = [l for l in a.first(b)..a.last(b) + 1 if !is_white(b, l)]
+    let edits: Vec<text.Edit> = []
+    let least = std.u64.MAX
+    let all = true
+    for l in lines {
+        let words = b.line(l)
+        least = std.num.min(least, kit.cells.indent_bytes(words))
+        let code = words.trim()
+        if !(code.len() >= open.len() + close.len() && code.starts_with(open) && code.ends_with(close)) { all = false }
+    }
+    for l in lines {
+        let words = b.line(l)
+        let start = b.line_start(l)
+        if !all {
+            edits.push(text.Edit { lo: start + least, hi: start + least, with: "$open " })
+            if !close.is_empty() {
+                edits.push(text.Edit { lo: start + words.len(), hi: start + words.len(), with: " $close" })
+            }
+            continue
+        }
+        let from = kit.cells.indent_bytes(words)
+        let to = from + open.len()
+        if words[to..words.len()].starts_with(" ") { to += 1 }
+        edits.push(cut(start + from, start + to))
+        if !close.is_empty() {
+            let end = words.trim_end().len()
+            let cut_from = end - close.len()
+            if cut_from > to && words[0..cut_from].ends_with(" ") { cut_from -= 1 }
+            edits.push(cut(start + cut_from, start + end))
+        }
+    }
+    Part { edits: move edits, at: kit.editor.moved(edits, caret) }
+}
+
+/// `J` and `gJ`: joins the lines from `first` to `last`, with a space where words would touch.
+fn join(b: text.Buffer, first: u64, last: u64, spaced: bool) -> Part {
+    let edits: Vec<text.Edit> = []
+    // What the joined line ends with so far.
+    let line = b.line(first)
+    let len = line.len()
+    let end = last_letter(line)
+    let at = b.line_end(first)
+    let place = at
+    for l in first + 1..last + 1 {
+        let words = b.line(l)
+        let skip = if spaced { kit.cells.indent_bytes(words) } else { 0 }
+        let next = letter_at(words, skip)
+        let gap = spaced && next != 0 && next != ')' && len > 0 && end != ' ' && end != '\t'
+        let from = b.line_start(l)
+        edits.push(text.Edit { lo: from - 1, hi: from + skip, with: if gap { " " } else { "" } })
+        place = b.line_start(first) + len
+        len += words.len() - skip + (if gap { 1 } else { 0 })
+        if skip < words.len() { end = last_letter(words) } else if gap { end = ' ' }
+    }
+    Part { edits: move edits, at: place }
+}
+priv fn last_letter(words: str) -> u32 { if words.is_empty() {
+    0
+} else {
+    letter_at(words, before(words, words.len()))
+} }
+
+/// How a register is put.
+@derive(Copy) struct Put { count: u64, after: bool, past: bool, tab: u64 }
+/// `p` and `P`. With `past` the caret goes after the new text, as for `gp`.
+fn put(b: text.Buffer, at: u64, words: str, shape: Shape, how: Put) -> Part {
+    if words.is_empty() { return Part { at } }
+    let w = Walk.of(b, at)
+    match shape {
+        .Letters => {
+            let to = if how.after && !w.is_end() { w.start + after(w.words, w.at) } else { at }
+            let all = std.text.repeat(words, how.count)
+            let many = words.contains("\n")
+            let end = to + all.len()
+            let caret = if how.past { end } else if many || all.is_empty() { to } else { to + before(all, all.len()) }
+            Part { edits: [text.Edit { lo: to, hi: to, with: move all }], at: caret }
+        }
+        .Lines => {
+            let all = std.text.repeat(words, how.count)
+            let start = if how.after { w.start + w.words.len() + 1 } else { w.start }
+            if start > b.len() {
+                // After the last line, which has no line break of its own.
+                let body = all[0..all.len() - 1]
+                let end = b.len()
+                // There is no line after it, so the caret stays on the last one.
+                let caret = end + 1 + (if how.past { last_line(body) } else { 0 })
+                return Part { edits: [text.Edit { lo: end, hi: end, with: "\n$body" }], at: caret, land: if how.past {
+                    .Here
+                } else {
+                    .Code
+                } }
+            }
+            let caret = if how.past { start + all.len() } else { start }
+            Part { edits: [text.Edit { lo: start, hi: start, with: move all }], at: caret, land: if how.past {
+                .Here
+            } else {
+                .Code
+            } }
+        }
+        .Block(wide) => put_block(b, w, words, wide, how)
+    }
+}
+/// Where the last line of `words` starts.
+priv fn last_line(words: str) -> u64 {
+    let at = words.len()
+    while at > 0 && words.byte(at - 1) != '\n' { at -= 1 }
+    at
+}
+priv fn put_block(b: text.Buffer, w: Walk, words: str, wide: u64, how: Put) -> Part {
+    let edits: Vec<text.Edit> = []
+    let to = if how.after && !w.is_end() { after(w.words, w.at) } else { w.at }
+    let col = kit.cells.column_of(w.words, to, how.tab)
+    let rows = words.split("\n")
+    let caret = w.start + to
+    let end = caret
+    let tail = ""
+    for i in 0..rows.len() {
+        let row = rows[i].clone()
+        let fill = wide - std.num.min(wide, kit.cells.column_of(row, row.len(), how.tab))
+        let full = "$row${std.text.repeat(" ", fill)}"
+        let line = w.line + i
+        let is_new = line >= b.line_count()
+        let old = if is_new { "" } else { b.line(line) }
+        let at = byte_at(old, col, how.tab, true)
+        let short = col - std.num.min(col, kit.cells.column_of(old, at, how.tab))
+        let with = std.text.repeat(" ", short)
+        with.push(std.text.repeat(full, how.count))
+        // Nothing follows at the end of a line, so it needs no spaces there.
+        if at >= old.len() {
+            with = std.text.repeat(" ", short)
+            with.push(std.text.repeat(full, how.count - 1))
+            with.push(row)
+        }
+        if i + 1 == rows.len() {
+            let start = if is_new { b.len() + tail.len() + 1 } else { b.line_start(line) }
+            end = start + at + with.len()
+            for e in edits { end += e.with.len() }
+        }
+        if is_new {
+            tail.push("\n")
+            tail.push(with)
+        } else {
+            edits.push(text.Edit { lo: b.line_start(line) + at, hi: b.line_start(line) + at, with: move with })
+        }
+    }
+    if !tail.is_empty() {
+        let n = edits.len()
+        if n > 0 && edits[n - 1].lo == b.len() {
+            edits[n - 1].with.push(tail)
+        } else {
+            edits.push(text.Edit { lo: b.len(), hi: b.len(), with: move tail })
+        }
+    }
+    Part { edits: move edits, at: if how.past { end } else { caret } }
+}
+
+/// Control-A and Control-X: adds `by` to the number at or after the caret.
+fn add(b: text.Buffer, at: u64, by: i64) -> Option<Part> {
+    let w = Walk.of(b, at)
+    let bytes: [u8] = w.words
+    let .Some((lo, hi, base)) = number_at(bytes, w.at) else { return .None }
+    let digits = w.words[lo..hi]
+    if base == 10 {
+        let minus = lo > 0 && bytes[lo - 1] == '-' && !(lo > 1 && is_digit(bytes[lo - 2], 16))
+        let value: i64 = try { std.num.parse_i64(digits)? } catch {
+            std.Overflow { .. } | std.Malformed { .. } => return .None
+        }
+        if minus { value = 0i64 - value }
+        // At the edge of what a number can be it stays as it is.
+        if by > 0 && value > std.i64.MAX - by || by < 0 && value < std.i64.MIN - by + 1 { return .None }
+        let next = value + by
+        let from = if minus { lo - 1 } else { lo }
+        let size = "${next.abs()}"
+        // Zeros in front keep the width.
+        let fill = if digits.starts_with("0") && digits.len() > 1 {
+            digits.len() - std.num.min(digits.len(), size.len())
+        } else {
+            0
+        }
+        let out = "${if next < 0 { "-" } else { "" }}${std.text.repeat("0", fill)}$size"
+        let end = w.start + from + out.len() - 1
+        return .Some(Part { edits: [text.Edit { lo: w.start + from, hi: w.start + hi, with: move out }], at: end })
+    }
+    let value: u64 = 0
+    let upper = false
+    for i in lo..hi {
+        let d = bytes[i]
+        if d >= 'A' && d <= 'F' { upper = true } else if d >= 'a' && d <= 'f' { upper = false }
+        if value > std.u64.MAX / base - 1 { return .None }
+        value = value * base + digit(d)
+    }
+    let next = if by >= 0 { value + by.to_u64() } else { value - std.num.min(value, (0i64 - by).to_u64()) }
+    let out = ""
+    let left = next
+    while left > 0 || out.is_empty() {
+        let d = (left % base).to_u8()
+        let c = if d < 10 { '0' + d } else if upper { 'A' + d - 10 } else { 'a' + d - 10 }
+        out = "${std.text.from_scalar(c.to_u32())}$out"
+        left /= base
+    }
+    let fill = hi - lo - std.num.min(hi - lo, out.len())
+    let with = "${std.text.repeat("0", fill)}$out"
+    let end = w.start + lo + with.len() - 1
+    .Some(Part { edits: [text.Edit { lo: w.start + lo, hi: w.start + hi, with: move with }], at: end })
+}
+priv fn digit(c: u8) -> u64 {
+    if c >= '0' && c <= '9' { (c - '0').to_u64() } else if c >= 'a' && c <= 'f' { (c - 'a').to_u64() + 10 }
+    else if c >= 'A' && c <= 'F' { (c - 'A').to_u64() + 10 } else { 99 }
+}
+priv fn is_digit(c: u8, base: u64) -> bool { digit(c) < base }
+priv const BASES: [(u8, u64); 2] = [('x', 16), ('b', 2)]
+/// The digits and the base of the number that is under the caret or the next one after it.
+priv fn number_at(bytes: [u8], at: u64) -> Option<(u64, u64, u64)> {
+    // One with a base can start before the caret.
+    for (mark, base) in BASES {
+        let i = at
+        while i > 0 && i < bytes.len() && is_digit(bytes[i], base) { i -= 1 }
+        for from in [i, if i > 0 { i - 1 } else { 0 }, if i > 1 { i - 2 } else { 0 }] {
+            if from + 2 < bytes.len() && bytes[from] == '0' && bytes[from + 1] | 0x20 == mark
+                && is_digit(bytes[from + 2], base) {
+                let end = from + 2
+                while end < bytes.len() && is_digit(bytes[end], base) { end += 1 }
+                if end > at { return .Some((from + 2, end, base)) }
+            }
+        }
+    }
+    let i = at
+    while i < bytes.len() && !is_digit(bytes[i], 10) { i += 1 }
+    if i >= bytes.len() { return .None }
+    if i == at { while i > 0 && is_digit(bytes[i - 1], 10) { i -= 1 } }
+    for (mark, base) in BASES {
+        if bytes[i] == '0' && i + 2 < bytes.len() && bytes[i + 1] | 0x20 == mark && is_digit(bytes[i + 2], base) {
+            let end = i + 2
+            while end < bytes.len() && is_digit(bytes[end], base) { end += 1 }
+            return .Some((i + 2, end, base))
+        }
+    }
+    let end = i
+    while end < bytes.len() && is_digit(bytes[end], 10) { end += 1 }
+    .Some((i, end, 10))
+}
