@@ -168,7 +168,7 @@ priv fn Session.hear(mut v: Session, mut e: kit.editor.State) -> bool {
     v.s.heard(e.buffer, news)
     // More keys can have come since the jump.
     let shift = text.Shift.of(news)
-    for o in mut v.orders { if o is .Left(at) { o = .Left(shift.place(at)) } }
+    for o in mut v.orders { if o is .Left(at) { o = .Left(shift.place(e.buffer, at)) } }
     true
 }
 

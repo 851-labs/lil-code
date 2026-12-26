@@ -60,6 +60,14 @@ fn Walk.decl(mut w: Walk, b: text.Buffer) -> Went {
 }
 fn after(words: str, at: u64) -> u64 { ui.next_utf8_cluster(words, at, words.len()) }
 fn before(words: str, at: u64) -> u64 { ui.prev_utf8_cluster(words, 0, at) }
+/// Where the letter starts that byte `at` is in, with its accents and all that is joined to it.
+fn whole(b: text.Buffer, at: u64) -> u64 {
+    let at = std.num.min(at, b.len())
+    let line = b.line_of(at)
+    let start = b.line_start(line)
+    let words = b.line(line)
+    start + ui.snap_utf8_cluster(words, 0, words.len(), at - start)
+}
 
 priv fn is_word(c: u32) -> bool { if std.text.Char.check(c) is .Some(x) { std.text.is_alphanumeric(x) } else { false } }
 fn is_blank(c: u32) -> bool { c == ' ' || c == '\t' }

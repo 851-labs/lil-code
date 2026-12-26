@@ -127,7 +127,7 @@ priv fn step(mut t: std.Tape, mut s: State, mut cmds: ui.Cmds<Msg>) -> str {
                 "paste"
             }
         }
-        _ => match t.pick(6) {
+        _ => match t.pick(7) {
             0 => {
                 let (a, b) = (any_place(mut t, s), any_place(mut t, s))
                 s.set_marks([Mark { lo: std.num.min(a, b), hi: std.num.max(a, b) }])
@@ -147,6 +147,18 @@ priv fn step(mut t: std.Tape, mut s: State, mut cmds: ui.Cmds<Msg>) -> str {
                 "saved"
             }
             4 => {
+                // The owner goes to a place that it remembered, or to one that somebody else counted.
+                let words = WORDS[t.pick(WORDS.len())]
+                s.set_pins([any_place(mut t, s)])
+                s.find(.Some(text.Query { words: WORDS[t.pick(6)].clone() }))
+                let _ = s.replace_all(words)
+                let line = t.pick(s.buffer.line_count())
+                let pins = s.moved_pins() ?? [s.buffer.line_start(line) + t.pick(30)]
+                let line = s.buffer.line_of(std.num.min(pins[0], s.buffer.len()))
+                s.show(line, pins[0] - s.buffer.line_start(line), 0)
+                "show ${pins[0]} after $words"
+            }
+            5 => {
                 // Another program wrote the file: a piece of it is other words now, or all of it is.
                 let (whole, a, b) = (s.buffer.to_str(), any_place(mut t, s), any_place(mut t, s))
                 let (lo, hi) = (std.num.min(a, b), std.num.max(a, b))
@@ -207,7 +219,7 @@ test "many edits at once leave the folds, marks, changes and pins that they leav
         for line in 0..count {
             if t.pick(6) == 0 { changes.push(Change { line, mark: if t.bool() { .Added } else { .Changed } }) }
         }
-        let pins = [t.pick(source.len()) for _ in 0..5]
+        let pins = [source.floor_char_boundary(t.pick(source.len())) for _ in 0..5]
         let folds = [t.pick(count) for _ in 0..6]
         let cmds = ui.Cmds.new<Msg>()
         let both: Vec<State> = []

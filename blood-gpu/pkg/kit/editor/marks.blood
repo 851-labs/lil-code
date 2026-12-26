@@ -43,7 +43,7 @@ fn State.pins_edited(mut s: State, lines: Vec<text.LineEdit>) {
     if s.pins.is_empty() { return }
     let shift = text.Shift.of(lines)
     for p in mut s.pins {
-        let at = shift.place(p)
+        let at = shift.place(s.buffer, p)
         if at != p { s.pins_moved = true }
         p = at
     }

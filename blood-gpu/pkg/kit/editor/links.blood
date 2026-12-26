@@ -82,7 +82,10 @@ pub fn State.show(mut s: State, line: u64, col: u64, now: u64) {
     s.keep_marked()
     s.history.part()
     let line = std.num.min(line, s.buffer.line_count() - 1)
-    s.set_points([Point.at(std.num.min(s.buffer.line_start(line) + col, s.buffer.line_end(line)))], 0)
+    // Whoever counted may have had another text, so it can be inside a letter.
+    let words = s.buffer.line(line)
+    let at = ui.snap_utf8_cluster(words, 0, words.len(), std.num.min(col, words.len()))
+    s.set_points([Point.at(s.buffer.line_start(line) + at)], 0)
     let (row, _) = s.spot(s.here(), false)
     let top = PAD_Y + row.to_f32() * s.line()
     let from = s.held.target()

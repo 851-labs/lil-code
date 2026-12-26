@@ -5,16 +5,18 @@ priv const LINES: [str; 13] = [
     "", "a", "a {", "  a, b", "  b {", "    a(b)", "    c 12", "  }", "}", "// a. b", "\tb \"q\"", "é a👩🏾‍💻 é e\u{301}"
     "日本 a.b <b>x</b>"
 ]
-priv const PRESSED: [str; 96] = [
+priv const PRESSED: [str; 101] = [
     "h", "j", "k", "l", "w", "b", "e", "ge", "W", "B", "E", "0", "^", "$$", "g_", "gg", "G", "H", "M", "L", "f ", "tb"
     "Fa", ";", ",", "%", "(", ")", "{", "}", "[(", "]}", "d", "c", "y", ">", "<lt>", "=", "gu", "gU", "g~", "gc"
     "iw", "aw", "ip", "ap", "i(", "a{", "i\"", "it", "is", "x", "X", "s", "S", "r\u{e9}", "R", "~", "J", "gJ", "p", "P", "gp"
     "o", "O", "i", "a", "A", "I", "v", "V", "<C-v>", "<Esc>", "<Esc>", "u", "<C-r>", ".", "2", "3", "\"a", "\"_"
-    "ma", "`a", "'a", "qq", "@q", "q", "<C-a>", "<C-x>", "<C-d>", "<C-u>", "<C-o>", "<Tab>", "gv", "zc", "zo"
+    "ma", "ma", "`a", "'a", "d`a", "y`a", "c`a", "d`<lt>", "qq", "@q", "q", "<C-a>", "<C-x>", "<C-d>", "<C-u>", "<C-o>", "<Tab>", "gv", "zc", "zo"
 ]
-priv const RARER: [str; 50] = [
+priv const RARER: [str; 57] = [
     "zR", "zM", "zt", "zb", "zz", "gj", "gk", "gi", "g;", "``", "<CR>", "<BS>", "<C-w>", "xyz"
     "/a<CR>", "?b<CR>", "/\\s", "/é", "<CR>", "n", "N", "*", "#", "gn", "gN", "/a/e+2<CR>", "?\\n<CR>", "/<Up><CR>"
+    ":%s/a/é/g<CR>", ":%s/\\w\\+/éé日/<CR>", ":%s/[^ ]\\+/e\u{301}👩🏾‍💻/g<CR>", ":%s/é/e\u{301}/g<CR>", ":%s/\\W\\+/日本/<CR>"
+    ":%s/日/\u{200d}/g<CR>", ":%s/é/a/g<CR>"
     ":%s/a/bb/g<CR>", ":s/\\w/\\r&/g<CR>", ":%s/\\n//<CR>", ":%s/ /x/gc<CR>", ":s/a", ":2<CR>", ":$$<CR>", "&", "@:", ":%&&<CR>", "ysiw)", "yss{", "ysj]", "ysip<a b>", "cs)\"", "cs\"t", "ds(", "dst", "ds\"", "cst<i>", ":,/a/s/$$/é/<CR>", "y"
 ]
 

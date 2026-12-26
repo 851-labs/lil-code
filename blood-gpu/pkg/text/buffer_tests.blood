@@ -176,7 +176,7 @@ test "many edits at once leave what they leave one after another" {
                     if at < e.at { continue }
                     at = if at < e.at + e.cut { e.at + std.num.min(e.put, at - e.at) } else { at - e.cut + e.put }
                 }
-                if shift.place(from) != at {
+                if shift.place(b, from) != b.floor(at) {
                     t.show("place", "$from")
                     return false
                 }
@@ -308,4 +308,11 @@ test "a saved text stays known when the steps before it are forgotten" {
     }
     while h.undo(mut b) is .Some(_) { }
     assert b.len() == 5 && !h.is_changed()
+}
+test "a place that an edit moves never ends up inside a character" {
+    let b = Buffer.of("abcd ef")
+    let h = History {}
+    let edits: Vec<Edit> = [Edit { lo: 0, hi: 4, with: "é日🎉" }]
+    let shift = Shift.of(h.apply(mut b, Step { edits: move edits, before: [], after: [] }))
+    assert [shift.place(b, at) for at in 0..8u64] == [0, 0, 2, 2, 9, 10, 11, 12]
 }

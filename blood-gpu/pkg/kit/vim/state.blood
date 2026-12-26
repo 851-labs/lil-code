@@ -225,7 +225,8 @@ fn State.settle(mut s: State, b: text.Buffer) {
         let c = s.cursors[i]
         let at = s.fit(b, c.at)
         if c.land == .Code {
-            at = code_of(b, b.line_of(at))
+            // What follows the white space can be joined to it.
+            at = s.fit(b, code_of(b, b.line_of(at)))
         }
         let next = Cursor { at, anchor: if s.mode.is_visual() { s.fit(b, c.anchor) } else { at }, goal: c.goal }
         let n = out.len()
@@ -241,25 +242,9 @@ fn State.settle(mut s: State, b: text.Buffer) {
 }
 /// The nearest place at or before `at` that a caret can have.
 fn State.fit(s: State, b: text.Buffer, at: u64) -> u64 {
-    let at = std.num.min(at, b.len())
-    let line = b.line_of(at)
-    let start = b.line_start(line)
-    let words = b.line(line)
-    let within = at - start
-    if within > 0 && within < words.len() {
-        // Into the letter that has this byte.
-        let floor = words.floor_char_boundary(within)
-        let start = before(words, floor)
-        within = if floor == within && after(words, start) == within {
-            within
-        } else if after(words, start) > floor {
-            start
-        } else {
-            floor
-        }
-    }
-    if within > 0 && within >= words.len() && s.mode == .Normal && !s.once { within = before(words, words.len()) }
-    start + within
+    let w = Walk.of(b, whole(b, at))
+    if w.at > 0 && w.is_end() && s.mode == .Normal && !s.once { w.at = before(w.words, w.words.len()) }
+    w.place()
 }
 
 /// The carets were moved by something else, such as the pointer: `at` is where each is, and `anchor` where its

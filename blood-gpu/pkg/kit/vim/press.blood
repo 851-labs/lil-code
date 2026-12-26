@@ -130,7 +130,7 @@ priv fn State.press_command(mut s: State, b: text.Buffer, see: Sight, mut m: Mem
             // Before the first jump, the place before it is the start.
             let found: Option<u64> = if c == '`' || c == '\'' { .Some(s.mark('\'') ?? 0) } else { s.mark(c) }
             let .Some(at) = found else { return step.failed = true }
-            let at = std.num.min(at, b.len())
+            let at = whole(b, at)
             s.travel(b, see, mut m, mut step) { _, _, _ =>
                 if exact { Move { to: at, jumps: true, large: true } } else { to_line(b, b.line_of(at)) }
             }
@@ -208,12 +208,12 @@ fn State.heard(mut s: State, b: text.Buffer, lines: Vec<text.LineEdit>) {
     }
     if lines.is_empty() { return }
     let shift = text.Shift.of(lines)
-    for x in mut s.marks { x.1 = shift.place(x.1) }
-    for x in mut s.jumps { x = shift.place(x) }
-    for x in mut s.left { x = shift.place(x) }
-    for x in mut s.changes { x = shift.place(x) }
+    for x in mut s.marks { x.1 = shift.place(b, x.1) }
+    for x in mut s.jumps { x = shift.place(b, x) }
+    for x in mut s.left { x = shift.place(b, x) }
+    for x in mut s.changes { x = shift.place(b, x) }
     if s.last is .Some((mode, c)) {
-        s.last = .Some((mode, Cursor { at: shift.place(c.at), anchor: shift.place(c.anchor), ..c }))
+        s.last = .Some((mode, Cursor { at: shift.place(b, c.at), anchor: shift.place(b, c.anchor), ..c }))
     }
     s.set_mark('.', at)
     // Around what came. What is typed letter by letter is one text.

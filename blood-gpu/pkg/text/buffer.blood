@@ -399,8 +399,9 @@ pub fn Shift.of(lines: Vec<LineEdit>) -> Shift {
     }
     move s
 }
-/// Where `at` is now. A place in what went is as far into what came, or at its end.
-pub fn Shift.place(s: Shift, at: u64) -> u64 {
+/// Where `at` is in `b`, the text after the edits. A place in what went is as far into what came, or at its end, and
+/// never inside a character.
+pub fn Shift.place(s: Shift, b: Buffer, at: u64) -> u64 {
     let at = at
     for run in s.runs {
         let lo: u64 = 0
@@ -414,7 +415,14 @@ pub fn Shift.place(s: Shift, at: u64) -> u64 {
         let into = at - was
         at = if into < e.cut { e.at + std.num.min(e.put, into) } else { e.at + into - e.cut + e.put }
     }
-    at
+    b.floor(at)
+}
+
+/// Where the character starts that byte `at` is in.
+pub fn Buffer.floor(b: Buffer, at: u64) -> u64 {
+    let at = std.num.min(at, b.len())
+    let (i, base) = b.place(at)
+    if i < b.pieces.len() { base + b.pieces[i].text.floor_char_boundary(at - base) } else { at }
 }
 
 /// Puts `with` in place of `lo..hi` of a list.

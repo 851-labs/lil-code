@@ -388,3 +388,9 @@ test "n goes on where an offset leads back to the same place" {
         ("e o e\n|b", "/e/b-1<CR>N", "e o| e\nb"), ("ab\n|x e", "/e/e+1<CR>n", "ab\nx |e"), ("e a\nx |e", "/e/e+1<CR>n", "e| a\nx e")
     ])
 }
+test "marks stay between letters when a replacement has others" {
+    hold([
+        ("|abcd", "lma:%s/abcd/éééé/<CR>$$d`a", "|é"), ("|abcd", "lma:%s/abcd/éééé/<CR>$$y`aP", "éé|ééééé"), ("|abcd", "lma:%s/abcd/éééé/<CR>$$c`ax<Esc>", "|xé")
+        ("|abcd", "lma:%s/abcd/👩🏾‍💻z/<CR>$$d`a", "|z"), ("|abcd", "llma:%s/abcd/e\u{301}e\u{301}/<CR>$$d`a", "|e\u{301}")
+    ])
+}
