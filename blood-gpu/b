@@ -7,9 +7,8 @@ root=$(cd "$(dirname "$0")" && pwd)
 blood=$(sh "$root/scripts/toolchain.sh")
 . "$root/scripts/compiler-env.sh"
 cd "$root"
-# The locked packages have to be in the cache before the first check.
-fetched="$BLOOD_CACHE_DIR/fetched-$(cksum <package.lock | tr ' ' -)"
-if [ ! -f "$fetched" ]; then "$blood" pkg fetch >&2 && touch "$fetched"; fi
+# Blood's own trimming of its cache can take the locked packages out. Checking them takes 0.04 s and gets what is gone.
+if ! packages=$("$blood" pkg fetch 2>&1); then echo "$packages" >&2; exit 1; fi
 # The name of an app's package: a package can't have a dash.
 package() { echo "$1" | tr - _; }
 case "${1:-}" in
