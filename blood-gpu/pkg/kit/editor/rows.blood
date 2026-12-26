@@ -1,0 +1,78 @@
+/// Which row of the editor shows which line. A long line can take several rows, and a folded one none.
+namespace kit.editor
+
+struct Rows {
+    /// How many rows each line takes.
+    priv count: Vec<u16>
+    /// The rows before each block of lines.
+    priv before: Vec<u64> = []
+    total: u64 = 0
+}
+priv const BLOCK: u64 = 256
+/// Not known yet.
+priv const OPEN: u16 = 0xffff
+priv const MOST: u64 = 0xfffe
+
+fn Rows.of(lines: u64) -> Rows {
+    let r = Rows { count: Vec.filled(lines, 1u16) }
+    r.add_up()
+    move r
+}
+fn Rows.add_up(mut r: Rows) {
+    r.before.clear()
+    let sum: u64 = 0
+    for i in 0..r.count.len() {
+        if i % BLOCK == 0 { r.before.push(sum) }
+        sum += r.count[i].to_u64()
+    }
+    r.total = sum
+}
+/// The first row of a line. For a folded line it's the row after it.
+fn Rows.first(r: Rows, line: u64) -> u64 {
+    let block = line / BLOCK
+    let sum = r.before[block]
+    for i in block * BLOCK..line { sum += r.count[i].to_u64() }
+    sum
+}
+fn Rows.of_line(r: Rows, line: u64) -> u64 { r.count[line].to_u64() }
+/// The line that a row shows, and which of its rows that is.
+fn Rows.at(r: Rows, row: u64) -> (u64, u64) {
+    let row = std.num.min(row, r.total - 1)
+    let lo: u64 = 0
+    let hi = r.before.len()
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if r.before[mid] <= row { lo = mid } else { hi = mid }
+    }
+    let left = row - r.before[lo]
+    let line = lo * BLOCK
+    while left >= r.count[line].to_u64() {
+        left -= r.count[line].to_u64()
+        line += 1
+    }
+    (line, left)
+}
+
+/// The lines of an edit are measured by `settle`, once the text has all of its edits.
+fn Rows.edited(mut r: Rows, e: text.LineEdit) {
+    r.count[e.line] = OPEN
+    let len = r.count.len()
+    let tail = e.line + 1 + e.gone
+    if e.came > e.gone {
+        for _ in e.gone..e.came { r.count.push(OPEN) }
+        r.count.copy_within(e.line + 1 + e.came, tail, len - tail)
+    } else if e.gone > e.came {
+        r.count.copy_within(e.line + 1 + e.came, tail, len - tail)
+        r.count.truncate(len - (e.gone - e.came))
+    }
+    for i in e.line + 1..e.line + 1 + e.came { r.count[i] = OPEN }
+}
+/// Measures what is open.
+fn Rows.settle(mut r: Rows, rows_of: |u64| -> u64) {
+    for i in 0..r.count.len() {
+        if r.count[i] == OPEN { r.count[i] = std.num.min(rows_of(i), MOST).to_u16() }
+    }
+    r.add_up()
+}
+/// Sets how many rows the lines from `from` on take, and adds up later with `settle`.
+fn Rows.put(mut r: Rows, line: u64, rows: u64) { r.count[line] = std.num.min(rows, MOST).to_u16() }

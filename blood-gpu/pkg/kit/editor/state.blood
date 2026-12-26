@@ -1,0 +1,289 @@
+/// An editor of code. It opens files of 100,000 lines and more: the text is a `text.Buffer`, and only the lines
+/// in sight are laid out and colored.
+///
+/// It doesn't build on the engine's `TextArea`, which copies and wraps the whole text for every letter, but on what
+/// is under that one: the engine's input methods and accessibility for editors, its rules for words, and its
+/// measured letters. Keep a `State`, put its messages through `on` and `draw` it in an open container.
+/// `run` does what a menu or a command palette asks for.
+namespace kit.editor
+
+/// A caret or a selection. `goal` is the column that Up and Down keep to on their way through shorter lines.
+@derive(Copy, Eq) struct Point {
+    caret: text.Caret
+    goal: Option<u64> = .None
+    /// The caret is at the end of a wrapped row, not at the start of the next, which is the same byte.
+    up: bool = false
+    /// How many brackets and quotes right after the caret the editor closed by itself. Typing one goes past it.
+    closers: u64 = 0
+}
+fn Point.at(at: u64) -> Point { Point { caret: text.Caret.at(at) } }
+
+@derive(Copy, Eq, Show) pub enum Wrap { Off, On }
+/// What Tab puts in: a tab, or this many spaces.
+@derive(Copy, Eq, Show) pub enum Indent { Tab, Spaces(u64) }
+
+/// What an editor is opened with.
+pub struct Options {
+    /// The name of the language, or a file's ending. An unknown one gets no colors.
+    pub language: str = ""
+    pub wrap: Wrap = .Off
+    /// How many columns a tab takes.
+    pub tab: u64 = 4
+    /// `.None` takes what the file has.
+    pub indent: Option<Indent> = .None
+    pub read_only: bool = false
+    /// What VoiceOver calls it.
+    pub name: str = "Editor"
+}
+
+/// The input method's unfinished text. It's in the buffer, but not in the history.
+@derive(Copy) struct Marked { lo: u64, len: u64, from: u64, to: u64 }
+
+/// A press that is held: what it took first, and where the pointer is now.
+@derive(Copy) struct Press { grip: ui.TextGrip, lo: u64, hi: u64, x: f32, y: f32 }
+
+pub struct State {
+    pub buffer: text.Buffer
+    pub options: Options
+    priv history: text.History = text.History.new()
+    priv colors: text.LineColors
+    priv indent: Indent
+    /// In order, and none touches another. `main` is the one last made, which the view follows.
+    priv points: Vec<Point> = [Point.at(0)]
+    priv main: u64 = 0
+    priv rows: Rows
+    /// The widest line, in columns.
+    priv widest: u64 = 0
+    priv held: kit.scroll.Held = kit.scroll.Held.new()
+    priv slide: kit.scroll.Held = kit.scroll.Held.new()
+    priv sway: Sway = .Free
+    priv frame: Frame = Frame {}
+    priv focused: bool = false
+    /// How often the caret started its blink over.
+    priv beat: u64 = 0
+    /// The input method has to let go of its text when this changes.
+    priv epoch: u32 = 0
+    priv marked: Option<Marked> = .None
+    priv press: Option<Press> = .None
+    /// The colors are being read a part at a time.
+    priv reading: bool = false
+    /// A line copied without a selection, which is pasted as a line.
+    priv copied: str = ""
+}
+
+/// What a scroll gesture moves. One that starts straight stays so.
+@derive(Copy, Eq) enum Sway { Free, Down, Across }
+
+/// The box and the width of a letter, as last drawn.
+@derive(Copy, Eq) struct Frame { w: f32 = 600.0, h: f32 = 400.0, letter: f32 = 8.0 }
+
+const LINE: f32 = 20.0
+/// Around the text: above and below, and from the gutter and the right edge.
+const PAD_Y: f32 = 6.0
+priv const PAD_X: f32 = 6.0
+/// Beside the numbers: the marks before them, and the arrows of folds after them.
+priv const BEFORE: f32 = 14.0
+const AFTER: f32 = 20.0
+
+pub enum Msg {
+    Shaped(Frame)
+    Key(ui.KeyIn, ui.Mods)
+    Text(str), Paste(str)
+    Compose { words: str, from: u64, to: u64 }
+    /// An assistive app selects.
+    Select { lo: u64, hi: u64 }
+    Down(Hit)
+    Drag { at: u64, up: bool, x: f32, y: f32 }
+    Up
+    Wheel { dx: f32, dy: f32, precise: bool, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, at_ns: u64 }
+    Roll(kit.scroll.HeldMsg), Slide(kit.scroll.HeldMsg)
+    Focus, Blur
+    /// The pointer is held past an edge.
+    Pull
+    /// Goes on reading the colors.
+    Read
+    Menu { at: Option<(u64, u64)> }
+}
+/// A press on the text.
+@derive(Copy) pub struct Hit {
+    priv at: u64
+    priv up: bool
+    priv x: f32
+    priv y: f32
+    priv clicks: u32
+    priv mods: ui.Mods
+}
+
+@derive(Copy, Eq, Show) pub enum Out { Nothing, Edited }
+
+pub fn State.open(source: str, move options: Options) -> State {
+    let buffer = text.Buffer.of(source)
+    let lines = buffer.line_count()
+    let s = State {
+        colors: text.LineColors.start(options.language), rows: Rows.of(lines)
+        indent: options.indent ?? indent_of(buffer), buffer: move buffer, options: move options
+    }
+    s.lay_out()
+    s.read()
+    move s
+}
+/// What most of the first lines are indented with.
+priv fn indent_of(b: text.Buffer) -> Indent {
+    let tabs: u64 = 0
+    let spaces: u64 = 0
+    let least: u64 = 8
+    let before: u64 = 0
+    b.each_line(0) { line, words =>
+        let bytes: [u8] = words
+        if !bytes.is_empty() {
+            let blanks = indent_bytes(bytes)
+            if bytes[0] == '\t' { tabs += 1 }
+            if bytes[0] == ' ' { spaces += 1 }
+            if bytes[0] != '\t' && blanks > before && blanks - before > 1 { least = std.num.min(least, blanks - before) }
+            before = blanks
+        }
+        line < 1000
+    }
+    if tabs > spaces { .Tab } else if spaces == 0 || least == 8 { .Spaces(4) } else { .Spaces(least) }
+}
+
+pub fn State.carets(s: State) -> Vec<text.Caret> { [p.caret for p in s.points] }
+/// The caret that was made last, as a line and a column, both from 0.
+pub fn State.place(s: State) -> (u64, u64) {
+    let at = s.points[s.main].caret.head
+    let line = s.buffer.line_of(at)
+    (line, column_of(s.buffer.line(line), at - s.buffer.line_start(line), s.options.tab))
+}
+pub fn State.is_changed(s: State) -> bool { s.history.is_changed() }
+/// The file on disk has the text as it is now.
+pub fn State.saved(mut s: State) { s.history.saved() }
+pub fn State.set_wrap(mut s: State, wrap: Wrap) {
+    if s.options.wrap == wrap { return }
+    let (line, _) = s.rows.at(s.top_row(0))
+    s.options.wrap = wrap
+    s.lay_out()
+    s.held.put(s.rows.first(line).to_f32() * LINE)
+    s.slide.put(0.0)
+}
+
+/// How wide the gutter is.
+fn State.gutter(s: State) -> f32 {
+    BEFORE + kit.gutter_digits(s.buffer.line_count()).to_f32() * s.frame.letter + AFTER
+}
+/// How many columns a row has room for if lines wrap.
+fn State.cols(s: State) -> Option<u64> {
+    if s.options.wrap == .Off { return .None }
+    let room = s.frame.w - s.gutter() - PAD_X - ui.engine.BAR_ZONE
+    .Some(std.num.max((room / s.frame.letter).to_u64(), 20))
+}
+fn State.wrapped(s: State, line: str) -> Wrapped { wrap(line, s.cols(), s.options.tab) }
+fn State.top_row(s: State, now: u64) -> u64 {
+    (std.num.max(s.held.at(now) - PAD_Y, 0.0) / LINE).to_u64()
+}
+
+/// Works out the rows of all lines, after something changed that all depend on.
+fn State.lay_out(mut s: State) {
+    let rows = Rows.of(s.buffer.line_count())
+    let (cols, tab) = (s.cols(), s.options.tab)
+    let widest: u64 = 0
+    s.buffer.each_line(0) { line, words =>
+        let bytes: [u8] = words
+        if cols is .Some(_) {
+            let n = wrap(bytes, cols, tab).starts.len()
+            if n > 1 { rows.put(line, n) }
+        } else {
+            widest = std.num.max(widest, columns(bytes, widest, tab))
+        }
+        true
+    }
+    rows.add_up()
+    s.rows = move rows
+    s.widest = widest
+    s.measure()
+}
+/// How many columns a line has, or `known` if it can't have more.
+priv fn columns(line: [u8], known: u64, tab: u64) -> u64 {
+    if line.len() + std.bytes.count_byte(line, '\t') * (tab - 1) <= known { return known }
+    column_of(line, line.len(), tab)
+}
+/// Lays out the lines that were edited.
+fn State.edited(mut s: State, lines: Vec<text.LineEdit>) {
+    for e in lines {
+        s.rows.edited(e)
+        s.colors.edited(e)
+    }
+    let (cols, tab) = (s.cols(), s.options.tab)
+    let widest = s.widest
+    let rows = std.mem.replace(mut s.rows, Rows.of(1))
+    rows.settle { line =>
+        let words = s.buffer.line(line)
+        widest = std.num.max(widest, columns(words, widest, tab))
+        wrap(words, cols, tab).starts.len()
+    }
+    s.rows = move rows
+    s.widest = widest
+    s.measure()
+}
+/// Tells the scroll views how big the text is.
+fn State.measure(mut s: State) {
+    let all = s.rows.total.to_f32() * LINE + 2.0 * PAD_Y
+    if s.held.all != all || s.held.view != s.frame.h { s.held.on(.Sized { view: s.frame.h, all }, 0) }
+    let view = std.num.max(s.frame.w - s.gutter(), 1.0)
+    let wide = if s.options.wrap == .On { 0.0 } else {
+        s.widest.to_f32() * s.frame.letter + PAD_X + 2.0 * ui.engine.BAR_ZONE
+    }
+    if s.slide.all != wide || s.slide.view != view { s.slide.on(.Sized { view, all: wide }, 0) }
+}
+/// Lines whose colors are read at a time, so that a jump to the end of a large file doesn't wait.
+priv const READ: u64 = 6000
+/// Reads the colors down to the last line in sight, or a part of the way.
+fn State.read(mut s: State) {
+    let bottom = s.top_row(0) + (s.frame.h / LINE).to_u64() + 2
+    let (line, _) = s.rows.at(bottom)
+    s.reading = !s.colors.read(s.buffer, line, READ)
+}
+
+/// Scrolls just far enough that the main caret shows.
+fn State.reveal(mut s: State, now: u64) {
+    let p = s.points[s.main]
+    let (row, x) = s.spot(p.caret.head, p.up)
+    let top = PAD_Y + row.to_f32() * LINE
+    let at = s.held.target()
+    let to = std.num.min(top, std.num.max(at, top + LINE - s.held.view))
+    // The first and the last line show with the space around them.
+    if row == 0 { to = 0.0 }
+    if row + 1 == s.rows.total { to = std.num.max(to, s.held.most()) }
+    if to != at || s.held.busy(now) { s.held.put(to) }
+    if s.options.wrap == .Off {
+        let from = s.slide.target()
+        let left = x.to_f32() * s.frame.letter
+        let room = s.slide.view - PAD_X - ui.engine.BAR_ZONE
+        let goal = std.num.min(left, std.num.max(from, left + 4.0 * s.frame.letter - room))
+        // A line that starts in sight shows from its start.
+        if left < room - 4.0 * s.frame.letter { goal = 0.0 }
+        if goal != from { s.slide.put(goal) }
+    }
+}
+/// The row and the column of a place in the text.
+fn State.spot(s: State, at: u64, up: bool) -> (u64, u64) {
+    let line = s.buffer.line_of(at)
+    let words = s.buffer.line(line)
+    let within = at - s.buffer.line_start(line)
+    let w = s.wrapped(words)
+    let i = w.row_of(within, up)
+    let start = column_of(words, w.starts[i], s.options.tab)
+    let hang = if i > 0 { w.hang } else { 0 }
+    (s.rows.first(line) + i, column_of(words, within, s.options.tab) - start + hang)
+}
+/// The place nearest column `col` of a row.
+fn State.on_row(s: State, row: u64, col: u64) -> Point {
+    let (line, i) = s.rows.at(row)
+    let words = s.buffer.line(line)
+    let start = s.buffer.line_start(line)
+    let w = s.wrapped(words)
+    let i = std.num.min(i, w.starts.len() - 1)
+    let hang = if i > 0 { w.hang } else { 0 }
+    let end = w.end(i, words.len())
+    let at = byte_near(words, w.starts[i], end, col - std.num.min(hang, col), s.options.tab)
+    Point { caret: text.Caret.at(start + at), up: at == end && i + 1 < w.starts.len() }
+}

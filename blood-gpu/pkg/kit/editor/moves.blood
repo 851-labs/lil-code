@@ -1,0 +1,185 @@
+/// Moving the carets.
+namespace kit.editor
+
+@derive(Copy, Eq) enum Go {
+    Left, Right, WordLeft, WordRight, LineStart, LineEnd, Up, Down, PageUp, PageDown, Top, Bottom
+}
+
+/// Sorts the carets and joins those that touch. The one that was `main` stays it.
+fn State.set_points(mut s: State, move points: Vec<Point>, main: u64) {
+    let last = points[std.num.min(main, points.len() - 1)]
+    points.sort_by { a, b => std.Ord.cmp(a.caret.lo(), b.caret.lo()) }
+    let out: Vec<Point> = []
+    for p in points {
+        let n = out.len()
+        let joins = n > 0 && {
+            let (a, b) = (out[n - 1].caret, p.caret)
+            b.lo() < a.hi() || b.lo() == a.hi() && (a.is_empty() || b.is_empty())
+        }
+        if !joins {
+            out.push(p)
+            continue
+        }
+        let (a, b) = (out[n - 1].caret, p.caret)
+        let (lo, hi) = (a.lo(), std.num.max(a.hi(), b.hi()))
+        // The joined selection runs the way of the longer one.
+        let back = if b.hi() - b.lo() > a.hi() - a.lo() { b.head < b.anchor } else { a.head < a.anchor }
+        let caret = if back { text.Caret { anchor: hi, head: lo } } else { text.Caret { anchor: lo, head: hi } }
+        out[n - 1] = Point { caret, ..p }
+    }
+    let i: u64 = 0
+    while i + 1 < out.len() && out[i].caret.hi() < last.caret.hi() { i += 1 }
+    s.main = i
+    s.points = move out
+    s.beat += 1
+}
+/// Moves every caret with `to`, which answers where one goes.
+priv fn State.each_point(mut s: State, to: |Point| -> Point) {
+    let next = [to(p) for p in s.points]
+    s.history.part()
+    let main = s.main
+    s.set_points(move next, main)
+}
+
+fn State.go(mut s: State, go: Go, extends: bool) {
+    let next: Vec<Point> = []
+    for p in s.points {
+        let c = p.caret
+        let back = go is .Left | .WordLeft | .LineStart | .Up | .PageUp | .Top
+        // Without Shift a selection first collapses to the side being moved to.
+        if !extends && !c.is_empty() && (go is .Left | .Right) {
+            next.push(Point.at(if back { c.lo() } else { c.hi() }))
+            continue
+        }
+        let side = if back { c.lo() } else { c.hi() }
+        let from = if extends || c.is_empty() { p } else { Point { caret: text.Caret.at(side), ..p } }
+        let to = s.target(from, go)
+        if extends { to.caret.anchor = c.anchor }
+        next.push(to)
+    }
+    s.history.part()
+    let main = s.main
+    s.set_points(move next, main)
+}
+fn State.target(s: State, p: Point, go: Go) -> Point {
+    let at = p.caret.head
+    match go {
+        .Left => Point.at(s.step(at, false, .Grapheme))
+        .Right => Point.at(s.step(at, true, .Grapheme))
+        .WordLeft => Point.at(s.step(at, false, .Word))
+        .WordRight => Point.at(s.step(at, true, .Word))
+        .Top => Point.at(0)
+        .Bottom => Point.at(s.buffer.len())
+        .LineStart | .LineEnd => s.to_side(p, go == .LineEnd)
+        .Up | .Down | .PageUp | .PageDown => {
+            let (row, col) = s.spot(at, p.up)
+            let goal = p.goal ?? col
+            let page = std.num.max((s.frame.h / LINE).to_u64(), 2) - 1
+            let by: u64 = if go is .Up | .Down { 1 } else { page }
+            let up = go is .Up | .PageUp
+            if up && row == 0 { return Point { goal: .Some(goal), ..Point.at(0) } }
+            if !up && row + 1 >= s.rows.total { return Point { goal: .Some(goal), ..Point.at(s.buffer.len()) } }
+            let to = if up { row - std.num.min(by, row) } else { row + by }
+            Point { goal: .Some(goal), ..s.on_row(std.num.min(to, s.rows.total - 1), goal) }
+        }
+    }
+}
+/// The start or end of the caret's row. The start is where the code begins, and from there column 0.
+priv fn State.to_side(s: State, p: Point, right: bool) -> Point {
+    let line = s.buffer.line_of(p.caret.head)
+    let start = s.buffer.line_start(line)
+    let words = s.buffer.line(line)
+    let within = p.caret.head - start
+    let w = s.wrapped(words)
+    let i = w.row_of(within, p.up)
+    if right {
+        let end = w.end(i, words.len())
+        return Point { up: i + 1 < w.starts.len(), ..Point.at(start + end) }
+    }
+    let code = indent_bytes(words)
+    Point.at(start + (if i > 0 { w.starts[i] } else if within == code { 0 } else { code }))
+}
+/// The next place for a caret by the rules every text field has. They get the lines around it, and more of them
+/// until a word doesn't reach out.
+fn State.step(s: State, at: u64, right: bool, unit: ui.CaretUnit) -> u64 {
+    let line = s.buffer.line_of(at)
+    let reach: u64 = 1
+    loop {
+        let lo = s.buffer.line_start(line - std.num.min(reach, line))
+        let hi = s.buffer.line_end(line + reach)
+        let near = s.buffer.slice(lo, hi)
+        let to = lo + ui.edit_step(near, 0, near.len(), at - lo, right, unit)
+        let cut = if right { to == hi && hi < s.buffer.len() } else { to == lo && lo > 0 }
+        if !cut || unit != .Word { break to }
+        reach *= 8
+    }
+}
+/// The word around a place, or the run of spaces or marks there.
+fn State.word_at(s: State, at: u64) -> (u64, u64) {
+    let line = s.buffer.line_of(at)
+    let start = s.buffer.line_start(line)
+    let words = s.buffer.line(line)
+    let (lo, hi) = ui.edit_run(words, 0, words.len(), at - start)
+    (start + lo, start + hi)
+}
+/// The lines a selection is on, with the last line break.
+fn State.lines_at(s: State, lo: u64, hi: u64) -> (u64, u64) {
+    (s.buffer.line_start(s.buffer.line_of(lo)), s.buffer.line_start(s.buffer.line_of(hi) + 1))
+}
+
+/// A press. Option adds a caret, Shift moves the end of the selection.
+fn State.pressed(mut s: State, h: Hit) {
+    s.history.part()
+    let grip: ui.TextGrip = if h.clicks >= 3 { .Paragraph } else if h.clicks == 2 { .Word } else { .Letter }
+    if h.mods.shift && h.clicks <= 1 {
+        let c = s.points[s.main].caret
+        let keep = if h.at < c.lo() { c.hi() } else if h.at > c.hi() { c.lo() } else { c.anchor }
+        s.press = .Some(Press { grip, lo: keep, hi: keep, x: h.x, y: h.y })
+        s.set_points([Point { caret: text.Caret { anchor: keep, head: h.at }, up: h.up }], 0)
+        return
+    }
+    let (lo, hi) = match grip {
+        .Word => s.word_at(h.at)
+        .Paragraph => s.lines_at(h.at, h.at)
+        .Letter | .Lift => (h.at, h.at)
+    }
+    let new = Point { caret: text.Caret { anchor: lo, head: hi }, up: h.up && grip == .Letter }
+    if h.mods.opt && h.clicks <= 1 {
+        // On a caret that is there already it takes that one away.
+        let i = s.points.find_index({ p => p.caret.is_empty() && p.caret.head == h.at })
+        if i is .Some(i) && s.points.len() > 1 {
+            let _ = s.points.try_remove(i)
+            s.main = std.num.min(s.main, s.points.len() - 1)
+            s.beat += 1
+            return
+        }
+    }
+    s.press = .Some(Press { grip, lo, hi, x: h.x, y: h.y })
+    if h.mods.opt {
+        let next = s.points.clone()
+        next.push(new)
+        let main = next.len() - 1
+        s.set_points(move next, main)
+    } else {
+        s.set_points([new], 0)
+    }
+}
+/// The pointer moved with the button down, and is nearest to `at`.
+fn State.dragged(mut s: State, at: u64, up: bool) {
+    let .Some(press) = s.press else { return }
+    let caret = match press.grip {
+        .Letter | .Lift => text.Caret { anchor: press.lo, head: at }
+        .Word | .Paragraph => {
+            let (lo, hi) = if press.grip == .Word { s.word_at(at) } else { s.lines_at(at, at) }
+            if lo < press.lo {
+                text.Caret { anchor: press.hi, head: lo }
+            } else {
+                text.Caret { anchor: press.lo, head: std.num.max(hi, press.hi) }
+            }
+        }
+    }
+    let next = s.points.clone()
+    next[s.main] = Point { caret, up: up && press.grip == .Letter }
+    let main = s.main
+    s.set_points(move next, main)
+}

@@ -34,6 +34,8 @@ pub struct History {
     priv kept: Option<u64> = .Some(0)
 }
 
+pub fn History.new() -> History { History {} }
+
 /// How many steps can be undone, and how many bytes they may hold. The last one always can.
 priv const STEPS: u64 = 2000
 priv const WEIGHT: u64 = 64 * 1024 * 1024

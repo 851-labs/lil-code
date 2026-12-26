@@ -1,0 +1,254 @@
+/// The code editor in a window nobody sees, driven by keys and the pointer.
+namespace kit.editor
+
+const W: f32 = 700.0
+const H: f32 = 400.0
+
+struct Page { s: State, copied: str = "", outs: u64 = 0 }
+impl ui.App<Msg> for Page {
+    fn draw(a: Page, mut v: ui.View<Msg>) { a.s.draw(kit.palette_of(v.look()), mut v, W, H) }
+    fn on(mut a: Page, m: Msg, mut cmds: ui.Cmds<Msg>) {
+        if a.s.on(m.clone(), mut cmds) == .Edited { a.outs += 1 }
+    }
+}
+const CMD: ui.Mods = ui.Mods { cmd: true }
+const SHIFT: ui.Mods = ui.Mods { shift: true }
+const OPT: ui.Mods = ui.Mods { opt: true }
+
+/// An editor that has the keyboard, with the caret at the start.
+fn desk(source: str, move options: Options) -> kit.testing.Desk<Page, Msg> {
+    let page = Page { s: State.open(source, move options) }
+    let d = kit.testing.Desk.open(W, H, move page, kit.testing.QUICK_FRAME)
+    d.click_at(place(d.page.s, 0, 0).0, place(d.page.s, 0, 0).1)
+    d.wait(600)
+    move d
+}
+fn swift(source: str) -> kit.testing.Desk<Page, Msg> { desk(source, Options { language: "swift" }) }
+/// The left edge of a column in a row, in the middle of the row.
+fn place(s: State, row: u64, col: u64) -> (f32, f32) {
+    let x = s.gutter() - s.slide.at(0) + col.to_f32() * s.frame.letter
+    (x + 0.5, PAD_Y + (row.to_f32() + 0.5) * LINE - s.held.at(0))
+}
+/// A click with Option down.
+fn option_click(mut d: kit.testing.Desk<Page, Msg>, x: f32, y: f32) {
+    for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] {
+        d.host(ui.engine.HostEvent {
+            kind, mods: ui.engine.mac_mod_bits(OPT), t_ns: d.scene.now_ns
+            a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32()
+        })
+    }
+}
+fn all(d: kit.testing.Desk<Page, Msg>) -> str { d.page.s.buffer.to_str() }
+/// The carets as "line:byte", and "from-to" for a selection.
+fn carets(d: kit.testing.Desk<Page, Msg>) -> str {
+    let b = d.page.s.buffer
+    let parts: Vec<str> = []
+    for c in d.page.s.carets() {
+        let (la, lh) = (b.line_of(c.anchor), b.line_of(c.head))
+        let head = "$lh:${c.head - b.line_start(lh)}"
+        parts.push(if c.is_empty() { head } else { "$la:${c.anchor - b.line_start(la)}-$head" })
+    }
+    std.text.join(parts, " ")
+}
+
+test "typing, a new line and erasing" {
+    let d = swift("one\ntwo")
+    d.kind("a")
+    d.kind("é")
+    d.key(.Enter)
+    assert all(d) == "aé\none\ntwo" && carets(d) == "1:0"
+    d.key(.Backspace)
+    d.key(.Backspace)
+    assert all(d) == "aone\ntwo"
+    d.key(.Char { ch: 'z' }, CMD)
+    assert all(d) == "aé\none\ntwo"
+    d.key(.Down)
+    d.key(.End)
+    d.kind("!")
+    assert all(d) == "aé\none\ntwo!" && d.page.outs > 0
+}
+test "brackets and quotes close themselves, and typing the closer goes past it" {
+    let d = swift("")
+    for c in ["f", "(", "[", "\"", "a", "\"", "]", ")"] { d.kind(c) }
+    assert all(d) == "f([\"a\"])" && carets(d) == "0:8"
+    d.kind("(")
+    d.key(.Backspace)
+    assert all(d) == "f([\"a\"])"
+    // An apostrophe in a word stays alone.
+    d.kind(" don'")
+    d.kind("t")
+    assert all(d) == "f([\"a\"]) don't"
+    d.key(.Char { ch: 'a' }, CMD)
+    d.kind("{")
+    assert all(d) == "{f([\"a\"]) don't}" && carets(d) == "0:1-0:15"
+}
+test "a new line keeps the indentation, goes deeper after a bracket and comes back at the closing one" {
+    let d = swift("  if a ")
+    d.key(.End)
+    d.kind("{")
+    d.key(.Enter)
+    d.kind("b")
+    assert all(d) == "  if a {\n    b\n  }" && carets(d) == "1:5"
+    let e = swift("func a() {\n    b()\n    ")
+    e.key(.Down, CMD)
+    e.kind("}")
+    assert all(e) == "func a() {\n    b()\n}"
+    let f = desk("def a():", Options { language: "py" })
+    f.key(.End)
+    f.key(.Enter)
+    f.kind("x")
+    assert all(f) == "def a():\n    x"
+}
+test "Tab fills up to a stop and Backspace takes a stop back, and a selection moves as lines" {
+    let d = desk("a\n\nbc", Options { indent: .Some(.Spaces(4)) })
+    d.key(.Tab)
+    assert all(d) == "    a\n\nbc"
+    d.key(.Right)
+    d.key(.Tab)
+    assert all(d) == "    a   \n\nbc"
+    d.key(.Home)
+    assert carets(d) == "0:4"
+    d.key(.Backspace)
+    assert all(d) == "a   \n\nbc"
+    d.key(.Char { ch: 'a' }, CMD)
+    d.key(.Tab)
+    assert all(d) == "    a   \n\n    bc" && carets(d) == "0:4-2:6"
+    d.key(.Tab, SHIFT)
+    assert all(d) == "a   \n\nbc"
+}
+test "Up and Down keep their column through short lines and tabs" {
+    let d = desk("abcdefgh\nab\n\tcdefgh\n日本語日本語", Options {})
+    for _ in 0..6 { d.key(.Right) }
+    d.key(.Down)
+    assert carets(d) == "1:2"
+    d.key(.Down)
+    assert carets(d) == "2:3"
+    d.key(.Down)
+    assert carets(d) == "3:9"
+    d.key(.Up, SHIFT)
+    assert carets(d) == "3:9-2:3"
+}
+test "Home goes to the code and then to the edge, and words go by the shared rules" {
+    let d = swift("    let don't = main.rs\nnext")
+    d.key(.Right, OPT)
+    assert carets(d) == "0:7"
+    d.key(.Right, OPT)
+    assert carets(d) == "0:13"
+    d.key(.Left, CMD)
+    assert carets(d) == "0:4"
+    d.key(.Left, CMD)
+    assert carets(d) == "0:0"
+    d.key(.Right, CMD)
+    d.key(.Right, OPT)
+    assert carets(d) == "1:4"
+    d.key(.Left, OPT)
+    d.key(.Left, OPT)
+    assert carets(d) == "0:16"
+}
+test "a click places the caret where the letters are, and more clicks select" {
+    let d = swift("let alpha = 1\nlet beta = 2")
+    let (x, y) = place(d.page.s, 1, 6)
+    d.click_at(x, y)
+    assert carets(d) == "1:6"
+    d.send(.Down { x, y })
+    d.send(.Up { x, y })
+    assert carets(d) == "1:4-1:8"
+    d.wait(800)
+    // On a number.
+    d.click_at(20.0, y - LINE)
+    assert carets(d) == "0:0-1:0"
+    d.wait(800)
+    let (x2, y2) = place(d.page.s, 0, 4)
+    d.send(.Down { x: x2, y: y2 })
+    d.send(.Move { x, y })
+    d.send(.Up { x, y })
+    assert carets(d) == "0:4-1:6"
+}
+test "several carets type together" {
+    let d = swift("ab\nab\nab")
+    let (x, y) = place(d.page.s, 1, 1)
+    option_click(mut d, x, y)
+    d.wait(800)
+    assert carets(d) == "0:0 1:1"
+    d.kind("(")
+    d.kind("x")
+    assert all(d) == "(xab\na(xb\nab"
+    d.key(.Char { ch: 'z' }, CMD)
+    d.key(.Char { ch: 'z' }, CMD)
+    assert all(d) == "ab\nab\nab" && carets(d) == "0:0 1:1"
+    d.key(.Escape)
+    assert carets(d) == "1:1"
+}
+test "long lines wrap at words, and the caret walks their rows" {
+    let words = std.text.repeat("word ", 60)
+    let d = desk("  $words\nend", Options { wrap: .On })
+    let s = d.page.s.clone()
+    assert s.rows.total > 4
+    let row = s.wrapped(s.buffer.line(0))
+    assert row.hang == 2
+    for at in row.starts { assert at == 0 || s.buffer.slice(at - 1, at + 1) == " w" }
+    d.key(.Down)
+    assert carets(d) == "0:${row.starts[1]}"
+    d.key(.Right, CMD)
+    assert carets(d) == "0:${row.starts[2]}" && d.page.s.points[0].up
+    d.key(.Left, CMD)
+    assert carets(d) == "0:${row.starts[1]}"
+    d.kind("x")
+    assert d.page.s.rows.total == s.wrapped(d.page.s.buffer.line(0)).starts.len() + 1
+}
+test "an input method's text shows in place and leaves no trace" {
+    let d = swift("ab")
+    d.key(.Right)
+    d.send(.Preedit { text: "にほ", cursor_start: 0u32, cursor_end: 6u32 })
+    assert all(d) == "aにほb"
+    d.send(.Preedit { text: "日本", cursor_start: 0u32, cursor_end: 6u32 })
+    assert all(d) == "a日本b"
+    d.kind("日本")
+    assert all(d) == "a日本b" && carets(d) == "0:7"
+    d.key(.Char { ch: 'z' }, CMD)
+    assert all(d) == "ab" && !d.page.s.is_changed()
+}
+test "a read-only editor moves and selects, and nothing changes it" {
+    let d = desk("let a = (1)", Options { read_only: true })
+    d.kind("x")
+    d.key(.Enter)
+    d.key(.Backspace)
+    d.key(.Char { ch: 'x' }, CMD)
+    d.key(.Char { ch: ']' }, CMD)
+    assert all(d) == "let a = (1)"
+    d.key(.Right, ui.Mods { shift: true, opt: true })
+    assert carets(d) == "0:0-0:3"
+}
+test "only the rows in sight are laid out in a file of 100,000 lines" {
+    let source = ""
+    for i in 0..100_000u64 { source.push("let value$i = compute(\"$i\", in: scope) // number $i\n") }
+    let d = swift(source)
+    let rows = (H / LINE).to_u64() + 2
+    assert d.shows("Editor")
+    d.key(.Down, CMD)
+    d.frames(40)
+    assert carets(d) == "100000:0" && d.page.s.held.at(0) == d.page.s.held.most()
+    d.kind("/")
+    d.key(.Up)
+    d.kind("x")
+    assert d.page.s.buffer.line(99_999).starts_with("lx") || d.page.s.buffer.line(99_999).starts_with("x")
+    assert !d.page.s.reading && rows < 30
+}
+test "a caret out of sight is scrolled to, down and across" {
+    let d = swift("${std.text.repeat("abcdefghi ", 40)}\n${std.text.repeat("x\n", 60)}")
+    d.key(.End)
+    let s = d.page.s
+    let left = s.spot(400, false).1.to_f32() * s.frame.letter - s.slide.at(0)
+    assert left > 0.0 && left < s.slide.view && s.slide.at(0) > 1000.0
+    d.key(.Down, CMD)
+    assert d.page.s.slide.at(0) == 0.0 && d.page.s.held.at(0) == d.page.s.held.most()
+}
+test "the caret on a bracket finds the other one past strings and comments" {
+    let d = swift("f(\")\", /* ) */ [1, (2)])")
+    let s = d.page.s
+    let end = s.buffer.len()
+    assert s.pair_at(1) == .Some((1, end - 1)) && s.pair_at(end) == .Some((end - 1, 1))
+    d.key(.Right)
+    d.key(.Char { ch: '\\' }, ui.Mods { cmd: true, shift: true })
+    assert carets(d) == "0:${end - 1}"
+}

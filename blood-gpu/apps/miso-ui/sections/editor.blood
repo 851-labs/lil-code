@@ -1,0 +1,104 @@
+/// An editor of code, with a small file and one of 100,000 lines.
+namespace miso_ui.editor
+
+pub enum Msg { Editor(kit.editor.Msg), Wrap(bool), Open(u64) }
+
+pub struct State { editor: kit.editor.State, open: u64 = 0, wrap: bool = false }
+
+const SAMPLE: str = """
+import SwiftUI
+
+/// The rows of a sidebar, and the one that stays in its place while others come and go.
+struct Sidebar {
+    var rows: [Row] = []
+    private var anchor: Anchor?
+
+    /* A row is found by its name,
+       which never changes. */
+    mutating func move(_ name: String, to place: Int) -> Bool {
+        guard let from = rows.firstIndex(where: { $0.name == name }) else { return false }
+        let row = rows.remove(at: from)
+        rows.insert(row, at: min(place, rows.count))
+        return from != place
+    }
+
+    /// Keeps the first visible row where it is.
+    func restore(_ anchor: Anchor, height: CGFloat = 28.5) -> CGFloat {
+        guard let row = rows.first(where: { $0.id == anchor.id }) else {
+            return 0
+        }
+        print("back at \\(row.minY - anchor.gap), of \\(rows.count) rows")
+        return row.minY - anchor.gap
+    }
+}
+
+extension Sidebar {
+    static let empty = Sidebar()
+
+    var title: String {
+        switch rows.count {
+        case 0: "Nothing here"
+        case 1: "1 thread"
+        default: "\\(rows.count) threads, the oldest of them from before the last time that anybody looked at this list"
+        }
+    }
+}
+"""
+priv const LINES: u64 = 100_000
+const HIGH: f32 = 440.0
+priv const FILES: [str; 2] = ["Sidebar.swift", "100,000 Lines"]
+
+pub fn start() -> State { State { editor: open_file(0, false) } }
+
+priv fn open_file(n: u64, wrap: bool) -> kit.editor.State {
+    let source = if n == 0 { SAMPLE.trim() } else { "" }
+    if n == 1 { for i in 0..LINES { source.push("let value$i = measure(\"row $i\", height: ${i % 90}) // in points\n") } }
+    kit.editor.State.open(source, kit.editor.Options {
+        language: "swift", wrap: if wrap { .On } else { .Off }, name: FILES[n].clone()
+    })
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = miso_ui.shelf_width(w)
+    miso_ui.shelf(mut v, "File", 24.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 24.0, gap: 12.0 }
+        let files = [kit.Segment { title: name.clone() } for name in FILES]
+        let look = kit.Segmented {}
+        f.slot(mut v, kit.segmented_width(mut v, files, look)) { mut v =>
+            kit.segmented(mut v, "files", "File", files, [s.open], look, p) { i => .Open(i) }
+        }
+    }
+    miso_ui.shelf(mut v, "Long lines", 24.0, w, p) { mut v =>
+        kit.checkbox(mut v, "wrap", "Wrap", if s.wrap { .On } else { .Off }, kit.Labeled {}, p, .Wrap(!s.wrap))
+    }
+    miso_ui.shelf(mut v, "Editor", 24.0, w, p) { mut v =>
+        let well = v.style(ui.Style {
+            bg: .Some(p.content), radius: kit.RADIUS_PANEL, squircle: true, border: .Some(p.separator), border_w: 1.0
+            clip_children: true
+        })
+        v.stack("well", ui.Box { w: .Fixed(room), h: .Fixed(HIGH), style: well }) { mut v =>
+            v.scope("editor", |move m: kit.editor.Msg| -> Msg { .Editor(move m) }) { mut v =>
+                s.editor.draw(p, mut v, room, HIGH)
+            }
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Editor(m) => {
+            let _ = cmds.scope(|move m: kit.editor.Msg| -> Msg { .Editor(move m) }) { mut c =>
+                s.editor.on(move m, mut c)
+            }
+        }
+        .Wrap(on) => {
+            s.wrap = on
+            s.editor.set_wrap(if on { .On } else { .Off })
+        }
+        .Open(n) => {
+            if n == s.open { return }
+            s.open = n
+            s.editor = open_file(n, s.wrap)
+        }
+    }
+}

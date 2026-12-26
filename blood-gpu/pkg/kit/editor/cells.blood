@@ -1,0 +1,157 @@
+/// Columns of code in a font whose letters are all as wide. They decide where long lines wrap and where the caret
+/// lands on another line. Where letters really are comes from the text system while drawing.
+namespace kit.editor
+
+/// The widest character of a script that takes two columns.
+priv fn is_wide(cp: u32) -> bool {
+    (cp >= 0x1100 && cp <= 0x115F) || (cp >= 0x2E80 && cp <= 0xA4CF) || (cp >= 0xAC00 && cp <= 0xD7A3)
+        || (cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0xFE30 && cp <= 0xFE6F) || (cp >= 0xFF00 && cp <= 0xFF60)
+        || (cp >= 0x1F300 && cp <= 0x1FAFF) || (cp >= 0x20000 && cp <= 0x3FFFD)
+}
+fn is_blank(b: u8) -> bool { b == ' ' || b == '\t' }
+
+/// One character of a line: its bytes and its columns.
+@derive(Copy) struct Cell { at: u64, end: u64, col: u64, wide: u64 }
+/// The character at byte `at`, which starts in column `col`.
+fn cell(line: [u8], at: u64, col: u64, tab: u64) -> Cell {
+    let b = line[at]
+    if b == '\t' { return Cell { at, end: at + 1, col, wide: tab - col % tab } }
+    if b < 0x80 && (at + 1 == line.len() || line[at + 1] < 0x80) { return Cell { at, end: at + 1, col, wide: 1 } }
+    let (cp, _) = ui.utf8_scalar(line, at, line.len())
+    Cell { at, end: ui.next_utf8_cluster(line, at, line.len()), col, wide: if is_wide(cp) { 2 } else { 1 } }
+}
+
+/// The column that byte `at` starts in.
+fn column_of(line: [u8], at: u64, tab: u64) -> u64 { column_from(line, 0, 0, at, tab) }
+/// The same, when byte `from` is known to start in column `col`.
+priv fn column_from(line: [u8], from: u64, col: u64, at: u64, tab: u64) -> u64 {
+    let c = Cell { at: from, end: from, col, wide: 0 }
+    while c.end < at && c.end < line.len() { c = cell(line, c.end, c.col + c.wide, tab) }
+    c.col + c.wide
+}
+/// The byte in `lo..=hi` nearest `col`, counted from the column `lo` starts in.
+fn byte_near(line: [u8], lo: u64, hi: u64, col: u64, tab: u64) -> u64 {
+    let from = column_of(line, lo, tab)
+    let c = Cell { at: lo, end: lo, col: from, wide: 0 }
+    while c.end < hi {
+        let next = cell(line, c.end, c.col + c.wide, tab)
+        if next.col - from + (next.wide + 1) / 2 > col { break }
+        c = next
+    }
+    c.end
+}
+/// How many bytes of blanks a line starts with.
+fn indent_bytes(line: [u8]) -> u64 {
+    let at: u64 = 0
+    while at < line.len() && is_blank(line[at]) { at += 1 }
+    at
+}
+
+/// Where the rows of a line start when no row is wider than `cols`. Rows after the first hang by `hang` columns.
+struct Wrapped { starts: Vec<u64>, hang: u64 = 0 }
+/// The row that holds byte `at`. Where a row ends and the next one starts, `up` means the one that ends.
+fn Wrapped.row_of(w: Wrapped, at: u64, up: bool) -> u64 {
+    let i = w.starts.len() - 1
+    while i > 0 && (w.starts[i] > at || up && w.starts[i] == at) { i -= 1 }
+    i
+}
+fn Wrapped.end(w: Wrapped, row: u64, len: u64) -> u64 { if row + 1 < w.starts.len() { w.starts[row + 1] } else { len } }
+
+/// Whether a row may end between two characters.
+priv fn may_break(a: u8, b: u8) -> bool {
+    if is_blank(b) { return false }
+    if is_blank(a) { return true }
+    if a >= 0xE0 || b >= 0xE0 { return true }
+    a == ',' || a == ';' || a == '(' || a == '[' || a == '{' || a == '|' || a == '&' || a == '/'
+}
+/// Wraps a line, and without `cols` leaves it as it is.
+fn wrap(line: [u8], cols: Option<u64>, tab: u64) -> Wrapped {
+    let .Some(most) = cols else { return Wrapped { starts: [0] } }
+    if fits(line, most) { return Wrapped { starts: [0] } }
+    let indent = column_of(line, indent_bytes(line), tab)
+    let hang = if indent > most / 2 { 0 } else { indent }
+    let starts: Vec<u64> = [0]
+    // Where the row could end last, and the column there.
+    let last: u64 = 0
+    let last_col: u64 = 0
+    let from: u64 = 0
+    let c = Cell { at: 0, end: 0, col: 0, wide: 0 }
+    while c.end < line.len() {
+        let next = cell(line, c.end, c.col + c.wide, tab)
+        let first = starts[starts.len() - 1]
+        if next.at > first && may_break(line[next.at - 1], line[next.at]) {
+            last = next.at
+            last_col = next.col
+        }
+        let room = if starts.len() > 1 { most - hang } else { most }
+        // Blanks hang over the edge, so a row never starts with the space after a word.
+        if next.col + next.wide - from > room && next.at > first && !is_blank(line[next.at]) {
+            if last <= first {
+                last = next.at
+                last_col = next.col
+            }
+            starts.push(last)
+            from = last_col
+        }
+        c = next
+    }
+    Wrapped { starts: move starts, hang }
+}
+/// Whether a line surely needs one row. No character has fewer bytes than columns, but for a tab.
+priv fn fits(line: [u8], cols: u64) -> bool { line.len() <= cols && std.bytes.count_byte(line, '\t') == 0 }
+
+/// A stretch of a line as it is drawn: tabs are spaces, and characters that can't be seen have a picture.
+struct Drawn {
+    text: str
+    /// The bytes after each character that was replaced, in the line and in `text`.
+    priv jumps: Vec<(u64, u64)> = []
+}
+/// `line[lo..hi]` as it is drawn. The stretch starts in column `col`.
+fn drawn(line: str, lo: u64, hi: u64, col: u64, tab: u64) -> Drawn {
+    let bytes: [u8] = line
+    let d = Drawn { text: "" }
+    let from = lo
+    let here = col
+    for at in lo..hi {
+        let b = bytes[at]
+        if b >= 0x20 && b != 0x7f { continue }
+        d.text.push(line[from..at])
+        if b == '\t' {
+            here = column_from(bytes, from, here, at, tab)
+            let wide = tab - here % tab
+            for _ in 0..wide { d.text.push(" ") }
+            here += wide
+        } else {
+            here = column_from(bytes, from, here, at + 1, tab)
+            d.text.push(std.text.from_scalar(if b == 0x7f { 0x2421u32 } else { 0x2400u32 + b.to_u32() }))
+        }
+        from = at + 1
+        d.jumps.push((from - lo, d.text.len()))
+    }
+    d.text.push(line[from..hi])
+    move d
+}
+/// The byte of `text` for a byte of the stretch, and back. Inside a tab it's the nearer side.
+fn Drawn.to_text(d: Drawn, at: u64) -> u64 {
+    let (a, b): (u64, u64) = (0, 0)
+    for j in d.jumps {
+        if j.0 > at { break }
+        a = j.0
+        b = j.1
+    }
+    b + (at - a)
+}
+fn Drawn.from_text(d: Drawn, at: u64) -> u64 {
+    let (a, b): (u64, u64) = (0, 0)
+    for j in d.jumps {
+        if j.1 > at {
+            // Up to the character that was replaced, or in it.
+            let before = b + (j.0 - 1 - a)
+            if at <= before { break }
+            return if (at - before) * 2 >= j.1 - before { j.0 } else { j.0 - 1 }
+        }
+        a = j.0
+        b = j.1
+    }
+    a + (at - b)
+}

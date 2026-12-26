@@ -294,6 +294,14 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Conversation", id: "editor", title: "Code Editor", symbol: .DocText
+            note: "For files of any length. Option-click adds a caret."
+            words: "code text file source ide"
+            draw: { l, w, p, mut v =>
+                v.scope("editor", LiveMsg.Editor) { mut v => editor.draw(l.editor, w, p, mut v) }
+            }
+        }
+        Section {
             group: "Conversation", id: "status", title: "Progress and Status",
             symbol: .GaugeWithDotsNeedle50percent
             note: "How far something is, and whether it works."
@@ -379,6 +387,7 @@ struct Live {
     composer: composer.State = composer.start()
     transcript: transcript.State = transcript.start()
     code: code.State = code.start()
+    editor: editor.State = editor.start()
     status: status.State = status.State {}
     typography: typography.State = typography.State {}
     colors: colors.State = colors.State {}
@@ -422,6 +431,7 @@ enum LiveMsg {
     Composer(composer.Msg)
     Transcript(transcript.Msg)
     Code(code.Msg)
+    Editor(editor.Msg)
     Status(status.Msg)
     Typography(typography.Msg)
     Colors(colors.Msg)
@@ -482,6 +492,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Composer(m) => cmds.scope(LiveMsg.Composer) { mut c => composer.on(mut l.composer, move m, mut c) }
         .Transcript(m) => cmds.scope(LiveMsg.Transcript) { mut c => transcript.on(mut l.transcript, move m, mut c) }
         .Code(m) => cmds.scope(LiveMsg.Code) { mut c => code.on(mut l.code, move m, mut c) }
+        .Editor(m) => cmds.scope(LiveMsg.Editor) { mut c => editor.on(mut l.editor, move m, mut c) }
         .Status(m) => cmds.scope(LiveMsg.Status) { mut c => status.on(mut l.status, move m, mut c) }
         .Typography(m) => cmds.scope(LiveMsg.Typography) { mut c => typography.on(mut l.typography, move m, mut c) }
         .Colors(m) => cmds.scope(LiveMsg.Colors) { mut c => colors.on(mut l.colors, move m, mut c) }

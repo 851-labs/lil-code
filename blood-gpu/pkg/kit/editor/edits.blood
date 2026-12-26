@@ -1,0 +1,283 @@
+/// Changing the text at every caret.
+namespace kit.editor
+
+/// `with` in place of `lo..hi`. The caret goes to `anchor` and `head`, counted from the start of `with`.
+struct Put { lo: u64, hi: u64, with: str, anchor: u64, head: u64, closers: u64 = 0 }
+fn Put.of(lo: u64, hi: u64, move with: str) -> Put {
+    let end = with.len()
+    Put { lo, hi, with: move with, anchor: end, head: end }
+}
+
+/// Does what every caret asked for, in order, as one step.
+fn State.put(mut s: State, move puts: Vec<Put>, run: text.Run) {
+    let edits: Vec<text.Edit> = []
+    let after: Vec<Point> = []
+    let came: u64 = 0
+    let gone: u64 = 0
+    let done: u64 = 0
+    for p in move puts {
+        let Put { lo, hi, with, anchor, head, closers } = move p
+        // Two carets can ask for the same bytes, such as the word they are both in.
+        let lo = std.num.max(lo, done)
+        let hi = std.num.max(hi, lo)
+        done = hi
+        let at = lo + came - gone
+        after.push(Point { caret: text.Caret { anchor: at + anchor, head: at + head }, closers })
+        came += with.len()
+        gone += hi - lo
+        if lo < hi || !with.is_empty() { edits.push(text.Edit { lo, hi, with: move with }) }
+    }
+    let main = s.main
+    if edits.is_empty() {
+        s.set_points(move after, main)
+        return
+    }
+    let step = text.Step { edits: move edits, before: s.carets(), after: [p.caret for p in after], run }
+    let lines = s.history.apply(mut s.buffer, move step)
+    s.edited(lines)
+    s.set_points(move after, main)
+}
+
+/// The bracket or quote that ends what `open` starts.
+priv fn closer_of(open: str) -> Option<str> {
+    match open {
+        "(" => .Some(")"), "[" => .Some("]"), "{" => .Some("}"), "\"" => .Some("\""), "'" => .Some("'"), "`" => .Some("`")
+        _ => .None
+    }
+}
+priv fn is_quote(c: str) -> bool { c == "\"" || c == "'" || c == "`" }
+
+/// Types at every caret. A bracket or a quote brings the one that closes it, or goes around a selection.
+fn State.type_text(mut s: State, words: str) {
+    let puts: Vec<Put> = []
+    let closer = closer_of(words)
+    for p in s.points {
+        let c = p.caret
+        let next = s.buffer.slice(c.hi(), s.after(c.hi()))
+        if c.is_empty() && p.closers > 0 && next == words {
+            // Past the closer that came by itself.
+            let at = c.head + words.len()
+            puts.push(Put { closers: p.closers - 1, ..Put.of(at, at, "") })
+            continue
+        }
+        if closer is .Some(close) {
+            if !c.is_empty() {
+                let inside = s.buffer.slice(c.lo(), c.hi())
+                let end = words.len() + inside.len()
+                puts.push(Put {
+                    lo: c.lo(), hi: c.hi(), with: "$words$inside$close"
+                    anchor: if c.head < c.anchor { end } else { words.len() }
+                    head: if c.head < c.anchor { words.len() } else { end }
+                })
+                continue
+            }
+            if s.closes_at(c.head, words, next) {
+                let after = words.len()
+                puts.push(Put {
+                    lo: c.head, hi: c.head, with: "$words$close", anchor: after, head: after, closers: p.closers + 1
+                })
+                continue
+            }
+        }
+        let closes = c.is_empty() && (words == "}" || words == "]" || words == ")")
+        let lo: Option<(u64, str)> = if closes { s.outdented(c.head) } else { .None }
+        if lo is .Some(lo) {
+            puts.push(Put.of(lo.0, c.hi(), "${lo.1}$words"))
+            continue
+        }
+        puts.push(Put { closers: if c.is_empty() { p.closers } else { 0 }, ..Put.of(c.lo(), c.hi(), words.clone()) })
+    }
+    s.put(move puts, .Typing)
+}
+/// Where the character after `at` ends.
+priv fn State.after(s: State, at: u64) -> u64 { if at < s.buffer.len() { s.step(at, true, .Grapheme) } else { at } }
+/// A bracket closes itself before a blank, the end of the line or another closer. A quote does if no word is
+/// beside it either, so an apostrophe stays alone.
+priv fn State.closes_at(s: State, at: u64, open: str, next: str) -> bool {
+    let free = next == "" || next == "\n" || next == " " || next == "\t" || next == ")" || next == "]" || next == "}"
+        || next == "," || next == ";"
+    if !free { return false }
+    if !is_quote(open) { return true }
+    let before = if at > 0 { s.buffer.slice(s.step(at, false, .Grapheme), at) } else { "" }
+    if before == open { return false }
+    match std.text.Char.check(if before.is_empty() { 32u32 } else { std.text.scalar_at(before, 0) }) {
+        .Some(c) => !std.text.is_alphanumeric(c)
+        .None => true
+    }
+}
+/// The start of the line and the blanks for a closing bracket that is the first thing on it: those of the line that
+/// opened it.
+priv fn State.outdented(s: State, at: u64) -> Option<(u64, str)> {
+    let start = s.buffer.line_start(s.buffer.line_of(at))
+    let before = s.buffer.slice(start, at)
+    if before.is_empty() || indent_bytes(before) < before.len() { return .None }
+    let .Some(open) = s.open_before(at) else { return .None }
+    .Some((start, s.blanks_of(s.buffer.line_of(open))))
+}
+/// The blanks a line starts with.
+priv fn State.blanks_of(s: State, line: u64) -> str {
+    let words = s.buffer.line(line)
+    words[0..indent_bytes(words)].clone()
+}
+fn State.unit(s: State) -> str { match s.indent { .Tab => "\t", .Spaces(n) => std.text.repeat(" ", n) } }
+
+/// Starts a new line with the blanks of this one, and one step more after an opening bracket. Between two brackets
+/// the closing one goes on a line of its own.
+fn State.new_line(mut s: State) {
+    let puts: Vec<Put> = []
+    for p in s.points {
+        let c = p.caret
+        let line = s.buffer.line_of(c.lo())
+        let start = s.buffer.line_start(line)
+        let before = s.buffer.slice(start, c.lo())
+        let blanks = before[0..indent_bytes(before)].clone()
+        let code = before.trim()
+        let opens = code.ends_with("{") || code.ends_with("(") || code.ends_with("[")
+        let deeper = opens || code.ends_with(":") && s.options.language is "py" | "python" | "yaml" | "yml"
+        if !deeper {
+            puts.push(Put.of(c.lo(), c.hi(), "\n$blanks"))
+            continue
+        }
+        let with = "\n$blanks${s.unit()}"
+        let caret = with.len()
+        let next = s.buffer.slice(c.hi(), s.after(c.hi()))
+        if opens && closer_of(code[code.len() - 1..code.len()]) is .Some(close) && next == close { with.push("\n$blanks") }
+        puts.push(Put { lo: c.lo(), hi: c.hi(), with: move with, anchor: caret, head: caret })
+    }
+    s.put(move puts, .Alone)
+}
+/// Tab: to the next stop, or all lines of a selection one step in.
+fn State.tab(mut s: State) {
+    for p in s.points {
+        if s.buffer.line_of(p.caret.lo()) != s.buffer.line_of(p.caret.hi()) {
+            s.shift_lines(true)
+            return
+        }
+    }
+    let puts: Vec<Put> = []
+    for p in s.points {
+        let c = p.caret
+        let with = match s.indent {
+            .Tab => "\t"
+            .Spaces(n) => {
+                let start = s.buffer.line_start(s.buffer.line_of(c.lo()))
+                let before = s.buffer.slice(start, c.lo())
+                std.text.repeat(" ", n - column_of(before, before.len(), s.options.tab) % n)
+            }
+        }
+        puts.push(Put.of(c.lo(), c.hi(), move with))
+    }
+    s.put(move puts, .Alone)
+}
+/// Whether the caret is between a bracket and the closer that came with it.
+priv fn State.in_pair(s: State, p: Point) -> bool {
+    let at = p.caret.head
+    if p.closers == 0 || at == 0 { return false }
+    match closer_of(s.buffer.slice(s.step(at, false, .Grapheme), at)) {
+        .Some(close) => s.buffer.slice(at, s.after(at)) == close
+        .None => false
+    }
+}
+/// Deletes the selections, or from each caret to where `go` leads.
+fn State.erase(mut s: State, go: Go) {
+    let puts: Vec<Put> = []
+    let letters = go is .Left | .Right
+    for p in s.points {
+        let c = p.caret
+        if !c.is_empty() {
+            letters = false
+            puts.push(Put.of(c.lo(), c.hi(), ""))
+            continue
+        }
+        if go == .Left && s.in_pair(p) {
+            letters = false
+            puts.push(Put { closers: p.closers - 1, ..Put.of(s.step(c.head, false, .Grapheme), s.after(c.head), "") })
+            continue
+        }
+        let to: Option<u64> = if go == .Left { s.back_stop(c.head) } else { .None }
+        let to = to ?? s.erase_to(p, go)
+        puts.push(Put { closers: p.closers, ..Put.of(std.num.min(to, c.head), std.num.max(to, c.head), "") })
+    }
+    s.put(move puts, if letters { .Erasing } else { .Alone })
+}
+priv fn State.erase_to(s: State, p: Point, go: Go) -> u64 {
+    let at = p.caret.head
+    let start = s.buffer.line_start(s.buffer.line_of(at))
+    let to = if go == .LineStart && at > start { start } else { s.target(p, go).caret.head }
+    // At the edge already: take the line break.
+    if to == at { s.step(at, go is .Right | .WordRight | .LineEnd, .Grapheme) } else { to }
+}
+/// In the blanks a line starts with, Backspace goes a whole step back.
+priv fn State.back_stop(s: State, at: u64) -> Option<u64> {
+    let .Spaces(n) = s.indent else { return .None }
+    let start = s.buffer.line_start(s.buffer.line_of(at))
+    let before = s.buffer.slice(start, at)
+    if before.is_empty() || std.bytes.count_byte(before, ' ') < before.len() { return .None }
+    .Some(at - ((before.len() - 1) % n + 1))
+}
+
+/// Pastes at every caret. As many lines as there are carets go one to each.
+fn State.paste(mut s: State, words: str) {
+    let words = text.one_ending(words)
+    let empty = !s.points.any({ p => !p.caret.is_empty() })
+    if empty && !words.is_empty() && words == s.copied {
+        // A line that was copied whole goes in above.
+        let puts: Vec<Put> = []
+        for p in s.points {
+            let start = s.buffer.line_start(s.buffer.line_of(p.caret.head))
+            let at = words.len() + p.caret.head - start
+            puts.push(Put { lo: start, hi: start, with: words.clone(), anchor: at, head: at })
+        }
+        s.put(move puts, .Alone)
+        return
+    }
+    let parts = words.split("\n")
+    let each = s.points.len() > 1 && parts.len() == s.points.len()
+    let puts: Vec<Put> = []
+    for p in s.points {
+        let with = if each { parts[puts.len()].clone() } else { words.clone() }
+        puts.push(Put.of(p.caret.lo(), p.caret.hi(), move with))
+    }
+    s.put(move puts, .Alone)
+}
+/// What is selected, a line for each caret that selects something.
+pub fn State.selected(s: State) -> str {
+    let parts = [s.buffer.slice(p.caret.lo(), p.caret.hi()) for p in s.points if !p.caret.is_empty()]
+    std.text.join(parts, "\n")
+}
+
+fn State.travel(mut s: State, move went: Option<text.Travel>) {
+    let .Some(t) = move went else { return }
+    s.edited(t.lines)
+    let points = [Point { caret: c } for c in t.carets]
+    let last = points.len() - 1
+    s.set_points(move points, last)
+}
+
+/// Shows the input method's unfinished text at the main caret, in place of what it had before.
+fn State.compose(mut s: State, words: str, from: u64, to: u64) {
+    s.unmark()
+    if words.is_empty() { return }
+    s.set_points([s.points[s.main]], 0)
+    if !s.points[0].caret.is_empty() { s.erase(.Left) }
+    let lo = s.points[0].caret.head
+    s.edited([s.buffer.edit(lo, lo, words)])
+    let len = words.len()
+    s.marked = .Some(Marked { lo, len, from: std.num.min(from, len), to: std.num.min(to, len) })
+    s.set_points([Point.at(lo + std.num.min(to, len))], 0)
+}
+/// Takes the unfinished text out again, before anything else changes or reads the text.
+fn State.unmark(mut s: State) {
+    let .Some(m) = s.marked else { return }
+    s.marked = .None
+    s.edited([s.buffer.edit(m.lo, m.lo + m.len, "")])
+    s.set_points([Point.at(m.lo)], 0)
+}
+/// Keeps the unfinished text as it stands, and tells the input method to let go of it.
+fn State.keep_marked(mut s: State) {
+    let .Some(m) = s.marked else { return }
+    let words = s.buffer.slice(m.lo, m.lo + m.len)
+    s.unmark()
+    s.put([Put.of(m.lo, m.lo, move words)], .Alone)
+    s.epoch += 1
+}

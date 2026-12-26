@@ -156,7 +156,9 @@ fn bar_pointed(bar: Option<ui.engine.Bar>, on: bool, now: u64) -> Option<ui.engi
 priv fn Held.over_bar(h: Held) -> bool { match h.bar { .Some(b) => b.over, .None => false } }
 
 /// The scroller as it is drawn: the strip that takes the pointer, its track, and the knob from `y`, `long`.
+/// One that lies `across` has x and y changed places in all of them.
 @derive(Copy) pub struct Knob {
+    priv across: bool = false
     priv zone: ui.Rect
     priv track: ui.Rect
     priv y: f32
@@ -170,6 +172,14 @@ priv fn Held.over_bar(h: Held) -> bool { match h.bar { .Some(b) => b.over, .None
 pub fn Held.knob(h: Held, zone: ui.Rect, all: f32, at: f32, now: u64, always: bool) -> Option<Knob> {
     let strip = ui.Rect.new(zone.right() - ui.engine.BAR_ZONE, zone.y, ui.engine.BAR_ZONE, zone.h)
     Knob.of(h.bar, strip, Along { view: zone.h, all, at }, now, always)
+}
+/// The scroller at the bottom edge of `zone`, for a `Held` that moves its content sideways.
+pub fn Held.knob_across(h: Held, zone: ui.Rect, all: f32, at: f32, now: u64, always: bool) -> Option<Knob> {
+    // It ends before the other scroller.
+    let long = zone.w - ui.engine.BAR_ZONE
+    let strip = ui.Rect.new(zone.bottom() - ui.engine.BAR_ZONE, zone.x, ui.engine.BAR_ZONE, long)
+    let k = Knob.of(h.bar, strip, Along { view: zone.w, all, at }, now, always)
+    if k is .Some(k) { .Some(Knob { across: true, ..k }) } else { .None }
 }
 /// Which part of the content shows: `view` points of `all`, from `at` on.
 @derive(Copy) struct Along { view: f32, all: f32, at: f32 }
@@ -191,11 +201,12 @@ fn Knob.of(bar: Option<ui.engine.Bar>, zone: ui.Rect, a: Along, now: u64, always
     })
 }
 fn Knob.has(k: Knob, y: f32) -> bool { y >= k.y && y <= k.y + k.long }
+priv fn Knob.turned(k: Knob, r: ui.Rect) -> ui.Rect { if k.across { ui.Rect.new(r.y, r.x, r.h, r.w) } else { r } }
 /// Paints the track and the knob, in a container that starts at (`x`, `y`).
 fn Knob.paint<Msg>(k: Knob, mut v: ui.View<Msg>, x: f32, y: f32, p: kit.Palette) {
-    let track = ui.Rect { x: k.track.x - x, y: k.track.y - y, ..k.track }
-    let knob = ui.Rect.new(track.x, k.y - y, track.w, k.long)
-    let radius = track.w / 2.0
+    let track = k.turned(ui.Rect { x: k.track.x - x, y: k.track.y - y, ..k.track })
+    let knob = k.turned(ui.Rect.new(k.track.x - x, k.y - y, k.track.w, k.long))
+    let radius = k.track.w / 2.0
     let _ = v.paint_rect(ui.PaintRect { at: track, fill: track_ink(p).scale_alpha(k.alpha * k.wide), radius })
     let _ = v.paint_rect(ui.PaintRect { at: knob, fill: knob_ink(p).scale_alpha(k.alpha), radius })
 }
@@ -210,7 +221,7 @@ pub fn Held.input(h: Held, e: ui.InputEvent) -> Option<ui.Reply<HeldMsg>> {
 
 /// What the pointer does on the scroller's strip.
 priv fn Held.handle(h: Held, e: ui.InputEvent, k: Knob) -> ui.Reply<HeldMsg> {
-    let y = e.y + k.zone.y
+    let y = (if k.across { e.x } else { e.y }) + k.zone.y
     match e.kind {
         .Down { button, .. } => {
             if !(button is .Left) { return .Pass }
@@ -232,8 +243,10 @@ fn page(h: Held) -> f32 { std.num.max(h.view - ui.engine.PAGE_KEEP, h.view / 2.0
 
 /// Draws the scroller over what the open stack holds, and takes the pointer there.
 fn Held.draw_knob<Msg>(h: Held, mut v: ui.View<Msg>, k: Knob, p: kit.Palette, send: |HeldMsg| -> Msg) {
-    let g = v.open_stack("scroller", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: k.zone.x, top: k.zone.y } })
-    let strip = v.open_stack("strip", ui.Box { w: .Fixed(k.zone.w), h: .Fixed(k.zone.h) })
+    let zone = k.turned(k.zone)
+    let key = if k.across { "scroller across" } else { "scroller" }
+    let g = v.open_stack(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: zone.x, top: zone.y } })
+    let strip = v.open_stack("strip", ui.Box { w: .Fixed(zone.w), h: .Fixed(zone.h) })
     k.paint(mut v, k.zone.x, k.zone.y, p)
     v.end(move strip)
     v.on_input { move e =>

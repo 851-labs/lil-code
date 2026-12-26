@@ -1,0 +1,87 @@
+/// Changing whole lines.
+namespace kit.editor
+
+/// The first and last line of each selection. A selection that ends before the first letter of a line leaves that
+/// line out, and selections that share a line are one.
+fn State.spans(s: State) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for p in s.points {
+        let c = p.caret
+        let first = s.buffer.line_of(c.lo())
+        let last = s.buffer.line_of(c.hi())
+        if last > first && s.buffer.line_start(last) == c.hi() { last -= 1 }
+        let n = out.len()
+        if n > 0 && out[n - 1].1 >= first {
+            out[n - 1].1 = std.num.max(out[n - 1].1, last)
+        } else {
+            out.push((first, last))
+        }
+    }
+    move out
+}
+/// Does `edits`, in order, and moves the ends of the selections along with the text around them.
+priv fn State.amend(mut s: State, move edits: Vec<text.Edit>) {
+    if edits.is_empty() { return }
+    let after: Vec<Point> = []
+    for p in s.points {
+        let c = p.caret
+        after.push(Point { caret: text.Caret { anchor: moved(edits, c.anchor), head: moved(edits, c.head) } })
+    }
+    let main = s.main
+    let step = text.Step { edits: move edits, before: s.carets(), after: [p.caret for p in after] }
+    let lines = s.history.apply(mut s.buffer, move step)
+    s.edited(lines)
+    s.set_points(move after, main)
+}
+/// Where `at` is after the edits. What is put in at that very place comes before it.
+fn moved(edits: Vec<text.Edit>, at: u64) -> u64 {
+    let came: u64 = 0
+    let gone: u64 = 0
+    for e in edits {
+        if e.lo > at { break }
+        if e.hi > at { return e.lo + came - gone + std.num.min(e.with.len(), at - e.lo) }
+        came += e.with.len()
+        gone += e.hi - e.lo
+    }
+    at + came - gone
+}
+
+/// Moves the lines of the selections a step in, or out.
+fn State.shift_lines(mut s: State, right: bool) {
+    let edits: Vec<text.Edit> = []
+    for span in s.spans() {
+        for line in span.0..span.1 + 1 {
+            let at = s.buffer.line_start(line)
+            let words = s.buffer.line(line)
+            let blanks = indent_bytes(words)
+            if right {
+                if !words.is_empty() { edits.push(text.Edit { lo: at, hi: at, with: s.unit() }) }
+                continue
+            }
+            let less = match s.indent { .Tab => 1, .Spaces(n) => n }
+            let n: u64 = if blanks > 0 && words.starts_with("\t") { 1 } else { std.num.min(less, blanks) }
+            if n > 0 { edits.push(text.Edit { lo: at, hi: at + n, with: "" }) }
+        }
+    }
+    s.amend(move edits)
+}
+/// Selects the lines the selections are on. Again it takes the next line too.
+fn State.select_lines(mut s: State) {
+    let next: Vec<Point> = []
+    for p in s.points {
+        let (lo, hi) = s.lines_at(p.caret.lo(), p.caret.hi())
+        next.push(Point { caret: text.Caret { anchor: lo, head: hi } })
+    }
+    let main = s.main
+    s.set_points(move next, main)
+}
+fn State.delete_lines(mut s: State) {
+    let edits: Vec<text.Edit> = []
+    for span in s.spans() {
+        let (lo, hi) = (s.buffer.line_start(span.0), s.buffer.line_start(span.1 + 1))
+        // The last line goes with the line break before it.
+        let from = if span.1 + 1 == s.buffer.line_count() && lo > 0 { lo - 1 } else { lo }
+        edits.push(text.Edit { lo: from, hi, with: "" })
+    }
+    s.amend(move edits)
+}

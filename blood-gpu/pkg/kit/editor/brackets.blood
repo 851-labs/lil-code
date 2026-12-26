@@ -1,0 +1,82 @@
+/// Brackets that belong together.
+namespace kit.editor
+
+/// How many lines away a bracket is looked for.
+priv const FAR: u64 = 2000
+priv const PART: u64 = 64
+
+/// The brackets of some lines, without those in strings and comments.
+priv fn State.brackets(s: State, from: u64, to: u64) -> Vec<(u64, u8)> {
+    let out: Vec<(u64, u8)> = []
+    let start = s.buffer.line_start(from)
+    s.colors.each(s.buffer, from) { line, words, spans =>
+        let bytes: [u8] = words
+        let k: u64 = 0
+        for i in 0..bytes.len() {
+            let b = bytes[i]
+            if !(b == '(' || b == ')' || b == '[' || b == ']' || b == '{' || b == '}') { continue }
+            while k < spans.len() && spans[k].end <= i { k += 1 }
+            let quoted = k < spans.len() && spans[k].start <= i && spans[k].role is .String | .Escape | .Comment
+            if !quoted { out.push((start + i, b)) }
+        }
+        start += bytes.len() + 1
+        line + 1 < to
+    }
+    move out
+}
+priv fn opens(b: u8) -> bool { b == '(' || b == '[' || b == '{' }
+
+/// The bracket around `at` that is still open there.
+fn State.open_before(s: State, at: u64) -> Option<u64> {
+    let last = s.buffer.line_of(at) + 1
+    let to = last
+    let depth: u64 = 0
+    while to > 0 && last - to < FAR {
+        let from = to - std.num.min(PART, to)
+        let found = s.brackets(from, to)
+        let i = found.len()
+        while i > 0 {
+            i -= 1
+            if found[i].0 >= at { continue }
+            if !opens(found[i].1) {
+                depth += 1
+            } else if depth == 0 {
+                return .Some(found[i].0)
+            } else {
+                depth -= 1
+            }
+        }
+        to = from
+    }
+    .None
+}
+/// The bracket that closes the one at `open`.
+priv fn State.close_after(s: State, open: u64) -> Option<u64> {
+    let first = s.buffer.line_of(open)
+    let from = first
+    let depth: u64 = 0
+    while from < s.buffer.line_count() && from - first < FAR {
+        let to = std.num.min(from + PART, s.buffer.line_count())
+        for b in s.brackets(from, to) {
+            if b.0 < open { continue }
+            if opens(b.1) {
+                depth += 1
+            } else {
+                depth -= 1
+                if depth == 0 { return .Some(b.0) }
+            }
+        }
+        from = to
+    }
+    .None
+}
+/// The bracket beside the caret and the one that belongs to it.
+fn State.pair_at(s: State, at: u64) -> Option<(u64, u64)> {
+    let line = s.buffer.line_of(at)
+    for b in s.brackets(line, line + 1) {
+        if b.0 != at && b.0 + 1 != at { continue }
+        let other = if opens(b.1) { s.close_after(b.0) } else { s.open_before(b.0) }
+        if other is .Some(o) { return .Some((b.0, o)) }
+    }
+    .None
+}
