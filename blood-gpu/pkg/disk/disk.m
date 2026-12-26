@@ -55,11 +55,9 @@ int disk_open(const char *path, const uint64_t *id, int *folder, struct stat *it
 }
 static bool is_one(const struct stat *a, const struct stat *b) { return a->st_dev == b->st_dev && a->st_ino == b->st_ino; }
 
-static int rename_in(int from, const char *a, int to, const char *b, const struct stat *it) {
-    if (renameatx_np(from, a, to, b, RENAME_EXCL) == 0) return 0;
-    if (errno != ENOTSUP && errno != EINVAL) return errno;
-    // A volume that can't promise that. Something empty of ours holds the place, and a rename goes over it. One with
-    // anything in it would refuse.
+// For a volume that can't promise to leave a taken name alone. Something empty of ours holds the place, and a rename
+// goes over it. One with anything in it would refuse.
+static int rename_held(int from, const char *a, int to, const char *b, const struct stat *it) {
     struct stat there, own;
     bool is_folder = S_ISDIR(it->st_mode);
     // The same file under two names has two links, or it is one name in other capitals.
@@ -86,12 +84,17 @@ static int rename_in(int from, const char *a, int to, const char *b, const struc
     if (ours) unlinkat(to, b, is_folder ? AT_REMOVEDIR : 0);
     return why;
 }
-static int change_path(const char *a, const char *b, const uint64_t *id) {
+static int rename_in(int from, const char *a, int to, const char *b, const struct stat *it) {
+    if (renameatx_np(from, a, to, b, RENAME_EXCL) == 0) return 0;
+    return errno == ENOTSUP || errno == EINVAL ? rename_held(from, a, to, b, it) : errno;
+}
+typedef int (*Rename)(int from, const char *a, int to, const char *b, const struct stat *it);
+static int change_path(const char *a, const char *b, const uint64_t *id, Rename rename) {
     int from = -1, to = -1;
     struct stat it;
     int why = disk_open(a, id, &from, &it);
     if (why == 0) why = disk_open(b, NULL, &to, NULL);
-    if (why == 0) why = rename_in(from, strrchr(a, '/') + 1, to, strrchr(b, '/') + 1, &it);
+    if (why == 0) why = rename(from, strrchr(a, '/') + 1, to, strrchr(b, '/') + 1, &it);
     if (from >= 0) close(from);
     if (to >= 0) close(to);
     return why;
@@ -105,7 +108,14 @@ int32_t disk_rename(const uint8_t *from, size_t from_length, const uint8_t *to, 
         NSString *old = text_of(from, from_length), *new = text_of(to, to_length);
         if (!old || !new || count != 2) return EINVAL;
         if ([new hasPrefix:[old stringByAppendingString:@"/"]]) return EINVAL;
-        return change_path(old.UTF8String, new.UTF8String, id);
+        return change_path(old.UTF8String, new.UTF8String, id, rename_in);
+    }
+}
+
+// For tests: as if `to` had been free when the system was asked, on a volume that can't promise more.
+int32_t disk_rename_held(const uint8_t *from, size_t from_length, const uint8_t *to, size_t to_length) {
+    @autoreleasepool {
+        return change_path(text_of(from, from_length).UTF8String, text_of(to, to_length).UTF8String, NULL, rename_held);
     }
 }
 
@@ -144,7 +154,7 @@ int32_t disk_trash(const uint8_t *path, size_t length, const uint64_t *id, size_
             if (realpath(now.URLByDeletingLastPathComponent.fileSystemRepresentation, real)) {
                 strlcat(real, "/", sizeof real);
                 strlcat(real, strrchr(text, '/') + 1, sizeof real);
-                if (change_path(real, file.UTF8String, NULL) == 0) return ESTALE;
+                if (change_path(real, file.UTF8String, NULL, rename_in) == 0) return ESTALE;
             }
         }
         size_t size = text ? strlen(text) : 0;

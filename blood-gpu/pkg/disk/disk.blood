@@ -147,3 +147,25 @@ test "a rename takes no place on a disk that can't promise it either" {
         assert sh(far, "cat A2 Full2/c; LC_ALL=C ls; readlink link2") == "a\nc\nA2\nFull2\nb\nempty\nin\nlink2\nnone\nb\n"
     }
 }
+/// The way of such a disk alone, on any disk.
+priv shareable extern service Late { fn rename(from: [u8], to: [u8]) -> i32 = "disk_rename_held" }
+test "what turns up just before a rename keeps its place on a disk that can't promise it" {
+    provide { std.sys.Host, Late } {
+        let dir = std.r#test.TempDir.with_prefix("miso-disk")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        let names = "echo a > a; echo b > b; : > empty; mkdir in full none; echo c > full/c; ln -s b link; ln a A2"
+        assert sh(top, names) == ""
+        for from in ["a", "in", "full", "link", "empty"] {
+            // The last one is the same file under another name, which would lose one of them.
+            for to in ["b", "empty", "full", "none", "link", "A2"] {
+                if from != to { assert Late.rename("$top/$from", "$top/$to") == TAKEN }
+            }
+        }
+        assert sh(top, "cat a A2 b full/c; ls | wc -l; readlink link") == "a\na\nb\nc\n       8\nb\n"
+        assert Late.rename("$top/a", "$top/new") == 0 && Late.rename("$top/full", "$top/Full") == 0
+        assert sh(top, "cat new Full/c; ls | wc -l") == "a\nc\n       8\n"
+        // Nothing of ours stays where nothing came: a folder can't go into itself.
+        assert Late.rename("$top/in", "$top/in/x") == 22 && sh(top, "ls in | wc -l") == "       0\n"
+    }
+}
