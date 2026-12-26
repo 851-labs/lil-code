@@ -20,7 +20,7 @@ namespace kit
     Link, ListBullet, ListBulletIndent, ListBulletRectangle
     ListTriangle, Lock, LockOpen, Macmini, Magnifyingglass
     MenubarRectangle, MinusCircle, MinusCircleFill, MinusMagnifyingglass, NoteText, OneMagnifyingglass
-    Paintpalette, Paperclip, Pencil, PersonBubble, PersonCropCircle, PersonCropCircleFill, Photo
+    Paintpalette, Paperclip, Pencil, PersonBubble, PersonCropCircle, PersonCropCircleFill, PersonFill, Photo
     PhotoOnRectangle, Pin, PinFill, PinSlash, Play, PlayFill, PlayRectangle, Plus, PlusForwardslashMinus
     PlusMagnifyingglass, Plusminus, PlusSquareOnSquare, PointTopleftDownToPointBottomrightCurvepath
     Puzzlepiece, QuestionmarkBubble, Rectangle3Group, RectangleGrid2x2, RectangleOnRectangle
@@ -123,6 +123,7 @@ priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
         .PersonBubble => ("person.bubble", 17.0)
         .PersonCropCircle => ("person.crop.circle", 15.0)
         .PersonCropCircleFill => ("person.crop.circle.fill", 15.0)
+        .PersonFill => ("person.fill", 14.0)
         .Photo => ("photo", 18.0)
         .PhotoOnRectangle => ("photo.on.rectangle", 19.0)
         .Pin => ("pin", 15.0)

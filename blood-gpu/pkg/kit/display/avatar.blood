@@ -1,0 +1,141 @@
+/// People and what stands for them: a picture or initials in a circle, alone or several in a stack.
+namespace kit
+
+/// A person, or anything with a name.
+pub struct Person {
+    pub name: str
+    /// What `ui.Picture` calls the picture. Empty for initials.
+    pub picture: str = ""
+}
+
+@derive(Copy) pub struct Avatar {
+    pub side: f32 = 24.0
+    /// Off for whoever isn't here.
+    pub here: bool = true
+}
+
+/// The first letters of the first and the last word: "Ada King Lovelace" is AL. One letter for a single word, and
+/// none where there is no word. Of a mail address only the name counts.
+pub fn initials(name: str) -> str {
+    let at = name.find_from("@", 0) ?? 0
+    let whole = if at == 0 { name.clone() } else { name[..at].clone().replace(".", " ").clone().replace("_", " ").clone() }
+    let first = ""
+    let last = ""
+    for word in whole.split_whitespace() {
+        let bytes: [u8] = word
+        // "(Ops)" and "&" don't count, and neither do dashes and curly quotes, which start with E2 80 in UTF-8.
+        // A letter past ASCII and an emoji do.
+        if bytes[0] < 128 && !std.text.is_ascii_alnum(bytes[0]) { continue }
+        if bytes[0] == 0xE2 && bytes[1] == 0x80 { continue }
+        let letter = std.text.upper(word[..std.text.next_grapheme(word, 0)])
+        if first.is_empty() { first = move letter } else { last = move letter }
+    }
+    "$first$last"
+}
+
+/// The part of the circle that the letters are tall.
+priv const LETTERS: f32 = 0.42
+priv const AWAY: f32 = 0.45
+
+/// The ground under the initials and their color. Both are opaque, so that one avatar can lie over another.
+fn Hue.soft(h: Hue, p: Palette) -> (ui.Color, ui.Color) {
+    let c = h.color(p)
+    if p.dark { (ui.Color.mix_srgb(c, black(1.0), 0.6), ui.Color.mix_srgb(c, white(1.0), 0.6)) } else {
+        (ui.Color.mix_srgb(c, white(1.0), 0.78), ui.Color.mix_srgb(c, black(1.0), 0.55))
+    }
+}
+
+/// VoiceOver says the name.
+pub fn avatar<Msg>(mut v: ui.View<Msg>, key: str, who: Person, a: Avatar, p: Palette) {
+    let (ground, ink) = Hue.of(who.name).soft(p)
+    let size = ui.Size { w: a.side, h: a.side }
+    let opacity: f32 = if a.here { 1.0 } else { AWAY }
+    let look = v.style(ui.Style { corners: .Circle, clip_children: true, bg: .Some(ground), opacity })
+    v.stack(key, ui.Box { w: .Fixed(a.side), h: .Fixed(a.side), style: look }) { mut v =>
+        v.describe_role(.Image)
+        v.describe_name(who.name)
+        let letters = initials(who.name)
+        if !who.picture.is_empty() {
+            v.picture("picture", size, ui.Picture { name: who.picture.clone() }, ui.StyleId.none())
+        } else if letters.is_empty() {
+            symbol_at(mut v, "nobody", .PersonFill, a.side / 2.0, a.side * 0.5, ui.SYMBOL_REGULAR, ink)
+        } else {
+            v.col("middle", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+                let font = ui.Font.aligned(std.f32.round(a.side * LETTERS), ui.FACE_SEMIBOLD, .Center)
+                v.text_box("letters", letters, .Fill, .Hug, v.style(ui.Style { font, color: .Some(ink) }))
+            }
+        }
+        v.decorative()
+    }
+}
+
+/// How many of `n` people a stack with room for `most` shows, and how many are left for the number at its end. The
+/// number takes a place too, so it is never 1.
+pub fn stack_split(n: u64, most: u64) -> (u64, u64) {
+    let most = std.num.max(most, 1)
+    if n <= most { (n, 0) } else { (most - 1, n - (most - 1)) }
+}
+
+/// "Ada, Grace and 3 more", as VoiceOver says a stack.
+pub fn stack_words(people: Vec<Person>, most: u64) -> str {
+    let (shown, rest) = stack_split(people.len(), most)
+    let names = [people[i].name.clone() for i in 0..shown]
+    if rest > 0 { names.push(if shown == 0 { "$rest people" } else { "$rest more" }) }
+    let n = names.len()
+    if n == 0 { return "Nobody" }
+    if n == 1 { return names[0].clone() }
+    "${std.text.join(names.slice(0, n - 1), ", ")} and ${names[n - 1]}"
+}
+
+/// The part of an avatar that the next one covers, and the gap around the one on top.
+priv const OVERLAP: f32 = 0.28
+priv const STACK_GAP: f32 = 2.0
+
+/// How wide `avatars` comes out.
+pub fn avatars_width(n: u64, most: u64, side: f32) -> f32 {
+    let shown = std.num.min(n, std.num.max(most, 1))
+    if shown == 0 { 0.0 } else { side + (shown - 1).to_f32() * std.f32.round(side * (1.0 - OVERLAP)) }
+}
+
+/// People over one another, and how many more there are. `ground` is what they lie on: it shows between them.
+pub fn avatars<Msg>(
+    mut v: ui.View<Msg>, key: str, people: Vec<Person>, most: u64, a: Avatar, ground: ui.Color, p: Palette
+) {
+    let (shown, rest) = stack_split(people.len(), most)
+    let step = std.f32.round(a.side * (1.0 - OVERLAP))
+    let w = avatars_width(people.len(), most, a.side)
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(a.side) }) { mut v =>
+        v.describe_role(.Image)
+        v.describe_name(stack_words(people, most))
+        v.stack("all", ui.Box { h: .Fill }) { mut v =>
+            for i in 0..shown {
+                let x = i.to_f32() * step
+                if i > 0 { ring_under(mut v, "ring $i", x, a.side, ground) }
+                place_at(mut v, "$i", x, 0.0) { mut v => avatar(mut v, "one", people[i], a, p) }
+            }
+            if rest > 0 {
+                let x = shown.to_f32() * step
+                if shown > 0 { ring_under(mut v, "ring rest", x, a.side, ground) }
+                place_at(mut v, "rest", x, 0.0) { mut v => more_people(mut v, rest, a.side, ground, p) }
+            }
+        }
+        v.decorative()
+    }
+}
+
+/// A node, because what is painted on the stack itself lies under all avatars.
+priv fn ring_under<Msg>(mut v: ui.View<Msg>, key: str, x: f32, side: f32, ground: ui.Color) {
+    let r = ui.Rect.new(x - STACK_GAP, 0.0, side, side)
+    place_styled(mut v, key, r, ui.Style { corners: .Circle, bg: .Some(ground) }) { mut _v => }
+}
+
+priv fn more_people<Msg>(mut v: ui.View<Msg>, n: u64, side: f32, ground: ui.Color, p: Palette) {
+    let fill = ui.Color.over_srgb(ground, p.ink(1.0), 0.1)
+    let look = v.style(ui.Style { corners: .Circle, bg: .Some(fill) })
+    v.col("more", ui.Box { w: .Fixed(side), h: .Fixed(side), justify: .Center, style: look }) { mut v =>
+        let words = if n > COUNT_MOST { "99+" } else { "+$n" }
+        let size = std.f32.round(side * if words.len > 2 { 0.33 } else { 0.4 })
+        let font = ui.Font.aligned(size, ui.FACE_SEMIBOLD, .Center)
+        v.text_box("n", words, .Fill, .Hug, v.style(ui.Style { font, color: .Some(p.secondary) }))
+    }
+}

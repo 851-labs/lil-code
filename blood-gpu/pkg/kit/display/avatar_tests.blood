@@ -1,0 +1,45 @@
+/// Initials, the colors of names, and what a stack leaves out.
+namespace kit.avatar_tests
+
+test "initials come from the first and the last word" {
+    let cases: [(str, str); 11] = [
+        ("Ada Lovelace", "AL"), ("Ada King Lovelace", "AL"), ("ada", "A"), ("  grace   hopper ", "GH")
+        ("élodie durand", "ÉD"), ("Ops (Night)", "O"), ("山田 太郎", "山太"), ("👩‍🚀 Crew", "👩‍🚀C")
+        ("ada.lovelace@example.com", "AL"), ("", ""), (" – ", "")
+    ]
+    for (name, want) in cases { assert kit.initials(name) == want }
+}
+test "a name keeps its color, and names don't all share one" {
+    assert kit.Hue.of("Ada Lovelace") == kit.Hue.of("Ada Lovelace")
+    let seen: Vec<kit.Hue> = []
+    for name in ["Ada", "Grace", "Alan", "Edsger", "Barbara", "Donald", "Margaret", "Ken"] {
+        if !seen.contains(kit.Hue.of(name)) { seen.push(kit.Hue.of(name)) }
+    }
+    assert seen.len() >= 4
+}
+test "the number at the end of a stack takes the place of at least two" {
+    assert kit.stack_split(0, 4) == (0, 0)
+    assert kit.stack_split(4, 4) == (4, 0)
+    assert kit.stack_split(5, 4) == (3, 2)
+    assert kit.stack_split(9, 1) == (0, 9)
+    assert kit.stack_split(9, 0) == (0, 9)
+}
+test "VoiceOver hears who is in a stack" {
+    let all = [kit.Person { name: name.clone() } for name in ["Ada", "Grace", "Alan", "Ken"]]
+    assert kit.stack_words(all, 4) == "Ada, Grace, Alan and Ken"
+    assert kit.stack_words(all, 3) == "Ada, Grace and 2 more"
+    assert kit.stack_words(all, 1) == "4 people"
+    assert kit.stack_words([], 3) == "Nobody"
+}
+priv fn contrast(a: ui.Color, b: ui.Color) -> f32 {
+    let (x, y) = (kit.luminance(a), kit.luminance(b))
+    (std.num.max(x, y) + 0.05) / (std.num.min(x, y) + 0.05)
+}
+test "initials can be read on every hue in light and dark" {
+    for dark in [false, true] {
+        for h in kit.Hue.values() {
+            let (ground, ink) = h.soft(kit.palette(dark))
+            assert contrast(ground, ink) >= 4.5
+        }
+    }
+}
