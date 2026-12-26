@@ -5,7 +5,7 @@
 uint64_t blood_ui_window_number(uint64_t host) {
     BORROW_SHELL(s, host);
     if (!s || !s->window) return 0;
-    ui_metal_hold_caret(s->metal, true);
+    ui_metal_hold_caret(s->metal, true, false);
     [CATransaction flush];
     dispatch_async(dispatch_get_main_queue(), ^{
         BORROW_SHELL(t, host);

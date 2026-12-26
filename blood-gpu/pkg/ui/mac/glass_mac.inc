@@ -6,6 +6,9 @@
 
 #define QUAD_LIQUID 6u
 
+// How far the shadow of raised glass goes.
+#define GLASS_SHADOW 32.0f
+
 // How much of each kind the frame has drawn so far. The base layer comes first in every array.
 typedef struct { uint32_t quads, tris, images, strokes, icons, glyphs; } GlassUnder;
 
@@ -16,12 +19,35 @@ typedef struct {
     const UiMetalPipelines *psos;
 } GlassPass;
 
-// The blurs of a cut, sharpest first. Each starts from the one before it.
-enum { GLASS_CLOSE, GLASS_SOFT, GLASS_WIDE };
+// The blurs of a cut. The wide one starts from the close one, and has a quarter of its texels.
+enum { GLASS_CLOSE, GLASS_WIDE };
+static const float GLASS_TEXEL[GLASS_BLURS] = { 2.0f, 4.0f };
 
 static bool is_glass_quad(const QuadInst *q) {
     if (!(q->rect[2] > 0.0f) || !(q->rect[3] > 0.0f) || !((float)q->border[3] > 0.004f)) return false;
     return q->kind == QUAD_LIQUID || (q->flags & QUAD_FROST) != 0u;
+}
+
+static inline bool is_solid_glass(const QuadInst *q) { return q->kind == QUAD_LIQUID && ((uint32_t)(float)q->shadow[1] & 2u); }
+
+// Clear glass shows only the close blur.
+static inline uint32_t glass_level(const QuadInst *q) {
+    return q->kind == QUAD_LIQUID && (float)q->border[0] >= 0.5f ? GLASS_CLOSE : GLASS_WIDE;
+}
+
+// How far around itself it looks.
+static inline float glass_sight(const QuadInst *q) {
+    if (is_solid_glass(q)) return 0.0f;
+    return glass_level(q) == GLASS_CLOSE ? 12.0f : 60.0f;
+}
+
+// For glass that a frame has no room for.
+static void glass_flatten(QuadInst *q) {
+    q->flags &= ~QUAD_FROST;
+    if (q->kind != QUAD_LIQUID) return;
+    q->kind = 0u;
+    q->fill = q->second_ink;
+    q->border = q->shadow = (blood_f16x4){ 0 };
 }
 
 static void glass_forget(UiMetal *m) {
@@ -31,7 +57,7 @@ static void glass_forget(UiMetal *m) {
 // A command buffer keeps what it still reads.
 static void glass_release(UiMetal *m) {
     for (uint32_t i = 0; i < GLASS_CUTS; i++) m->glass[i] = (GlassCut){ 0 };
-    m->glass_work = nil;
+    for (uint32_t i = 0; i < GLASS_BLURS; i++) m->glass_work[i] = nil;
     m->glass_idle_frames = 0u;
 }
 
@@ -100,17 +126,23 @@ static uint64_t glass_key(UiMetal *m, const GlassPass *p, GlassUnder n, simd_flo
     glass_add(&s, &p->f->uniforms, offsetof(FrameUniforms, frame_ix));
     glass_add(&s, &levels, sizeof(levels));
     glass_add(&s, &m->clear, sizeof(m->clear));
+    const QuadInst *quads = slot->quads.items;
+    // Glass down there shows more than what is right under it, and that counts here too.
+    for (uint32_t i = n.quads; i > 0u; i--) {
+        const QuadInst *q = &quads[i - 1u];
+        if (!is_glass_quad(q) || !boxes_meet(box_grow(quad_box(q), q->kind == QUAD_LIQUID ? GLASS_SHADOW : 2.0f), place)) continue;
+        place = box_join(place, box_grow(quad_box(q), glass_sight(q)));
+    }
     const ImageInst *images = slot->images.items;
     for (uint32_t i = 0; i < n.images; i++) {
         simd_float4 box = { images[i].rect[0], images[i].rect[1], images[i].rect[0] + images[i].rect[2], images[i].rect[1] + images[i].rect[3] };
         if (boxes_meet(box, place)) return 0u;
     }
-    const QuadInst *quads = slot->quads.items;
     for (uint32_t i = 0; i < n.quads; i++) {
         QuadInst q = quads[i];
         float around = 2.0f;
         if (q.kind == 0u && (float)q.shadow[3] > 0.0f) around += (float)q.shadow[0] * 2.5f + fabsf((float)q.shadow[1]);
-        if (q.kind == QUAD_LIQUID) around = 32.0f;
+        if (q.kind == QUAD_LIQUID) around = GLASS_SHADOW;
         if (!boxes_meet(box_grow(quad_box(&q), around), place)) continue;
         if (q.flags & UI_FLAG_CLIP_INDEX) {
             glass_add_clip(&s, clips, MAX_CLIPS, q.flags >> 16u);
@@ -151,8 +183,9 @@ static uint64_t glass_key(UiMetal *m, const GlassPass *p, GlassUnder n, simd_flo
     return s.hash ? s.hash : 1u;
 }
 
-static bool glass_texture(UiMetal *m, __strong id<MTLTexture> *tex, bool *made) {
-    NSUInteger w = MAX(m->width_pt / 2u, 1u), h = MAX(m->height_pt / 2u, 1u);
+static bool glass_texture(UiMetal *m, __strong id<MTLTexture> *tex, uint32_t level, bool *made) {
+    NSUInteger w = MAX((NSUInteger)((float)m->width_pt / GLASS_TEXEL[level]), 1u);
+    NSUInteger h = MAX((NSUInteger)((float)m->height_pt / GLASS_TEXEL[level]), 1u);
     if (*tex && (*tex).width == w && (*tex).height == h) return true;
     MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:UI_TARGET_FORMAT width:w height:h mipmapped:NO];
     td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
@@ -170,13 +203,11 @@ static uint32_t glass_places(const UiMetal *m, const GlassPass *p, uint32_t from
     uint32_t n = 0u;
     for (uint32_t i = from; i < to; i++) {
         const QuadInst *q = &quads[p->f->glass_ix[i]];
-        bool glass = q->kind == QUAD_LIQUID;
-        if (glass && ((uint32_t)(float)q->shadow[1] & 2u)) continue;
-        // As far as its widest blur reads.
-        simd_float4 box = box_grow(quad_box(q), glass ? 24.0f : 64.0f);
+        if (is_solid_glass(q)) continue;
+        simd_float4 box = box_grow(quad_box(q), glass_sight(q));
         box = (simd_float4){ fmaxf(box.x, 0.0f), fmaxf(box.y, 0.0f), fminf(box.z, window.z), fminf(box.w, window.w) };
         if (!(box.z > box.x) || !(box.w > box.y)) continue;
-        uint32_t level = glass ? ((float)q->border[0] < 0.5f ? GLASS_SOFT : GLASS_CLOSE) : GLASS_WIDE;
+        uint32_t level = glass_level(q);
         for (uint32_t k = 0; k < n;) {
             if (!boxes_meet(place[k], box)) { k++; continue; }
             box = box_join(place[k], box);
@@ -197,31 +228,33 @@ static uint32_t glass_places(const UiMetal *m, const GlassPass *p, uint32_t from
     return n;
 }
 
-// Each round blurs across and then down. The spacings are in texels, which are two points.
+// Each round blurs across and then down. The spacings are in texels of the blur that it makes.
 static bool glass_blur(UiMetal *m, const GlassPass *p, GlassCut *cut, const simd_float4 *place, const uint32_t *levels, uint32_t n) {
     static const struct { float step; int from, to; } rounds[] = {
-        { 0.42f, -1, GLASS_CLOSE }, { 0.46f, GLASS_CLOSE, GLASS_CLOSE }, { 1.9f, GLASS_CLOSE, GLASS_SOFT },
-        { 3.4f, GLASS_SOFT, GLASS_WIDE }, { 6.4f, GLASS_WIDE, GLASS_WIDE },
+        { 0.42f, -1, GLASS_CLOSE }, { 0.46f, GLASS_CLOSE, GLASS_CLOSE },
+        { 1.5f, GLASS_CLOSE, GLASS_WIDE }, { 3.2f, GLASS_WIDE, GLASS_WIDE },
     };
-    NSUInteger w = m->glass_work.width, h = m->glass_work.height;
     uint32_t most = 0u;
     for (uint32_t i = 0; i < n; i++) most = MAX(most, levels[i]);
     for (size_t r = 0; r < sizeof(rounds) / sizeof(rounds[0]) && (uint32_t)rounds[r].to <= most; r++) {
+        id<MTLTexture> work = m->glass_work[rounds[r].to];
+        NSUInteger w = work.width, h = work.height;
+        float texel = GLASS_TEXEL[rounds[r].to];
         for (int down = 0; down < 2; down++) {
             MTLRenderPassDescriptor *bp = [MTLRenderPassDescriptor renderPassDescriptor];
-            bp.colorAttachments[0].texture = down ? cut->tex[rounds[r].to] : m->glass_work;
+            bp.colorAttachments[0].texture = down ? cut->tex[rounds[r].to] : work;
             bp.colorAttachments[0].loadAction = down ? MTLLoadActionLoad : MTLLoadActionDontCare;
             bp.colorAttachments[0].storeAction = MTLStoreActionStore;
             id<MTLRenderCommandEncoder> be = [p->cb renderCommandEncoderWithDescriptor:bp];
             if (!be) return false;
             float step[2] = { down ? 0.0f : rounds[r].step / (float)w, down ? rounds[r].step / (float)h : 0.0f };
             [be setRenderPipelineState:p->psos->state[PIPE_BLUR]];
-            [be setFragmentTexture:down ? m->glass_work : rounds[r].from < 0 ? p->target : cut->tex[rounds[r].from] atIndex:0];
+            [be setFragmentTexture:down ? work : rounds[r].from < 0 ? p->target : cut->tex[rounds[r].from] atIndex:0];
             [be setFragmentBytes:step length:sizeof(step) atIndex:0];
             for (uint32_t i = 0; i < n; i++) {
                 if ((uint32_t)rounds[r].to > levels[i]) continue;
-                NSUInteger x0 = MIN((NSUInteger)(place[i].x / 2.0f), w - 1u), y0 = MIN((NSUInteger)(place[i].y / 2.0f), h - 1u);
-                NSUInteger x1 = MIN((NSUInteger)ceilf(place[i].z / 2.0f), w), y1 = MIN((NSUInteger)ceilf(place[i].w / 2.0f), h);
+                NSUInteger x0 = MIN((NSUInteger)(place[i].x / texel), w - 1u), y0 = MIN((NSUInteger)(place[i].y / texel), h - 1u);
+                NSUInteger x1 = MIN((NSUInteger)ceilf(place[i].z / texel), w), y1 = MIN((NSUInteger)ceilf(place[i].w / texel), h);
                 if (x1 <= x0 || y1 <= y0) continue;
                 [be setScissorRect:(MTLScissorRect){ x0, y0, x1 - x0, y1 - y0 }];
                 [be drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; ui_probe_draw();
@@ -242,9 +275,9 @@ static id<MTLRenderCommandEncoder> glass_look(UiMetal *m, id<MTLRenderCommandEnc
     if (n == 0u || p->target.framebufferOnly) return enc;
     for (uint32_t i = 0; i < n; i++) most = MAX(most, levels[i]);
     bool made = false;
-    if (!glass_texture(m, &m->glass_work, &made)) return enc;
+    for (uint32_t i = 0; i <= most; i++) if (!glass_texture(m, &m->glass_work[i], i, &made)) return enc;
     made = false;
-    for (uint32_t i = 0; i <= most; i++) if (!glass_texture(m, &cut->tex[i], &made)) return enc;
+    for (uint32_t i = 0; i <= most; i++) if (!glass_texture(m, &cut->tex[i], i, &made)) return enc;
     if (made) cut->places = 0u;
     for (uint32_t i = 0; i < n; i++) {
         key[i] = glass_key(m, p, under, place[i], levels[i]);
@@ -310,7 +343,7 @@ static id<MTLRenderCommandEncoder> glass_draw(UiMetal *m, id<MTLRenderCommandEnc
     [enc setFragmentBuffer:slot->quads.buffer offset:0 atIndex:0];
     [enc setFragmentBytes:&f->uniforms length:sizeof(f->uniforms) atIndex:1];
     [enc setFragmentBuffer:slot->clips.buffer offset:0 atIndex:2];
-    for (uint32_t i = 0; i < 3u; i++) [enc setFragmentTexture:cut->tex[i] atIndex:i];
+    for (uint32_t i = 0; i < GLASS_BLURS; i++) [enc setFragmentTexture:cut->tex[i] atIndex:i];
     uint64_t drawn = 0u;
     for (uint32_t i = from; i < to; i++) {
         if (drawn & (1uLL << i)) continue;

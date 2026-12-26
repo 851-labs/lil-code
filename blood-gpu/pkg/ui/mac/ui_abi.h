@@ -135,7 +135,7 @@ uint32_t ui_metal_frame(const UiMetal *m);
 // Lets go of what only a window in motion needs.
 void     ui_metal_rest(UiMetal *m);
 // Keeps the caret solid until it is let go.
-void     ui_metal_hold_caret(UiMetal *m, bool held);
+void     ui_metal_hold_caret(UiMetal *m, bool held, bool unseen);
 bool     ui_metal_register_material(UiMetal *m, uint32_t slot, const char *msl_src, size_t msl_len, const char *fn_name, size_t fn_len, char *err_buf, size_t err_cap);
 bool     ui_metal_reload_shaders_from_source(UiMetal *m, const char *msl_src, size_t len, char *err_buf, size_t err_cap);
 bool     ui_metal_reload_shaders_async(UiMetal *m, const uint8_t *msl_src, uint64_t len);

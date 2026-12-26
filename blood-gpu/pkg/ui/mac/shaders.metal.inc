@@ -11,7 +11,7 @@
 // - Instanced 64-byte ImageInst: an uploaded RGBA8 texture or an external texture slot stretched over
 //   a rect, clipped and tinted.
 // - Glass (kind 6) and blurs (QUAD_FROST): what was drawn before them, through a 9-tap separable
-//   Gaussian at half-point resolution (fs_blur, fs_glass, fs_edge).
+//   Gaussian at a half and a quarter of the points (fs_blur, fs_glass, fs_edge).
 // QuadInst, GlyphInst, StrokeInst, ImageInst and FrameUniforms, with their layout asserts,
 // are ui_types.metal.inc, derived from libs/ui/gpu_abi.blood with the same layouts as ui_types.h.
 #ifndef UI_TYPES_METAL
@@ -1009,7 +1009,7 @@ fragment float4 fs_edge(
     constant uint &quad_ix         [[buffer(3)]],
     constant float2 &target_px     [[buffer(4)]],
     texture2d<float> close         [[texture(0)]],
-    texture2d<float> wide          [[texture(2)]]
+    texture2d<float> wide          [[texture(1)]]
 ) {
     device const QuadInst &q = quads[quad_ix];
     float2 pt = frag_pt(in.pos, u.viewport_pt, target_px, u.scale);
@@ -1106,12 +1106,11 @@ static inline GlassAt glass_at(float2 pt, device const QuadInst *quads, constant
     return a;
 }
 
-// How the glass of macOS 27 colors what is under it, fitted to pictures of it.
+// The color of glass over this. Regular glass takes most of the color out and stays near the tone of the
+// window, so that text can be read on it over anything. Clear glass changes little.
 static inline float3 glass_tone(float3 c, float clear, bool dark) {
     float lum = dot(c, float3(0.2126f, 0.7152f, 0.0722f));
-    // Dark glass never gets brighter than a middle grey, so that white text can be read on it.
-    float grey = dark ? 0.16f + lum * (0.85f - 0.53f * lum) : 0.66f + lum * (0.22f + 0.11f * lum);
-    float3 regular = (c - lum) * 0.83f + grey;
+    float3 regular = (c - lum) * 0.35f + (dark ? 0.225f + 0.13f * lum : 0.78f + 0.21f * lum);
     return mix(regular, c * 0.95f + (dark ? 0.03f : 0.05f), clear);
 }
 
@@ -1127,7 +1126,7 @@ fragment QuadFOut fs_glass(
     constant float2 &target_px     [[buffer(4)]],
     constant uint &count           [[buffer(5)]],
     texture2d<float> close         [[texture(0)]],
-    texture2d<float> soft          [[texture(1)]]
+    texture2d<float> wide          [[texture(1)]]
 ) {
     float2 pt = frag_pt(in.pos, u.viewport_pt, target_px, u.scale);
     float px = 1.0f / max(u.scale, 1.0f), aa = 0.5f * px;
@@ -1161,7 +1160,7 @@ fragment QuadFOut fs_glass(
         float3 near = close.sample(s, uv).rgb;
         // The rim is thin, and blurs less.
         float sharp = saturate(max(clear * 2.0f, smoothstep(0.1f, 0.7f, rim) * 0.8f));
-        float3 under = sharp < 1.0f ? mix(soft.sample(s, uv).rgb, near, sharp) : near;
+        float3 under = sharp < 1.0f ? mix(wide.sample(s, uv).rgb, near, sharp) : near;
         // Clear glass leaves what is under its flat part alone instead of drawing it again.
         keep = saturate(clear * 2.0f - 1.0f) * (1.0f - smoothstep(0.0f, 0.3f, rim));
         body = glass_tone(under, clear, dark) * (1.0f - keep) + (dark ? 0.03f : 0.05f) * keep;

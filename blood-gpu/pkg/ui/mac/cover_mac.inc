@@ -50,7 +50,13 @@ static bool shell_leaves_out_frame(MacShell *s, bool active) {
 }
 
 // A caret blinks only where typing goes and where someone can see it.
-static void shell_sync_caret(MacShell *s) { ui_metal_hold_caret(s->metal, s->covered || s->lost_key); }
+static void shell_sync_caret(MacShell *s) {
+    bool held = s->covered || s->lost_key;
+    ui_metal_hold_caret(s->metal, held, s->covered);
+    if (s->covered) s->cover_missed = true;
+    // The blurs were kept for the blink.
+    if (held) trim_later(s);
+}
 
 static void shell_sync_covered(uint64_t host) {
     BORROW_SHELL(s, host);
@@ -64,7 +70,6 @@ static void shell_sync_covered(uint64_t host) {
     if (covered) {
         // The display link may have stopped with the display, before a frame could ask for the slow ticks.
         if (s->link_running && !s->link_lingers) covered_tick_later(s);
-        trim_later(s);
         return;
     }
     if (!s->cover_missed) return;

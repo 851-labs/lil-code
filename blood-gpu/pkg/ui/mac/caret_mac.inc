@@ -45,7 +45,6 @@ static bool caret_draw(UiMetal *m, float lit) {
         bool ok = encode_frame_passes(m, cb, drawable.texture, f, post_pass_on);
         m->encode_pending = false;
         if (!ok) {
-            glass_forget(m);
             dispatch_semaphore_signal(sem);
             return false;
         }
@@ -86,8 +85,14 @@ static bool caret_blinks(const UiCaret *c) {
 static void caret_tick(UiMetal *m) {
     UiCaret *c = &m->caret;
     if (!caret_blinks(c)) {
+        // It stays lit. A window that nobody can see draws that when it shows again.
+        bool draws = c->shown != 1.0f && !c->unseen && m->last_frame.valid && m->last_frame.caret_ix != UINT32_MAX;
+        if (draws && !caret_draw(m, 1.0f)) {
+            caret_wait(m, CARET_FADE_NS);
+            return;
+        }
+        if (draws) c->shown = 1.0f;
         caret_stop(c);
-        if (c->shown != 1.0f && caret_draw(m, 1.0f)) c->shown = 1.0f;
         return;
     }
     uint64_t t = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - c->since_ns, next = 0uLL;
@@ -112,8 +117,10 @@ static float caret_frame(UiMetal *m, uint32_t beat) {
     return c->shown;
 }
 
-void ui_metal_hold_caret(UiMetal *m, bool held) {
-    if (!m || m->caret.held == held) return;
+void ui_metal_hold_caret(UiMetal *m, bool held, bool unseen) {
+    if (!m) return;
+    m->caret.unseen = unseen;
+    if (m->caret.held == held) return;
     m->caret.held = held;
     m->caret.since_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     if (m->caret.beat) caret_tick(m);

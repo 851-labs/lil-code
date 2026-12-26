@@ -572,6 +572,8 @@ fn LayerBand.cover(mut lb: LayerBand, x0: f32, y0: f32, x1: f32, y1: f32) {
 }
 
 /// The band of glass or a blur in this box. The first of a group decides for the others.
+/// What lies beside it stays in its band, though the blur would show a little of that: each band with glass is one
+/// more stop of the frame, and a toolbar has glass beside glass.
 @budget(max_heap_allocs: 0)
 fn LayerBand.backdrop(mut lb: LayerBand, group: u32, x0: f32, y0: f32, x1: f32, y1: f32) -> u32 {
     if !(x1 > x0 && y1 > y0) { return lb.band }

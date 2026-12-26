@@ -292,15 +292,16 @@ static inline uint32_t ui_max32(uint32_t a, uint32_t b) {
     return a > b ? a : b;
 }
 
-// Glass and blurs in one frame. The rest are left out.
+// Glass and blurs in one frame. The rest have a plain fill.
 #define MAX_GLASS     64u
 // How often one frame may stop to look at what it has drawn. Glass in a later band shares the last one.
 #define GLASS_CUTS    6u
 #define GLASS_PLACES  8u
+#define GLASS_BLURS   2u
 
 // What one stop of the frame blurred last time (glass_mac.inc).
 typedef struct {
-    id<MTLTexture> tex[3];
+    id<MTLTexture> tex[GLASS_BLURS];
     uint32_t       places;
     simd_float4    place[GLASS_PLACES];
     uint64_t       key[GLASS_PLACES];
@@ -435,6 +436,7 @@ typedef struct UiCaret {
     uint32_t          beat;
     float             shown;    // how much of it the window shows
     bool              held;     // solid for now
+    bool              unseen;   // the window is covered
 } UiCaret;
 
 @class UiPictures;
@@ -446,7 +448,7 @@ struct UiMetal {
     UiMetalPipelines           pipelines;
     UiMaterialPipelines        materials;
     GlassCut                   glass[GLASS_CUTS];
-    id<MTLTexture>             glass_work;
+    id<MTLTexture>             glass_work[GLASS_BLURS];
     uint32_t                   glass_idle_frames;
     CAMetalLayer              *layer;
     // What the window shows where nothing is drawn. Glass sees it too.
@@ -5681,7 +5683,7 @@ static inline void bind_target_px(id<MTLRenderCommandEncoder> enc, id<MTLTexture
     [enc setFragmentBytes:px length:sizeof(px) atIndex:4];
 }
 
-static bool encode_frame_passes(
+static bool encode_passes(
     UiMetal *m,
     id<MTLCommandBuffer> cb,
     id<MTLTexture> target_tex,
@@ -5762,6 +5764,13 @@ static bool encode_frame_passes(
     }
 #endif
     return true;
+}
+
+static bool encode_frame_passes(UiMetal *m, id<MTLCommandBuffer> cb, id<MTLTexture> target, const UiLastFrame *f, bool post_pass_on) {
+    if (encode_passes(m, cb, target, f, post_pass_on)) return true;
+    // What it noted as blurred never will be.
+    glass_forget(m);
+    return false;
 }
 
 // Zero selects the latest submission. A reused slot is proof its previous
@@ -6185,8 +6194,10 @@ uint64_t ui_metal_render_frame(
 
         uint32_t glass_n = 0u;
         uint32_t glass_ix[MAX_GLASS];
-        for (uint32_t i = 0u; i < qn && glass_n < MAX_GLASS; i++) {
-            if (is_glass_quad(&qdst[i])) glass_ix[glass_n++] = i;
+        for (uint32_t i = 0u; i < qn; i++) {
+            if (!is_glass_quad(&qdst[i])) continue;
+            if (glass_n < MAX_GLASS) glass_ix[glass_n++] = i;
+            else glass_flatten(&qdst[i]);
         }
         // The last caret is the one that has the keyboard. A window draws it as far as it is lit just now.
         uint32_t caret_ix = UINT32_MAX;
@@ -6566,7 +6577,7 @@ uint64_t ui_metal_render_frame(
             release_idle_buffer(&m->glyph_stage[ri], slot_idle);
         }
         if (glass_n > 0u) m->glass_idle_frames = 0u;
-        else if (m->glass_work && ++m->glass_idle_frames > IDLE_RELEASE_FRAMES) glass_release(m);
+        else if (m->glass_work[0] && ++m->glass_idle_frames > IDLE_RELEASE_FRAMES) glass_release(m);
         uint32_t cb_flags = 0u;
         if (m->icon_atlas_prev) cb_flags |= UI_ASYNC_FAIL_ICON_GROW;
         if (glass_n) cb_flags |= UI_ASYNC_FAIL_GLASS;
