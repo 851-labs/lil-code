@@ -9,7 +9,7 @@ namespace client.composer
 }
 
 fn AccessMenu.options(m: AccessMenu) -> Vec<Choice> {
-    [Choice.new(level.name(), level.name(), access_symbol(level)) for level in m.levels]
+    [Choice.new(.Access(level), level.name(), access_symbol(level)) for level in m.levels]
 }
 fn AccessMenu.help(m: AccessMenu) -> str {
     match m.selected {
@@ -28,16 +28,11 @@ priv fn access_symbol(access: model.conversation.Access) -> kit.Symbol {
         .Ask => .CheckmarkShield
     }
 }
-priv fn access_named(name: str) -> Option<model.conversation.Access> {
-    for access in model.conversation.Access.values() { if access.name() == name { return .Some(access) } }
-    .None
-}
-
 @derive(Eq) struct ModelMenu { provider: model.accounts.Provider, models: Vec<str>, selected: str, enabled: bool }
 
 fn ModelMenu.options(m: ModelMenu) -> Vec<Choice> {
     let symbol = client.symbols.provider(m.provider, .Cpu)
-    [Choice { section: m.provider.title(), ..Choice.new(name, name, symbol) } for name in m.models]
+    [Choice { section: m.provider.title(), ..Choice.new(.Model(name.clone()), name, symbol) } for name in m.models]
 }
 fn ModelMenu.help(m: ModelMenu) -> str { "Choose a ${m.provider.title()} model" }
 fn ModelMenu.title(m: ModelMenu, compact: bool) -> str {

@@ -1,22 +1,57 @@
-/// One row of a picker's menu.
+/// One row of a picker's menu, and what choosing it does.
 namespace client.composer
 
+/// What a row stands for.
+@derive(Eq) pub enum Act {
+    Host(model.accounts.Host), Location(model.conversation.Location), Branch(str)
+    /// `.None` works without a project.
+    Project(Option<model.ProjectId>)
+    /// Keeps a project out of the picker, or brings it back.
+    ShowOrHide(model.ProjectId)
+    AddProject, ManageProjects
+    Access(model.conversation.Access), Model(str)
+    Account(model.AccountId), Harness(model.accounts.LocalProvider), ManageAccounts
+}
+/// Its id in the menu.
+fn Act.key(a: Act) -> str {
+    match a {
+        .Host(host) => "host/${host.name()}"
+        .Location(location) => "location/${location.name()}"
+        .Branch(name) => "branch/$name"
+        .Project(.None) => "no project"
+        .Project(.Some(id)) => "project/${id.text}"
+        .ShowOrHide(id) => "show or hide/${id.text}"
+        .AddProject => "add project"
+        .ManageProjects => "manage projects"
+        .Access(level) => "access/${level.name()}"
+        .Model(name) => "model/$name"
+        .Account(id) => "account/${id.text}"
+        .Harness(tool) => "harness/${tool.id()}"
+        .ManageAccounts => "manage accounts"
+    }
+}
+
 @derive(Eq) pub struct Choice {
-    pub id: str, pub title: str, pub symbol: kit.Symbol = .None, pub detail: str = "", pub section: str = ""
+    pub act: Act, pub title: str, pub symbol: kit.Symbol = .None, pub detail: str = "", pub section: str = ""
     /// Words that find the row in a picker with a search field.
     pub keywords: str = ""
 }
-pub fn Choice.new(id: str, title: str, symbol: kit.Symbol) -> Choice {
-    Choice { id: id.clone(), title: title.clone(), symbol: symbol.clone() }
+pub fn Choice.new(move act: Act, title: str, symbol: kit.Symbol) -> Choice {
+    Choice { act, title: title.clone(), symbol: symbol.clone() }
 }
 
 /// The menu of a picker, with a check at `selected`.
-priv fn menu_of(rows: Vec<Choice>, selected: str) -> kit.ComboMenu {
-    kit.ComboMenu { options: options_of(rows), selected: selected.clone() }
+priv fn menu_of(rows: Vec<Choice>, selected: Option<Act>) -> kit.ComboMenu {
+    kit.ComboMenu { options: options_of(rows), selected: if selected is .Some(act) { act.key() } else { "" } }
 }
 priv fn options_of(rows: Vec<Choice>) -> Vec<kit.ComboOption> {
     [kit.ComboOption {
-        id: r.id.clone(), title: r.title.clone(), symbol: r.symbol.clone(), detail: r.detail.clone()
+        id: r.act.key(), title: r.title.clone(), symbol: r.symbol.clone(), detail: r.detail.clone()
         section: r.section.clone(), keywords: r.keywords.clone()
     } for r in rows]
+}
+/// What the row with this id does, if the menu has it.
+priv fn act_of(rows: Vec<Choice>, id: str) -> Option<Act> {
+    for r in rows { if r.act.key() == id { return .Some(r.act.clone()) } }
+    .None
 }

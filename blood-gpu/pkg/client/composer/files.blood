@@ -5,17 +5,17 @@ namespace client.composer
 fn Composer.attach(mut c: Composer, app: model.window.App, items: Vec<ui.Parcel>) -> Out {
     for i in items { if i.source.starts_with("held:") { c.held.push(i.source.clone()) } }
     if !app.takes_files() {
-        c.refused = if app.connected {
+        c.refused = .Some(if app.connected {
             "Files can’t be attached here yet"
         } else if app.browsing() {
             "This conversation is archived"
         } else {
             "Choose a project to attach files"
-        }
+        })
         return .Nothing
     }
     let accepted = model.conversation.accept(app.draft().files, [offered(i) for i in items])
-    c.refused = accepted.problem.clone()
+    c.refused = if accepted.problem.is_empty() { .None } else { .Some(accepted.problem.clone()) }
     if accepted.files.len() == app.draft().files.len() { return .Nothing }
     .Do(.Files(accepted.files.clone()))
 }
@@ -51,7 +51,7 @@ fn Composer.give_back(mut c: Composer, app: model.window.App, mut cmds: ui.Cmds<
 }
 
 fn Composer.notice(c: Composer, app: model.window.App) -> Option<kit.composer.Notice> {
-    if !c.refused.is_empty() { return .Some(kit.composer.Notice { title: c.refused.clone() }) }
+    if c.refused is .Some(why) { return .Some(kit.composer.Notice { title: why.clone() }) }
     let .Some(n) = composer_notice(app) else { return .None }
     .Some(kit.composer.Notice { title: n.title, inline: n.inline, action: n.action.is_some() })
 }

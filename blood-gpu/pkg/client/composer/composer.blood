@@ -51,7 +51,7 @@ pub struct Composer {
     /// The draft that was sent and what was typed, until the model has taken its text or refused it.
     priv sending: Option<Sending> = .None
     /// Why something wasn't attached, until the person goes on.
-    priv refused: str = ""
+    priv refused: Option<str> = .None
     /// Pictures without a file that came here. `sync` gives back those that no draft has.
     priv held: Vec<str> = []
     /// The next `sync` brings the keyboard back to the editor.
@@ -114,7 +114,7 @@ priv fn Composer.show(mut c: Composer, app: model.window.App, mut cmds: ui.Cmds<
     // A draft that moves to another account or folder is still the same one.
     if key != c.key {
         c.close_menus(mut cmds)
-        c.refused = ""
+        c.refused = .None
     }
     if same && !fresh.is_empty() && fresh == c.fresh && key.continues_draft(c.key) { c.key = key.clone() }
     c.fresh = fresh
@@ -183,12 +183,14 @@ fn Composer.with_menu(c: Composer, app: model.window.App, which: kit.composer.Pi
     let setup = c.setup(app)
     let choices = composer_choices(app)
     match which {
-        .Harness => { setup.harness.menu = menu_of(choices.harness.options(), choices.harness.chosen_row()) }
+        .Harness => { setup.harness.menu = menu_of(choices.harness.options(), choices.harness.chosen()) }
         .Access => if choices.access is .Some(a) && setup.access is .Some(pick) {
-            setup.access = .Some(kit.composer.Pick { menu: menu_of(a.options(), a.selected.name()), ..pick.clone() })
+            let menu = menu_of(a.options(), .Some(.Access(a.selected)))
+            setup.access = .Some(kit.composer.Pick { menu, ..pick.clone() })
         }
         .Model => if choices.engine is .Some(e) && setup.model is .Some(pick) {
-            setup.model = .Some(kit.composer.Pick { menu: menu_of(e.options(), e.selected), ..pick.clone() })
+            let menu = menu_of(e.options(), .Some(.Model(e.selected.clone())))
+            setup.model = .Some(kit.composer.Pick { menu, ..pick.clone() })
         }
     }
     setup
@@ -218,12 +220,12 @@ priv fn Composer.on_box(
     match out {
         .Edited => {
             c.sending = .None
-            c.refused = ""
+            c.refused = .None
             .Do(.Write(c.field.editor.text.clone()))
         }
         .Files(items) => c.attach(app, items)
         .Remove(source) => {
-            c.refused = ""
+            c.refused = .None
             let files = app.draft().files.clone()
             if files.find_index({ f => f.source == source }) is .Some(i) { let _ = files.try_remove(i) }
             .Do(.Files(move files))
@@ -232,7 +234,7 @@ priv fn Composer.on_box(
         .Stop => .Do(.Stop)
         .Chose { which, id } => chose(app, which, id)
         .Notice => {
-            if !c.refused.is_empty() { return .Nothing }
+            if c.refused is .Some(_) { return .Nothing }
             let shown = composer_notice(app) ?? return .Nothing
             match follow_notice(app, shown) {
                 .Ignore => .Nothing
@@ -248,7 +250,7 @@ priv fn Composer.on_box(
 /// Sends the draft, as the button and Return do. The model refuses what can't be sent.
 pub fn Composer.send(mut c: Composer, app: model.window.App) -> Out {
     if c.is_composing() { return .Nothing }
-    c.refused = ""
+    c.refused = .None
     if kit.composer.has_message(app.draft().text) {
         c.sending = .Some(Sending { key: c.key.clone(), typed: app.draft().text.clone() })
     }
@@ -258,14 +260,21 @@ pub fn Composer.send(mut c: Composer, app: model.window.App) -> Out {
 
 /// What a row of one of the panel's menus does.
 priv fn chose(app: model.window.App, which: kit.composer.Picker, id: str) -> Out {
-    match which {
-        .Access => if access_named(id) is .Some(to) { .Do(.Access(to)) } else { .Nothing }
-        .Model => .Do(.Choose(.Model(id.clone())))
-        .Harness => match harness_action(app, id, harness_menu(app)) {
-            .Some(.Account(account)) => .Do(.Choose(.Account(account.clone())))
-            .Some(.Harness(harness)) => .Ask(.ChooseHarness(harness))
-            .Some(.Manage) => if app.connected { .Do(.Choose(.AddAccount)) } else { .Accounts }
-            .None => .Nothing
-        }
+    let harness = harness_menu(app)
+    let rows = match which {
+        .Access => access_menu(app).options()
+        .Model => model_menu(app).options()
+        .Harness => harness.options()
+    }
+    let act = act_of(rows, id) ?? return .Nothing
+    if which is .Harness && !offers(app, act, harness) { return .Nothing }
+    match act {
+        .Access(to) => .Do(.Access(to))
+        .Model(name) => .Do(.Choose(.Model(name.clone())))
+        .Account(account) => .Do(.Choose(.Account(account.clone())))
+        .Harness(tool) => .Ask(.ChooseHarness(tool))
+        .ManageAccounts => if app.connected { .Do(.Choose(.AddAccount)) } else { .Accounts }
+        .Host(_) | .Location(_) | .Branch(_) | .Project(_) => .Nothing
+        .ShowOrHide(_) | .AddProject | .ManageProjects => .Nothing
     }
 }

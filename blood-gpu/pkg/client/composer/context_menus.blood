@@ -21,22 +21,31 @@ fn Bar.dismiss(mut b: Bar, mut cmds: ui.Cmds<Msg>) {
     if b.branch.is_open() { b.branch.dismiss(mut cmds) }
 }
 
-priv fn place_menu(c: ContextChoices, place: Place) -> kit.ComboMenu {
+fn ContextChoices.rows(c: ContextChoices, place: Place) -> Vec<Choice> {
     match place {
-        .Host => menu_of(c.hosts(), c.host.name())
-        .Location => menu_of(c.locations(), c.location.name())
-        .Branch => menu_of(branch_choices(c.branches), c.branch)
-        .Project => {
-            let menu = menu_of(c.project.options(), c.project.selection())
-            if !c.locked && c.project.management() is .Some(all) {
-                let help = "Hiding a project only removes it from the picker. Its chats and permissions stay the same."
-                menu.pages.push(
-                    kit.ComboPage { id: "manage", title: "Manage Projects", options: options_of(all), help }
-                )
-            }
-            menu
-        }
+        .Host => c.hosts()
+        .Location => c.locations()
+        .Branch => branch_choices(c.branches)
+        .Project => c.project.options()
     }
+}
+fn ContextChoices.selection(c: ContextChoices, place: Place) -> Act {
+    match place {
+        .Host => .Host(c.host)
+        .Location => .Location(c.location)
+        .Branch => .Branch(c.branch.clone())
+        .Project => c.project.selection()
+    }
+}
+priv fn place_menu(c: ContextChoices, place: Place) -> kit.ComboMenu {
+    let menu = menu_of(c.rows(place), .Some(c.selection(place)))
+    if place is .Project && !c.locked && c.project.management() is .Some(all) {
+        let help = "Hiding a project only removes it from the picker. Its chats and permissions stay the same."
+        menu.pages.push(
+            kit.ComboPage { id: Act.ManageProjects.key(), title: "Manage Projects", options: options_of(all), help }
+        )
+    }
+    menu
 }
 
 fn Composer.on_place(
@@ -51,18 +60,22 @@ fn Composer.on_place(
         .Branch => c.bar.branch.on(move m, menu, mut cmds)
     }
     let pick = pick ?? return .Nothing
+    let on_page = !pick.page.is_empty()
+    let rows = if on_page { shown.project.management() ?? [] } else { shown.rows(place) }
+    let act = act_of(rows, pick.id) ?? return .Nothing
     // Hiding and showing keeps the menu open, for the next one.
-    if !pick.page.is_empty() && pick.id != "add" {
-        c.hidden = toggled_projects(app, pick.id, shown, c.hidden)
+    if act is .ShowOrHide(project) {
+        c.hidden = toggled_projects(app, project, shown, c.hidden)
         return .Nothing
     }
-    if !pick.page.is_empty() { c.bar.project.dismiss(mut cmds) }
+    if on_page { c.bar.project.dismiss(mut cmds) }
     c.returns = true
-    let action: Option<model.window.Action> = match place {
-        .Host => if host_named(pick.id) is .Some(h) { .Some(.Choose(.Host(h))) } else { .None }
-        .Location => if location_named(pick.id) is .Some(l) { .Some(.Location(l)) } else { .None }
-        .Branch => .Some(.Branch(pick.id.clone()))
-        .Project => project_action(app, pick.id, shown, c.hidden)
+    let action: Option<model.window.Action> = match act {
+        .Host(host) => .Some(.Choose(.Host(host)))
+        .Location(location) => .Some(.Location(location))
+        .Branch(name) => .Some(.Branch(name.clone()))
+        .Project(_) | .AddProject => project_action(app, act, shown, c.hidden)
+        .ShowOrHide(_) | .ManageProjects | .Access(_) | .Model(_) | .Account(_) | .Harness(_) | .ManageAccounts => .None
     }
     if move action is .Some(a) { .Do(move a) } else { .Nothing }
 }

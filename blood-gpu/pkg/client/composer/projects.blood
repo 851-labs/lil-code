@@ -26,14 +26,9 @@ priv fn project_menu(app: model.window.App, hidden: Vec<model.ProjectId>) -> Pro
     }
 }
 fn ProjectMenu.is_sample(m: ProjectMenu) -> bool { m.catalog is .Samples(_) }
-fn ProjectMenu.selection(m: ProjectMenu) -> str { if m.id is .Some(id) { folder_row(id) } else { "none" } }
+fn ProjectMenu.selection(m: ProjectMenu) -> Act { .Project(m.id.clone()) }
 
-/// A row's ID and the project behind it.
-priv fn folder_row(id: model.ProjectId) -> str { "folder:${id.text}" }
-priv fn folder_of(row: str) -> Option<model.ProjectId> {
-    if row.starts_with("folder:") { .Some(model.ProjectId { text: row[7..row.len()].clone() }) } else { .None }
-}
-priv fn add_folder() -> Choice { Choice.new("add", "Add Project…", .FolderBadgePlus) }
+priv fn add_folder() -> Choice { Choice.new(.AddProject, "Add Project…", .FolderBadgePlus) }
 
 /// The rows of "Manage Projects…". Samples can't be hidden.
 fn ProjectMenu.management(m: ProjectMenu) -> Option<Vec<Choice>> {
@@ -50,14 +45,14 @@ priv fn visibility_row(folder: model.workspace.Project, hidden: bool) -> Choice 
     let (verb, symbol) = if hidden { ("Show", kit.Symbol.Eye) } else { ("Hide", kit.Symbol.EyeSlash) }
     Choice {
         detail: folder.path.clone(), section: "Show or hide in the project picker"
-        ..Choice.new(folder_row(folder.id), "$verb ${folder.name}", symbol)
+        ..Choice.new(.ShowOrHide(folder.id.clone()), "$verb ${folder.name}", symbol)
     }
 }
 
 fn ProjectMenu.options(m: ProjectMenu) -> Vec<Choice> {
-    let options = [Choice.new("none", "No Project", .MinusCircle)]
+    let options = [Choice.new(.Project(.None), "No Project", .MinusCircle)]
     match m.catalog {
-        .Samples(names) => for name in names { options.push(Choice.new(folder_row(.new(name)), name, .Folder)) }
+        .Samples(names) => for name in names { options.push(Choice.new(.Project(.Some(.new(name))), name, .Folder)) }
         .Workspace { folders, hidden } => {
             let known = m.with_chosen(folders)
             for folder in known {
@@ -66,7 +61,7 @@ fn ProjectMenu.options(m: ProjectMenu) -> Vec<Choice> {
                 }
             }
             options.push(add_folder())
-            options.push(Choice.new("manage", "Manage Projects…", .SliderHorizontal3))
+            options.push(Choice.new(.ManageProjects, "Manage Projects…", .SliderHorizontal3))
         }
     }
     options
@@ -86,5 +81,6 @@ priv fn project_row(folder: model.workspace.Project, known: Vec<model.workspace.
     let name = std.text.lower(folder.name)
     let peers = [f.path.clone() for f in known if std.text.lower(f.name) == name]
     let detail = if peers.len() > 1 { model.workspace.Project.parent(folder.path, peers) } else { "" }
-    Choice { detail, keywords: folder.path.clone(), ..Choice.new(folder_row(folder.id), folder.name, .Folder) }
+    let act = Act.Project(.Some(folder.id.clone()))
+    Choice { detail, keywords: folder.path.clone(), ..Choice.new(move act, folder.name, .Folder) }
 }

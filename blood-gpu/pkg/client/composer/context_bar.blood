@@ -12,7 +12,7 @@ priv struct Face {
 priv fn faces(c: ContextChoices) -> Vec<Face> {
     let options = c.project.options()
     let selection = c.project.selection()
-    let (title, symbol) = match options.find({ o => o.id == selection }) {
+    let (title, symbol) = match options.find({ o => o.act == selection }) {
         .Some(o) => (if o.detail.is_empty() { o.title.clone() } else { "${o.detail}/${o.title}" }, o.symbol.clone())
         .None => (c.project.name.clone(), kit.Symbol.Folder)
     }
@@ -29,9 +29,9 @@ priv fn faces(c: ContextChoices) -> Vec<Face> {
         }
     ]
     if c.project.id is .Some(_) {
-        let name = c.location.name()
-        let shown = match c.locations().find({ o => o.id == name }) {
-            .Some(o) => o.clone(), .None => Choice.new(name, name, kit.Symbol.Folder)
+        let here = Act.Location(c.location)
+        let shown = match c.locations().find({ o => o.act == here }) {
+            .Some(o) => o.clone(), .None => Choice.new(here, c.location.name(), .Folder)
         }
         out.push(Face {
             place: .Location, name: "Location", title: shown.title.clone(), symbol: shown.symbol.clone()
