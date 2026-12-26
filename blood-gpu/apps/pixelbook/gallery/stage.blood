@@ -21,7 +21,7 @@ fn page_view() -> ui.Id { kit.scroll.content(ui.key("window").child("pixelbook")
 fn section_id(page: u64, i: u64) -> ui.Id { page_view().child("page $page").child("section $i") }
 
 /// A section comes to stand this far under the toolbar when somebody asks for it.
-const HEADING_INSET: f32 = 20.0
+priv const HEADING_INSET: f32 = 20.0
 
 priv fn page_margin(w: f32) -> f32 { std.f32.min(44.0, std.f32.max(22.0, (w * 0.045).floor())) }
 priv fn page_column(w: f32) -> f32 { std.f32.min(COLUMN, std.f32.max(1.0, (w - page_margin(w) * 2.0).floor())) }
@@ -73,7 +73,7 @@ fn Page.draw_over(g: Page, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 
-/// Larger than any text style, as the Swift gallery has it.
+/// Larger than any text style.
 priv const TITLE: ui.Font = ui.Font { size_pt: 27.0, face: ui.FACE_BOLD }
 
 priv fn introduction(s: Story, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {

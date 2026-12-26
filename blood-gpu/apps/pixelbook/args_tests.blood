@@ -4,8 +4,8 @@ namespace pixelbook
 test "--review puts its pictures in the folder that --out names, and otherwise in one of its own" {
     provide { std.sys.Host } {
         let cases: Vec<(Vec<str>, str)> = [
-            (["--review", "buttons"], REVIEW_FOLDER), (["--review", "buttons", "--out", "build/mine"], "build/mine")
-            (["--out", "build/mine", "--review", "buttons"], "build/mine")
+            (["--review", "composer"], REVIEW_FOLDER), (["--review", "composer", "--out", "build/mine"], "build/mine")
+            (["--out", "build/mine", "--review", "composer"], "build/mine")
         ]
         for (args, folder) in cases {
             let s = State.open("transcript")

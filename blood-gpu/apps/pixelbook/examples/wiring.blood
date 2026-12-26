@@ -34,22 +34,7 @@ enum Live {
     Settings(examples.settings.State)
     Accounts(examples.accounts.State)
     ServerAccess(examples.server_access.State)
-    Toolbar(examples.toolbar.State)
-    Buttons(examples.buttons.State)
-    SegmentedControls(examples.segmented_controls.State)
-    Tooltips(examples.tooltips.State)
-    Combobox(examples.combobox.State)
-    Popper(examples.popper.State)
-    Menus(examples.menus.State)
-    Palette(examples.palette.State)
-    GroupedForm(examples.grouped_form.State)
-    NavigationList(examples.navigation_list.State)
-    Divider(examples.divider.State)
     Symbols(examples.symbols.State)
-    Colors(examples.colors.State)
-    Typography(examples.typography.State)
-    Markdown(examples.markdown.State)
-    Surfaces(examples.surfaces.State)
 }
 
 enum LiveMsg {
@@ -75,22 +60,7 @@ enum LiveMsg {
     Settings(examples.settings.Msg)
     Accounts(examples.accounts.Msg)
     ServerAccess(examples.server_access.Msg)
-    Toolbar(examples.toolbar.Msg)
-    Buttons(examples.buttons.Msg)
-    SegmentedControls(examples.segmented_controls.Msg)
-    Tooltips(examples.tooltips.Msg)
-    Combobox(examples.combobox.Msg)
-    Popper(examples.popper.Msg)
-    Menus(examples.menus.Msg)
-    Palette(examples.palette.Msg)
-    GroupedForm(examples.grouped_form.Msg)
-    NavigationList(examples.navigation_list.Msg)
-    Divider(examples.divider.Msg)
     Symbols(examples.symbols.Msg)
-    Colors(examples.colors.Msg)
-    Typography(examples.typography.Msg)
-    Markdown(examples.markdown.Msg)
-    Surfaces(examples.surfaces.Msg)
 }
 
 /// A story and how its example starts, with the number of a variant.
@@ -124,28 +94,7 @@ fn entries() -> Vec<Entry> {
         Entry { story: examples.settings.story(), start: { n => .Settings(examples.settings.start(n)) } }
         Entry { story: examples.accounts.story(), start: { n => .Accounts(examples.accounts.start(n)) } }
         Entry { story: examples.server_access.story(), start: { n => .ServerAccess(examples.server_access.start(n)) } }
-        Entry { story: examples.toolbar.story(), start: { n => .Toolbar(examples.toolbar.start(n)) } }
-        Entry { story: examples.buttons.story(), start: { n => .Buttons(examples.buttons.start(n)) } }
-        Entry {
-            story: examples.segmented_controls.story()
-            start: { n => .SegmentedControls(examples.segmented_controls.start(n)) }
-        }
-        Entry { story: examples.tooltips.story(), start: { n => .Tooltips(examples.tooltips.start(n)) } }
-        Entry { story: examples.combobox.story(), start: { n => .Combobox(examples.combobox.start(n)) } }
-        Entry { story: examples.popper.story(), start: { n => .Popper(examples.popper.start(n)) } }
-        Entry { story: examples.menus.story(), start: { n => .Menus(examples.menus.start(n)) } }
-        Entry { story: examples.palette.story(), start: { n => .Palette(examples.palette.start(n)) } }
-        Entry { story: examples.grouped_form.story(), start: { n => .GroupedForm(examples.grouped_form.start(n)) } }
-        Entry {
-            story: examples.navigation_list.story()
-            start: { n => .NavigationList(examples.navigation_list.start(n)) }
-        }
-        Entry { story: examples.divider.story(), start: { n => .Divider(examples.divider.start(n)) } }
         Entry { story: examples.symbols.story(), start: { n => .Symbols(examples.symbols.start(n)) } }
-        Entry { story: examples.colors.story(), start: { n => .Colors(examples.colors.start(n)) } }
-        Entry { story: examples.typography.story(), start: { n => .Typography(examples.typography.start(n)) } }
-        Entry { story: examples.markdown.story(), start: { n => .Markdown(examples.markdown.start(n)) } }
-        Entry { story: examples.surfaces.story(), start: { n => .Surfaces(examples.surfaces.start(n)) } }
     ]
 }
 
@@ -185,22 +134,7 @@ fn Live.example(l: Live) -> Example<LiveMsg> {
         .Settings(s) => examples.settings.example(s).wrapped(LiveMsg.Settings)
         .Accounts(s) => examples.accounts.example(s).wrapped(LiveMsg.Accounts)
         .ServerAccess(s) => examples.server_access.example(s).wrapped(LiveMsg.ServerAccess)
-        .Toolbar(s) => examples.toolbar.example(s).wrapped(LiveMsg.Toolbar)
-        .Buttons(s) => examples.buttons.example(s).wrapped(LiveMsg.Buttons)
-        .SegmentedControls(s) => examples.segmented_controls.example(s).wrapped(LiveMsg.SegmentedControls)
-        .Tooltips(s) => examples.tooltips.example(s).wrapped(LiveMsg.Tooltips)
-        .Combobox(s) => examples.combobox.example(s).wrapped(LiveMsg.Combobox)
-        .Popper(s) => examples.popper.example(s).wrapped(LiveMsg.Popper)
-        .Menus(s) => examples.menus.example(s).wrapped(LiveMsg.Menus)
-        .Palette(s) => examples.palette.example(s).wrapped(LiveMsg.Palette)
-        .GroupedForm(s) => examples.grouped_form.example(s).wrapped(LiveMsg.GroupedForm)
-        .NavigationList(s) => examples.navigation_list.example(s).wrapped(LiveMsg.NavigationList)
-        .Divider(s) => examples.divider.example(s).wrapped(LiveMsg.Divider)
         .Symbols(s) => examples.symbols.example(s).wrapped(LiveMsg.Symbols)
-        .Colors(s) => examples.colors.example(s).wrapped(LiveMsg.Colors)
-        .Typography(s) => examples.typography.example(s).wrapped(LiveMsg.Typography)
-        .Markdown(s) => examples.markdown.example(s).wrapped(LiveMsg.Markdown)
-        .Surfaces(s) => examples.surfaces.example(s).wrapped(LiveMsg.Surfaces)
     }
 }
 
@@ -231,24 +165,7 @@ fn Live.draw(l: Live, p: kit.Palette, area: ui.Size, mut v: ui.View<LiveMsg>) {
         .Accounts(s) => v.scope(LIVE, LiveMsg.Accounts) { mut v => examples.accounts.draw(s, p, area, mut v) }
         .ServerAccess(s) =>
             v.scope(LIVE, LiveMsg.ServerAccess) { mut v => examples.server_access.draw(s, p, area, mut v) }
-        .Toolbar(s) => v.scope(LIVE, LiveMsg.Toolbar) { mut v => examples.toolbar.draw(s, p, area, mut v) }
-        .Buttons(s) => v.scope(LIVE, LiveMsg.Buttons) { mut v => examples.buttons.draw(s, p, area, mut v) }
-        .SegmentedControls(s) =>
-            v.scope(LIVE, LiveMsg.SegmentedControls) { mut v => examples.segmented_controls.draw(s, p, area, mut v) }
-        .Tooltips(s) => v.scope(LIVE, LiveMsg.Tooltips) { mut v => examples.tooltips.draw(s, p, area, mut v) }
-        .Combobox(s) => v.scope(LIVE, LiveMsg.Combobox) { mut v => examples.combobox.draw(s, p, area, mut v) }
-        .Popper(s) => v.scope(LIVE, LiveMsg.Popper) { mut v => examples.popper.draw(s, p, area, mut v) }
-        .Menus(s) => v.scope(LIVE, LiveMsg.Menus) { mut v => examples.menus.draw(s, p, area, mut v) }
-        .Palette(s) => v.scope(LIVE, LiveMsg.Palette) { mut v => examples.palette.draw(s, p, area, mut v) }
-        .GroupedForm(s) => v.scope(LIVE, LiveMsg.GroupedForm) { mut v => examples.grouped_form.draw(s, p, area, mut v) }
-        .NavigationList(s) =>
-            v.scope(LIVE, LiveMsg.NavigationList) { mut v => examples.navigation_list.draw(s, p, area, mut v) }
-        .Divider(s) => v.scope(LIVE, LiveMsg.Divider) { mut v => examples.divider.draw(s, p, area, mut v) }
         .Symbols(s) => v.scope(LIVE, LiveMsg.Symbols) { mut v => examples.symbols.draw(s, p, area, mut v) }
-        .Colors(s) => v.scope(LIVE, LiveMsg.Colors) { mut v => examples.colors.draw(s, p, area, mut v) }
-        .Typography(s) => v.scope(LIVE, LiveMsg.Typography) { mut v => examples.typography.draw(s, p, area, mut v) }
-        .Markdown(s) => v.scope(LIVE, LiveMsg.Markdown) { mut v => examples.markdown.draw(s, p, area, mut v) }
-        .Surfaces(s) => v.scope(LIVE, LiveMsg.Surfaces) { mut v => examples.surfaces.draw(s, p, area, mut v) }
     }
 }
 
@@ -275,26 +192,16 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
         .Composer(s) => v.scope(LIVE, LiveMsg.Composer) { mut v => examples.composer.draw_over(s, p, mut v) }
         .Context(s) => v.scope(LIVE, LiveMsg.Context) { mut v => examples.context.draw_over(s, p, mut v) }
         .Panels(s) => v.scope(LIVE, LiveMsg.Panels) { mut v => examples.panels.draw_over(s, p, mut v) }
-        .Combobox(s) => v.scope(LIVE, LiveMsg.Combobox) { mut v => examples.combobox.draw_over(s, p, mut v) }
-        .Popper(s) => v.scope(LIVE, LiveMsg.Popper) { mut v => examples.popper.draw_over(s, p, mut v) }
         .Sidebar(s) => v.scope(LIVE, LiveMsg.Sidebar) { mut v => examples.sidebar.draw_over(s, p, mut v) }
         .Sections(s) => v.scope(LIVE, LiveMsg.Sections) { mut v => examples.sections.draw_over(s, p, mut v) }
         .Changes(s) => v.scope(LIVE, LiveMsg.Changes) { mut v => examples.changes.draw_over(s, p, mut v) }
-        .Palette(s) => v.scope(LIVE, LiveMsg.Palette) { mut v => examples.palette.draw_over(s, p, mut v) }
-        .Toolbar(s) => v.scope(LIVE, LiveMsg.Toolbar) { mut v => examples.toolbar.draw_over(s, p, mut v) }
-        .Buttons(s) => v.scope(LIVE, LiveMsg.Buttons) { mut v => examples.buttons.draw_over(s, p, mut v) }
-        .SegmentedControls(s) =>
-            v.scope(LIVE, LiveMsg.SegmentedControls) { mut v => examples.segmented_controls.draw_over(s, p, mut v) }
-        .Tooltips(s) => v.scope(LIVE, LiveMsg.Tooltips) { mut v => examples.tooltips.draw_over(s, p, mut v) }
         .Approval(s) => v.scope(LIVE, LiveMsg.Approval) { mut v => examples.approval.draw_over(s, p, mut v) }
         .Failure(s) => v.scope(LIVE, LiveMsg.Failure) { mut v => examples.failure.draw_over(s, p, mut v) }
         .Working(s) => v.scope(LIVE, LiveMsg.Working) { mut v => examples.working.draw_over(s, p, mut v) }
         .Playback(s) => v.scope(LIVE, LiveMsg.Playback) { mut v => examples.playback.draw_over(s, p, mut v) }
         .Benchmarks(s) => v.scope(LIVE, LiveMsg.Benchmarks) { mut v => examples.benchmarks.draw_over(s, p, mut v) }
-        .Colors(s) => v.scope(LIVE, LiveMsg.Colors) { mut v => examples.colors.draw_over(s, p, mut v) }
         .TranscriptStress(s) =>
             v.scope(LIVE, LiveMsg.TranscriptStress) { mut v => examples.transcript_stress.draw_over(s, p, mut v) }
-        .Typography(s) => v.scope(LIVE, LiveMsg.Typography) { mut v => examples.typography.draw_over(s, p, mut v) }
         _ => {}
     }
 }
@@ -348,32 +255,7 @@ fn Live.after(move l: Live, move msg: LiveMsg, mut c: ui.Cmds<LiveMsg>, mut h: H
             .Accounts(step(move s, move m, mut c, mut h, LiveMsg.Accounts, examples.accounts.on))
         (.ServerAccess(s), .ServerAccess(m)) =>
             .ServerAccess(step(move s, move m, mut c, mut h, LiveMsg.ServerAccess, examples.server_access.on))
-        (.Toolbar(s), .Toolbar(m)) => .Toolbar(step(move s, move m, mut c, mut h, LiveMsg.Toolbar, examples.toolbar.on))
-        (.Buttons(s), .Buttons(m)) => .Buttons(step(move s, move m, mut c, mut h, LiveMsg.Buttons, examples.buttons.on))
-        (.SegmentedControls(s), .SegmentedControls(m)) =>
-            .SegmentedControls(
-                step(move s, move m, mut c, mut h, LiveMsg.SegmentedControls, examples.segmented_controls.on)
-            )
-        (.Tooltips(s), .Tooltips(m)) =>
-            .Tooltips(step(move s, move m, mut c, mut h, LiveMsg.Tooltips, examples.tooltips.on))
-        (.Combobox(s), .Combobox(m)) =>
-            .Combobox(step(move s, move m, mut c, mut h, LiveMsg.Combobox, examples.combobox.on))
-        (.Popper(s), .Popper(m)) => .Popper(step(move s, move m, mut c, mut h, LiveMsg.Popper, examples.popper.on))
-        (.Menus(s), .Menus(m)) => .Menus(step(move s, move m, mut c, mut h, LiveMsg.Menus, examples.menus.on))
-        (.Palette(s), .Palette(m)) => .Palette(step(move s, move m, mut c, mut h, LiveMsg.Palette, examples.palette.on))
-        (.GroupedForm(s), .GroupedForm(m)) =>
-            .GroupedForm(step(move s, move m, mut c, mut h, LiveMsg.GroupedForm, examples.grouped_form.on))
-        (.NavigationList(s), .NavigationList(m)) =>
-            .NavigationList(step(move s, move m, mut c, mut h, LiveMsg.NavigationList, examples.navigation_list.on))
-        (.Divider(s), .Divider(m)) => .Divider(step(move s, move m, mut c, mut h, LiveMsg.Divider, examples.divider.on))
         (.Symbols(s), .Symbols(m)) => .Symbols(step(move s, move m, mut c, mut h, LiveMsg.Symbols, examples.symbols.on))
-        (.Colors(s), .Colors(m)) => .Colors(step(move s, move m, mut c, mut h, LiveMsg.Colors, examples.colors.on))
-        (.Typography(s), .Typography(m)) =>
-            .Typography(step(move s, move m, mut c, mut h, LiveMsg.Typography, examples.typography.on))
-        (.Markdown(s), .Markdown(m)) =>
-            .Markdown(step(move s, move m, mut c, mut h, LiveMsg.Markdown, examples.markdown.on))
-        (.Surfaces(s), .Surfaces(m)) =>
-            .Surfaces(step(move s, move m, mut c, mut h, LiveMsg.Surfaces, examples.surfaces.on))
         (l, _) => l
     }
 }

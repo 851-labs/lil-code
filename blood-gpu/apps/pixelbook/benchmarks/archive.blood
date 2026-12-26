@@ -24,7 +24,7 @@ fn Build.of(program: str) -> Build needs { Mac } {
     Build { version: digest[0..std.num.min(10, digest.len())].clone(), digest }
 }
 
-/// Where this Pixelbook keeps its runs. The Swift one has a folder of its own beside it.
+/// Where Pixelbook keeps its runs.
 fn home() -> str needs { std.sys.Env } {
     "${std.sys.Env.var("HOME") ?? "."}/Library/Application Support/Pixelbook/MetalTranscriptBenchmarks"
 }

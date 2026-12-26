@@ -45,7 +45,7 @@ test "behind a sheet the menu bar only brings the main window forward" {
 }
 
 test "the palette is no sheet: its own command closes it again" {
-    let d = Desk.make("buttons")
+    let d = Desk.make("composer")
     d.choose("Command Palette…")
     assert d.s.palette.is_open()
     d.choose("Command Palette…")

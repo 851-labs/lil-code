@@ -61,9 +61,3 @@ test "nothing pressed or typed in a story stops the app: Performance" {
 test "nothing pressed or typed in a story stops the app: Navigation" {
     verify.property(seed: 973, trials: 60) { mut t => stands(mut t, "Navigation") }
 }
-test "nothing pressed or typed in a story stops the app: Primitives" {
-    verify.property(seed: 974, trials: 60) { mut t => stands(mut t, "Primitives") }
-}
-test "nothing pressed or typed in a story stops the app: Foundations" {
-    verify.property(seed: 975, trials: 60) { mut t => stands(mut t, "Foundations") }
-}

@@ -140,9 +140,6 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             }
             s.seen = seen
         }
-        .Follow(below) => if s.folding is .Some(i) {
-            cmds.scroll(page_view(), .Node { node: fold_button(section_id(s.page.id, i).child("own")), below }, false)
-        }
         .TakeKeys => if s.wanted is .Some(id) {
             let id = id
             s.wanted = .None
@@ -228,7 +225,6 @@ fn State.choose(mut s: State, story: Story, section: u64, mut cmds: ui.Cmds<Msg>
         if s.widths() != before { s.slides = false }
         s.seen = Seen { current: i }
         s.show_contents(cmds.now())
-        s.folding = .None
         if s.widths().right == 0.0 && s.focus == contents_keys() { s.give_keys(list_keys(), mut cmds) }
     }
     s.show_rows(.Revealed, cmds.now())
@@ -237,7 +233,6 @@ fn State.choose(mut s: State, story: Story, section: u64, mut cmds: ui.Cmds<Msg>
 
 fn State.section(mut s: State, page: u64, i: u64, move m: SectionMsg, mut cmds: ui.Cmds<Msg>) {
     if page != s.page.id || i >= s.page.sections.len() { return }
-    if m is .Code(.Toggle) { s.folding = if s.page.sections[i].code is .Some(c) && c.open { .Some(i) } else { .None } }
     if m is .Reset { s.silence(.Some(i)) }
     let host = Host { reads: s.reader == .Some(i) }
     let story = s.page.story.clone()

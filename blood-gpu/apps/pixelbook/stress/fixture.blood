@@ -1,8 +1,8 @@
 /// The transcript the streams write into: 10,000 rows with 10,000 lines of Swift between them, a reply,
-/// and the work after it. The text is the one of the Swift Pixelbook.
+/// and the work after it.
 namespace pixelbook.stress
 
-const HISTORY: u64 = 10_000
+priv const HISTORY: u64 = 10_000
 const FENCE_LINES: u64 = 10_000
 const PREVIEW: str = """
 ## Keep the reader in place

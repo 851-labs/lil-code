@@ -127,7 +127,7 @@ priv fn number<M>(mut v: ui.View<M>, text: str, x: f32, y: f32, font: ui.Font, c
 
 /// Draws the table in the open stack. Its rows take the arrow keys, and typing finds one.
 fn draw_table(
-    mut v: ui.View<pixelbook.TableMsg>, s: pixelbook.Table, run: Option<Run>, mode: Mode, rows: Vec<Case>, w: f32,
+    mut v: ui.View<TableMsg>, s: Table, run: Option<Run>, mode: Mode, rows: Vec<Case>, w: f32,
     p: kit.Palette
 ) {
     let columns = mode.columns()
@@ -137,8 +137,8 @@ fn draw_table(
     for i in 0..columns.len() {
         if wide[i] > 0.0 {
             pixelbook.label(
-                mut v, "title $i", columns[i].title, x + 4.0 + pixelbook.LABEL_PAD, 3.0,
-                wide[i] - 8.0 - pixelbook.LABEL_PAD * 2.0,
+                mut v, "title $i", columns[i].title, x + 4.0 + LABEL_PAD, 3.0,
+                wide[i] - 8.0 - LABEL_PAD * 2.0,
                 ui.Font.aligned(kit.Text.Callout.size(), ui.FACE_MEDIUM, if i == 0 { .Left } else { .Right }),
                 p.secondary
             )
@@ -150,7 +150,7 @@ fn draw_table(
     }
     kit.place_styled(mut v, "rule", ui.Rect.new(0.0, 26.0, w, 1.0), ui.Style { bg: .Some(p.separator) }) { mut _v => }
     let strong = v.is_focused(id)
-    let titles: Vec<Vec<str>> = [[c.title().clone()] for c in rows]
+    let titles: Vec<str> = [c.title().clone() for c in rows]
     let g = v.open_col(
         "rows", ui.Box { w: .Fixed(w), h: .Fixed(table_height(rows.len())), pad: ui.Insets { top: HEAD } }
     )
@@ -184,12 +184,12 @@ fn draw_table(
                 let _ = v.paint_text(
                     c.text,
                     ui.PaintText {
-                        at: ui.Rect.new(4.0 + pixelbook.LABEL_PAD, 8.0, wide[0] - 8.0 - pixelbook.LABEL_PAD * 2.0, 15.0)
+                        at: ui.Rect.new(4.0 + LABEL_PAD, 8.0, wide[0] - 8.0 - LABEL_PAD * 2.0, 15.0)
                         color, font
                     }
                 )
             }
-            else { number(mut v, c.text, at + wide[i] - 4.0 - pixelbook.LABEL_PAD, 8.0, font, color) }
+            else { number(mut v, c.text, at + wide[i] - 4.0 - LABEL_PAD, 8.0, font, color) }
             at += wide[i]
         }
         v.end(move row)
@@ -203,7 +203,7 @@ fn draw_table(
         v.on_input { move e =>
             match e.kind {
                 .Down { button, clicks } if button is .Left =>
-                    .Send(if clicks == 2 { .Click { row: k, copies: "" } } else { .Select(k) })
+                    .Send(if clicks == 2 { .Again(k) } else { .Select(k) })
                 _ => .Pass
             }
         }
@@ -215,8 +215,8 @@ fn draw_table(
 }
 
 priv fn answer(
-    s: pixelbook.Table, wide: Vec<f32>, titles: Vec<Vec<str>>, move e: ui.InputEvent
-) -> ui.Reply<pixelbook.TableMsg> {
+    s: Table, wide: Vec<f32>, titles: Vec<str>, move e: ui.InputEvent
+) -> ui.Reply<TableMsg> {
     match e.kind {
         .Move => {
             let x: f32 = 0.0

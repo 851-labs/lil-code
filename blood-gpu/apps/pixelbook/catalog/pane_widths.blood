@@ -1,4 +1,4 @@
-/// How wide the side panes are, by the rules of the Swift gallery.
+/// How wide the side panes are, and which one goes when the window is narrow.
 namespace pixelbook
 
 const NAVIGATOR_WIDTH: f32 = 255.0

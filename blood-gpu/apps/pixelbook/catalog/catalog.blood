@@ -39,32 +39,7 @@ fn places() -> Vec<Places> {
             settings
             accounts
               server-access
-            """
-        }
-        Places {
-            title: "Primitives"
-            ids: """
-            toolbar
-            buttons
-            segmented-controls
-            tooltips
-            combobox
-            popper
-            menus
-            palette
-            grouped-form
-            navigation-list
-            divider
-            """
-        }
-        Places {
-            title: "Foundations"
-            ids: """
-            symbols
-            colors
-            typography
-            markdown
-            surfaces
+              symbols
             """
         }
     ]

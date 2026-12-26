@@ -5,7 +5,7 @@ priv fn text(d: Desk, i: u64) -> client.transcript.State {
     s.text.clone()
 }
 
-test "each transcript starts where Swift's does" {
+test "each transcript starts at its own place" {
     let d = Desk.make("transcript")
     assert [text(d, i).view.following() for i in 0..7] == [false, false, false, true, false, true, false]
     // Closed, the nine searches are one step. Open, each has a line.

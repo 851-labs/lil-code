@@ -38,6 +38,10 @@ test "the divider follows the hand, stops at its limits, and a double-click rese
     d.send(.Focus { id: grip() })
     d.send(.Key { key: .Right })
     assert d.page.wide == 280.0
+    d.send(.Key { key: .End })
+    assert d.page.wide == 344.0
+    d.send(.Key { key: .Enter })
+    assert d.page.wide == 255.0
     d.send(.Key { key: .Home })
     assert d.page.wide == 210.0
     d.frames(60)

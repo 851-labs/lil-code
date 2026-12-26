@@ -1,4 +1,4 @@
-/// Lays out what is near the window, from where the reader is, in the numbers of the Swift stress test.
+/// Lays out what is near the window, from where the reader is.
 namespace pixelbook.stress
 
 /// A piece on its way to the screen. `y` counts from the top of the window.

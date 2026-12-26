@@ -1,0 +1,54 @@
+/// The commands of the palette, and how they follow what the window does.
+namespace client.window
+
+/// A window without any width, so there is no room for its panes. `waits` counts what comes by itself later.
+priv struct Runs { demo: client.demo.Demo, waits: u64 = 0 }
+priv fn Runs.titles(r: Runs) -> str { std.text.join([c.title.clone() for c in r.demo.window.commands()], "|") }
+priv fn Runs.run(mut r: Runs, title: str) {
+    let found = r.demo.window.commands().find({ c => c.title == title })
+    assert found is .Some(_)
+    if found is .Some(command) { r.tell(command.msg.clone()) }
+}
+priv fn Runs.tell(mut r: Runs, move m: Msg) {
+    let cmds = ui.Cmds.new<client.demo.Msg>()
+    let _ = r.demo.on(.Window(move m), mut cmds)
+    cmds.drain() { move e => if e is .After { .. } { r.waits += 1 } }
+}
+
+test "the palette's commands follow each choice" {
+    let r = Runs { demo: client.demo.Demo.of(client.samples.mock()) }
+    r.tell(.Here { id: ui.Id.none(), w: 0.0 })
+    let start = "New thread|Settings…|Manage accounts|Show sidebar"
+    let end = "Ask before edits and commands|Previous sidebar item|Next sidebar item"
+    assert r.titles() == "$start|Use New Worktree|Read only|$end"
+    r.run("Settings…")
+    r.run("Show sidebar")
+    r.run("Use New Worktree")
+    r.run("Read only")
+    assert r.titles() == "$start|Use Local|No project access|$end"
+    r.run("No project access")
+    assert r.titles() == "$start|Use New Worktree|Read only|$end"
+    r.run("Next sidebar item")
+    let beside = "Settings…|Manage accounts|Show sidebar|Jump to latest message|Read only|Ask before edits and commands"
+    beside = "$beside|Back|Previous sidebar item|Next sidebar item"
+    assert r.titles() == "New thread|Show inspector|$beside"
+    r.run("Show inspector")
+    assert r.titles() == "New thread|Hide inspector|$beside"
+    r.run("Show sidebar")
+    assert r.titles() == "New thread|Show inspector|$beside"
+    r.run("Next sidebar item")
+    r.run("Next sidebar item")
+    assert r.titles() == "New thread|Stop current turn|Review approval|Show inspector|$beside"
+    r.run("Stop current turn")
+    assert r.titles() == "New thread|Show inspector|$beside"
+    for _ in 0..5 { r.run("Next sidebar item") }
+    assert r.titles() == "New thread|Retry failed turn|Show inspector|$beside"
+    r.run("Retry failed turn")
+    assert r.titles() == "New thread|Stop current turn|Show inspector|$beside"
+    // The turn goes on by itself.
+    assert r.waits > 0
+    r.run("Back")
+    assert r.titles().contains("|Back|Forward|")
+    r.run("New thread")
+    assert r.titles() == "$start|Back|Previous sidebar item|Next sidebar item"
+}

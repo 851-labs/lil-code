@@ -1,0 +1,69 @@
+/// Which row of the measurements is selected, and how the arrow keys, typing and a click change that.
+namespace pixelbook.benchmarks
+
+enum TableMsg {
+    Select(u64)
+    /// A second click on a row, which measures it again. The page answers this one.
+    Again(u64)
+    /// The pointer went to another column.
+    Over(u64)
+    Go { back: bool, rows: u64 }
+    /// The title of every row, to find what was typed.
+    Type { text: str, rows: Vec<str> }
+    Tip(kit.TipMsg)
+}
+
+struct Table {
+    chosen: Option<u64> = .None
+    over: u64 = 0
+    tips: kit.Tips = kit.Tips.new()
+    typed: str = ""
+    typed_at: u64 = 0
+    /// The node with the rows.
+    rows: ui.Id = ui.Id.none()
+}
+
+/// AppKit keeps this much room on either side of a label's words.
+const LABEL_PAD: f32 = 2.0
+/// Letters typed within this time make one prefix.
+priv const TABLE_TYPE_NS: u64 = 700_000_000
+
+fn Table.on(mut s: Table, move m: TableMsg, mut c: ui.Cmds<TableMsg>, at: ui.Id) {
+    s.rows = at.child("rows")
+    match move m {
+        .Select(i) => {
+            s.chosen = .Some(i)
+            c.focus(s.rows)
+        }
+        .Again(_) => {}
+        .Over(i) => s.over = i
+        .Go { back, rows } => {
+            let to = match s.chosen {
+                .Some(i) => if back { if i > 0 { i - 1 } else { 0 } } else { std.num.min(i + 1, rows - 1) }
+                .None => if back { rows - 1 } else { 0 }
+            }
+            s.show(to, mut c)
+        }
+        .Type { text, rows } => {
+            let now = c.now()
+            let goes_on = s.typed != "" && now <= s.typed_at + TABLE_TYPE_NS
+            if !goes_on { s.typed = "" }
+            s.typed.push(std.text.lower(text))
+            s.typed_at = now
+            // A new search begins after the selected row, and goes round.
+            let from = match s.chosen { .Some(i) => if goes_on { i } else { i + 1 }, .None => 0 }
+            for k in 0..rows.len() {
+                let i = (from + k) % rows.len()
+                if std.text.lower(rows[i]).starts_with(s.typed) {
+                    s.show(i, mut c)
+                    return
+                }
+            }
+        }
+        .Tip(m) => s.tips.on(move m, mut c) { move m => .Tip(move m) }
+    }
+}
+priv fn Table.show(mut s: Table, i: u64, mut c: ui.Cmds<TableMsg>) {
+    s.chosen = .Some(i)
+    c.scroll(s.rows.child("row $i"), .Reveal, false)
+}

@@ -30,7 +30,7 @@ pub struct State {
     touched: Away = Away {}
 }
 
-const SHAPES: [Shape; 3] = [.Chip, .Composer, .Palette]
+priv const SHAPES: [Shape; 3] = [.Chip, .Composer, .Palette]
 priv const TINTS: [Tint; 3] = [.None, .Accent, .Rose]
 priv const KINDS: [Kind; 2] = [.Regular, .Clear]
 priv const BEADS: [Beads; 2] = [.Together, .Apart]

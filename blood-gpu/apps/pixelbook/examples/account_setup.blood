@@ -33,7 +33,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         )
         return
     }
-    // Swift has a window's material here, which can't cover the dots of the page.
+    // Covers the dots of the page, as the window does where the form is used.
     v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.window) }) })
     v.decorative()
     v.scope("form", |move m: client.accounts.SetupMsg| -> Msg { .Form(move m) }) { mut v =>

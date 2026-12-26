@@ -1,4 +1,4 @@
-/// Every part of Miso on a page of its own, drawn by Metal: the same pages as the Swift Pixelbook.
+/// Every part of Miso on a page of its own, drawn by Metal. The controls themselves are in Miso UI.
 Package {
     name: "pixelbook"
     entry: "pixelbook.main"

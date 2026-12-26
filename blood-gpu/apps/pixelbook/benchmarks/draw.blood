@@ -1,10 +1,10 @@
-/// Puts the controls of the Benchmarks page where Swift has them.
+/// Draws the controls of the Benchmarks page.
 namespace pixelbook.benchmarks
 
 /// A line of small print whose box starts at `x`, `y`.
 priv fn words(mut v: ui.View<Msg>, key: str, text: str, x: f32, y: f32, w: f32, color: ui.Color) {
     let font = kit.Text.Callout.font()
-    pixelbook.label(mut v, key, text, x + pixelbook.LABEL_PAD, y, w - pixelbook.LABEL_PAD * 2.0, font, color)
+    pixelbook.label(mut v, key, text, x + LABEL_PAD, y, w - LABEL_PAD * 2.0, font, color)
 }
 
 /// A button of the page. `tip` says more than its title, if it isn't empty.
@@ -66,12 +66,12 @@ pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
         words(mut v, "progress", s.line, 2.0, 35.0, w - 4.0, p.secondary)
         kit.tip_for(mut v, v.scope_id().child("progress").child("at"), s.tips, s.line) { move m => .Tip(move m) }
         kit.place(mut v, "table", ui.Rect.new(0.0, 64.0, w, tall)) { mut v =>
-            v.scope("table", |move m: pixelbook.TableMsg| -> Msg { .Table(move m) }) { mut v =>
+            v.scope("table", |move m: TableMsg| -> Msg { .Table(move m) }) { mut v =>
                 draw_table(mut v, s.table, run, s.mode, rows, w, p)
             }
         }
         let y = 64.0 + tall + 18.0
-        let pad = pixelbook.LABEL_PAD
+        let pad = LABEL_PAD
         let bold = kit.Text.Large.weight(ui.FACE_SEMIBOLD)
         pixelbook.label(mut v, "selection", c.title(), 2.0 + pad, y, w - 110.0 - pad * 2.0, bold, p.label)
         if run is .Some(r) && c.moves() && kind is .Primary && !r.samples(c, kind).is_empty() {
@@ -83,7 +83,7 @@ pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
             "detail", detail, .Fill, .Hug,
             v.style(ui.Style {
                 color: .Some(p.secondary), font: kit.Text.Callout.font()
-                pad: ui.Insets { left: pixelbook.LABEL_PAD, right: pixelbook.LABEL_PAD }
+                pad: ui.Insets { left: LABEL_PAD, right: LABEL_PAD }
             })
         )
         let foot = v.open_stack("foot", ui.Box { w: .Fixed(w), h: .Fixed(118.0) })

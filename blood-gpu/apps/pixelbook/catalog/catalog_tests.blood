@@ -10,7 +10,7 @@ priv fn samples() -> Vec<CatalogItem> {
     let transcript = sample("transcript", "Transcript", ["Work open", "Stopped"], ["codex"])
     [
         section("Conversation", [group(transcript, [page(sample("code", "Code Block", ["Default"], []))])])
-        section("Primitives", [
+        section("Controls", [
             page(sample("buttons", "Buttons", ["Ghost", "Icon buttons"], ["delete"]))
             page(sample("combobox", "Combobox", ["Host", "Branch"], ["combo box", "combo-box"]))
         ])
@@ -41,7 +41,6 @@ test "Every story has an ID of its own, variants and a running example for each"
         for k in 0..all[i].variants.len() {
             let e = Live.start(all[i].id, k).example()
             assert e.min_w <= e.max_w
-            if e.source is .Some(code) { assert code.text.len() > 0 }
         }
     }
 }
@@ -67,8 +66,6 @@ test "Return opens the variant that the query names" {
     assert matching_section(story, "buttons", items) == 0
 }
 
-test "The list prints what the Swift Pixelbook prints" {
-    let lines = std.text.join([s.id.clone() for s in leaves(catalog())], " ")
-    assert lines == "transcript prompt reply code activity status approval failure working playback benchmarks welcome composer context transcript-stress panels sidebar sections changes settings accounts server-access toolbar buttons segmented-controls tooltips combobox popper menus palette grouped-form navigation-list divider symbols colors typography markdown surfaces"
+test "A story is listed with its variants" {
     assert list_line(story_called("reply") ?? first_story()) == "reply\tAssistant Message\tShort, Paragraphs, Long path\n"
 }

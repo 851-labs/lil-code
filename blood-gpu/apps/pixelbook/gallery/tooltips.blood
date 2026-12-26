@@ -48,29 +48,8 @@ priv fn Page.tips(g: Page, mut all: Vec<(ui.Id, str)>, mut around: Vec<(ui.Id, s
         let s = g.sections[i]
         let own = section_id(g.id, i).child("own")
         if s.said != "" { all.push((own.child("heading").child("said").child("at").child("t"), s.said.clone())) }
-        let resets = s.resettable() && g.story.id != STRESS
-        let .Some(c) = s.code else {
-            if resets {
-                all.push((
-                    kit.touch_id(own.child("heading").child("reset").child("at").child("button")),
-                    RESET_TIP.clone()
-                ))
-            }
-            continue
-        }
-        let code = own.child("frame").child("in").child("code")
-        if resets {
-            all.push((kit.touch_id(code.child("bar").child("reset").child("at").child("button")), RESET_TIP.clone()))
-        }
-        all.push((
-            kit.touch_id(code.child("bar").child("copy").child("at").child("button")),
-            if c.copied { "Copied" } else { c.copy_name() }
-        ))
-        if c.open {
-            around.push((
-                code.child("well").child("text"),
-                if c.source.language is .Swift { "Swift · AppKit and MisoMacUI" } else { "Markdown source" }
-            ))
+        if s.resettable() && g.story.id != STRESS {
+            all.push((kit.touch_id(own.child("heading").child("reset").child("at").child("button")), RESET_TIP.clone()))
         }
     }
 }

@@ -1,9 +1,8 @@
 /// The stress test: controls, the rows with a reply that streams into them, and a composer. The story
 /// and the benchmarks both use it, so what is measured is what is on the page.
 ///
-/// The transcript here has rows, layout and scrolling of its own instead of `kit.transcript`. Swift's stress test
-/// draws on a canvas of its own too, and the two are compared side by side: margins, type and the Cache switch
-/// have to match. Benchmarks measures `kit.transcript`, with 10,000 lines as well.
+/// The transcript here has rows, layout and scrolling of its own instead of `kit.transcript`, which
+/// Benchmarks measures, with 10,000 lines as well.
 namespace pixelbook.stress
 
 pub enum Msg {

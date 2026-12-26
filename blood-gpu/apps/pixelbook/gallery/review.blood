@@ -1,33 +1,23 @@
-/// `--review`: a picture of every story and of its named states, with the names, the sizes and the order
-/// of the Swift Pixelbook, so that the two folders can be compared file by file.
+/// `--review`: a picture of every story and of its named states, in a window as a person sees it.
 namespace pixelbook
 
 const REVIEW_SIZE: (f32, f32) = (1420.0, 870.0)
 const REVIEW_FOLDER: str = "build/pixelbook-review"
 
 /// Something to change before a picture, or the picture.
-enum Pose { Story(str), Reveal(u64), Look(ui.Appearance), Inspector, Code, Compact, Shot(str) }
+enum Pose { Story(str), Reveal(u64), Look(ui.Appearance), Compact, Shot(str) }
 
 /// The window of `./b pictures`: as narrow as the widest page, and tall enough for nearly all of them.
 const PICTURE_SIZE: ui.Size = ui.Size { w: 980.0, h: 2400.0 }
 /// It shows how fast this Mac is.
 priv const NEVER_THE_SAME: str = "benchmarks"
 
-/// The stories of the app itself. Those of single controls would show what the pictures of Miso UI have.
-priv fn main_stories() -> Vec<str> {
-    let ids: Vec<str> = []
-    for place in catalog() {
-        if place.title == "Primitives" || place.title == "Foundations" { continue }
-        for s in place.leaves() { ids.push(s.id.clone()) }
-    }
-    ids
-}
-
-/// The stories called `ids`, or the main ones, in both looks.
+/// The stories called `ids`, or all, in both looks.
 fn picture_poses(ids: Vec<str>) -> Vec<Pose> {
     let out: Vec<Pose> = []
-    for id in if ids.is_empty() { main_stories() } else { ids.clone() } {
-        if id == NEVER_THE_SAME { continue }
+    for s in leaves(catalog()) {
+        let id = s.id
+        if id == NEVER_THE_SAME || !ids.is_empty() && !ids.contains(id) { continue }
         out.push(.Story(id.clone()))
         out.push(.Shot("$id-light"))
         out.push(.Look(.Dark))
@@ -58,12 +48,6 @@ fn Review.plan(mut r: Review, ids: Vec<str>) {
         if !ids.is_empty() && !ids.contains(s.id) { continue }
         out.push(.Story(s.id.clone()))
         out.push(.Shot(s.id.clone()))
-        if s.id == "markdown" || s.id == "surfaces" {
-            out.push(.Inspector)
-            out.push(.Code)
-            out.push(.Shot("${s.id}-source"))
-            out.push(.Inspector)
-        }
         let .Some(dark) = dark_state(s) else { continue }
         for i in 0..s.variants.len() {
             out.push(.Reveal(i))
@@ -98,12 +82,6 @@ fn State.review_next(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>)
             .Story(id) => ui.dispatch_with(mut w, mut s, .Open(id), framed, on)
             .Reveal(k) => ui.dispatch_with(mut w, mut s, .Reveal(k), framed, on)
             .Look(look) => s.look = look
-            .Inspector => {
-                s.panes.inspector = !s.panes.inspector
-                s.slides = false
-                w.invalidate()
-            }
-            .Code => ui.dispatch_with(mut w, mut s, .Section(s.page.id, 0, .Code(.Toggle)), framed, on)
             .Compact => {
                 sh.set_logical_size(830u32, 570u32)
                 // The loop only hears of a size that a person changes.

@@ -18,7 +18,7 @@ fn trail_notes() -> Map<str, str> {
     files
 }
 
-const QUERIES: [(str, str); 9] = [
+priv const QUERIES: [(str, str); 9] = [
     ("short lakeside walks near a bus stop with a café on the way back", "Two loops return to a café before noon.")
     ("Alder Loop distance and elevation profile South Gate", "3.2 km with a gentle climb of 45 m.")
     ("Alder Loop path surface after rain", "The boardwalk bypasses the muddy shoreline.")

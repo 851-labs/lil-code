@@ -25,11 +25,6 @@ pub struct Story {
     Room { least: f32, most: f32 }
 }
 
-@derive(Copy, Eq) pub enum Language { Swift, Markdown }
-
-/// The code under an example. A long one is cut short behind a "Show code" button.
-pub struct Source { text: str, language: Language = .Swift, folds: bool = true }
-
 /// A choice in the toolbar. `picks` has the message for each option.
 pub struct Picker<Msg> { label: str, options: Vec<str>, selected: u64, picks: Vec<Msg> }
 
@@ -45,8 +40,6 @@ pub struct Example<Msg> {
     resettable: bool = false
     /// A line of text over the example.
     note: str = ""
-    /// Read once, when the page opens.
-    source: Option<Source> = .None
     /// Sent once, when enough of the example is in view.
     first: Option<Msg> = .None
     /// Sent by the reset button. Without it the example starts anew.
@@ -59,7 +52,7 @@ pub const COLUMN: f32 = 820.0
 
 /// The same example, speaking for all stories.
 fn Example.wrapped<Msg, Out>(move e: Example<Msg>, wrap: |move Msg| -> Out) -> Example<Out> {
-    let Example { min_w, max_w, size, height, resettable, note, source, first, reset, picker } = move e
+    let Example { min_w, max_w, size, height, resettable, note, first, reset, picker } = move e
     let first: Option<Out> = match move first { .Some(m) => .Some(wrap(move m)), .None => .None }
     let reset: Option<Out> = match move reset { .Some(m) => .Some(wrap(move m)), .None => .None }
     let picker: Option<Picker<Out>> = match move picker {
@@ -71,7 +64,7 @@ fn Example.wrapped<Msg, Out>(move e: Example<Msg>, wrap: |move Msg| -> Out) -> E
         }
         .None => .None
     }
-    Example { min_w, max_w, size, height, resettable, note, source, first, reset, picker }
+    Example { min_w, max_w, size, height, resettable, note, first, reset, picker }
 }
 
 /// How wide the example is in a frame with `room` for it.

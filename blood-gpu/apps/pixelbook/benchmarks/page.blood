@@ -11,7 +11,7 @@ pub enum Msg {
     /// Run, or Stop while one is going on.
     Start
     Replay, Compare, Chosen, Pin, Show, More
-    Table(pixelbook.TableMsg)
+    Table(TableMsg)
     Tip(kit.TipMsg)
 }
 
@@ -21,7 +21,7 @@ pub struct Page {
     runs: Vec<Run> = []
     run: Option<u64> = .None
     pins: Map<str, str> = Map.new()
-    table: pixelbook.Table = pixelbook.Table { chosen: .Some(0) }
+    table: Table = Table { chosen: .Some(0) }
     metric: str = "scrubFPS"
     more: bool = false
     going: bool = false
@@ -214,13 +214,13 @@ pub fn Page.on(mut s: Page, move m: Msg, mut c: ui.Cmds<Msg>, at: ui.Id) -> Opti
         .More => { s.more = !s.more }
         .Table(m) => {
             let before = s.table.chosen
-            let again: Option<u64> = if m is .Click { row, .. } { .Some(row) } else { .None }
+            let again: Option<u64> = if m is .Again(row) { .Some(row) } else { .None }
             if again is .Some(_) {
                 s.table.chosen = again
                 s.picks()
                 return s.go(Plan { mode: s.mode, only: .Some(s.selected()) })
             }
-            let _ = c.scope(|move m: pixelbook.TableMsg| -> Msg { .Table(move m) }) { mut c =>
+            c.scope(|move m: TableMsg| -> Msg { .Table(move m) }) { mut c =>
                 s.table.on(move m, mut c, at.child("table").child("at").child("table"))
             }
             if s.table.chosen != before { s.picks() }

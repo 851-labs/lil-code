@@ -1,7 +1,7 @@
 /// The fixtures, the maths and the files of the benchmarks.
 namespace pixelbook.benchmarks
 
-test "the sample conversations have Swift's sizes" {
+test "each sample conversation has its size" {
     assert Input.of(.Short).turns.len() == 3 && Input.of(.History).turns.len() == 5000
     assert Input.of(.Prose).turns[0].reply.len() == 75776
     assert Input.of(.Mixed).turns[0].reply.len() == 75776

@@ -17,7 +17,7 @@ test "every story says what its controls are" {
 }
 
 /// The sections of the catalog, each with a test below. They run side by side.
-priv const PARTS: [str; 5] = ["Conversation", "Performance", "Navigation", "Primitives", "Foundations"]
+priv const PARTS: [str; 3] = ["Conversation", "Performance", "Navigation"]
 /// Whether Tab makes `least` stops or more in the stories of a section, all with a ring or a caret.
 priv fn has_rings(section: str, least: u64) -> bool {
     let d = Desk.make("transcript")
@@ -51,8 +51,6 @@ priv fn has_rings(section: str, least: u64) -> bool {
 test "whatever Tab reaches in Conversation has a focus ring" { assert has_rings("Conversation", 300) }
 test "whatever Tab reaches in Performance has a focus ring" { assert has_rings("Performance", 20) }
 test "whatever Tab reaches in Navigation has a focus ring" { assert has_rings("Navigation", 150) }
-test "whatever Tab reaches in Primitives has a focus ring" { assert has_rings("Primitives", 280) }
-test "whatever Tab reaches in Foundations has a focus ring" { assert has_rings("Foundations", 80) }
 test "every story belongs to a section whose focus rings are tested" {
     for item in catalog() { assert PARTS.any({ t => t == item.title }) }
 }

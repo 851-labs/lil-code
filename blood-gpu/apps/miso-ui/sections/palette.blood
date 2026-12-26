@@ -6,7 +6,7 @@ pub enum Msg { Palette(kit.PaletteMsg) }
 pub struct State { palette: kit.CommandPalette = kit.CommandPalette.new(), ran: str = "" }
 
 
-const ACTIONS: [(str, kit.Symbol, str); 12] = [
+priv const ACTIONS: [(str, kit.Symbol, str); 12] = [
     ("New Thread", .SquareAndPencil, "⌘N")
     ("Open Folder…", .Folder, "⌘O")
     ("Find in Thread", .Magnifyingglass, "⌘F")

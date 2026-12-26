@@ -12,6 +12,7 @@
 - Start a prototype of the Mac app that draws its content with Metal, in the `blood-gpu` folder. It isn’t part of the release.
 - Drag tabs and press buttons in the title bar without moving the window, in the Metal prototype.
 - Add Miso UI, a window in the Metal prototype with every control of the UI kit on one page.
+- Keep only the pages of the app in Pixelbook, now that Miso UI has every control, in the Metal prototype.
 - Show lists that are always open, long values in a form and the finer points of Markdown in Miso UI, in the Metal prototype.
 - Open Settings in its own window from the examples of the Metal prototype’s gallery.
 - Draw glass and sidebars in Metal too, with calmer glass that text is easy to read on, in the Metal prototype.

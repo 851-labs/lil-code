@@ -17,7 +17,7 @@ enum Msg {
     Tip(kit.TipMsg)
     Open(str), Reveal(u64), ShowPalette, Step(i64), ResetExample
     /// What the window noticed about the frame on screen.
-    Seen(Seen), First(u64, u64), Follow(f32), TakeKeys
+    Seen(Seen), First(u64, u64), TakeKeys
     ToggleHud, Key(kit.commands.StrokeMsg)
     /// For the settings window of an example, and the window that has the keyboard now.
     Settings(SettingsKey, client.settings.Msg), Front(WinId)
@@ -51,8 +51,6 @@ struct State {
     focus: ui.Id = ui.Id.none()
     /// What gets the keyboard once it is on screen.
     wanted: Option<ui.Id> = .None
-    /// The section whose code is folding, so that its button can stay in view.
-    folding: Option<u64> = .None
     /// For the window to do after the frame.
     announced: Vec<str> = []
     urls: Vec<str> = []

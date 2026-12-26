@@ -5,7 +5,7 @@ A prototype of the Mac client that draws every pixel of its content with Metal. 
 ```sh
 cd blood-gpu
 ./b pixelbook                       # build and run Pixelbook, the pages of the app
-./b pixelbook divider --light       # open one story
+./b pixelbook composer --light      # open one story
 ./b miso-ui                         # every control of the kit, live, on one long page
 ./b hot miso-ui                     # the same, loading every saved change; Pixelbook without a name
 ./b review                          # capture every section of it, dark, light and without glass

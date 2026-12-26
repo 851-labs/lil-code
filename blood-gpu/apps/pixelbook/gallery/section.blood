@@ -1,4 +1,4 @@
-/// One example with its title, its frame and its code. The title and the result stay together while
+/// One example with its title and its frame. The title and the result stay together while
 /// other sections are edited, opened or reset.
 namespace pixelbook
 
@@ -6,7 +6,6 @@ struct Section {
     live: Live
     /// Counts resets. Messages from the example before a reset are dropped.
     turn: u64 = 0
-    code: Option<Code> = .None
     /// Whether the example has been told that it is in view.
     seen: bool = false
     said: str = ""
@@ -19,13 +18,10 @@ enum SectionMsg {
     First
     Reset
     Quiet(u64)
-    Code(CodeMsg)
 }
 
 fn Section.of(story: Story, variant: u64) -> Section {
-    let live = Live.start(story.id, variant)
-    let code: Option<Code> = match live.example().source { .Some(source) => .Some(Code.of(source)), .None => .None }
-    Section { live: move live, code }
+    Section { live: Live.start(story.id, variant) }
 }
 fn Section.resettable(s: Section) -> bool { s.live.example().resettable }
 
@@ -36,7 +32,7 @@ fn live_id(section: ui.Id, wide: bool) -> ui.Id {
 }
 
 /// A round button on the page.
-fn circle<Msg: std.Clone>(
+priv fn circle<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, label: str, symbol: kit.Symbol, p: kit.Palette, move msg: Msg
 ) {
     kit.icon_button(mut v, key, label, symbol, kit.IconButton { side: 34.0, size: 13.0 }, p, move msg)
@@ -59,7 +55,7 @@ fn Section.draw(s: Section, name: str, room: Room, p: kit.Palette, mut v: ui.Vie
     let Room { style, w, available, bare } = room
     let e = s.live.example()
     let title = if bare || name == "Default" { "" } else { name.clone() }
-    let own = e.resettable && s.code is .None && title != ""
+    let own = e.resettable && title != ""
     heading(s, title, own, w, p, mut v)
     if e.note != "" {
         v.text_box(
@@ -110,11 +106,6 @@ fn Section.draw(s: Section, name: str, room: Room, p: kit.Palette, mut v: ui.Vie
                 live(s, p, area, mut v)
             }
         } else { live(s, p, area, mut v) }
-    }
-    if s.code is .Some(c) {
-        v.col("code", ui.Box { pad: ui.Insets { left: 1.0, right: 1.0, bottom: 1.0 } }) { mut v =>
-            c.draw(title, w - 2.0, p, mut v, e.resettable)
-        }
     }
     v.end(move parts)
     if !(style is .Page) {
@@ -220,11 +211,6 @@ fn Section.on(
             s.said = ""
         }
         .Quiet(n) => if n == s.says { s.said = "" }
-        .Code(m) => if move std.mem.replace(mut s.code, .None) is .Some(c) {
-            let c = move c
-            cmds.scope(|move m: CodeMsg| -> SectionMsg { .Code(move m) }) { mut c2 => c.on(move m, mut c2, mut host) }
-            s.code = .Some(move c)
-        }
     }
 }
 

@@ -4,7 +4,7 @@ namespace miso_ui.typography
 pub enum Msg { Nothing }
 pub struct State {}
 
-const STYLES: [(kit.Text, str); 12] = [
+priv const STYLES: [(kit.Text, str); 12] = [
     (
         .LargeTitle, "Large Title"
     ), (.Title, "Title"), (.Title2, "Title 2"), (.Title3, "Title 3"), (.Headline, "Headline"), (.Body, "Body")

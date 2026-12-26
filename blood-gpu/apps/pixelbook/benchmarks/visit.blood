@@ -304,7 +304,7 @@ fn read_visit(args: Vec<str>) -> Option<App> needs { Mac, ui.ProbeHost, std.sys.
     })
 }
 
-/// Its window, as large as Swift's.
+/// Its window.
 const WIDE: f32 = 1180.0
 const TALL: f32 = 800.0
 fn open_visit(mut a: App) -> ui.Window needs { Mac, ui.WindowHost, ui.ProbeHost } {

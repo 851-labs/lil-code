@@ -1,4 +1,4 @@
-/// The conversations that are measured, and the ways to measure them. Names, sizes and order are Swift's.
+/// The conversations that are measured, and the ways to measure them. Reports are saved with these names.
 namespace pixelbook.benchmarks
 
 @derive(Copy, Eq, Show) pub enum Case {

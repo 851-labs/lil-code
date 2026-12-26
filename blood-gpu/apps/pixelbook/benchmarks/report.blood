@@ -1,4 +1,4 @@
-/// What a worker writes down, and what that says about the motion. The rules are Swift's.
+/// What a worker writes down, and what that says about the motion.
 namespace pixelbook.benchmarks
 
 /// One movement and the frame that showed it. Times are milliseconds on the clock that all processes share.
