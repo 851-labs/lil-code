@@ -59,7 +59,7 @@ typedef struct A11yNode {
     uint8_t role;
     uint8_t flags;
     uint16_t level;
-    uint32_t pad;
+    uint32_t acts;
 } A11yNode;
 _Static_assert(sizeof(A11yNode) == 64, "A11yNode: size");
 _Static_assert(_Alignof(A11yNode) == 8, "A11yNode: align");
@@ -78,7 +78,7 @@ _Static_assert(offsetof(A11yNode, set_size) == 52, "A11yNode.set_size: offset");
 _Static_assert(offsetof(A11yNode, role) == 56, "A11yNode.role: offset");
 _Static_assert(offsetof(A11yNode, flags) == 57, "A11yNode.flags: offset");
 _Static_assert(offsetof(A11yNode, level) == 58, "A11yNode.level: offset");
-_Static_assert(offsetof(A11yNode, pad) == 60, "A11yNode.pad: offset");
+_Static_assert(offsetof(A11yNode, acts) == 60, "A11yNode.acts: offset");
 
 typedef struct ImeCursor {
     float x;

@@ -134,6 +134,9 @@ test "View.on_click routes clicks, nested child precedence, hover, replace-in-pl
     // Accessibility role becomes Role.Button for Seat.Plain clickable container.
     let .Some(rix) = w.a11y.curr.find(row_id) else { assert false; return }
     assert w.a11y.curr.nodes[rix].role == .Button
+    // VoiceOver offers a press only where there is a message.
+    assert w.a11y.curr.nodes[rix].pressed
+    assert !(w.a11y.node(sc_id) is .Some(n) && n.pressed)
     // Scroll container keeps Role.ScrollView and no msg slot.
     let .Some(six) = w.slab.v.decl.find(sc_id) else { assert false; return }
     assert w.slab.v.decl.msg[six.to_u64()] is .None

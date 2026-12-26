@@ -86,5 +86,7 @@ test "each kind has only the actions and states that are its own" {
         assert out.contains("17: AXSplitter kind=splitter label=Resize sidebar value=254 step\n")
         assert out.contains("18: AXGroup sub=AXDialog kind=dialog label=Preview modal=1\n")
         assert out.contains("19: AXLink kind=link label=Notes press\n")
+        // A row that does nothing says so.
+        assert out.contains("20: AXRow sub=AXTableRow kind=table row label=Answer value=Done. index=4\n")
     }
 }

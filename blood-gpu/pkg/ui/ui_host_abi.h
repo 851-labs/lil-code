@@ -148,6 +148,8 @@
 #define UI_A11Y_ROLE_IMAGE       22u
 #define UI_A11Y_ROLE_SEARCH_FIELD 23u
 #define UI_A11Y_ROLE_SECRET_FIELD 24u
+// UiA11yNode.acts, matching pkg/ui/a11y.blood's ACT_PRESS: a press does something.
+#define UI_A11Y_CAN_PRESS 1u
 // UiA11yNode.flags bits matching pkg/ui/a11y.blood's CHECKED/EXPANDED/SELECTED/DISABLED/COLLAPSED/READ_ONLY.
 #define UI_A11Y_FLAG_CHECKED  1u
 #define UI_A11Y_FLAG_EXPANDED 2u

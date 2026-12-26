@@ -173,7 +173,7 @@ test "A11yNode derives 64-byte align-8 C ABI, Role.raw covers the wire roles, an
         "_Static_assert(offsetof(A11yNode, pos_in_set) == 48, \"A11yNode.pos_in_set: offset\");",
         "_Static_assert(offsetof(A11yNode, role) == 56, \"A11yNode.role: offset\");",
         "_Static_assert(offsetof(A11yNode, flags) == 57, \"A11yNode.flags: offset\");",
-        "_Static_assert(offsetof(A11yNode, pad) == 60, \"A11yNode.pad: offset\");",
+        "_Static_assert(offsetof(A11yNode, acts) == 60, \"A11yNode.acts: offset\");",
     ] { assert decl.contains(row) }
 
     assert ui.engine.Role.Group.raw() == 0u8

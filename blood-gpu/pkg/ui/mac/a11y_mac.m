@@ -99,6 +99,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 @property (nonatomic, assign) uint64_t     parentId;
 @property (nonatomic, assign) uint8_t      roleRaw;
 @property (nonatomic, assign) uint8_t      flagsRaw;
+@property (nonatomic, assign) BOOL         canPress;
 @property (nonatomic, assign) uint16_t     headingLevel;
 @property (nonatomic, assign) float        relX;
 @property (nonatomic, assign) float        relY;
@@ -547,19 +548,11 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     return NO;
 }
 
-// Text, a range or a container has nothing to press.
+// A slider and a group of radio buttons have a click, but a press of the whole says nothing. Text takes the
+// keyboard.
 - (BOOL)presses {
-    switch (self.roleRaw) {
-        case UI_A11Y_ROLE_LIST_ITEM:
-        case UI_A11Y_ROLE_BUTTON:
-        case UI_A11Y_ROLE_SWITCH:
-        case UI_A11Y_ROLE_CHECK_BOX:
-        case UI_A11Y_ROLE_RADIO:
-        case UI_A11Y_ROLE_POP_UP:
-        case UI_A11Y_ROLE_LINK:
-        case UI_A11Y_ROLE_DISCLOSURE:  return YES;
-        default:                       return self.isText;
-    }
+    if (self.isText) return YES;
+    return self.canPress && self.roleRaw != UI_A11Y_ROLE_SLIDER && self.roleRaw != UI_A11Y_ROLE_RADIO_GROUP;
 }
 
 - (BOOL)isAccessibilityModal { return self.roleRaw == UI_A11Y_ROLE_DIALOG; }
@@ -1015,6 +1008,7 @@ bool ui_mac_a11y_update(
             el.parentId = n->parent;
             el.roleRaw = n->role;
             el.flagsRaw = n->flags;
+            el.canPress = (n->acts & UI_A11Y_CAN_PRESS) != 0u;
             el.headingLevel = n->level;
             el.relX = n->x;
             el.relY = n->y;

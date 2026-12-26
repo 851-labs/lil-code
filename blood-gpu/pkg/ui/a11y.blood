@@ -100,8 +100,11 @@ pub struct A11yNode {
     role: u8
     flags: u8
     level: u16
-    pad: u32
+    /// `ACT_PRESS`, or 0.
+    acts: u32
 }
+/// A press does something.
+pub const ACT_PRESS: u32 = 1u32
 
 @budget(max_heap_allocs: 0)
 priv fn clamp_u32(v: u64) -> u32 {
@@ -142,6 +145,8 @@ pub struct Sem {
     value_len: u32
     value: u64
     flags: u8
+    /// A press does something.
+    pressed: bool = false
     /// Of a heading, from 1. 0 says nothing. On a row, 1 makes it a stop of its list's rotor.
     level: u8 = 0
     pos_in_set: u64
@@ -152,7 +157,7 @@ pub struct Sem {
 @budget(max_heap_allocs: 0)
 priv fn same_sem(a: ui.engine.Sem, b: ui.engine.Sem) -> bool {
     a.parent == b.parent && a.role == b.role && a.label == b.label && a.value == b.value && a.flags == b.flags
-        && a.level == b.level && a.pos_in_set == b.pos_in_set && a.set_size == b.set_size && a.bounds == b.bounds
+        && a.pressed == b.pressed && a.level == b.level && a.pos_in_set == b.pos_in_set && a.set_size == b.set_size && a.bounds == b.bounds
 }
 
 /// FNV-1a over `len` bytes of `bytes` from `at`: what the diff compares labels and values by.
@@ -1097,6 +1102,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
                 value_len: vcopied
                 value: if vcopied == 0u32 { std.hash.FNV_BASIS } else { text_hash(decl.bytes, vat, vcopied) }
                 flags
+                pressed: action_click
                 level
                 pos_in_set: pos
                 set_size: of
@@ -1321,7 +1327,7 @@ pub fn Sem.to_abi(s: ui.engine.Sem, label_at: u32, value_at: u32) -> ui.engine.A
         role: s.role.raw()
         flags: s.flags
         level: s.level.to_u16()
-        pad: 0u32
+        acts: if s.pressed { ACT_PRESS } else { 0u32 }
     }
 }
 

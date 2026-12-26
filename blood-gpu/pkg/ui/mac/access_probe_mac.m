@@ -35,6 +35,11 @@ static UiA11yNode placed(UiA11yNode n, uint32_t pos, uint32_t count) {
     return n;
 }
 
+static UiA11yNode pressed(UiA11yNode n) {
+    n.acts = UI_A11Y_CAN_PRESS;
+    return n;
+}
+
 static UiA11yNode leveled(UiA11yNode n, uint16_t level) {
     n.level = level;
     return n;
@@ -75,24 +80,25 @@ int main(void) {
     @autoreleasepool {
         UiA11yNode nodes[] = {
             node(1, 0, UI_A11Y_ROLE_LIST, "Threads", "", 0),
-            placed(node(2, 1, UI_A11Y_ROLE_LIST_ITEM, "Fix the map", "", 0), 3, 10),
+            placed(pressed(node(2, 1, UI_A11Y_ROLE_LIST_ITEM, "Fix the map", "", 0)), 3, 10),
             node(3, 0, UI_A11Y_ROLE_LIST, "Models", "", 0),
-            placed(node(4, 3, UI_A11Y_ROLE_BUTTON, "Standard", "", UI_A11Y_FLAG_SELECTED), 2, 4),
-            placed(node(5, 3, UI_A11Y_ROLE_BUTTON, "Fast", "", UI_A11Y_FLAG_CHECKED), 3, 4),
-            placed(node(6, 3, UI_A11Y_ROLE_BUTTON, "Large\x1fSlower", "", UI_A11Y_FLAG_CHECKED), 4, 4),
+            placed(pressed(node(4, 3, UI_A11Y_ROLE_BUTTON, "Standard", "", UI_A11Y_FLAG_SELECTED)), 2, 4),
+            placed(pressed(node(5, 3, UI_A11Y_ROLE_BUTTON, "Fast", "", UI_A11Y_FLAG_CHECKED)), 3, 4),
+            placed(pressed(node(6, 3, UI_A11Y_ROLE_BUTTON, "Large\x1fSlower", "", UI_A11Y_FLAG_CHECKED)), 4, 4),
             leveled(node(7, 0, UI_A11Y_ROLE_HEADING, "Changes", "", 0), 2),
             placed(node(8, 0, UI_A11Y_ROLE_HEADING, "Today", "", 0), 1, 5),
-            node(9, 0, UI_A11Y_ROLE_BUTTON, "Worked for 12s", "", UI_A11Y_FLAG_COLLAPSED),
-            node(10, 0, UI_A11Y_ROLE_DISCLOSURE, "Expand Maps", "", UI_A11Y_FLAG_COLLAPSED),
-            node(11, 1, UI_A11Y_ROLE_LIST_ITEM, "Maps", "", UI_A11Y_FLAG_COLLAPSED),
+            pressed(node(9, 0, UI_A11Y_ROLE_BUTTON, "Worked for 12s", "", UI_A11Y_FLAG_COLLAPSED)),
+            pressed(node(10, 0, UI_A11Y_ROLE_DISCLOSURE, "Expand Maps", "", UI_A11Y_FLAG_COLLAPSED)),
+            pressed(node(11, 1, UI_A11Y_ROLE_LIST_ITEM, "Maps", "", UI_A11Y_FLAG_COLLAPSED)),
             node(12, 0, UI_A11Y_ROLE_SEARCH_FIELD, "Search", "", 0),
             node(13, 0, UI_A11Y_ROLE_SECRET_FIELD, "API key\nEnter your key", "•••", 0),
             node(14, 0, UI_A11Y_ROLE_TEXT_FIELD, "Name", "Name", 0),
             node(15, 0, UI_A11Y_ROLE_LABEL, "Plain words", "", 0),
-            node(16, 0, UI_A11Y_ROLE_SLIDER, "Volume", "60", 0),
+            pressed(node(16, 0, UI_A11Y_ROLE_SLIDER, "Volume", "60", 0)),
             node(17, 0, UI_A11Y_ROLE_SPLITTER, "Resize sidebar", "254", 0),
+            placed(node(20, 1, UI_A11Y_ROLE_LIST_ITEM, "Answer", "Done.", UI_A11Y_FLAG_READ_ONLY), 5, 10),
             node(18, 0, UI_A11Y_ROLE_DIALOG, "Preview", "", 0),
-            node(19, 0, UI_A11Y_ROLE_LINK, "Notes", "", 0),
+            pressed(node(19, 0, UI_A11Y_ROLE_LINK, "Notes", "", 0)),
         };
         const uint64_t count = sizeof(nodes) / sizeof(nodes[0]);
         NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];

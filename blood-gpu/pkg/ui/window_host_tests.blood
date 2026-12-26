@@ -278,7 +278,7 @@ priv fn host_abi_probe_c() -> str {
     s.push("_Static_assert(offsetof(UiDisplayMetrics, safe_insets) == 32 && offsetof(UiDisplayMetrics, aux_top_left_w) == 48, \"UiDisplayMetrics.safe/left\");\n")
     s.push("_Static_assert(offsetof(UiDisplayMetrics, aux_top_right_w) == 52 && offsetof(UiDisplayMetrics, scale) == 56 && offsetof(UiDisplayMetrics, flags) == 60, \"UiDisplayMetrics.tail\");\n")
     s.push("_Static_assert(_Generic((UiDisplayMetrics *)0, DisplayMetrics *: 1, default: 0), \"UiDisplayMetrics alias\");\n")
-    s.push("_Static_assert(sizeof(UiA11yNode) == 64 && _Alignof(UiA11yNode) == 8 && offsetof(UiA11yNode, pad) == 60, \"UiA11yNode\");\n")
+    s.push("_Static_assert(sizeof(UiA11yNode) == 64 && _Alignof(UiA11yNode) == 8 && offsetof(UiA11yNode, acts) == 60, \"UiA11yNode\");\n")
     s.push("_Static_assert(_Generic((UiA11yNode *)0, A11yNode *: 1, default: 0), \"UiA11yNode alias\");\n")
     s.push("_Static_assert(sizeof(UiImeCursor) == 32 && _Alignof(UiImeCursor) == 4 && offsetof(UiImeCursor, pad) == 28, \"UiImeCursor\");\n")
     s.push("_Static_assert(_Generic((UiImeCursor *)0, ImeCursor *: 1, default: 0), \"UiImeCursor alias\");\n")
