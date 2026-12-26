@@ -1,0 +1,71 @@
+/// Facts about one thing: what each is called, and its value beside it.
+namespace kit
+
+pub struct Fact {
+    pub term: str
+    pub value: str
+    /// In the code font, for hashes and the like.
+    pub mono: bool = false
+}
+
+/// `lines` draws one between the facts. The terms take no more than `most` of the width; below `NARROW` points in
+/// all, a value goes under its term.
+@derive(Copy) pub struct Descriptions { pub lines: bool = false, pub most: f32 = 0.45 }
+
+/// The gap between a term and its value.
+priv const FACT_GAP: f32 = SPACE_M
+priv const NARROW: f32 = 220.0
+/// What VoiceOver says of a fact without a value, and what shows in its place.
+priv const NO_VALUE: str = "–"
+
+/// How wide the terms' column is in `w`: as wide as the longest, up to its share. 0 where values go under them.
+fn terms_width(widest: f32, w: f32, most: f32) -> f32 {
+    if w < NARROW { 0.0 } else { std.num.min(std.f32.ceil(widest), std.f32.floor(w * most)) }
+}
+
+/// `w` wide, and as tall as its words. Terms stand at the right of their column, next to the values.
+pub fn descriptions<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, facts: Vec<Fact>, w: f32, d: Descriptions, p: Palette
+) {
+    let widest: f32 = 0.0
+    for one in facts { widest = std.num.max(widest, v.measure_text(one.term, Text.Body.font())) }
+    let column = terms_width(widest, w, d.most)
+    v.col(key, ui.Box { w: .Fixed(w), gap: if d.lines { 0.0 } else { SPACE_S } }) { mut v =>
+        v.describe_role(.List)
+        v.describe_name(label)
+        for i in 0..facts.len() {
+            if d.lines && i > 0 {
+                v.rect("line $i", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) })
+                v.decorative()
+            }
+            fact(mut v, i, facts, column, d, p)
+        }
+    }
+}
+
+priv fn fact<Msg>(mut v: ui.View<Msg>, i: u64, facts: Vec<Fact>, column: f32, d: Descriptions, p: Palette) {
+    let one = facts[i]
+    let value = if one.value.is_empty() { NO_VALUE.clone() } else { one.value.clone() }
+    let pad = ui.Insets.xy(0.0, if d.lines { SPACE_S } else { 0.0 })
+    let term = ui.Font.aligned(Text.Body.size(), ui.FACE_REGULAR, if column > 0.0 { .Right } else { .Left })
+    let quiet = v.style(ui.Style { font: term, color: .Some(p.secondary) })
+    let face = if one.mono { ui.FACE_MONO } else { ui.FACE_REGULAR }
+    let ink = v.style(ui.Style { font: Text.Body.weight(face), color: .Some(p.label) })
+    v.col("fact $i", ui.Box { pad }) { mut v =>
+        v.describe_role(.ListItem)
+        v.describe_name("${one.term}: $value")
+        v.describe_place(i + 1, facts.len())
+        if column > 0.0 {
+            v.row("beside", ui.Box { gap: FACT_GAP }) { mut v =>
+                v.text_box("term", one.term, .Fixed(column), .Hug, quiet)
+                v.text_box("value", value, .Fill, .Hug, ink)
+            }
+        } else {
+            v.col("under", ui.Box { gap: SPACE_XXS }) { mut v =>
+                v.text_box("term", one.term, .Fill, .Hug, quiet)
+                v.text_box("value", value, .Fill, .Hug, ink)
+            }
+        }
+        v.decorative()
+    }
+}

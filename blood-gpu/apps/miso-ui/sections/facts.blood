@@ -1,0 +1,34 @@
+/// Lists of facts.
+namespace miso_ui.facts
+
+pub enum Msg { Wide }
+
+pub struct State { narrow: bool = false }
+
+priv const WIDE: f32 = 420.0
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), WIDE)
+    let facts: Vec<kit.Fact> = [
+        kit.Fact { term: "Model", value: "Large, with a million tokens of context" }
+        kit.Fact { term: "Folder", value: "~/Projects/orchard" }
+        kit.Fact { term: "Commit", value: "8f14e45f", mono: true }
+        kit.Fact { term: "Asked for", value: "A search that finds words inside pictures, and remembers what was found." }
+        kit.Fact { term: "Finished", value: "" }
+    ]
+    miso_ui.shelf(mut v, "Facts", 24.0, w, p) { mut v =>
+        kit.descriptions(mut v, "facts", "About this conversation", facts, room, kit.Descriptions {}, p)
+    }
+    miso_ui.shelf(mut v, "With lines", 24.0, w, p) { mut v =>
+        kit.descriptions(mut v, "lines", "With lines", facts, room, kit.Descriptions { lines: true }, p)
+    }
+    miso_ui.shelf(mut v, "Any width", 24.0, w, p) { mut v =>
+        v.col("any", ui.Box { gap: kit.SPACE_M }) { mut v =>
+            kit.button(mut v, "wide", if s.narrow { "Wider" } else { "Narrower" }, kit.Button {}, p, .Wide)
+            let half = if s.narrow { 180.0 } else { 260.0 }
+            kit.descriptions(mut v, "narrow", "At any width", facts, half, kit.Descriptions {}, p)
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) { match msg { .Wide => s.narrow = !s.narrow } }

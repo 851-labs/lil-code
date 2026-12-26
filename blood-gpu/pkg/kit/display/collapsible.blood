@@ -23,7 +23,8 @@ pub fn collapsible<Msg: std.Clone>(
 ) {
     let all = v.open_col(key, ui.Box {})
     fold_head(mut v, title, c, p, move msg)
-    let shown = fold_shown(mut v, c.open)
+    // How much of the body shows, from 0 to 1.
+    let shown = ui.clamp01(v.spring("shown", flag(c.open), p.motion().token()))
     if shown > 0.0 {
         let g = open_fold(mut v, shown, c.open, p)
         body(mut v)
@@ -67,12 +68,6 @@ priv fn fold_head<Msg: std.Clone>(mut v: ui.View<Msg>, title: str, c: Collapsibl
         }
         v.decorative()
     }
-}
-
-/// How much of the body shows, from 0 to 1.
-priv fn fold_shown<Msg>(mut v: ui.View<Msg>, open: bool) -> f32 {
-    let spring = ui.motion.Token { enter: LAYOUT, exit: LAYOUT }
-    ui.clamp01(v.spring("shown", flag(open), spring))
 }
 
 priv struct Fold { hold: ui.Group, body: ui.Group }
