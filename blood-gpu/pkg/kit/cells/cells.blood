@@ -32,13 +32,19 @@ priv fn column_from(line: [u8], from: u64, col: u64, at: u64, tab: u64) -> u64 {
 /// The byte in `lo..=hi` nearest `col`, counted from the column `lo` starts in.
 fn byte_near(line: [u8], lo: u64, hi: u64, col: u64, tab: u64) -> u64 {
     let from = column_of(line, lo, tab)
-    let c = Cell { at: lo, end: lo, col: from, wide: 0 }
+    stop_near(line, Stop { at: lo, col: from }, hi, from + col, tab).at
+}
+/// A place between two characters, and the column there.
+@derive(Copy, Eq, Show) struct Stop { at: u64, col: u64 }
+/// The place from `from` to `hi` nearest column `col`.
+priv fn stop_near(line: [u8], from: Stop, hi: u64, col: u64, tab: u64) -> Stop {
+    let c = Cell { at: from.at, end: from.at, col: from.col, wide: 0 }
     while c.end < hi {
         let next = cell(line, c.end, c.col + c.wide, tab)
-        if next.col - from + (next.wide + 1) / 2 > col { break }
+        if next.col + (next.wide + 1) / 2 > col { break }
         c = next
     }
-    c.end
+    Stop { at: c.end, col: c.col + c.wide }
 }
 /// How many bytes of blanks a line starts with.
 fn indent_bytes(line: [u8]) -> u64 {
@@ -48,14 +54,16 @@ fn indent_bytes(line: [u8]) -> u64 {
 }
 
 /// Where the rows of a line start when no row is wider than `cols`. Rows after the first hang by `hang` columns.
-struct Wrapped { starts: Vec<u64>, hang: u64 = 0 }
+struct Wrapped { starts: Vec<Stop>, hang: u64 = 0 }
 /// The row that holds byte `at`. Where a row ends and the next one starts, `up` means the one that ends.
 fn Wrapped.row_of(w: Wrapped, at: u64, up: bool) -> u64 {
-    let i = w.starts.len() - 1
-    while i > 0 && (w.starts[i] > at || up && w.starts[i] == at) { i -= 1 }
-    i
+    std.num.max(std.slice.partition_point(w.starts, { s => s.at < at || !up && s.at == at }), 1) - 1
 }
-fn Wrapped.end(w: Wrapped, row: u64, len: u64) -> u64 { if row + 1 < w.starts.len() { w.starts[row + 1] } else { len } }
+fn Wrapped.end(w: Wrapped, row: u64, len: u64) -> u64 {
+    if row + 1 < w.starts.len() { w.starts[row + 1].at } else { len }
+}
+/// The columns that a row is moved in by.
+fn Wrapped.inset(w: Wrapped, row: u64) -> u64 { if row > 0 { w.hang } else { 0 } }
 
 /// Whether a row may end between two characters.
 priv fn may_break(a: u8, b: u8) -> bool {
@@ -66,32 +74,25 @@ priv fn may_break(a: u8, b: u8) -> bool {
 }
 /// Wraps a line, and without `cols` leaves it as it is.
 fn wrap(line: [u8], cols: Option<u64>, tab: u64) -> Wrapped {
-    let .Some(most) = cols else { return Wrapped { starts: [0] } }
-    if fits(line, most) { return Wrapped { starts: [0] } }
+    let first = Stop { at: 0, col: 0 }
+    let .Some(most) = cols else { return Wrapped { starts: [first] } }
+    if fits(line, most) { return Wrapped { starts: [first] } }
     let indent = column_of(line, indent_bytes(line), tab)
     let hang = if indent > most / 2 { 0 } else { indent }
-    let starts: Vec<u64> = [0]
-    // Where the row could end last, and the column there.
-    let last: u64 = 0
-    let last_col: u64 = 0
-    let from: u64 = 0
+    let starts: Vec<Stop> = [first]
+    // Where the row could end last.
+    let last = first
     let c = Cell { at: 0, end: 0, col: 0, wide: 0 }
     while c.end < line.len() {
         let next = cell(line, c.end, c.col + c.wide, tab)
-        let first = starts[starts.len() - 1]
-        if next.at > first && may_break(line[next.at - 1], line[next.at]) {
-            last = next.at
-            last_col = next.col
-        }
+        let here = Stop { at: next.at, col: next.col }
+        let row = starts[starts.len() - 1]
+        if next.at > row.at && may_break(line[next.at - 1], line[next.at]) { last = here }
         let room = if starts.len() > 1 { most - hang } else { most }
         // Blanks hang over the edge, so a row never starts with the space after a word.
-        if next.col + next.wide - from > room && next.at > first && !is_blank(line[next.at]) {
-            if last <= first {
-                last = next.at
-                last_col = next.col
-            }
+        if next.col + next.wide - row.col > room && next.at > row.at && !is_blank(line[next.at]) {
+            if last.at <= row.at { last = here }
             starts.push(last)
-            from = last_col
         }
         c = next
     }

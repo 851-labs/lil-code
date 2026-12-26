@@ -181,22 +181,26 @@ test "several carets type together" {
     d.key(.Escape)
     assert carets(d) == "1:1"
 }
+/// How line `line` wraps, counted again.
+fn State.wrapped(s: State, line: u64) -> kit.cells.Wrapped {
+    kit.cells.wrap(s.buffer.line(line), s.cols(), s.options.tab)
+}
 test "long lines wrap at words, and the caret walks their rows" {
     let words = std.text.repeat("word ", 60)
     let d = desk("  $words\nend", Options { wrap: .On })
     let s = d.page.s.clone()
     assert s.rows.total > 4
-    let row = s.wrapped(s.buffer.line(0))
+    let row = s.wrapped(0)
     assert row.hang == 2
-    for at in row.starts { assert at == 0 || s.buffer.slice(at - 1, at + 1) == " w" }
+    for x in row.starts { assert x.at == 0 || s.buffer.slice(x.at - 1, x.at + 1) == " w" }
     d.key(.Down)
-    assert carets(d) == "0:${row.starts[1]}"
+    assert carets(d) == "0:${row.starts[1].at}"
     d.key(.Right, CMD)
-    assert carets(d) == "0:${row.starts[2]}" && d.page.s.points[0].up
+    assert carets(d) == "0:${row.starts[2].at}" && d.page.s.points[0].up
     d.key(.Left, CMD)
-    assert carets(d) == "0:${row.starts[1]}"
+    assert carets(d) == "0:${row.starts[1].at}"
     d.kind("x")
-    assert d.page.s.rows.total == s.wrapped(d.page.s.buffer.line(0)).starts.len() + 1
+    assert d.page.s.rows.total == d.page.s.wrapped(0).starts.len() + 1
 }
 test "an input method's text shows in place and leaves no trace" {
     let d = swift("ab")

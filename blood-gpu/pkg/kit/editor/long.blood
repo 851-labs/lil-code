@@ -1,0 +1,147 @@
+/// Long lines, of which a frame draws only the part in sight. What is known about the others that show comes from
+/// going through them in every frame, and that would take too long for these: a minified file is a line of a megabyte.
+///
+/// A frame that meets a long line that isn't here goes through it, and asks for it to be kept.
+namespace kit.editor
+
+struct Long {
+    line: u64
+    /// How it was laid out, and the columns that rows had then.
+    measured: kit.cells.Measured
+    priv cols: Option<u64>
+    priv tab: u64
+    spans: Vec<text.LineSpan> = []
+    brackets: Vec<text.Bracket> = []
+    /// What the line started with, which the colors go by.
+    priv lexer: Option<text.LineLexer> = .None
+    /// Its text was edited, and the colors are those from before.
+    stale: bool = false
+}
+/// Together the lines have about this many bytes. Those not in sight go first.
+priv const KEPT: u64 = 8 * 1024 * 1024
+
+/// Which of `s.long` is line `line`, laid out as it is now.
+fn State.long_at(s: State, line: u64) -> Option<u64> {
+    if s.long.is_empty() { return .None }
+    let i = s.long_from(line)
+    if i >= s.long.len() { return .None }
+    let x: view Long = s.long[i]
+    if x.line == line && !x.stale && s.fits(x) { .Some(i) } else { .None }
+}
+/// The first of `s.long` that is line `line` or comes after it.
+fn State.long_from(s: State, line: u64) -> u64 { std.slice.partition_point(s.long, { x => x.line < line }) }
+/// Where the lines from `line` on come to one that is kept.
+fn State.long_after(s: State, line: u64) -> u64 {
+    let i = s.long_from(line)
+    if i < s.long.len() { s.long[i].line } else { s.buffer.line_count() }
+}
+/// Whether the rows are still as long as they were.
+priv fn State.fits(s: State, x: Long) -> bool { x.cols == s.cols() && x.tab == s.options.tab }
+fn State.is_long(s: State, line: u64) -> bool {
+    s.buffer.line_end(line) - s.buffer.line_start(line) > kit.cells.LONG
+}
+priv fn State.measure_line(s: State, words: str) -> kit.cells.Measured {
+    kit.cells.Measured.of(words, s.cols(), s.options.tab)
+}
+/// Gives line `x` the colors `spans`, or else those it has now.
+priv fn State.colored(s: State, move x: Long, spans: Option<Vec<text.LineSpan>>) -> Long {
+    let found: Vec<text.LineSpan> = []
+    if spans is .Some(known) { found = known.clone() } else {
+        s.colors.each_to(s.buffer, x.line, x.line + 1) { _, _, now =>
+            found = now.clone()
+            false
+        }
+    }
+    let brackets = text.brackets_of(s.buffer.line(x.line), found)
+    Long { spans: move found, brackets: move brackets, lexer: s.colors.starts(x.line), stale: false, ..x }
+}
+/// Keeps these lines, which are in sight.
+fn State.keep_long(mut s: State, lines: Vec<u64>) {
+    for line in lines {
+        if line >= s.buffer.line_count() || !s.is_long(line) || s.long_at(line) is .Some(_) { continue }
+        let measured = s.measure_line(s.buffer.line(line))
+        let one = Long { line, measured: move measured, cols: s.cols(), tab: s.options.tab }
+        s.put_long(s.colored(move one, .None))
+    }
+    let all: u64 = 0
+    for x in s.long { all += x.measured.len }
+    if all > KEPT { s.long.retain { x => lines.contains(x.line) } }
+}
+priv fn State.put_long(mut s: State, move one: Long) {
+    s.long.retain { x => x.line != one.line }
+    s.long.push(move one)
+    s.long.sort_by { a, b => std.Ord.cmp(a.line, b.line) }
+}
+/// The text of some lines changed, and others have other numbers.
+fn State.long_edited(mut s: State, e: text.LineEdit) {
+    if s.long.is_empty() { return }
+    // What is left of the first line is most likely the line that was.
+    s.long.retain { x => x.line <= e.line || x.line > e.line + e.gone }
+    for x in mut s.long {
+        if x.line == e.line {
+            x.stale = true
+            // It fits nothing until it was measured again.
+            x.tab = 0
+        } else if x.line > e.line { x.line = x.line + e.came - e.gone }
+    }
+}
+/// The colors of line `line`.
+fn State.spans_of(s: State, line: u64, with: |[text.LineSpan]|) {
+    if s.long_at(line) is .Some(i) {
+        with(s.long[i].spans)
+        return
+    }
+    s.colors.each_to(s.buffer, line, line + 1) { _, _, spans =>
+        with(spans)
+        false
+    }
+}
+/// Goes again through those that don't fit, and gives those their colors that were edited or that start with another
+/// lexer than they did. `read` are colors that were just read.
+fn State.read_long(mut s: State, read: Vec<(u64, Vec<text.LineSpan>)>) {
+    if s.long.is_empty() { return }
+    let again: Vec<Long> = []
+    for x in s.long {
+        let now = s.colors.starts(x.line)
+        if x.stale || !s.fits(x) || now is .Some(_) && now != x.lexer { again.push(x.clone()) }
+    }
+    for x in move again {
+        if !s.is_long(x.line) {
+            s.long.retain { y => y.line != x.line }
+            continue
+        }
+        let i = read.find_index({ r => r.0 == x.line })
+        let known: Option<Vec<text.LineSpan>> = if i is .Some(i) { .Some(read[i].1.clone()) } else { .None }
+        let next = if s.fits(x) { move x } else {
+            let measured = s.measure_line(s.buffer.line(x.line))
+            Long { measured: move measured, cols: s.cols(), tab: s.options.tab, ..x }
+        }
+        s.put_long(s.colored(move next, known))
+    }
+}
+/// Lines whose text was edited were measured again.
+fn State.measured_again(mut s: State, move all: Vec<(u64, kit.cells.Measured)>) {
+    let (cols, tab) = (s.cols(), s.options.tab)
+    for (line, m) in move all {
+        let i = s.long_from(line)
+        if i < s.long.len() && s.long[i].line == line {
+            s.long[i].measured = move m
+            s.long[i].cols = cols
+            s.long[i].tab = tab
+        }
+    }
+}
+
+/// Lays out line `line`, or goes through it first if nobody did.
+fn State.measured<R>(s: State, line: u64, with: |view kit.cells.Measured| -> R) -> R {
+    let i = s.long_from(line)
+    // One that was edited has been measured since, while its colors may be old.
+    if i < s.long.len() && s.long[i].line == line && s.fits(s.long[i]) { return with(s.long[i].measured) }
+    with(s.measure_line(s.buffer.line(line)))
+}
+/// The column of byte `within` of a line, counted from the start of the line.
+fn State.column_in(s: State, line: u64, m: kit.cells.Measured, within: u64) -> u64 {
+    let from = m.before(within)
+    let start = s.buffer.line_start(line)
+    m.column(s.buffer.slice(start + from.at, start + within), from, within)
+}

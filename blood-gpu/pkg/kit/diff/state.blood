@@ -40,6 +40,8 @@ pub struct State {
     priv heights: kit.list.Heights = .Same { h: 0.0, count: 0 }
     /// The widest line in columns, and the highest number.
     priv longest: u64 = 0
+    /// The columns that long lines are wrapped at.
+    priv laid: Option<u64> = .None
     priv highest: u64 = 0
     priv slots: Vec<Slot> = []
     /// How tall each slot is, by its `id`.
@@ -66,7 +68,10 @@ struct Shown {
     folds: Vec<Fold>
     partners: Vec<u32>
     paint: Paint
+    /// The lines that are too long to go through in every frame, as they are laid out.
+    long: Vec<Long> = []
 }
+struct Long { line: u64, measured: kit.cells.Measured }
 
 @derive(Copy, Eq) enum Sway { Free, Down, Across }
 /// The box and the width of a letter, as last drawn.
@@ -106,14 +111,25 @@ pub fn State.set_files(mut s: State, move files: Vec<File>) {
     s.longest = 0
     s.highest = 0
     for f in move files {
-        for l in f.lines {
+        let long: Vec<Long> = []
+        for i in 0..f.lines.len() {
+            let l: view Line = f.lines[i]
             let bytes: [u8] = l.text
-            s.longest = std.num.max(s.longest, kit.cells.column_of(bytes, bytes.len(), s.options.tab))
             s.highest = std.num.max(s.highest, std.num.max(l.old, l.new))
+            if bytes.len() <= kit.cells.LONG {
+                s.longest = std.num.max(s.longest, kit.cells.column_of(bytes, bytes.len(), s.options.tab))
+                continue
+            }
+            let m = kit.cells.Measured.of(bytes, s.cols(), s.options.tab)
+            s.longest = std.num.max(s.longest, m.wide)
+            long.push(Long { line: i, measured: move m })
         }
         let open = !closed.contains(f.path)
         let paint = Paint.start(f.path)
-        s.files.push(Shown { open, folds: f.folds(), partners: f.partners(), paint: move paint, file: move f })
+        let (folds, partners) = (f.folds(), f.partners())
+        s.files.push(Shown {
+            open, folds: move folds, partners: move partners, paint: move paint, long: move long, file: move f
+        })
     }
     s.slots = []
     s.marked = .None

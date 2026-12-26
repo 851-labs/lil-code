@@ -84,8 +84,13 @@ priv fn layout_of(l: Language) -> Layout {
 priv fn Blocks.span_count(b: Blocks) -> u64 { (b.lines.len() + SPAN - 1) / SPAN }
 
 /// Reads on toward line `to` as `LineColors.read` does, and takes in what the lines do to the blocks.
-pub fn Blocks.read(mut b: Blocks, mut c: LineColors, buffer: Buffer, to: u64, budget: u64) -> bool {
-    let done = c.read(buffer, to, budget) { line, words, spans => b.set(line, words, spans) }
+pub fn Blocks.read(
+    mut b: Blocks, mut c: LineColors, buffer: Buffer, to: u64, budget: u64, visit: |u64, Vec<LineSpan>|,
+) -> bool {
+    let done = c.read(buffer, to, budget) { line, words, spans =>
+        b.set(line, words, spans)
+        visit(line, spans)
+    }
     b.add_up()
     done
 }

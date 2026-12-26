@@ -17,20 +17,27 @@ struct Seen {
 priv fn State.look<Msg2>(s: State, mut v: ui.View<Msg2>, down: f32, across: f32) -> Vec<Seen> {
     let out: Vec<Seen> = []
     let panes = s.panes()
-    let (tab, cols) = (s.options.tab, s.cols())
     for r in s.in_sight(down) {
         for pane in panes {
             let .Some(line) = s.rows[r].line_on(pane.side) else { continue }
             let file = s.rows[r].file.to_u64()
-            let words = s.files[file].file.lines[line].text
-            let w = kit.cells.wrap(words, cols, tab)
-            let spans = s.files[file].paint.spans_of(line)
-            let seen = kit.cells.Window { across, w: pane.w - pane.code, letter: s.frame.letter, tab }
-            for i in 0..w.starts.len() {
-                let y = s.heights.top(r) - down + i.to_f32() * LINE
-                if y + LINE <= 0.0 || y >= s.frame.h { continue }
-                let run = kit.cells.Run.lay(mut v, words, w, i, spans, seen)
-                out.push(Seen { pane, file, line, first: i == 0, last: i + 1 == w.starts.len(), y, run: move run })
+            let paint: view Paint = s.files[file].paint
+            let (from, to) = paint.spans_of(line)
+            let spans: [text.LineSpan] = paint.spans[from..to]
+            let seen = kit.cells.Window { across, w: pane.w - pane.code, letter: s.frame.letter, tab: s.options.tab }
+            let top = s.heights.top(r) - down
+            s.measured(file, line) { m =>
+                // The rows above can be many.
+                for i in (std.num.max(0.0 - top, 0.0) / LINE).to_u64()..m.rows.starts.len() {
+                    let y = top + i.to_f32() * LINE
+                    if y >= s.frame.h { break }
+                    if y + LINE <= 0.0 { continue }
+                    let p = m.part(i, seen)
+                    let words = s.files[file].file.lines[line].text[p.from.at..p.to]
+                    let run = kit.cells.Run.lay(mut v, words, p, spans, seen)
+                    let last = i + 1 == m.rows.starts.len()
+                    out.push(Seen { pane, file, line, first: i == 0, last, y, run: move run })
+                }
             }
         }
     }
@@ -89,6 +96,7 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     v.describe_name(s.options.name)
 }
 
+priv const HEARD: u64 = 8192
 /// What a screen reader hears: the lines in sight with their signs.
 priv fn State.said(s: State, seen: Vec<Seen>) -> str {
     let parts: Vec<str> = []
@@ -96,7 +104,10 @@ priv fn State.said(s: State, seen: Vec<Seen>) -> str {
         let l: view Line = s.files[r.file].file.lines[r.line]
         // An unchanged line stands on both sides.
         if !r.first || r.pane.side is .New && l.change is .Same { continue }
-        parts.push("${sign(l.change)}${l.text}")
+        // A few pages of a line are more than anyone listens to.
+        let from = if l.text.len() > HEARD { r.run.lo } else { 0 }
+        let to = l.text.floor_char_boundary(std.num.min(l.text.len(), from + HEARD))
+        parts.push("${sign(l.change)}${l.text[from..to]}")
     }
     std.text.join(parts, "\n")
 }

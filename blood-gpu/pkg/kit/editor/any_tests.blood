@@ -38,7 +38,7 @@ priv fn fault(s: State) -> str {
     let rows: u64 = 0
     for line in 0..s.buffer.line_count() {
         let folded = s.folds.any({ f => line > f.line && line <= f.last })
-        let n = if folded { 0 } else { s.wrapped(s.buffer.line(line)).starts.len() }
+        let n = if folded { 0 } else { s.wrapped(line).starts.len() }
         if s.rows.of_line(line) != n { return "rows of line $line" }
         rows += n
     }

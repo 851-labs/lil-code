@@ -22,35 +22,18 @@ struct Run {
     face: Face
     drawn: Drawn
     flow: ui.TextFlow
+    /// The colors of these bytes, in bytes of the line.
     spans: Vec<text.LineSpan>
 }
 
-/// A row of a long line is laid out only around what shows, from a column that is a multiple of this.
-priv const PIECE: u64 = 256
-priv const LONG: u64 = 1024
-
-/// Lays out row `i` of a line that wraps like `w`.
-fn Run.lay<Msg>(
-    mut v: ui.View<Msg>, words: str, w: Wrapped, i: u64, spans: Vec<text.LineSpan>, seen: Window,
-) -> Run {
-    let bytes: [u8] = words
-    let tab = seen.tab
-    let (lo, hi) = (w.starts[i], w.end(i, bytes.len()))
-    let col = column_of(bytes, lo, tab)
-    let x = if i > 0 { w.hang.to_f32() * seen.letter } else { 0.0 }
-    if hi - lo > LONG {
-        let from = (seen.across / seen.letter).to_u64() / PIECE * PIECE
-        let room = (seen.w / seen.letter).to_u64() + 2 * PIECE
-        let a = byte_near(bytes, lo, hi, from, tab)
-        hi = byte_near(bytes, a, hi, room, tab)
-        let at = column_of(bytes, a, tab)
-        x += (at - col).to_f32() * seen.letter
-        col = at
-        lo = a
-    }
-    let drawn = drawn(words, lo, hi, col, tab)
+/// Lays out a part of a row. `words` are its bytes, and `spans` the colors of the whole line.
+fn Run.lay<Msg>(mut v: ui.View<Msg>, words: str, p: Part, spans: [text.LineSpan], seen: Window) -> Run {
+    let Cut { lo, hi, x, drawn } = Cut.of(words, p, seen)
     let flow = v.text_flow(drawn.text, seen.face.font(), seen.face.line, 1_000_000.0)
-    Run { lo, hi, x, face: seen.face, drawn: move drawn, flow: move flow, spans: spans.clone() }
+    let from = std.slice.partition_point(spans, { t => t.end <= lo })
+    let to = std.slice.partition_point(spans, { t => t.start < hi })
+    let spans = spans[from..std.num.max(from, to)].to_vec()
+    Run { lo, hi, x, face: seen.face, drawn: move drawn, flow: move flow, spans: move spans }
 }
 
 /// The x of a byte of the line.
@@ -66,8 +49,6 @@ fn Run.under(r: Run, x: f32) -> u64 { r.lo + r.drawn.from_text(r.flow.under(x - 
 fn Run.paint<Msg>(r: Run, mut v: ui.View<Msg>, p: kit.Palette, left: f32, y: f32) {
     let done: u64 = 0
     for t in r.spans {
-        if t.end <= r.lo { continue }
-        if t.start >= r.hi { break }
         let a = r.drawn.to_text(std.num.max(t.start, r.lo) - r.lo)
         let b = r.drawn.to_text(std.num.min(t.end, r.hi) - r.lo)
         r.paint_part(mut v, p, left, y, done, a, .Plain)

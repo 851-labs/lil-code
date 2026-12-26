@@ -10,7 +10,7 @@ fn Read.of(source: str, language: str) -> Read {
     move r
 }
 fn Read.go_on(mut r: Read, to: u64, budget: u64) -> bool {
-    r.blocks.read(mut r.colors, r.buffer, to, budget)
+    r.blocks.read(mut r.colors, r.buffer, to, budget) { _, _ => }
 }
 fn Read.edit(mut r: Read, lo: u64, hi: u64, with: str) {
     let e = r.buffer.edit(lo, hi, with)

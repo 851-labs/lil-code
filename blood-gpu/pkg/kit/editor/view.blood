@@ -21,32 +21,73 @@ fn State.look<Msg2>(s: State, mut v: ui.View<Msg2>, down: f32, across: f32) -> V
     let y = PAD_Y - down + row.to_f32() * s.line()
     let (line, skip) = s.rows.at(row)
     let (cols, tab) = (s.cols(), s.options.tab)
-    let seen = kit.cells.Window { across, w: s.frame.w, letter: s.frame.letter, tab, face: s.face() }
+    let seen = s.window(across)
     let bottom = s.frame.h
     while line < s.buffer.line_count() && y < bottom {
+        if s.rows.of_line(line) == 0 {
+            line += 1
+            continue
+        }
         let start = s.buffer.line_start(line)
-        // A folded line ends the run, and the next one that shows starts another.
-        s.colors.each(s.buffer, line) { at, words, spans =>
-            line = at
-            if s.rows.of_line(at) == 0 { return false }
-            let bytes: [u8] = words
-            let w = kit.cells.wrap(bytes, cols, tab)
-            for i in skip..w.starts.len() {
+        if s.long_at(line) is .Some(k) {
+            for i in skip..s.long[k].measured.rows.starts.len() {
                 if y >= bottom { break }
-                let run = kit.cells.Run.lay(mut v, words, w, i, spans, seen)
-                out.push(Seen {
-                    line: at, start, len: bytes.len(), first: i == 0, last: i + 1 == w.starts.len(), y, run: move run
-                })
+                out.push(s.lay_long(mut v, k, i, y, seen))
                 y += s.line()
             }
             skip = 0
-            start += bytes.len() + 1
+            line += 1
+            continue
+        }
+        // A folded line ends the run, and a long one. The next one that shows starts another.
+        s.colors.each_to(s.buffer, line, s.long_after(line + 1)) { at, words, spans =>
+            line = at
+            if s.rows.of_line(at) == 0 { return false }
+            let m = kit.cells.Measured.of(words, cols, tab)
+            for i in skip..m.rows.starts.len() {
+                if y >= bottom { break }
+                out.push(lay_row(mut v, words, m, spans, Row { line: at, start, i, y }, seen))
+                y += s.line()
+            }
+            skip = 0
+            start += words.len() + 1
             line = at + 1
             y < bottom
         }
-        while line < s.buffer.line_count() && s.rows.of_line(line) == 0 { line += 1 }
     }
     move out
+}
+/// What shows of the text.
+fn State.window(s: State, across: f32) -> kit.cells.Window {
+    kit.cells.Window { across, w: s.frame.w, letter: s.frame.letter, tab: s.options.tab, face: s.face() }
+}
+/// Row `i` of a line that starts at byte `start`, at `y`.
+@derive(Copy) struct Row { line: u64, start: u64, i: u64, y: f32 }
+fn lay_row<Msg2>(
+    mut v: ui.View<Msg2>, words: str, m: kit.cells.Measured, spans: [text.LineSpan], r: Row, seen: kit.cells.Window
+) -> Seen {
+    let p = m.part(r.i, seen)
+    let run = kit.cells.Run.lay(mut v, words[p.from.at..p.to], p, spans, seen)
+    Seen {
+        line: r.line, start: r.start, len: m.len, first: r.i == 0, last: r.i + 1 == m.rows.starts.len(), y: r.y
+        run: move run
+    }
+}
+/// Lays out row `i` of `s.long[k]`, without looking at the rest of the line.
+fn State.lay_long<Msg2>(s: State, mut v: ui.View<Msg2>, k: u64, i: u64, y: f32, seen: kit.cells.Window) -> Seen {
+    let x: view Long = s.long[k]
+    let start = s.buffer.line_start(x.line)
+    let p = x.measured.part(i, seen)
+    let words = s.buffer.slice(start + p.from.at, start + p.to)
+    let run = kit.cells.Run.lay(mut v, words, p, x.spans, seen)
+    let last = i + 1 == x.measured.rows.starts.len()
+    Seen { line: x.line, start, len: x.measured.len, first: i == 0, last, y, run: move run }
+}
+/// Asks to keep the long lines that show, if some aren't kept.
+priv fn State.ask_for_long(s: State, mut v: ui.View<Msg>, rows: Vec<Seen>, heads: Vec<Head>) {
+    let lines = [h.line for h in heads if s.is_long(h.line)]
+    for r in rows { if r.len > kit.cells.LONG && !lines.contains(r.line) { lines.push(r.line) } }
+    if lines.any({ x => s.long_at(x) is .None }) { v.tell(.Long(lines)) }
 }
 
 /// The place nearest a point: the byte, and whether the caret stays at the end of a wrapped row. `x` counts from
@@ -91,6 +132,7 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     let across = ui.engine.on_pixels(s.slide.at(now))
     let rows = s.look(mut v, down, across)
     let heads = s.heads(down)
+    s.ask_for_long(mut v, rows, heads)
     let top = if heads.is_empty() { 0.0 } else { heads[heads.len() - 1].y + s.line() }
     let gutter = s.gutter()
     let clip = v.style(ui.Style { clip_children: true })
@@ -401,7 +443,13 @@ priv fn State.told(s: State, rows: Vec<Seen>) -> (u64, u64) {
     let first = rows[0].line
     let last = rows[rows.len() - 1].line
     let lo = s.buffer.line_start(first - std.num.min(first, TOLD_LINES))
-    (lo, std.num.max(lo, s.buffer.line_end(last + TOLD_LINES)))
+    let hi = std.num.max(lo, s.buffer.line_end(last + TOLD_LINES))
+    if hi - lo <= 4 * TOLD { return (lo, hi) }
+    // Long lines. Around the caret if it shows, and else around the first row.
+    let head = s.points[s.main].caret.head
+    let i = rows.find_index({ r => head >= r.start + r.run.lo && head <= r.start + r.run.hi }) ?? 0
+    let at = rows[i].start + rows[i].run.lo
+    (s.buffer.floor(std.num.max(lo, at.saturating_sub(TOLD))), s.buffer.floor(std.num.min(hi, at + 2 * TOLD)))
 }
 /// The UTF-16 unit of a byte in the part that is told, or the end of it that is nearer.
 priv fn State.unit_in(s: State, told: (u64, u64), at: u64) -> u32 {
@@ -423,6 +471,7 @@ priv fn State.describe(s: State, mut v: ui.View<Msg>, rows: Vec<Seen>, across: f
     if s.lead is .Some(lead) && !lead.types { v.text_commands() }
     if s.focused {
         for r in rows {
+            if r.start + r.run.lo < told.0 || r.start + r.run.hi > told.1 { continue }
             let words = s.buffer.slice(r.start + r.run.lo, r.start + r.run.hi)
             let bytes: [u8] = words
             let at: u64 = 0

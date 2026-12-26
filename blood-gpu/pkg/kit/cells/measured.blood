@@ -1,0 +1,103 @@
+/// A line that was gone through once, so that any part of it is laid out without what is before it. A minified file
+/// is a single line of a megabyte, of which a window shows a few hundred letters.
+namespace kit.cells
+
+/// In a line longer than this only the part in sight is laid out.
+const LONG: u64 = text.LONG
+/// How many bytes apart the places are where the column of a long line is known.
+priv const APART: u64 = 1024
+/// A row of a long line is laid out from a column that is a multiple of this, so that scrolling a little lays out
+/// the same letters.
+priv const PIECE: u64 = 256
+
+struct Measured {
+    rows: Wrapped
+    /// The bytes of the line.
+    len: u64
+    /// The columns of a long line.
+    wide: u64 = 0
+    priv tab: u64
+    /// None in a line that isn't long.
+    stops: Vec<Stop> = []
+}
+/// Goes through a line that wraps at `cols`, if it does.
+fn Measured.of(line: [u8], cols: Option<u64>, tab: u64) -> Measured {
+    let m = Measured { rows: wrap(line, cols, tab), len: line.len(), tab }
+    if line.len() <= LONG { return move m }
+    let c = Cell { at: 0, end: 0, col: 0, wide: 0 }
+    let next = APART
+    while c.end < line.len() {
+        c = cell(line, c.end, c.col + c.wide, tab)
+        if c.end >= next {
+            m.stops.push(Stop { at: c.end, col: c.col + c.wide })
+            next = c.end + APART
+        }
+    }
+    m.wide = c.col + c.wide
+    move m
+}
+/// The last place at or before byte `at` whose column is known.
+fn Measured.before(m: Measured, at: u64) -> Stop {
+    let n = std.slice.partition_point(m.stops, { s => s.at <= at })
+    if n > 0 { m.stops[n - 1] } else { Stop { at: 0, col: 0 } }
+}
+/// The column of byte `at` of the line, whose bytes from `from` on, a place from `before`, are `words`.
+fn Measured.column(m: Measured, words: [u8], from: Stop, at: u64) -> u64 {
+    column_from(words, 0, from.col, at - from.at, m.tab)
+}
+
+/// What it takes to lay out a part of a row: the bytes `from.at..to` of the line.
+@derive(Copy) struct Part {
+    from: Stop
+    to: u64
+    /// The row starts and ends here.
+    priv row: Stop
+    priv end: u64
+    priv inset: u64
+    priv goal: u64 = 0
+}
+/// The part that shows of row `i`.
+fn Measured.part(m: Measured, i: u64, seen: Window) -> Part {
+    let (lo, count) = seen.columns()
+    m.within(i, lo, lo + count)
+}
+/// The part around column `col` of row `i`.
+fn Measured.around(m: Measured, i: u64, col: u64) -> Part { Part { goal: col, ..m.within(i, col, col) } }
+/// The byte nearest that column. `words` are the bytes of the part.
+fn Measured.byte_near(m: Measured, words: [u8], p: Part) -> u64 {
+    p.from.at + stop_near(words, Stop { at: 0, col: p.from.col }, words.len(), p.row.col + p.goal, m.tab).at
+}
+/// The part of row `i` with its columns `lo..hi`.
+priv fn Measured.within(m: Measured, i: u64, lo: u64, hi: u64) -> Part {
+    let row = m.rows.starts[i]
+    let end = m.rows.end(i, m.len)
+    let part = Part { from: row, to: end, row, end, inset: m.rows.inset(i) }
+    if end - row.at <= LONG { return part }
+    let first = std.slice.partition_point(m.stops, { s => s.at < end && s.col <= row.col + lo })
+    if first > 0 && m.stops[first - 1].at > row.at { part.from = m.stops[first - 1] }
+    // The letter at the edge may be a wide one, and the one before it too.
+    let last = std.slice.partition_point(m.stops, { s => s.col <= row.col + hi + 4 * m.tab + 8 })
+    if last < m.stops.len() { part.to = std.num.min(end, m.stops[last].at) }
+    part
+}
+/// From which column on the letters of a long row are laid out, and how many of them.
+priv fn Window.columns(w: Window) -> (u64, u64) {
+    ((w.across / w.letter).to_u64() / PIECE * PIECE, (w.w / w.letter).to_u64() + 2 * PIECE)
+}
+
+/// The bytes `lo..hi` of a line as they are drawn, `x` from the left of what scrolls.
+struct Cut { lo: u64, hi: u64, x: f32, drawn: Drawn }
+/// Cuts what shows out of `words`, the bytes of `p`.
+fn Cut.of(words: str, p: Part, seen: Window) -> Cut {
+    let bytes: [u8] = words
+    let base = p.from.at
+    let a = Stop { at: 0, col: p.from.col }
+    let hi = bytes.len()
+    if p.end - p.row.at > LONG {
+        let (from, room) = seen.columns()
+        a = stop_near(bytes, a, hi, p.row.col + from, seen.tab)
+        hi = stop_near(bytes, a, hi, a.col + room, seen.tab).at
+    }
+    let x = (p.inset + a.col - p.row.col).to_f32() * seen.letter
+    Cut { lo: base + a.at, hi: base + hi, x, drawn: drawn(words, a.at, hi, a.col, seen.tab) }
+}

@@ -39,3 +39,34 @@ test "what is done at each caret takes as long as there are carets" {
     ]
     assert grew.all({ g => g < kit.testing.MOST_GROWTH })
 }
+
+/// The bytes that a frame takes, and a move of the caret, in the middle of a line with `n` calls. And how many
+/// nanoseconds a frame takes, as going through a line takes no bytes.
+priv fn cost_in_line(n: u64, wrap: Wrap) -> (Cost, u64) {
+    let line = std.text.repeat("call(1,\"é\");", n)
+    let d = desk("let a = 1\n$line\nlet b = 2", Options { language: "ts", wrap })
+    d.page.s.set_points([Point.at(line.len() / 2)], 0)
+    d.page.s.reveal(0)
+    d.frames(30)
+    let before = std.perf.heap_bytes()
+    d.redraw()
+    let frame = std.perf.heap_bytes() - before
+    let least = std.u64.MAX
+    for _ in 0..8 {
+        let from = std.perf.now_ns()
+        d.redraw()
+        least = std.num.min(least, std.perf.now_ns() - from)
+    }
+    let before = std.perf.heap_bytes()
+    d.page.s.go(.Down, false)
+    d.page.s.go(.Right, false)
+    (Cost { frame, step: std.perf.heap_bytes() - before }, least)
+}
+test "a frame costs what shows of a line, however long it is" {
+    for wrap in [Wrap.Off, Wrap.On] {
+        let (small, quick) = cost_in_line(25_000, wrap)
+        let (large, slow) = cost_in_line(100_000, wrap)
+        // The line is 900,000 bytes longer.
+        assert large.frame <= small.frame + 50_000 && large.step <= small.step + 50_000 && slow < 3 * quick
+    }
+}

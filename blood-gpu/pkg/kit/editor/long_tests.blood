@@ -1,0 +1,64 @@
+/// What is kept about long lines stays what going through them again says.
+namespace kit.editor
+
+priv const PUTS: [str; 10] = ["/*", "*/", "\"", "\n", "x", "日", "`", "\t", "👩🏾‍💻", ""]
+/// Which kept line isn't as it is in the text.
+priv fn wrong(s: State) -> Option<u64> {
+    for x in s.long {
+        if x.line >= s.buffer.line_count() { return .Some(x.line) }
+        let good = false
+        s.colors.each(s.buffer, x.line) { _, words, spans =>
+            let m = kit.cells.Measured.of(words, s.cols(), s.options.tab)
+            let same = x.measured.rows.starts == m.rows.starts && x.measured.stops == m.stops
+            good = same && x.measured.len == m.len && x.spans == spans && x.brackets == text.brackets_of(words, spans)
+            false
+        }
+        if !good || s.long_at(x.line) is .None { return .Some(x.line) }
+    }
+    .None
+}
+test "long lines are kept as they are after any edit" {
+    verify.property(seed: 5104, trials: 60) { mut t =>
+        let long = std.text.repeat("call(1, 'é');\t", 150)
+        let source = std.text.join([if t.pick(3) == 0 { long.clone() } else { "let a = 1" } for _ in 0..40], "\n")
+        let wrap = if t.bool() { Wrap.On } else { Wrap.Off }
+        let s = State.open(source, Options { language: "ts", wrap })
+        s.keep_long([i for i in 0..s.buffer.line_count()])
+        for _ in 0..30 {
+            if t.pick(5) == 0 {
+                let _ = if t.bool() { s.step_back(false) } else { s.step_back(true) }
+            } else {
+                let lo = s.buffer.floor(t.pick(s.buffer.len()))
+                let hi = s.buffer.floor(lo + if t.pick(4) == 0 { t.pick(4_000) } else { t.pick(3) })
+                s.edit_from([text.Edit { lo, hi: std.num.max(lo, hi), with: PUTS[t.pick(PUTS.len)].clone() }], [lo])
+            }
+            if t.pick(4) == 0 { s.keep_long([i for i in 0..s.buffer.line_count()]) }
+            if t.pick(6) == 0 { s.set_wrap(if s.options.wrap == .On { .Off } else { .On }) }
+            s.read()
+            while s.reading { s.read() }
+            // Those that are far down weren't read, and are a guess in both.
+            if wrong(s) is .Some(line) {
+                t.show("line", "$line")
+                return false
+            }
+        }
+        true
+    }
+}
+test "a frame keeps the long lines that show, and draws the same with them" {
+    let line = std.text.repeat("let a = \"日\"; ", 1_000)
+    for wrap in [Wrap.Off, Wrap.On] {
+        let d = desk("one\n$line\ntwo", Options { language: "ts", wrap })
+        d.frames(3)
+        assert [x.line for x in d.page.s.long] == [1]
+        d.key(.Down)
+        d.key(.Right, CMD)
+        d.kind("!")
+        d.frames(30)
+        assert d.page.s.long.len() == 1 && wrong(d.page.s) is .None
+        let kept = d.scene.slab.v.decl.paints.view_of().to_vec()
+        d.page.s.long = []
+        d.redraw()
+        assert d.scene.slab.v.decl.paints.view_of().to_vec().len() == kept.len()
+    }
+}

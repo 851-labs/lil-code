@@ -13,3 +13,16 @@ test "a diff with twice as many hunks takes twice as long" {
     }
     assert grew < kit.testing.MOST_GROWTH
 }
+
+/// The bytes that a frame takes of a diff of a line with `n` calls.
+priv fn frame_of(n: u64, wrap: Wrap) -> u64 {
+    let line = std.text.repeat("call(1,\"é\");", n)
+    let d = desk([File.of_texts("a.ts", "$line\n", "${line}x\n")], Options { wrap })
+    d.frames(60)
+    let before = std.perf.heap_bytes()
+    d.redraw()
+    std.perf.heap_bytes() - before
+}
+test "a frame costs what shows of a line, however long it is" {
+    for wrap in [Wrap.Off, Wrap.On] { assert frame_of(80_000, wrap) <= frame_of(8_000, wrap) + 50_000 }
+}

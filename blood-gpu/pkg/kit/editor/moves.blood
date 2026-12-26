@@ -83,25 +83,27 @@ fn State.target(s: State, p: Point, go: Go) -> Point {
 priv fn State.to_side(s: State, p: Point, right: bool) -> Point {
     let line = s.buffer.line_of(p.caret.head)
     let start = s.buffer.line_start(line)
-    let words = s.buffer.line(line)
     let within = p.caret.head - start
-    let w = s.wrapped(words)
-    let i = w.row_of(within, p.up)
-    if right {
-        let end = w.end(i, words.len())
-        return Point { up: i + 1 < w.starts.len(), ..Point.at(start + end) }
+    s.measured(line) { m =>
+        let i = m.rows.row_of(within, p.up)
+        if right { return Point { up: i + 1 < m.rows.starts.len(), ..Point.at(start + m.rows.end(i, m.len)) } }
+        if i > 0 { return Point.at(start + m.rows.starts[i].at) }
+        let code = kit.cells.indent_bytes(s.buffer.line(line))
+        Point.at(start + if within == code { 0 } else { code })
     }
-    let code = kit.cells.indent_bytes(words)
-    Point.at(start + (if i > 0 { w.starts[i] } else if within == code { 0 } else { code }))
 }
-/// The next place for a caret by the rules every text field has. They get the lines around it, and more of them
-/// until a word doesn't reach out.
+/// How many bytes of a long line are enough at first.
+priv const NEAR: u64 = 4096
+/// The next place for a caret by the rules every text field has. They get the text around it, and more of it until a
+/// word doesn't reach out.
 fn State.step(s: State, at: u64, right: bool, unit: ui.CaretUnit) -> u64 {
     let line = s.buffer.line_of(at)
     let reach: u64 = 1
     loop {
         let lo = s.buffer.line_start(line - std.num.min(reach, line))
         let hi = s.buffer.line_end(line + reach)
+        lo = std.num.max(lo, s.buffer.floor(at.saturating_sub(reach * NEAR)))
+        hi = std.num.min(hi, s.buffer.floor(at + reach * NEAR))
         let near = s.buffer.slice(lo, hi)
         let to = lo + ui.edit_step(near, 0, near.len(), at - lo, right, unit)
         let cut = if right { to == hi && hi < s.buffer.len() } else { to == lo && lo > 0 }

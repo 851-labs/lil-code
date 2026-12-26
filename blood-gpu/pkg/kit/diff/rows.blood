@@ -47,6 +47,7 @@ fn State.arrange_at(mut s: State, top: f32) {
         if i + 1 < s.files.len() { s.push(i, .Space) }
     }
     s.hover = .None
+    s.wrap_long()
     s.heights = kit.list.Heights.of([s.height_of(r) for r in s.rows])
     s.measure_across()
     s.held.view = s.frame.h
@@ -146,8 +147,7 @@ priv fn State.height_of(s: State, r: Row) -> f32 {
             let high: u64 = 1
             for side in [left, right] {
                 let .Some(i) = side else { continue }
-                let words: [u8] = s.files[r.file.to_u64()].file.lines[i.to_u64()].text
-                high = std.num.max(high, kit.cells.wrap(words, cols, s.options.tab).starts.len())
+                high = std.num.max(high, s.measured(r.file.to_u64(), i.to_u64()) { m => m.rows.starts.len() })
             }
             high.to_f32() * LINE
         }
@@ -199,6 +199,25 @@ priv fn State.code_width(s: State) -> f32 {
 fn State.cols(s: State) -> Option<u64> {
     if s.options.wrap is .Off { return .None }
     .Some(std.num.max(((s.code_width() - PAD_END) / s.frame.letter).to_u64(), 12))
+}
+/// How a line is laid out.
+fn State.measured<R>(s: State, file: u64, line: u64, with: |view kit.cells.Measured| -> R) -> R {
+    let f: view Shown = s.files[file]
+    let i = std.slice.partition_point(f.long, { x => x.line < line })
+    if i < f.long.len() && f.long[i].line == line { return with(f.long[i].measured) }
+    with(kit.cells.Measured.of(f.file.lines[line].text, s.cols(), s.options.tab))
+}
+/// Wraps the long lines again if there is another number of columns now.
+priv fn State.wrap_long(mut s: State) {
+    let cols = s.cols()
+    if s.laid == cols { return }
+    s.laid = cols
+    for i in 0..s.files.len() {
+        for k in 0..s.files[i].long.len() {
+            let words = s.files[i].file.lines[s.files[i].long[k].line].text
+            s.files[i].long[k].measured = kit.cells.Measured.of(words, cols, s.options.tab)
+        }
+    }
 }
 /// How far both ways scroll.
 fn State.measure(mut s: State) {

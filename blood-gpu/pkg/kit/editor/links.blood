@@ -14,9 +14,11 @@ pub fn State.name_at(s: State, at: u64) -> Option<(u64, u64)> {
     while hi < bytes.len() && is_name(bytes[hi]) { hi += 1 }
     if lo == hi || bytes[lo] >= '0' && bytes[lo] <= '9' { return .None }
     let leads = true
-    s.colors.each(s.buffer, line) { _, _, spans =>
-        for x in spans { if x.start < hi && x.end > lo && !can_lead(x.role) { leads = false } }
-        false
+    s.spans_of(line) { spans =>
+        for i in std.slice.partition_point(spans, { x => x.end <= lo })..spans.len() {
+            if spans[i].start >= hi { break }
+            if !can_lead(spans[i].role) { leads = false }
+        }
     }
     if leads { .Some((start + lo, start + hi)) } else { .None }
 }

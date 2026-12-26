@@ -17,10 +17,10 @@ pub fn Paint.start(path: str) -> Paint {
     let first = text.LineLexer.start(text.Language.of_file(path).name())
     Paint { old: first, new: first, plain: first, words: Map.new() }
 }
-fn Paint.spans_of(q: Paint, line: u64) -> Vec<text.LineSpan> {
-    if line >= q.ends.len() { return [] }
-    let from = if line == 0 { 0u32 } else { q.ends[line - 1] }
-    [q.spans[i.to_u64()] for i in from..q.ends[line]]
+/// Which of `spans` are those of a line, from the first one up to another.
+fn Paint.spans_of(q: Paint, line: u64) -> (u64, u64) {
+    if line >= q.ends.len() { return (0, 0) }
+    (if line == 0 { 0 } else { q.ends[line - 1].to_u64() }, q.ends[line].to_u64())
 }
 fn Paint.words_of(q: Paint, line: u64) -> Vec<Part> {
     if q.words.lookup(line.to_u32()) is .Some(parts) { parts.clone() } else { [] }

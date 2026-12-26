@@ -256,6 +256,10 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             s.slide.on(m, now)
             return .Nothing
         }
+        .Long(lines) => {
+            s.keep_long(lines)
+            return .Nothing
+        }
         .Read => {
             s.read()
             if s.follows && !s.reading { s.uncover() }

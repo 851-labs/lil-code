@@ -123,13 +123,12 @@ priv fn State.outdented(s: State, at: u64) -> Option<(u64, str)> {
 /// Whether the language goes a step deeper after `before`, the first part of a line, as Python does after a colon.
 priv fn State.opens_block(s: State, line: u64, before: str) -> bool {
     let out = false
-    s.colors.each(s.buffer, line) { _, _, spans =>
+    s.spans_of(line) { spans =>
         let near: Vec<text.LineSpan> = []
         for t in spans {
             if t.start < before.len() { near.push(text.LineSpan { end: std.num.min(t.end, before.len()), ..t }) }
         }
         out = s.language.opens_block(before, near)
-        false
     }
     move out
 }

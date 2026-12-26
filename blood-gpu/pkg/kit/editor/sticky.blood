@@ -104,15 +104,16 @@ fn head_at(heads: Vec<Head>, y: f32, line: f32) -> Option<u64> {
 /// Lays out the first row of each.
 fn State.look_at_heads(s: State, mut v: ui.View<Msg>, heads: [Head], across: f32) -> Vec<Seen> {
     let out: Vec<Seen> = []
-    let tab = s.options.tab
-    let seen = kit.cells.Window { across, w: s.frame.w, letter: s.frame.letter, tab, face: s.face() }
+    let seen = s.window(across)
     for head in heads {
+        if s.long_at(head.line) is .Some(k) {
+            out.push(s.lay_long(mut v, k, 0, head.y, seen))
+            continue
+        }
         let start = s.buffer.line_start(head.line)
         s.colors.each(s.buffer, head.line) { line, words, spans =>
-            let w = kit.cells.wrap(words, s.cols(), tab)
-            let run = kit.cells.Run.lay(mut v, words, w, 0, spans, seen)
-            let last = w.starts.len() == 1
-            out.push(Seen { line, start, len: words.len(), first: true, last, y: head.y, run: move run })
+            let m = kit.cells.Measured.of(words, s.cols(), s.options.tab)
+            out.push(lay_row(mut v, words, m, spans, Row { line, start, i: 0, y: head.y }, seen))
             false
         }
     }

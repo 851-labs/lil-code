@@ -5,16 +5,18 @@ namespace kit.editor
 priv const FAR: u64 = 2000
 priv const PART: u64 = 64
 
-/// The brackets of some lines, without those in strings and comments.
-priv fn State.brackets(s: State, from: u64, to: u64) -> Vec<(u64, u8)> {
-    let out: Vec<(u64, u8)> = []
-    let start = s.buffer.line_start(from)
-    s.colors.each(s.buffer, from) { line, words, spans =>
-        for b in text.brackets_of(words, spans) { out.push((start + b.at, b.mark)) }
+/// The brackets of the lines `from..to`, without those in strings and comments, counted from where `from` starts.
+/// A long line that is kept has to be alone, and then nobody looks at its text.
+priv fn State.brackets<R>(s: State, from: u64, to: u64, with: |[text.Bracket]| -> R) -> R {
+    if s.long_at(from) is .Some(i) { return with(s.long[i].brackets) }
+    let out: Vec<text.Bracket> = []
+    let start: u64 = 0
+    s.colors.each_to(s.buffer, from, to) { _, words, spans =>
+        for b in text.brackets_of(words, spans) { out.push(text.Bracket { at: start + b.at, mark: b.mark }) }
         start += words.len() + 1
-        line + 1 < to
+        true
     }
-    move out
+    with(out)
 }
 priv fn opens(b: u8) -> bool { b == '(' || b == '[' || b == '{' }
 
@@ -24,20 +26,26 @@ fn State.open_before(s: State, at: u64) -> Option<u64> {
     let to = last
     let depth: u64 = 0
     while to > 0 && last - to < FAR {
+        // Down to the last long line before `to`, or only that one.
         let from = to - std.num.min(PART, to)
-        let found = s.brackets(from, to)
-        let i = found.len()
-        while i > 0 {
-            i -= 1
-            if found[i].0 >= at { continue }
-            if !opens(found[i].1) {
-                depth += 1
-            } else if depth == 0 {
-                return .Some(found[i].0)
-            } else {
-                depth -= 1
+        let i = s.long_from(to)
+        if i > 0 { from = std.num.min(std.num.max(from, s.long[i - 1].line + 1), to - 1) }
+        let start = s.buffer.line_start(from)
+        let open: Option<u64> = s.brackets(from, to) { found =>
+            let i = std.slice.partition_point(found, { b => start + b.at < at })
+            while i > 0 {
+                i -= 1
+                if !opens(found[i].mark) {
+                    depth += 1
+                } else if depth == 0 {
+                    return .Some(start + found[i].at)
+                } else {
+                    depth -= 1
+                }
             }
+            .None
         }
+        if open is .Some(_) { return open }
         to = from
     }
     .None
@@ -48,16 +56,21 @@ priv fn State.close_after(s: State, open: u64) -> Option<u64> {
     let from = first
     let depth: u64 = 0
     while from < s.buffer.line_count() && from - first < FAR {
-        let to = std.num.min(from + PART, s.buffer.line_count())
-        for b in s.brackets(from, to) {
-            if b.0 < open { continue }
-            if opens(b.1) {
-                depth += 1
-            } else {
-                depth -= 1
-                if depth == 0 { return .Some(b.0) }
+        let to = std.num.min(from + PART, s.long_after(from + 1))
+        if s.long_at(from) is .Some(_) { to = from + 1 }
+        let start = s.buffer.line_start(from)
+        let close: Option<u64> = s.brackets(from, to) { found =>
+            for i in std.slice.partition_point(found, { b => start + b.at < open })..found.len() {
+                if opens(found[i].mark) {
+                    depth += 1
+                } else {
+                    depth -= 1
+                    if depth == 0 { return .Some(start + found[i].at) }
+                }
             }
+            .None
         }
+        if close is .Some(_) { return close }
         from = to
     }
     .None
@@ -65,12 +78,16 @@ priv fn State.close_after(s: State, open: u64) -> Option<u64> {
 /// The bracket beside the caret and the one that belongs to it.
 fn State.pair_at(s: State, at: u64) -> Option<(u64, u64)> {
     let line = s.buffer.line_of(at)
-    for b in s.brackets(line, line + 1) {
-        if b.0 != at && b.0 + 1 != at { continue }
-        let other = if opens(b.1) { s.close_after(b.0) } else { s.open_before(b.0) }
-        if other is .Some(o) { return .Some((b.0, o)) }
+    let start = s.buffer.line_start(line)
+    s.brackets(line, line + 1) { found =>
+        for i in std.slice.partition_point(found, { b => start + b.at + 1 < at })..found.len() {
+            let here = start + found[i].at
+            if here > at { break }
+            let other = if opens(found[i].mark) { s.close_after(here) } else { s.open_before(here) }
+            if other is .Some(o) { return .Some((here, o)) }
+        }
+        .None
     }
-    .None
 }
 /// Looks for the pair again, after the caret or the text has changed.
 fn State.find_pair(mut s: State) {

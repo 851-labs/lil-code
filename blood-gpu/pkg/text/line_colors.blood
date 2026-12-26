@@ -6,6 +6,10 @@
 namespace text
 
 priv const APART: u64 = 64
+/// A line longer than this starts with a stop, so that somebody who keeps its colors can tell whether they hold.
+pub const LONG: u64 = 1024
+/// How many bytes are between two stops, but for a line that has more.
+priv const HEAVY: u64 = 16 * 1024
 
 /// The lexer that line `line` starts with.
 priv struct Stop { line: u64, lexer: LineLexer }
@@ -66,7 +70,8 @@ priv fn LineColors.after(c: LineColors, line: u64) -> u64 {
     lo
 }
 
-/// Reads on toward line `to`, at most `budget` lines, and visits all that it reads. False if there is more to read.
+/// Reads on toward line `to`, at most `budget` lines of the usual length, and visits all that it reads. False if there
+/// is more to read.
 fn LineColors.read(
     mut c: LineColors, b: Buffer, to: u64, budget: u64, visit: |u64, view str, Vec<LineSpan>|,
 ) -> bool {
@@ -75,12 +80,19 @@ fn LineColors.read(
     let Stop { line: from, lexer } = c.stops[c.sound - 1].clone()
     if c.is_plain() { from = c.done }
     let end = from + budget
+    // Since the last stop, and in all.
+    let (since, work): (u64, u64) = (0, 0)
     let spans: Vec<LineSpan> = []
     b.each_line(from) { line, words =>
         if line > from {
-            if c.meets(line, lexer) { return false }
-            if line >= end || c.done > to { return false }
+            let sound = c.sound
+            if c.meets(line, lexer, words.len() > LONG || since + words.len() > HEAVY) { return false }
+            if c.sound > sound { since = 0 }
+            // It goes on from a stop, so only there it can leave off early.
+            if line >= end || work > budget * USUAL && since == 0 || c.done > to { return false }
         }
+        since += words.len()
+        work += words.len()
         lexer.line(words, mut spans)
         visit(line, words, spans)
         c.done = std.num.max(c.done, line + 1)
@@ -91,8 +103,11 @@ fn LineColors.read(
     c.seen = if c.sound == c.stops.len() && !c.is_plain() { c.done } else { std.num.max(c.seen, c.done) }
     c.done > to
 }
-/// The lexer came to line `line`. True if it is as it was there before, and so are all the lines after it.
-priv fn LineColors.meets(mut c: LineColors, line: u64, lexer: LineLexer) -> bool {
+/// The bytes of a line that isn't short.
+priv const USUAL: u64 = 80
+/// The lexer came to line `line`. True if it is as it was there before, and so are all the lines after it. `stops`
+/// asks for a stop here, however near the last one is.
+priv fn LineColors.meets(mut c: LineColors, line: u64, lexer: LineLexer, stops: bool) -> bool {
     if c.is_plain() {
         if line < c.edited || line >= c.seen { return false }
         c.done = c.seen
@@ -109,7 +124,7 @@ priv fn LineColors.meets(mut c: LineColors, line: u64, lexer: LineLexer) -> bool
             return true
         }
         if !same { c.chain = std.num.max(c.chain, c.sound) }
-    } else if line >= c.stops[c.sound - 1].line + APART {
+    } else if stops || line >= c.stops[c.sound - 1].line + APART {
         let placed = try c.stops.insert(c.sound, Stop { line, lexer })
         if placed.is_ok() {
             if c.chain >= c.sound { c.chain += 1 }
@@ -119,23 +134,36 @@ priv fn LineColors.meets(mut c: LineColors, line: u64, lexer: LineLexer) -> bool
     false
 }
 
+/// What line `line` starts with, if that is known. It decides the colors of the line together with its words.
+pub fn LineColors.starts(c: LineColors, line: u64) -> Option<LineLexer> {
+    if c.is_plain() { return .Some(c.stops[0].lexer) }
+    let i = c.after(line) - 1
+    if c.stops[i].line == line { .Some(c.stops[i].lexer) } else { .None }
+}
+
 /// Visits the lines from `from` on with their colors, until `visit` answers false. Far past what was read the
 /// colors are a guess.
 pub fn LineColors.each(
     c: LineColors, b: Buffer, from: u64, visit: |u64, view str, Vec<LineSpan>| -> bool from {},
+) { c.each_to(b, from, b.line_count(), visit) }
+/// The same for the lines `from..to`. It doesn't look at line `to`, which may be a long one.
+pub fn LineColors.each_to(
+    c: LineColors, b: Buffer, from: u64, to: u64, visit: |u64, view str, Vec<LineSpan>| -> bool from {},
 ) {
     let near = std.num.min(c.after(from), c.sound) - 1
     // A stop that wasn't checked yet is still the best guess.
     if c.stops[near].line + 4 * APART < from { near = c.after(from) - 1 }
     let start = c.stops[near].line
     let lexer = c.stops[near].lexer
-    if start + 4 * APART < from {
+    // Without colors no line depends on another.
+    let far = start + 4 * APART < from || b.line_start(from) - b.line_start(start) > 4 * HEAVY
+    if far || c.is_plain() {
         start = from
         lexer = c.stops[0].lexer
     }
     let spans: Vec<LineSpan> = []
     b.each_line(start) { line, words =>
         lexer.line(words, mut spans)
-        line < from || visit(line, words, spans)
+        (line < from || visit(line, words, spans)) && line + 1 < to
     }
 }
