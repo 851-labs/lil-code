@@ -109,8 +109,9 @@ pub fn Cmds.pull_down<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask
 pub fn Cmds.pop_up<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask_menu(.Popup(.PopUp), move menu) }
 
 /// Makes `menu` the app's menu bar. Every node at its top level is a submenu, the app's own first.
-/// Send it again when a title, a check mark or an enabled state changes. While a sheet is open only
-/// the standard commands work, and a shortcut pressed as the bar changes does nothing.
+/// Send it again when a title, a check mark or an enabled state changes. While the window has a
+/// sheet only the standard commands and the items marked `Menu.app_wide` work: a dialog of macOS, or an overlay
+/// over the whole window with a `View.describe_dialog` in it. A shortcut pressed as the bar changes does nothing.
 pub fn Cmds.menu_bar<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask_menu(.Bar, move menu) }
 
 /// Closes the open menu.
@@ -201,10 +202,18 @@ pub const ANSWER_DIALOG: u32 = 3u32
 pub const ASK_BAR: u64 = 1u64
 pub const ASK_ALERT: u64 = 2u64
 pub const ASK_FILES: u64 = 3u64
+/// Says with one byte whether the window draws a sheet.
+pub const ASK_SHEET: u64 = 4u64
 
 /// Which message each choice sends, as an index into the `sends` messages of its menu or dialog.
 /// Choice `base` is the first.
-struct Choices { base: u32 = 1u32, slots: Vec<Option<u64>> = [], sends: u64 = 0u64 }
+struct Choices {
+    base: u32 = 1u32
+    slots: Vec<Option<u64>> = []
+    sends: u64 = 0u64
+    /// Which of them work while the window has a sheet, for the menu bar.
+    app_wide: Vec<bool> = []
+}
 
 /// Moves the messages to `out`. A choice that is not `live` sends nothing.
 fn Choices.of<Msg>(base: u32, live: Vec<bool>, move msgs: Vec<Option<Msg>>, mut out: Vec<Msg>) -> Choices {
@@ -236,7 +245,10 @@ priv fn Offer.take<Msg>(move choices: Choices, mut from: Vec<Msg>) -> Offer<Msg>
 
 fn Offer.copied<Msg: std.Clone>(o: Offer<Msg>) -> Offer<Msg> {
     Offer<Msg> {
-        choices: Choices { base: o.choices.base, slots: o.choices.slots.clone(), sends: o.choices.sends }
+        choices: Choices {
+            base: o.choices.base, slots: o.choices.slots.clone(), sends: o.choices.sends
+            app_wide: o.choices.app_wide.clone()
+        }
         msgs: [m.clone() for m in o.msgs]
     }
 }
@@ -247,6 +259,20 @@ fn Offer.message<Msg: std.Clone>(o: Offer<Msg>, id: u32) -> Option<Msg> {
     if i >= o.choices.slots.len() { return .None }
     let .Some(at) = o.choices.slots[i] else { return .None }
     if at < o.msgs.len() { .Some(o.msgs[at].clone()) } else { .None }
+}
+
+priv fn Offer.is_app_wide<Msg>(o: Offer<Msg>, id: u32) -> bool {
+    if id < o.choices.base { return false }
+    let i = (id - o.choices.base).to_u64()
+    i < o.choices.app_wide.len() && o.choices.app_wide[i]
+}
+
+/// Whether the window draws a sheet: an overlay over all of it that takes the input and holds a dialog. The
+/// command palette covers the window too, but is no dialog, and the menu bar goes on beside it.
+fn has_sheet<Msg>(w: ui.Scene<Msg>) -> bool {
+    let .Some(cover) = w.routing.displayed.top_modal else { return false }
+    for m in w.slab.v.decl.marks { if m.is_dialog && m.node >= cover { return true } }
+    false
 }
 
 /// An alert or file panel that is open.
@@ -279,6 +305,8 @@ struct MenuDesk<Msg> {
     bar_token: u32 = 0u32
     bar_wire: std.bytes.Bytes
     answers: Vec<str> = []
+    /// What the host knows of `has_sheet`.
+    told_sheet: Option<bool> = .None
 }
 
 fn MenuDesk.new<Msg>() -> MenuDesk<Msg> { MenuDesk<Msg> { bar_wire: std.bytes.Bytes.new() } }
@@ -426,6 +454,8 @@ fn menu_answer<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: HostEvent) -> Option<Ms
             let .Some(m) = w.menus.bar else { return .None }
             // Chosen in a bar that has since changed: its numbers mean other commands now.
             if token != w.menus.bar_token { return .None }
+            // Pressed just before the sheet came.
+            if !m.is_app_wide(id) && has_sheet(w) { return .None }
             m.message(id)
         }
         ANSWER_DIALOG => {
@@ -456,6 +486,11 @@ fn fetch_answers<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: HostEvent) needs { ui
 
 /// Sends what the last updates asked of the host. Runs between a frame and the next wait.
 fn run_errands<Msg>(host: u64, mut w: ui.Scene<Msg>) needs { ui.WindowHost } {
+    let sheet = has_sheet(w)
+    if w.menus.told_sheet != .Some(sheet) {
+        w.menus.told_sheet = .Some(sheet)
+        let _ = ui.WindowHost.ask(host, ASK_SHEET, 0u64, [if sheet { 1u8 } else { 0u8 }])
+    }
     if w.menus.errands.is_empty() { return }
     let errands = move w.menus.errands
     w.menus.errands = []

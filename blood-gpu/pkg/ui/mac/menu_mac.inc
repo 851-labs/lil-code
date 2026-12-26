@@ -7,7 +7,7 @@
 // are on the main thread. Each side leaves its autorelease pools balanced before it switches.
 
 enum { UI_ANSWER_POPUP = 1u, UI_ANSWER_BAR = 2u, UI_ANSWER_DIALOG = 3u };
-enum { UI_ASK_BAR = 1u, UI_ASK_ALERT = 2u, UI_ASK_FILES = 3u };
+enum { UI_ASK_BAR = 1u, UI_ASK_ALERT = 2u, UI_ASK_FILES = 3u, UI_ASK_SHEET = 4u };
 
 // ---- Two stacks
 
@@ -254,7 +254,7 @@ static void push_answer(uint64_t host, uint32_t kind, uint32_t id, uint32_t toke
 @interface UiMenuPick : NSObject
 @property uint64_t host;
 @property uint32_t kind, token, number;
-@property bool enabled, destructive;
+@property bool enabled, destructive, app_wide;
 @property NSString *symbol;
 @end
 @implementation UiMenuPick
@@ -279,6 +279,12 @@ static uint64_t bar_host(UiMenuPick *pick) {
     return s && !s->is_panel ? host : pick.host;
 }
 
+// Whether a window has a sheet, one of macOS or one that Metal draws.
+static bool has_sheet(uint64_t host) {
+    BORROW_SHELL(s, host);
+    return s && (s->draws_sheet || s->window.attachedSheet);
+}
+
 @interface UiMenuTarget : NSObject <NSMenuDelegate, NSMenuItemValidation>
 @end
 @implementation UiMenuTarget
@@ -293,8 +299,8 @@ static uint64_t bar_host(UiMenuPick *pick) {
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     UiMenuPick *pick = item.representedObject;
     if (![pick isKindOfClass:[UiMenuPick class]]) return YES;
-    // A sheet has to be answered before the app does anything else.
-    return pick.enabled && !(pick.kind == UI_ANSWER_BAR && host_window(bar_host(pick)).attachedSheet);
+    // A sheet has to be answered before anything else happens in its window.
+    return pick.enabled && (pick.kind != UI_ANSWER_BAR || pick.app_wide || !has_sheet(bar_host(pick)));
 }
 // Red would be hard to read on the selection, so the chosen row takes the menu's own color.
 - (void)menu:(NSMenu *)menu willHighlightItem:(NSMenuItem *)item {
@@ -388,6 +394,7 @@ static NSMenu *read_menu(Wire *w, NSString *title, uint64_t host, uint32_t kind,
             UiMenuPick *pick = [[UiMenuPick alloc] init];
             pick.host = host; pick.kind = kind; pick.token = token; pick.number = number;
             pick.enabled = (flags & 1) != 0; pick.destructive = (flags & 16) != 0;
+            pick.app_wide = (flags & 32) != 0;
             item.target = menu_target();
             item.tag = number;
             item.state = (flags & 2) ? NSControlStateValueOn : NSControlStateValueOff;
@@ -686,6 +693,12 @@ uint64_t blood_ui_ask(uint64_t host, uint64_t kind, uint64_t token, const uint8_
     {
         BORROW_SHELL(s, host);
         if (!s || s->headless || !s->window || !bytes || ![NSThread isMainThread]) return 0;
+    }
+    if (kind == UI_ASK_SHEET) {
+        BORROW_SHELL(s, host);
+        if (!s || len != 1u) return 0;
+        s->draws_sheet = bytes[0] != 0u;
+        return 1;
     }
     watch_menu_tracking();
     NSData *wire = [NSData dataWithBytes:bytes length:len];

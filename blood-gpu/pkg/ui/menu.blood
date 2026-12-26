@@ -43,6 +43,8 @@ pub const MENU_FLAG_HAS_KEY: u8 = 4u8
 pub const MENU_FLAG_HAS_SYMBOL: u8 = 8u8
 /// Item flag indicating the item destroys something and is drawn in red.
 pub const MENU_FLAG_DESTRUCTIVE: u8 = 16u8
+/// Item flag indicating the item works while the window has a sheet.
+pub const MENU_FLAG_APP_WIDE: u8 = 32u8
 
 /// Maximum allowed submenu nesting depth (root is depth `0`).
 pub const MAX_MENU_DEPTH: u8 = 8u8
@@ -58,7 +60,10 @@ pub const MAX_MENU_WIRE_BYTES: u64 = 1u64 + MAX_MENU_NODES * (16u64 + 2u64 * MAX
 
 priv const MENU_MODS_MASK: u16 = 0x000Fu16
 priv const MENU_INVALID_MODS_MASK: u16 = ~MENU_MODS_MASK
-priv const MENU_INVALID_FLAGS_MASK: u8 = ~(MENU_FLAG_ENABLED | MENU_FLAG_CHECKED | MENU_FLAG_HAS_KEY | MENU_FLAG_HAS_SYMBOL | MENU_FLAG_DESTRUCTIVE)
+priv const MENU_INVALID_FLAGS_MASK: u8 = ~(
+    MENU_FLAG_ENABLED | MENU_FLAG_CHECKED | MENU_FLAG_HAS_KEY | MENU_FLAG_HAS_SYMBOL | MENU_FLAG_DESTRUCTIVE
+        | MENU_FLAG_APP_WIDE
+)
 
 // --- Scalar validation & shortcut helpers ---
 
@@ -198,6 +203,7 @@ pub enum MenuNode {
         /// The name of an SF Symbol, or empty.
         pub symbol: str = ""
         pub destructive: bool = false
+        pub app_wide: bool = false
     }
     Line
     SubmenuStart { pub label: str, pub symbol: str = "" }
@@ -232,6 +238,7 @@ priv struct ItemMarks {
     checked: bool
     symbol: str
     destructive: bool
+    app_wide: bool
 }
 
 /// Declarative menu builder pairing sanitized, bounded `MenuNode` records with move-once `Msg`
@@ -367,8 +374,8 @@ priv fn Menu.edit_last<Msg>(mut m: ui.Menu<Msg>, edit: |mut ItemMarks| -> ()) {
         std.NotFound {} => return
     }
     let next: ui.MenuNode = match move prev {
-        ui.MenuNode.Item { id, label, chord, enabled, checked, symbol, destructive } => {
-            let marks = ItemMarks { chord, enabled, checked, symbol: move symbol, destructive }
+        ui.MenuNode.Item { id, label, chord, enabled, checked, symbol, destructive, app_wide } => {
+            let marks = ItemMarks { chord, enabled, checked, symbol: move symbol, destructive, app_wide }
             edit(mut marks)
             ui.MenuNode.Item {
                 id
@@ -378,6 +385,7 @@ priv fn Menu.edit_last<Msg>(mut m: ui.Menu<Msg>, edit: |mut ItemMarks| -> ()) {
                 checked: marks.checked
                 symbol: marks.symbol.clone()
                 destructive: marks.destructive
+                app_wide: marks.app_wide
             }
         }
         other => move other
@@ -419,6 +427,12 @@ pub fn Menu.symbol<Msg>(mut m: ui.Menu<Msg>, name: str) {
 /// Marks the immediately preceding item as one that destroys something.
 pub fn Menu.destructive<Msg>(mut m: ui.Menu<Msg>) {
     m.edit_last { mut marks => marks.destructive = true }
+}
+
+/// Marks the immediately preceding item of the menu bar as one that leaves the window's content alone, such as
+/// one that opens another window. It stays on while the window has a sheet, and every other item goes off.
+pub fn Menu.app_wide<Msg>(mut m: ui.Menu<Msg>) {
+    m.edit_last { mut marks => marks.app_wide = true }
 }
 
 /// Appends a small title over the items that follow.
@@ -497,9 +511,17 @@ pub fn Menu.take<Msg>(mut m: ui.Menu<Msg>, id: u32) -> Option<Msg> {
 /// Moves the messages of the menu's items to `out` and returns which item sends which.
 fn Menu.into_choices<Msg>(move m: ui.Menu<Msg>, mut out: Vec<Msg>) -> ui.engine.Choices {
     let live: Vec<bool> = []
-    for node in m.nodes { if node is ui.MenuNode.Item { enabled, .. } { live.push(enabled) } }
+    let app_wide: Vec<bool> = []
+    for node in m.nodes {
+        if node is ui.MenuNode.Item { enabled, app_wide: wide, .. } {
+            live.push(enabled)
+            app_wide.push(wide)
+        }
+    }
     let ui.Menu { msgs, base_id, .. } = m
-    ui.engine.Choices.of(base_id, live, move msgs, mut out)
+    let choices = ui.engine.Choices.of(base_id, live, move msgs, mut out)
+    choices.app_wide = move app_wide
+    choices
 }
 
 /// Returns `true` iff `id` matches an `Item` node in `m` with `enabled == true`.
@@ -543,10 +565,11 @@ pub fn Menu.encode<Msg>(m: ui.Menu<Msg>, mut out: std.bytes.Bytes) {
     let i: u64 = 0u64
     while i < nodes.len() {
         match nodes[i] {
-            ui.MenuNode.Item { id, label, chord, enabled, checked, symbol, destructive } => {
+            ui.MenuNode.Item { id, label, chord, enabled, checked, symbol, destructive, app_wide } => {
                 let flags: u8 = 0u8
                 if !symbol.is_empty() { flags = flags | ui.MENU_FLAG_HAS_SYMBOL }
                 if destructive { flags = flags | ui.MENU_FLAG_DESTRUCTIVE }
+                if app_wide { flags = flags | ui.MENU_FLAG_APP_WIDE }
                 if enabled { flags = flags | ui.MENU_FLAG_ENABLED }
                 if checked { flags = flags | ui.MENU_FLAG_CHECKED }
                 let valid_chord: Option<ui.KeyChord> = if chord is .Some(c) && menu_is_valid_key_code(c.key_code) {
@@ -729,7 +752,11 @@ pub fn decode_menu(bytes: [u8]) -> Vec<ui.MenuNode> fails { ui.MenuDecodeError }
             }
             let symbol: str = if (flags & ui.MENU_FLAG_HAS_SYMBOL) != 0u8 { menu_take_text(bytes, mut pos)? } else { "" }
             seen_ids.push(id)
-            nodes.push(ui.MenuNode.Item { id, label: move label, chord, enabled, checked, symbol: move symbol, destructive: (flags & ui.MENU_FLAG_DESTRUCTIVE) != 0u8 })
+            nodes.push(ui.MenuNode.Item {
+                id, label: move label, chord, enabled, checked, symbol: move symbol
+                destructive: (flags & ui.MENU_FLAG_DESTRUCTIVE) != 0u8
+                app_wide: (flags & ui.MENU_FLAG_APP_WIDE) != 0u8
+            })
         } else if tag == ui.MENU_TAG_LINE {
             nodes.push(ui.MenuNode.Line)
         } else if tag == ui.MENU_TAG_SUBMENU_START {

@@ -11,3 +11,43 @@ test "the menu bar has every command that macOS carries out for a Mac app" {
     ]
     for command in all { assert had.contains(command) }
 }
+
+/// What the menu bar answers when a person chooses the item called `title`.
+fn Desk.choose(mut d: Desk, title: str) {
+    let bar = Bar {}.menus()
+    let id: u32 = 0
+    for node in bar.nodes() { if node is .Item { id: i, label, .. } && label == title { id = i } }
+    assert id != 0
+    let ev = ui.engine.HostEvent {
+        kind: ui.engine.EV_MENU, mods: ui.engine.ANSWER_BAR, a: id.to_i32(), b: d.scene.menus.bar_token.to_i32()
+        t_ns: 0
+    }
+    let _ = ui.engine.dispatch_host_event_with(ev, mut d.scene, mut d.s, framed, on)
+    d.wait(4)
+}
+
+test "behind a sheet the menu bar only brings the main window forward" {
+    let d = Desk.make("approval")
+    d.say(.Reveal(3))
+    d.wait(60)
+    d.click("Review and Allow…")
+    d.wait(60)
+    d.choose("Next Component")
+    d.choose("Command Palette…")
+    assert d.id() == "approval" && !d.s.palette.open
+    let asked = d.s.asked
+    d.choose("Pixelbook")
+    assert d.s.asked == asked + 1
+    d.press(.Escape)
+    d.wait(60)
+    d.choose("Next Component")
+    assert d.id() != "approval"
+}
+
+test "the palette is no sheet: its own command closes it again" {
+    let d = Desk.make("buttons")
+    d.choose("Command Palette…")
+    assert d.s.palette.open
+    d.choose("Command Palette…")
+    assert !d.s.palette.open
+}

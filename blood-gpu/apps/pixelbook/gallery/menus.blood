@@ -55,6 +55,7 @@ fn Bar.menus(b: Bar) -> ui.Menu<Msg> {
         a.standard(.About)
         a.line()
         item(mut a, "Settings…", .Settings, b.settings)
+        a.app_wide()
         a.line()
         a.standard(.Hide)
         a.standard(.HideOthers)
@@ -90,6 +91,7 @@ fn Bar.menus(b: Bar) -> ui.Menu<Msg> {
         w.line()
         w.item("Pixelbook", .ShowGallery)
         w.key(ui.cmd("0"))
+        w.app_wide()
         w.line()
         w.standard(.BringAllToFront)
     }

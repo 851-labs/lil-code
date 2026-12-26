@@ -109,6 +109,8 @@ typedef struct MacShell {
     // Cmd chords that go to the app and not to the menu bar: a key in the low 24 bits, its modifiers above.
     uint32_t           own_keys[OWN_KEYS_MAX];
     uint32_t           own_key_n;
+    // It shows a sheet that Metal draws.
+    bool               draws_sheet;
     bool               unified_toolbar;
     bool               entering_fullscreen;
     int32_t            launch_prev_pid;
@@ -2614,10 +2616,24 @@ static void sync_close_menu_for_key_window(NSWindow *ignoring) {
 #include "keys_mac.inc"
 #include "quit_mac.inc"
 
+// Behind a sheet that Metal draws it can't be closed or go full screen, as AppKit has it for its own sheets.
+@interface UiWindow : NSWindow
+@end
+@implementation UiWindow
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(performClose:) || item.action == @selector(toggleFullScreen:)) {
+        uint64_t host = 0uLL;
+        MacShell *s __attribute__((cleanup(shell_borrow_cleanup))) = borrow_shell_for_nswindow(self, &host);
+        if (s && s->draws_sheet) return NO;
+    }
+    return [super validateMenuItem:item];
+}
+@end
+
 // A window opened for captures never is the active one, but has to look like it. The class that does so asks for
 // private methods, so it comes with the capture tools (replay/capture.m) and not with an app that people install.
 static Class window_class(void) {
-    return (getenv("MISO_BACKGROUND") ? NSClassFromString(@"UiCaptureWindow") : nil) ?: NSWindow.class;
+    return (getenv("MISO_BACKGROUND") ? NSClassFromString(@"UiCaptureWindow") : nil) ?: UiWindow.class;
 }
 
 static void ensure_app_initialized(void) {

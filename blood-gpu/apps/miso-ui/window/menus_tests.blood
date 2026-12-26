@@ -11,3 +11,35 @@ test "the menu bar has every command that macOS carries out for a Mac app" {
     ]
     for command in all { assert had.contains(command) }
 }
+
+/// What the menu bar answers when a person chooses the item called `title`.
+fn Desk.choose(mut d: Desk, title: str) {
+    let bar = menus()
+    let id: u32 = 0
+    for node in bar.nodes() { if node is .Item { id: i, label, .. } && label == title { id = i } }
+    assert id != 0
+    let ev = ui.engine.HostEvent {
+        kind: ui.engine.EV_MENU, mods: ui.engine.ANSWER_BAR, a: id.to_i32(), b: d.scene.menus.bar_token.to_i32()
+        t_ns: 0
+    }
+    let _ = ui.engine.dispatch_host_event_with(ev, mut d.scene, mut d.s, framed, on)
+    d.wait(30)
+}
+
+test "behind the preview of an image the menu bar's commands do nothing, and work again after it" {
+    let d = Desk.make()
+    let start = d.selected()
+    d.choose("Next Section")
+    let second = d.selected()
+    assert second != start
+    d.say(.Live(.Images(.Show(kit.images.sample_landscapes()[0].clone()))))
+    d.wait(30)
+    d.choose("Previous Section")
+    d.choose("Toggle Sidebar")
+    d.press(.Char { ch: '[' }, ui.Mods { cmd: true })
+    assert d.selected() == second && d.s.side
+    d.press(.Escape)
+    d.wait(30)
+    d.choose("Previous Section")
+    assert d.selected() == start
+}

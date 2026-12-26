@@ -329,6 +329,7 @@ test "everything a menu can hold survives the wire" {
     m.standard(.Copy)
     m.item("Delete", 3u8)
     m.destructive()
+    m.app_wide()
     m.enabled(false)
     let back = ui.decode_menu(m.encode_bytes().view_of())?
     assert back.view_of() == m.nodes()

@@ -758,8 +758,8 @@ test "menu: decode_menu rejects every MenuDecodeError variant" {
     // InvalidFlags
     let b_flags = std.bytes.Bytes.new()
     b_flags.push_byte(ui.MENU_WIRE_VERSION)
-    mn_test_push_item(mut b_flags, 0x20u8, 1u32, ok_lbl, false, 0u32, 0u16)
-    mn_test_expect_err(b_flags.view_of(), .InvalidFlags { flags: 0x20u8 })
+    mn_test_push_item(mut b_flags, 0x40u8, 1u32, ok_lbl, false, 0u32, 0u16)
+    mn_test_expect_err(b_flags.view_of(), .InvalidFlags { flags: 0x40u8 })
 
     // ZeroItemId
     let b_zero = std.bytes.Bytes.new()
