@@ -77,3 +77,41 @@ test "only the message that was typed flies" {
     d.page.view.fly("Something else", FROM, d.scene.now_ns)
     assert d.page.view.flights.is_empty()
 }
+
+/// How far in the lines of the message in the air start, at most, from where the bubble has its words.
+priv fn widest_gap(d: kit.testing.Desk<Talk, Msg>, message: str) -> f32 {
+    let row = d.page.view.rows[pick(d)].id
+    let air = ui.key("flights").child("clip").index(row.raw)
+    let bubble = d.scene.rect_of(air.child("bubble at").child("bubble")) ?? return 1.0e6
+    let decl: view ui.engine.Decl = d.scene.slab.v.decl
+    // The left edge of every line, by where it is.
+    let lines: Vec<(f32, f32)> = []
+    for t in decl.paint_texts {
+        let from = t.byte_off.to_u64()
+        let words = std.text.from_utf8_lossy(decl.bytes[from..from + t.byte_len.to_u64()])
+        if t.color_a < 0.2 || !message.contains(words) { continue }
+        let node = d.scene.rect_of(decl.id[t.node.to_u64()]) ?? ui.Rect.zero()
+        let (x, y) = (node.x + t.x, node.y + t.y)
+        match lines.find_index({ line => (line.0 - y).abs() < 6.0 }) {
+            .Some(i) => lines[i].1 = std.num.min(lines[i].1, x)
+            .None => lines.push((y, x))
+        }
+    }
+    assert lines.len() >= 2
+    let gap: f32 = 0.0
+    for line in lines { gap = std.num.max(gap, line.1 - bubble.x - 16.0) }
+    gap
+}
+
+test "a line that takes in words of the one above has no gap at its start" {
+    let message = "Please sort the threads inside each group by the name of the project first and then by the time of the last message, and keep the ones that wait for an answer at the top of the list."
+    let d = sent(message)
+    let most: f32 = 0.0
+    let frames: u64 = 0
+    while !d.page.view.flights.is_empty() && frames < 200 {
+        most = std.num.max(most, widest_gap(d, message))
+        frames += 1
+        d.frames(1)
+    }
+    assert frames > 10 && most < 20.0
+}

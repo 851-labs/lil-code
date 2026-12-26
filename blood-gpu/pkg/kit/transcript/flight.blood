@@ -148,7 +148,15 @@ priv struct Way {
 }
 /// Some words that stay side by side on the way: bytes `i..z`, on line `l` as typed and `k` in the bubble,
 /// with their left edge in both.
-@derive(Copy) priv struct Chunk { i: u64, z: u64, l: u64, k: u64, near_x: f32, far: f32 }
+@derive(Copy) priv struct Chunk { i: u64, z: u64, l: u64, k: u64, near_x: f32, far: f32, line: Joint = .Plain }
+/// What a line of the bubble has to do with the words of others.
+@derive(Copy) priv enum Joint {
+    Plain
+    /// Its words make room at the start for some of the line above.
+    Takes
+    /// These words are the ones that come. They keep their distance to `far`, where the line's own words start.
+    Joins { near_x: f32, far: f32 }
+}
 
 /// Words that stay side by side move as one piece, so a short message is set once, as it was.
 priv fn Way.draw_words(w: Way, mut v: ui.View<Msg>, g: Ground, shown: Shown) {
@@ -159,11 +167,14 @@ priv fn Way.draw_words(w: Way, mut v: ui.View<Msg>, g: Ground, shown: Shown) {
     let bytes: [u8] = value
     let edge = g.plan.f.x + b.x
     let skip = w.f.skip
+    let chunks: Vec<Chunk> = []
+    let joins = false
     let l: u64 = 0
     for k in 0..b.lines {
         let line = b.text.lines[k]
         let end = line.end.to_u64()
         let i = after_blanks(bytes, line.start.to_u64(), end)
+        let first = chunks.len()
         while i < end {
             while l + 1 < w.flow.lines.len() && w.flow.lines[l + 1].start <= i + skip { l += 1 }
             let typed_end = w.flow.lines[l].end - skip
@@ -178,10 +189,42 @@ priv fn Way.draw_words(w: Way, mut v: ui.View<Msg>, g: Ground, shown: Shown) {
                 if (shift - (far - near_x)).abs() > 0.5 { break }
                 z = word_end(bytes, next, end, typed_end)
             }
-            w.draw_chunk(mut v, g, b, value, Chunk { i, z, l, k, near_x, far })
+            chunks.push(Chunk { i, z, l, k, near_x, far })
             i = after_blanks(bytes, z, end)
         }
+        if chunks.len() == first || chunks[first].l >= k { continue }
+        let own = first
+        while own < chunks.len() && chunks[own].l < k { own += 1 }
+        if own == chunks.len() || chunks[own].l != k { continue }
+        let (near_x, far) = (chunks[own].near_x, chunks[own].far)
+        for c in first..chunks.len() { chunks[c].line = if c < own { .Joins { near_x, far } } else { .Takes } }
+        joins = true
     }
+    for c in chunks { w.draw_chunk(mut v, g, b, value, c) }
+    if !joins { return }
+    // They slide in with their line from under the bubble's edge.
+    let ink = Ink.Label.color(g.p).scale_alpha(ui.clamp01((w.x - LEAVES) / 0.08))
+    kit.place_styled(mut v, "joining", w.hull, ui.Style { clip_children: true }) { mut v =>
+        for c in chunks {
+            let .Joins { near_x, far } = c.line else { continue }
+            let x = w.line_x(near_x, far, true) - (far - c.far) - w.hull.x
+            let base = between(w.start_y(c.k), w.end_y(b, c.k), w.y) - w.hull.y
+            put_text(mut v, value[c.i..c.z], x, base, 1200.0, plain_font(), ink)
+        }
+    }
+}
+/// The baseline of line `l` as typed, and of line `k` in the bubble.
+priv fn Way.start_y(w: Way, l: u64) -> f32 {
+    let h = w.f.from.line_h
+    w.top + std.num.clamp(l.to_f32() * h - w.f.from.scroll, 0.0 - h, w.f.from.room) + typed_baseline(h)
+}
+priv fn Way.end_y(w: Way, b: Body, k: u64) -> f32 { w.to.y + b.y + b.base(k) }
+/// Where words that stay on their line are. A line is in place early. One that `takes` words in waits for them
+/// to leave the line above, or its start would be empty until they come.
+priv fn Way.line_x(w: Way, near_x: f32, far: f32, takes: bool) -> f32 {
+    let wait = if takes { 0.1 } else { 0.0 }
+    let q = ui.clamp01((w.x - wait) / (0.6 - wait))
+    w.hull.x + between(near_x - w.from.x, far - w.to.x, q * q * (3.0 - 2.0 * q))
 }
 priv fn after_blanks(b: [u8], from: u64, end: u64) -> u64 {
     let i = from
@@ -194,15 +237,12 @@ priv fn Way.draw_chunk(w: Way, mut v: ui.View<Msg>, g: Ground, b: Body, value: s
     let line_y = c.l.to_f32() * line_h - w.f.from.scroll
     // Lines that were scrolled out of the composer appear on the way.
     let seen = if line_y > -8.0 && line_y + 8.0 < room { 1.0 } else { ui.clamp01(w.y * 1.5 - 0.3) }
-    let start_y = w.top + std.num.clamp(line_y, 0.0 - line_h, room) + typed_baseline(line_h)
-    let end_y = w.to.y + b.y + b.base(c.k)
+    let (start_y, end_y) = (w.start_y(c.l), w.end_y(b, c.k))
     let color = Ink.Label.color(g.p)
     let words: view str = value[c.i..c.z]
     let font = plain_font()
     if c.l == c.k {
-        // A line makes its room early, before the words that join it come in.
-        let q = ui.clamp01(w.x / 0.6)
-        let x = w.hull.x + between(c.near_x - w.from.x, c.far - w.to.x, q * q * (3.0 - 2.0 * q))
+        let x = w.line_x(c.near_x, c.far, c.line is .Takes)
         put_text(mut v, words, x, between(start_y, end_y, w.y), 1200.0, font, color.scale_alpha(seen))
         return
     }
@@ -214,13 +254,15 @@ priv fn Way.draw_chunk(w: Way, mut v: ui.View<Msg>, g: Ground, b: Body, value: s
         let base = between(start_y, end_y + lines_up * b.pitch, w.y)
         put_text(mut v, words, c.near_x + w.hull.x - w.from.x, base, 1200.0, font, color.scale_alpha(seen * out))
     }
-    if in > 0.0 {
+    if in > 0.0 && !(c.line is .Joins { .. }) {
         let base = between(start_y - lines_up * line_h, end_y, w.y)
         put_text(mut v, words, c.far + w.hull.x - w.to.x, base, 1200.0, font, color.scale_alpha(in))
     }
 }
+/// How far across a word that changes lines has left its old place.
+priv const LEAVES: f32 = 0.13
 /// How much of a word that changes lines shows at its old place, and at its new one, at `x` of the way.
-fn trade(x: f32) -> (f32, f32) { (ui.clamp01(1.0 - x / 0.13), ui.clamp01((x - 0.48) / 0.32)) }
+fn trade(x: f32) -> (f32, f32) { (ui.clamp01(1.0 - x / LEAVES), ui.clamp01((x - 0.48) / 0.32)) }
 /// Where the composer's own text sits in a line of `h`.
 priv fn typed_baseline(h: f32) -> f32 { (h + kit.BODY * (ASCENT - DESCENT)) / 2.0 }
 

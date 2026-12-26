@@ -12,6 +12,7 @@
 ## Rules
 
 - Match the Swift app at rest: same metrics, colors, type and wording. Be bolder in motion.
+- A sent message flies from the composer to its bubble (`pkg/kit/transcript/flight.blood`). The Swift app doesn't do this. It is ours on purpose, so don't remove it to match.
 - Every animation is a spring that can be interrupted and keeps its velocity. Reduce Motion replaces movement with a fade.
 - Colors, sizes and springs come from `pkg/kit`. A view never invents a number that a token has.
 - An idle window draws nothing. Core Animation blinks the caret, so that takes no frames either.
