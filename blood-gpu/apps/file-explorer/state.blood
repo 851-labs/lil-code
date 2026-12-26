@@ -55,6 +55,8 @@ pub struct State {
     /// Follows the Mac unless told otherwise.
     look: ui.Appearance = .System
     tools: replay.tools.Tools = replay.tools.Tools.new()
+    /// An answer of the disk is still to come.
+    is_busy: bool = false
     /// The folder of the command line.
     first: str = ""
     clock: model.browser.Clock
@@ -83,3 +85,9 @@ fn State.at(s: State, id: u64) -> Option<u64> { s.tabs.find_index({ t => t.id ==
 /// How large the Finder opens its windows.
 const WIDE: f32 = 820.0
 const HIGH: f32 = 540.0
+/// Only minutes are ever shown.
+fn State.set_clock(mut s: State, clock: model.browser.Clock) {
+    if clock.ahead == s.clock.ahead && clock.now.seconds / 60 == s.clock.now.seconds / 60 { return }
+    s.clock = clock
+    for i in 0..s.tabs.len() { s.tabs[i].browser.tick(clock) }
+}

@@ -1,4 +1,5 @@
-/// The File Explorer: windows of the file browser, with tabs.
+/// The File Explorer: windows of the file browser, with tabs. `ffi` wakes them from the tasks that work on the disk,
+/// and asks the user database for the home that trials stay away from.
 Package {
     name: "file_explorer"
     entry: "file_explorer.main"
@@ -7,8 +8,14 @@ Package {
         Dep { name: "block", allow_ffi: true }, Dep { name: "replay", allow_ffi: true }
         Dep { name: "file_pictures", allow_ffi: true }, Dep { name: "model.browser" }, Dep { name: "model.outside" }
         Dep { name: "model.views" }, Dep { name: "client.browser", allow_ffi: true }
+        Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }
+        Dep { name: "live.browser", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "live.views", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]
-    // For the command line.
-    ffi: Ffi { symbols: [] }
+    ffi: Ffi {
+        symbols: ["file_explorer_*"]
+        macos: Link { c_sources: ["bell.m", "person.c"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit"] }
+    }
     test_deps: [Dep { name: "verify", source: .Blood }]
 }

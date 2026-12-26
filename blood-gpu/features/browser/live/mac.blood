@@ -76,7 +76,8 @@ priv const FIND_NAME: u64 = 0
 priv const FIND_TAG: u64 = 1
 priv const FIND_OPENED: u64 = 2
 
-fn clock() -> model.browser.Clock needs { Mac } {
+/// The time now, and how far this place is ahead of Greenwich.
+pub fn clock() -> model.browser.Clock needs { Mac } {
     let out: [i64; 2] = [0i64; 2]
     Mac.clock(mut out)
     model.browser.Clock { now: model.browser.Time.at(out[0]), ahead: out[1] }

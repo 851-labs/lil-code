@@ -60,7 +60,7 @@ For agents, and for everybody who wants to try an app without giving up the scre
 ./b drive stop
 ```
 
-`start` takes `code`, `file-explorer`, `pixelbook` or `miso-ui`, the app's own flags and `--name NAME`. The other commands mean the only app of this checkout, or the one after `--name`. `list` shows all, and `logs` prints what an app wrote to the terminal, also after its end. `stop --all` ends those that `start` started from this checkout. An app that nobody asks for anything ends after 30 minutes. Miso Code keeps its recent projects in a folder of its own that goes with `stop`, unless `--data` names one.
+`start` takes `code`, `file-explorer`, `pixelbook` or `miso-ui`, the app's own flags and `--name NAME`. The other commands mean the only app of this checkout, or the one after `--name`. `list` shows all, and `logs` prints what an app wrote to the terminal, also after its end. `stop --all` ends those that `start` started from this checkout. An app that nobody asks for anything ends after 30 minutes. Miso Code keeps its recent projects in a folder of its own that goes with `stop`, unless `--data` names one. The File Explorer shows real files with `--home FOLDER --data FOLDER`: `./b drive box FOLDER` makes both, and the app refuses every folder that isn’t from there, is outside the temporary folders, or has to do with a real home.
 
 The tree has a line for each control. Groups that say nothing are left out, and long texts are cut without `--full`.
 

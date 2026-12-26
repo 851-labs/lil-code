@@ -24,6 +24,7 @@ READY_S, ANSWER_S, STOP_S = 30, 60, 8
 HELP = """Runs an app without a window, a Dock icon or a permission, and drives it from separate commands.
 
   ./b drive start code FOLDER [--name NAME] [flags]   or pixelbook STORY, miso-ui SECTION, or file-explorer FOLDER
+  ./b drive box FOLDER                  a new throwaway home and data folder, for file-explorer --home --data
   ./b drive tree [--json] [--full]      what is there, with a number for every control
   ./b drive do 'press #12' 'type hello' 'key cmd+s'
   ./b drive shot OUT.png                a picture of the window at rest
@@ -50,6 +51,20 @@ def alive(name):
     except (OSError, ValueError):
         pass
     return None
+
+
+def box(folder):
+    """Makes a home and a data folder for a trial with real files. Only new ones get the marker that the app wants."""
+    try:
+        top = pathlib.Path(folder)
+        top.mkdir()
+        top = top.resolve()
+        for name in ("home", "data"):
+            (top / name).mkdir()
+            (top / name / ".miso-throwaway").write_text(str(top / name))
+    except OSError as e:
+        raise Problem(f"can't make {folder}: {e.strerror}") from None
+    print(f"--home {top / 'home'} --data {top / 'data'}")
 
 
 def forget(name):
@@ -214,6 +229,9 @@ def main():
     if verb == "start":
         parser.add_argument("app", choices=APPS)
         start(*parser.parse_known_args(words))
+    elif verb == "box":
+        parser.add_argument("folder")
+        box(parser.parse_args(words).folder)
     elif verb == "tree":
         parser.add_argument("--json", action="store_true")
         parser.add_argument("--full", action="store_true")

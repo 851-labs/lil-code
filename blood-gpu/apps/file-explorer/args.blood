@@ -1,9 +1,22 @@
 /// The command line.
 namespace file_explorer
 
+/// Which files it shows.
+@derive(Eq, Show) enum Files {
+    Samples
+    /// Real ones, in a folder that stands in for a home. What the app keeps is in `data`, with a Trash.
+    Box { home: str, data: str }
+    Wrong(str)
+}
+
 /// Reads it into the state. Gives what is wrong with it, or an empty text.
 fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
-    let read = try replay.options.read(mut s.tools, args) { _option, _value => .Unknown }
+    let read = try replay.options.read(mut s.tools, args) { option, _value =>
+        match option {
+            "--home" | "--data" => .Value
+            _ => .Unknown
+        }
+    }
     let o = match move read {
         .Ok(o) => o
         .Err(problem) => return problem.line()
@@ -16,4 +29,65 @@ fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
         .Ok(_) => ""
         .Err(problem) => problem.line()
     }
+}
+priv fn value_of(args: [str], option: str) -> str {
+    for i in 0..args.len() { if args[i] == option && i + 1 < args.len() { return args[i + 1].clone() } }
+    ""
+}
+/// The real path of the folder that follows this option. Without one, or if it isn't there, it is empty.
+fn folder_of(args: [str], option: str) -> str needs { std.sys.Fs } {
+    let path = value_of(args, option)
+    if path.is_empty() { path } else { std.sys.Fs.resolve(path) ?? "" }
+}
+extern service Users { fn home(mut out: [u8]) -> u64 = "file_explorer_home" }
+/// The homes that a trial stays away from, by their real paths. Nothing if the user database doesn't answer.
+fn real_homes() -> Vec<str> needs { std.sys.Fs, std.sys.Env, Users } {
+    let bytes: buf<u8> = std.buf.filled<u8>(4096, 0u8)
+    let len = Users.home(mut std.buf.slice_mut<u8>(mut bytes, 0, 4096))
+    if len == 0 || len > 4096 { return [] }
+    let home = std.text.from_utf8_lossy(std.buf.slice<u8>(bytes, 0, len))
+    let homes: Vec<str> = [std.sys.Fs.resolve(home) ?? home.clone()]
+    if std.sys.Env.var("HOME") is .Some(other) && !other.is_empty() {
+        homes.push(std.sys.Fs.resolve(other) ?? other.clone())
+    }
+    homes
+}
+
+/// `./b drive box` and tests put it into the folders that they make. It holds the path of its folder, so that a copy
+/// of it means nothing.
+priv const MARKER: str = ".miso-throwaway"
+/// A folder for a trial, by its real path.
+struct Place { path: str, marked: bool }
+fn place_of(args: [str], option: str) -> Place needs { std.sys.Fs } {
+    let path = folder_of(args, option)
+    let marked = !path.is_empty() && (std.sys.Fs.read_text("$path/$MARKER") ?? "") == path
+    Place { path: move path, marked }
+}
+
+priv const TEMPORARY: [str; 2] = ["/private/tmp", "/private/var/folders"]
+/// Why this folder is none for a trial, or an empty text.
+priv fn refusal(option: str, at: Place, homes: [str]) -> str {
+    if at.path.is_empty() { return "$option needs a folder that is there" }
+    if homes.is_empty() { return "nobody knows where your own home is, so $option is not safe" }
+    for home in homes {
+        if at.path == home { return "$option is a real home" }
+        if model.browser.is_in(home, at.path) { return "$option contains a real home" }
+        if model.browser.is_in(at.path, home) { return "$option is in a real home" }
+    }
+    let is_temporary = false
+    for root in TEMPORARY { if at.path != root && model.browser.is_in(at.path, root) { is_temporary = true } }
+    if !is_temporary { return "$option has to be in /private/tmp or the folder for temporary files" }
+    if !at.marked { return "$option was not made by ./b drive box" }
+    ""
+}
+/// What `--home` and `--data` ask for.
+fn files_of(home: Place, data: Place, homes: [str], unseen: bool) -> Files {
+    if !unseen { return .Wrong("--home needs --headless") }
+    for why in [refusal("--home", home, homes), refusal("--data", data, homes)] {
+        if !why.is_empty() { return .Wrong(why.clone()) }
+    }
+    if model.browser.is_in(home.path, data.path) || model.browser.is_in(data.path, home.path) {
+        return .Wrong("--home and --data have to be apart")
+    }
+    .Box { home: home.path.clone(), data: data.path.clone() }
 }

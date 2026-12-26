@@ -7,12 +7,18 @@ Usage: file-explorer [FOLDER]
 
 Shows folders, and does with files what the Finder does. For now the files are made up and on no disk: a home at
 /Home/sam with a few of everything.
+--home FOLDER --data FOLDER shows real files instead, for trials without a window. The first stands in for your home,
+and the second holds the Trash. ./b drive box makes both. It refuses all others.
 --light, --dark, --theme, --hud, --shot and --script are explained in docs/TOOLS.md.
 """
 
 /// The sample's home, and its day.
 const HOME: str = "/Home/sam"
 priv const TODAY: i64 = 1_798_286_400
+
+shareable extern service Bell { fn wake() = "file_explorer_ring" }
+/// The tasks that work on the disk ring here.
+layer Ringing: connection.link.Wake needs { Bell } { fn ring() { Bell.wake() } }
 
 pub fn main() -> u8 {
     provide {
@@ -34,39 +40,90 @@ pub fn main() -> u8 {
             return 1
         }
         defer replay.tools.close_unseen()
+        let files = if std.os.args().contains("--home") {
+            let homes = provide { Users } { real_homes() }
+            files_of(place_of(args, "--home"), place_of(args, "--data"), homes, s.tools.unseen.on)
+        } else { Files.Samples }
+        if files is .Wrong(why) {
+            std.sys.Stdio.eprintln("file-explorer: $why")
+            return 1
+        }
         let r = if s.tools.unseen.on {
             ui.app.Runner.headless<WinId, Msg>(s.tools.unseen.scale)
         } else { ui.app.Runner.new<WinId, Msg>() }
-        // What the browsers run on is decided here and nowhere else.
-        let held = std.sync.Mutex.new(model.browser.samples.BrowserWorld.sample())
-        // Nothing outside knows files that are on no disk.
+        // What the browsers run on is decided here and nowhere else. A trial has nothing of the Mac around it, so that
+        // it leaves the clipboard and the other apps alone.
         let looks = std.sync.Mutex.new(model.outside.samples.LookWorld.new())
         let board = std.sync.Mutex.new(model.outside.samples.ClipboardWorld.new())
         let sharing = std.sync.Mutex.new(model.outside.samples.SharingWorld.new())
-        // Files that are on no disk can't leave the window, so the pointer never gets them.
         let drags = model.outside.samples.DragsWorld.new()
+        // The pointer never gets the files, so they are dragged inside the window.
         drags.released = true
         let hands = std.sync.Mutex.new(move drags)
-        let views = std.sync.Mutex.new(model.views.samples.ViewsWorld.new())
         provide {
-            model.browser.samples.MockFolders(held), model.browser.samples.MockJobs(held)
-            model.browser.samples.MockErase(held), model.browser.samples.MockOpener(held)
-            model.browser.samples.MockNews(held), model.outside.samples.QuickLookMock(looks)
-            model.outside.samples.ClipboardMock(board), model.outside.samples.SharingMock(sharing)
-            model.outside.samples.DragsMock(hands), file_pictures.Samples
-            model.views.samples.ViewsMock(views)
+            model.outside.samples.QuickLookMock(looks), model.outside.samples.ClipboardMock(board)
+            model.outside.samples.SharingMock(sharing), model.outside.samples.DragsMock(hands)
         } {
-            while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
-                turn(mut s, id, mut sh, mut w, t)
-            }) {}
-            r.close()
+            if files is .Box { home, data } {
+                if s.first.is_empty() { s.first = home.clone() }
+                let (line, way) = live.browser.line()
+                let held = std.sync.Mutex.new(live.browser.FilesLink.new(line))
+                let (views_line, views_way) = live.views.line()
+                let views = std.sync.Mutex.new(live.views.ViewsLink.new(views_line))
+                provide {
+                    std.tasks.PoolTasks, Bell, Ringing, live.browser.Mac, live.browser.Hands, live.browser.Shovel
+                    disk.Calls
+                } {
+                    scope {
+                        let work = fork { live.browser.serve_unseen(way, home, data) }
+                        // A job that this cuts short leaves nothing half done.
+                        defer std.tasks.Task.cancel(move work)
+                        let keeping = fork { live.views.serve(views_way, data) }
+                        defer std.tasks.Task.cancel(move keeping)
+                        provide {
+                            live.browser.MacFolders(held), live.browser.MacJobs(held), live.browser.MacErase(held)
+                            live.browser.MacOpener(held), live.browser.MacNews(held), live.views.Views(views)
+                            file_pictures.Mac
+                        } {
+                            while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (
+                                bool, u64
+                            ) {
+                                s.is_busy = held.with({ mut l => l.awaits() })
+                                s.set_clock(live.browser.clock())
+                                turn(mut s, id, mut sh, mut w, t)
+                            }) {}
+                            r.close()
+                        }
+                        let until = connection.link.clock_millis() + connection.link.LAST_SAVES_MS
+                        let _ = views.with { mut a => a.settle(until) }
+                    }
+                }
+                line.close(move way)
+                views_line.close(move views_way)
+                let _ = std.sync.Mutex.into_inner(move held)
+                let _ = std.sync.Mutex.into_inner(move views)
+            } else {
+                let held = std.sync.Mutex.new(model.browser.samples.BrowserWorld.sample())
+                let views = std.sync.Mutex.new(model.views.samples.ViewsWorld.new())
+                provide {
+                    model.browser.samples.MockFolders(held), model.browser.samples.MockJobs(held)
+                    model.browser.samples.MockErase(held), model.browser.samples.MockOpener(held)
+                    model.browser.samples.MockNews(held), model.views.samples.ViewsMock(views)
+                    file_pictures.Samples
+                } {
+                    while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
+                        turn(mut s, id, mut sh, mut w, t)
+                    }) {}
+                    r.close()
+                }
+                let _ = std.sync.Mutex.into_inner(move held)
+                let _ = std.sync.Mutex.into_inner(move views)
+            }
         }
-        let _ = std.sync.Mutex.into_inner(move held)
         let _ = std.sync.Mutex.into_inner(move looks)
         let _ = std.sync.Mutex.into_inner(move board)
         let _ = std.sync.Mutex.into_inner(move sharing)
         let _ = std.sync.Mutex.into_inner(move hands)
-        let _ = std.sync.Mutex.into_inner(move views)
         0
     }
 }
@@ -104,7 +161,8 @@ priv fn turn(mut s: State, id: WinId, mut sh: ui.Window, mut w: ui.Scene<Msg>, t
     }
     // How sharing ends is nobody's business here.
     let _ = model.outside.Sharing.take()
-    s.tools.awaits = s.tabs.any({ t => t.browser.is_waiting() }) || s.infos.any({ i => i.info.is_waiting() })
+    let waits = s.tabs.any({ t => t.browser.is_waiting() }) || s.infos.any({ i => i.info.is_waiting() })
+    s.tools.awaits = s.is_busy || waits
     let did = replay.tools.turn(mut s.tools, mut sh, mut w, t)
     // The windows beside this one tell again in their own turns.
     s.tools.other = .None
