@@ -63,7 +63,7 @@ pub fn main() -> u8 {
             ui.app.Runner.headless<WinId, Msg>(s.tools.unseen.scale)
         } else { ui.app.Runner.new<WinId, Msg>() }
         let unseen = s.tools.unseen.on
-        provide { std.tasks.PoolTasks, Bell, Ringing, live.project.Disk } {
+        provide { std.tasks.PoolTasks, Bell, Ringing, live.project.Disk, disk.Calls } {
             scope {
                 let work = fork {
                     if unseen { live.project.serve_unseen(way, data) } else { live.project.serve(way, data) }

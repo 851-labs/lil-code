@@ -1,0 +1,83 @@
+/// What goes wrong has the system's own number, from `errno.h`. Each feature has its own words for them.
+namespace disk
+
+/// From `disk.m`. Whoever runs the app provides it next to `std.sys.Host`.
+pub shareable extern service Calls {
+    fn rename(from: [u8], to: [u8]) -> i32 = "disk_rename"
+    fn trash(path: [u8], mut place: [u8], mut length: [u64]) -> i32 = "disk_trash"
+}
+/// Gives something another path, both without links in them. A link itself is moved, and not what it leads to. Returns
+/// 0 or why not: `TAKEN` if something is there, also when another program made it a moment ago.
+pub fn rename(from: str, to: str) -> i32 needs { Calls } { Calls.rename(from, to) }
+pub const TAKEN: i32 = 17
+pub const OTHER_VOLUME: i32 = 18
+/// No number of the system: the volume has no Trash, and nothing was moved.
+pub const NO_TRASH: i32 = -1
+
+/// Where deleted things go. The person's own is only for an app that they see.
+pub shareable service Trash {
+    /// Moves what is at this path there, and says where it is now, or "" if nobody knows.
+    fn put(real: str) -> Result<str, i32>
+}
+pub layer MacTrash: Trash needs { Calls } {
+    fn put(real: str) -> Result<str, i32> {
+        let place: Vec<u8> = Vec.filled(4096, 0)
+        let length: [u64; 1] = [0u64]
+        let code = Calls.trash(real, mut place, mut length)
+        if code == 0 { .Ok(std.text.from_utf8_lossy(place[0..length[0]])) } else { .Err(code) }
+    }
+}
+/// For an app without a window, which others try things with, and for tests: a Trash in the folder `place`. With no
+/// `place` the volume has none.
+pub layer BoxTrash(place: str): Trash needs { std.sys.Fs, Calls } {
+    fn put(real: str) -> Result<str, i32> {
+        if place.is_empty() { return .Err(NO_TRASH) }
+        // The rename takes no path with a link in it, and the folder for temporary files has one.
+        let folder = try {
+            std.sys.Fs.make_dir_all(place)?
+            std.sys.Fs.resolve(place)?
+        } catch { std.sys.IoError { kind, .. } => return .Err(code_of(kind)) }
+        let name = match try real.rfind("/") { .Ok(at) => real[at + 1..real.len()].clone(), .Err(_) => real.clone() }
+        for n in 0..1000 {
+            let to = "$folder/$n $name"
+            let code = Calls.rename(real, to)
+            if code == 0 { return .Ok(to) }
+            // From another volume it could only be copied, and not be taken back as it was.
+            if code == OTHER_VOLUME { return .Err(NO_TRASH) }
+            if code != TAKEN { return .Err(code) }
+        }
+        .Err(TAKEN)
+    }
+}
+/// The system's number for a failure of `std.sys.Fs`.
+pub fn code_of(kind: std.sys.IoKind) -> i32 {
+    match kind {
+        .Other { code } => code
+        .NotFound => 2
+        .Denied => 13
+        .Exists => 17
+        .NotDir => 20
+        .IsDir => 21
+        .Invalid => 22
+        .NotEmpty => 66
+        .TimedOut => 60
+        .BrokenPipe | .UnexpectedEof | .WouldBlock => 5
+    }
+}
+
+test "a rename never takes a place, and a deleted thing says where it is" {
+    provide { std.sys.Host, Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-disk")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        for name in ["a", "b"] { std.sys.Fs.write("$top/$name", std.bytes.of_str(name))? }
+        assert rename("$top/a", "$top/b") == TAKEN && rename("$top/a", "$top/A") == 0 && rename("$top/z", "$top/y") == 2
+        provide { BoxTrash("$top/trash") } {
+            assert Trash.put("$top/A") == .Ok("$top/trash/0 A")
+            std.sys.Fs.write("$top/A", [])?
+            assert Trash.put("$top/A") == .Ok("$top/trash/1 A") && Trash.put("$top/A") == .Err(2)
+        }
+        provide { BoxTrash("") } { assert Trash.put("$top/b") == .Err(NO_TRASH) }
+        assert std.sys.Fs.read_text("$top/b")? == "b" && std.sys.Fs.read_text("$top/trash/0 A")? == "a"
+    }
+}

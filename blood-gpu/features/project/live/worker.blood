@@ -7,22 +7,24 @@ namespace live.project
 pub fn serve(
     way: std.sync.Channel<connection.link.Far<Asked, model.project.Heard>>
     folder: str
-) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, connection.link.Wake, Disk } {
-    provide { MacFinder } { serve_with(way, folder) }
+) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, connection.link.Wake, Disk, disk.Calls } {
+    provide { MacFinder, disk.MacTrash } { serve_with(way, folder) }
 }
 /// The same for an app without a window. What it deletes goes to `trash` in its own folder, so that nobody finds it in
 /// their Trash.
 pub fn serve_unseen(
     way: std.sync.Channel<connection.link.Far<Asked, model.project.Heard>>
     folder: str
-) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, connection.link.Wake, Disk } {
-    provide { BoxFinder("$folder/trash") } { serve_with(way, folder) }
+) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, connection.link.Wake, Disk, disk.Calls } {
+    provide { NoFinder, disk.BoxTrash("$folder/trash") } { serve_with(way, folder) }
 }
 /// The same with another Trash.
 fn serve_with(
     way: std.sync.Channel<connection.link.Far<Asked, model.project.Heard>>
     folder: str
-) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, connection.link.Wake, Disk, Finder } {
+) needs {
+    std.sys.Fs, std.sys.Process, std.tasks.Tasks, connection.link.Wake, Disk, Finder, disk.Calls, disk.Trash
+} {
     let far = way.recv() ?? return
     let watch = Disk.watch_new()
     let project: std.sync.Mutex<Known> = std.sync.Mutex.new(Known {})
@@ -87,7 +89,7 @@ priv fn find_names(
 priv fn do_job(
     asked: Asked, watch: u64, folder: str, project: std.sync.Mutex<Known>
     far: connection.link.Far<Asked, model.project.Heard>
-) -> Option<model.project.Event> needs { std.sys.Fs, Disk, Finder } {
+) -> Option<model.project.Event> needs { std.sys.Fs, Disk, Finder, disk.Calls, disk.Trash } {
     match asked.job {
         .Open(root) => .Some(open(root, watch, folder, project))
         .Close => {
@@ -122,7 +124,7 @@ priv fn do_job(
 }
 priv fn Known.answer(
     mut o: Known, asked: Asked, path: str
-) -> model.project.Event needs { std.sys.Fs, Disk, Finder } {
+) -> model.project.Event needs { std.sys.Fs, Disk, disk.Calls, disk.Trash } {
     match move (try in_project(mut o, asked)) {
         .Ok(event) => move event
         .Err(why) => .Failed { path: path.clone(), why }
@@ -165,7 +167,7 @@ priv fn folder_at(root: str) -> str needs { std.sys.Fs } fails { model.project.F
 }
 priv fn in_project(
     mut o: Known, asked: Asked
-) -> model.project.Event needs { std.sys.Fs, Disk, Finder } fails { model.project.Fault } {
+) -> model.project.Event needs { std.sys.Fs, Disk, disk.Calls, disk.Trash } fails { model.project.Fault } {
     match asked.job {
         .List(folder) => .Listed { folder: folder.clone(), entries: o.list(folder)? }
         .Read(path) => {

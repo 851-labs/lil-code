@@ -104,7 +104,7 @@ A package uses only those below it, and a folder in a package only those after i
 | Package | What it is | Uses |
 |---|---|---|
 | `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `model`, `model.conversation`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.accounts`, `model.server`, `client.chrome`, `client.changes`, `client.transcript`, `client.accounts`, `client.server`, `model.settings`, `model.files`, `client.settings`, `client.sidebar`, `client.composer`, `client.samples`, `client.workspace`, `client.shortcuts`, `text`, `ui` |
-| `apps/code` | Miso Code, an editor for the files of one folder | `replay`, `kit`, `live.project`, `model.project`, `connection`, `text`, `core`, `ui`, `tree_icons`, `interface_icons` |
+| `apps/code` | Miso Code, an editor for the files of one folder | `replay`, `kit`, `live.project`, `model.project`, `disk`, `connection`, `text`, `core`, `ui`, `tree_icons`, `interface_icons` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `tree_icons`, `file_icons`, `text`, `ui` |
 | `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `model.conversation`, `core`, `model.drafts`, `model.accounts`, `client.chrome`, `client.changes`, `client.transcript`, `model.settings`, `client.settings`, `client.sidebar`, `client.composer`, `client.samples`, `client.workspace`, `client.shortcuts`, `client.server`, `ui` |
 | `pkg/samples` | Windows on sample data, for the galleries and for tests | `client.workspace`, `model`, `model.conversation`, `core`, `model.accounts`, `model.decisions`, `model.drafts`, `model.sending`, `model.places`, `model.sidebar`, `model.words`, `ui` |
@@ -122,6 +122,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/connection` | The connection to the server, and a queue with a worker for each feature | `protocol`, `model`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.words`, `model.accounts` |
 | `pkg/protocol` | The server's records, its stream of changes, and the transcript they make | `model.conversation`, `core`, `model.decisions`, `model.drafts`, `model.words`, `model.accounts` |
 | `pkg/model` | State and rules, without drawing | `core`, `model.conversation`, `model.changes`, `model.decisions`, `model.drafts`, `model.sending`, `model.places`, `model.sidebar`, `model.words`, `model.accounts` |
+| `pkg/disk` | Moving files without taking the place of others, and the Trash | nothing |
 | `pkg/words` | Small text rules that several models share | nothing |
 | `pkg/core` | The names that every feature shares: the server's IDs, and tickets for answers | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |

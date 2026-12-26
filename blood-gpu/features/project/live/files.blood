@@ -19,6 +19,7 @@ fn fault_of(kind: std.sys.IoKind) -> model.project.Fault {
 /// The same for a number of the system, from `errno.h`.
 fn fault_of_code(code: i32) -> model.project.Fault {
     match code {
+        disk.NO_TRASH => .NoTrash
         2 => .Missing
         1 | 13 => .NoPermission
         // A full disk, a used up quota, and a volume that can only be read.

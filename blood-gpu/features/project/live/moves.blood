@@ -16,14 +16,14 @@ priv fn place_at(root: str, path: str) -> str needs { std.sys.Fs } fails { model
 priv fn inode_at(real: str) -> u64 needs { std.sys.Fs } fails { model.project.Fault } {
     try { std.sys.Fs.stat(real)?.inode } catch { std.sys.IoError { kind, .. } => fail fault_of(kind) }
 }
-priv fn move_to(real: str, to: str) needs { Disk } fails { model.project.Fault } {
-    let code = Disk.rename(real, to)
+priv fn move_to(real: str, to: str) needs { disk.Calls } fails { model.project.Fault } {
+    let code = disk.rename(real, to)
     if code != 0 { fail fault_of_code(code) }
 }
 
 fn Known.rename(
     mut o: Known, root: str, from: str, to: str
-) needs { std.sys.Fs, Disk } fails { model.project.Fault } {
+) needs { std.sys.Fs, disk.Calls } fails { model.project.Fault } {
     let real = o.itself(root, from)?
     move_to(real, place_at(root, to)?)?
     o.follow(from, to)
@@ -73,10 +73,10 @@ fn make_at(
 
 fn Known.trash(
     mut o: Known, ticket: core.Ticket, root: str, path: str
-) needs { std.sys.Fs, Finder } fails { model.project.Fault } {
+) needs { std.sys.Fs, disk.Trash } fails { model.project.Fault } {
     let real = o.itself(root, path)?
     let inode = inode_at(real)?
-    let place = match move Finder.trash(real) { .Ok(place) => move place, .Err(why) => fail why }
+    let place = match move disk.Trash.put(real) { .Ok(place) => move place, .Err(code) => fail fault_of_code(code) }
     o.drop(path)
     o.trashed.push(Trashed { ticket, path: path.clone(), place, inode })
 }
@@ -87,7 +87,7 @@ fn Known.path_of(o: Known, trashed: core.Ticket) -> str {
 /// Returns where it is again.
 fn Known.restore(
     mut o: Known, root: str, trashed: core.Ticket
-) -> str needs { std.sys.Fs, Disk } fails { model.project.Fault } {
+) -> str needs { std.sys.Fs, disk.Calls } fails { model.project.Fault } {
     o.must_be(root)?
     let i = o.trashed.find_index({ t => t.ticket == trashed }) ?? fail model.project.Fault.Missing
     let (path, place, inode) = (o.trashed[i].path.clone(), o.trashed[i].place.clone(), o.trashed[i].inode)

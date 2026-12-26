@@ -10,54 +10,14 @@ pub shareable extern service Disk {
     fn watch_free(watch: u64) = "project_watch_free"
     fn can_write(path: [u8]) -> i32 = "project_can_write"
     fn copy_facts(old: [u8], new: [u8]) -> i32 = "project_copy_facts"
-    fn rename(from: [u8], to: [u8]) -> i32 = "project_rename"
-    fn trash(path: [u8], mut place: [u8], mut length: [u64]) -> i32 = "project_trash"
     fn reveal(path: [u8]) = "project_reveal"
     fn picture_size(bytes: [u8], mut size: [u32]) -> bool = "project_picture_size"
 }
-/// What belongs to the person and not to a project. Tests have a Trash of their own.
-pub shareable service Finder {
-    /// Puts what is at this real path into the Trash, and says where it is now.
-    fn trash(real: str) -> Result<str, model.project.Fault>
-    fn reveal(real: str)
-}
-layer MacFinder: Finder needs { Disk } {
-    fn trash(real: str) -> Result<str, model.project.Fault> {
-        let place: Vec<u8> = Vec.filled(4096, 0)
-        let length: [u64; 1] = [0u64]
-        let code = Disk.trash(real, mut place, mut length)
-        if code == NO_TRASH { return .Err(.NoTrash) }
-        if code != 0 { return .Err(fault_of_code(code)) }
-        .Ok(std.text.from_utf8_lossy(place[0..length[0]]))
-    }
-    fn reveal(real: str) { Disk.reveal(real) }
-}
-/// For an app without a window, which others try things with, and for tests: a Trash in the folder `place`, and no
-/// window of the Finder. With no `place` the volume has no Trash.
-layer BoxFinder(place: str): Finder needs { std.sys.Fs, Disk } {
-    fn trash(real: str) -> Result<str, model.project.Fault> {
-        if place.is_empty() { return .Err(.NoTrash) }
-        // The rename takes no path with a link in it, and the folder for temporary files has one.
-        let folder = try {
-            std.sys.Fs.make_dir_all(place)?
-            std.sys.Fs.resolve(place)?
-        } catch { std.sys.IoError { kind, .. } => return .Err(fault_of(kind)) }
-        for n in 0..1000 {
-            let to = "$folder/$n ${model.project.name_of(real)}"
-            let code = Disk.rename(real, to)
-            if code == 0 { return .Ok(to) }
-            // From another volume it could only be copied, and not be taken back as it was.
-            if code == OTHER_VOLUME { return .Err(.NoTrash) }
-            if code != TAKEN { return .Err(fault_of_code(code)) }
-        }
-        .Err(.Other)
-    }
-    fn reveal(_real: str) {}
-}
-priv const TAKEN: i32 = 17
-priv const OTHER_VOLUME: i32 = 18
-/// No number of the system.
-priv const NO_TRASH: i32 = -1
+/// The Finder's own windows, which are the person's.
+pub shareable service Finder { fn reveal(real: str) }
+layer MacFinder: Finder needs { Disk } { fn reveal(real: str) { Disk.reveal(real) } }
+/// For an app without a window, and for tests.
+layer NoFinder: Finder { fn reveal(_real: str) {} }
 
 /// How long changes are gathered, in seconds.
 const GATHER: f64 = 0.1
