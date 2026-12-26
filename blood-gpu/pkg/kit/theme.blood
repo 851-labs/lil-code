@@ -339,7 +339,7 @@ pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
         link: color(own.link, if hers { accent } else { c.link })
         content, window: color(own.window, if mixes { content } else { c.window_background })
         under_page: color(own.under_page, grayed(base, c.under_page_background, 0.04))
-        pane: color(own.under_page, grayed(base, look.material(.Sidebar), 0.04))
+        pane: color(own.under_page, grayed(base, look.material(.Sidebar), 0.04)), lies_on: content
         separator: dyed(c.separator, own.ink)
         fill: dyed(c.tertiary_system_fill, own.ink), fill_strong: dyed(c.system_fill, own.ink)
         fill_weak: dyed(c.quaternary_system_fill, own.ink)

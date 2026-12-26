@@ -94,3 +94,58 @@ test "a name keeps what was typed and leaves the keyboard alone when somebody go
     d.wait(1000)
     assert d.focus().contains("Beside") && d.page.said == ["make new in src/"]
 }
+
+priv struct Ground { tree: State, look: ui.Look, theme: u64, pane: bool }
+
+/// A tree that is scrolled into a folder, on a sidebar or on a page.
+priv fn grounded(s: Ground, mut v: ui.View<PageMsg>) {
+    let p = kit.THEMES[s.theme].palette(s.look)
+    v.stack("all", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v =>
+        if s.pane { v.material("material", .Sidebar, ui.CornerRadii {}) }
+        v.scope("tree", |move m: Msg| -> PageMsg { .Tree(move m) }) { mut v =>
+            s.tree.draw(kit.reorder.Carry.new(), if s.pane { p.on_pane() } else { p }, mut v, W, H)
+        }
+    }
+}
+/// Scrolled until a long name is under the folder that stays.
+priv fn long_names() -> kit.testing.Desk<Page, PageMsg> {
+    let d = project(Options {})
+    let names: Vec<str> = ["a name that goes on until the other end of the tree and further ${10 + i}" for i in 0..40]
+    d.page.tree.fill(.Some("src/"), files(names))
+    d.page.tree.set_open("src/", true)
+    d.redraw()
+    d.frames(2)
+    wheel(mut d, 100.0)
+    d
+}
+test "folders that stay have the ground of what the tree lies on, and nothing shines through" {
+    provide { ui.WindowHost } {
+        let across = (W * 4.0).to_u64()
+        for n in 0..kit.THEMES.len() * 8 {
+            let (theme, dark, active, pane) = (n / 8, n % 2 == 1, n / 2 % 2 == 1, n / 4 % 2 == 1)
+            let d = long_names()
+            let tree = std.mem.replace(mut d.page.tree, State.new("Files", Options {}))
+            let kind: ui.tokens.Theme = if dark { .Dark } else { .Light }
+            let sh = ui.Window.open(W, H, "tree", kind, .Headless { scale: .Scale1x })
+            defer sh.close()
+            let w = ui.Scene.new<PageMsg>(W, H)
+            w.set_dress(kit.THEMES[theme].dress())
+            let look = ui.Look { key: active, active, dress: kit.THEMES[theme].dress(), ..ui.Look.standard(dark) }
+            w.set_look(look)
+            let s = Ground { tree: move tree, look, theme, pane }
+            for _ in 0..3 {
+                let drawn = w.step_host_with(s, mut sh, grounded)
+                let _ = sh.present_offscreen(mut w, drawn, false)
+            }
+            assert s.tree.kept(w.now_ns).len() == 1
+            let size = across * H.to_u64()
+            let px: buf<u8> = std.buf.filled<u8>(size, 0u8)
+            { let dst: [u8] = std.buf.slice_mut<u8>(mut px, 0, size); assert sh.read_pixels(mut dst) == size }
+            // Right of the word "src" there is only ground, the same as at the edge of the rows below.
+            let ground = across * 150 + 4
+            for y in 2..22 { for x in 80..W.to_u64() - 20 { for c in 0..3 {
+                assert px.get(across * y + x * 4 + c) == px.get(ground + c)
+            } } }
+        }
+    }
+}

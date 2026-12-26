@@ -29,6 +29,8 @@ pub struct Palette {
     pub under_page: ui.Color
     /// The sidebar and the inspector.
     pub pane: ui.Color
+    /// The opaque color that the view lies on: `content`, or `pane` after `on_pane`. For what covers a part of it.
+    pub lies_on: ui.Color
     pub separator: ui.Color
     /// A quiet fill: a control at rest, a hovered row (tertiarySystemFill).
     pub fill: ui.Color
@@ -128,6 +130,7 @@ priv fn Palette.over(p: Palette, first: f32, second: f32, third: f32, fourth: f3
 }
 /// For the sidebar and the inspector: `let p = p.on_pane()`.
 pub fn Palette.on_pane(p: Palette) -> Palette {
+    let p = Palette { lies_on: p.pane, ..p }
     if p.dark { p.over(0.9, 0.36, 0.235, 0.175) } else { p.over(0.75, 0.43, 0.325, 0.27) }
 }
 /// For glass, where the quieter labels light up what is under them, or darken it in light mode. They do so as

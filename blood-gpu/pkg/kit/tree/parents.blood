@@ -70,7 +70,7 @@ fn State.draw_kept(s: State, mut v: ui.View<Msg>, f: Frame, w: f32) {
             row: k.row, w, h: s.tall(), y: k.y, chosen: s.rows.picks.has(k.row), front, hovered: v.hover_within(id)
             ringed: false, above: false, below: false
         }
-        let look = v.style(ui.Style { bg: .Some(f.p.content) })
+        let look = v.style(ui.Style { bg: .Some(f.p.lies_on) })
         let g = v.open_stack("row", ui.Box { w: .Fixed(w), h: .Fixed(s.tall()), style: look })
         if i == 0 {
             let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, s.tall() - 1.0, w, 1.0), fill: f.p.separator })
