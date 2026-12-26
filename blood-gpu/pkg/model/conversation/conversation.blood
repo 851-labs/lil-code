@@ -33,8 +33,8 @@ pub fn Access.name(a: Access) -> str {
     pub id: str
     pub action: str
     pub folder: str
-    /// The server's own ID for the request. Empty for a simulated one.
-    pub server_id: str = ""
+    /// The server's own ID for the request. A simulated one has none.
+    pub server_id: Option<model.ApprovalId> = .None
     pub details: str = ""
 }
 

@@ -72,7 +72,7 @@ test "only a one-time approval can be allowed" {
     provide { std.sys.Host, live.service.Secrets.Memory } {
         let a = offering()?
         let shown = ApprovalRecord {
-            thread_id: model.ThreadId.new("t"), turn_id: model.TurnId.new("u"), approval_id: "a", agent: "codex"
+            thread_id: model.ThreadId.new("t"), turn_id: model.TurnId.new("u"), approval_id: .new("a"), agent: "codex"
             cwd: "/", action: "{}", scope: "once", choices: ["allowOnce", "deny"], expires_at: 0
         }
         assert a.decide(model.RequestId.new("r"), shown, true)?.body.contains(r#""decision":"allowOnce""#)

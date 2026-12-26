@@ -107,7 +107,7 @@ fn SampleWorkspace.reply(
         .Stop => if existing is .Some(row) { .Ok(w.settled(row, "Stopped")) } else { .Err(.Changed) }
         .Decide { approval, details, allow } => {
             if existing is .Some(row) && row.status is .Approval { id: shown, details: exact, .. }
-                && shown == approval && exact == details {
+                && shown == .Some(approval.clone()) && exact == details {
                 return .Ok(w.settled(row, if allow { "Approved once" } else { "Declined" }))
             }
             .Err(.Changed)
@@ -142,7 +142,7 @@ priv fn SampleWorkspace.submit(
     row.messages.push(.Prompt { id: w.next_id("prompt"), text: draft.text.clone() })
     if draft.access == model.conversation.Access.Ask && !state.project_path.is_empty() {
         row.status = .Approval {
-            id: w.next_id("approval"), summary: "Run swift test", folder: state.project_path.clone()
+            id: .Some(.new(w.next_id("approval"))), summary: "Run swift test", folder: state.project_path.clone()
             details: "swift test"
         }
     } else {

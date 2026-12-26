@@ -27,9 +27,12 @@ fn App.submit(mut app: App, move intent: TurnIntent, input: model.conversation.D
     let retries = intent is .RetryPending
     let asked = match move intent {
         .Stop => Asked { action: .Stop }
-        .Respond { approval, allow } => Asked {
-            action: .Decide { approval: approval.server_id.clone(), details: approval.details.clone(), allow }
-            approval: .Some(approval), allow
+        .Respond { approval, allow } => {
+            let .Some(id) = approval.server_id.clone() else { return [] }
+            Asked {
+                action: .Decide { approval: id, details: approval.details.clone(), allow }, approval: .Some(approval)
+                allow
+            }
         }
         .Answer { question, answers } => Asked { action: .Answer { question, answers } }
         .RetryFailed => return []

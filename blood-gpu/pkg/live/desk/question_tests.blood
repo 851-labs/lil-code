@@ -20,7 +20,7 @@ priv fn asking() -> live.link.Snapshot fails { std.json.Bad } {
 }
 priv fn answer_to(id: str) -> model.workspace.ConversationRequest {
     model.workspace.ConversationRequest {
-        thread: .Some(.new("t")), action: .Answer { question: id.clone(), answers: ["Brief"] }
+        thread: .Some(.new("t")), action: .Answer { question: .new(id), answers: ["Brief"] }
     }
 }
 
@@ -29,8 +29,8 @@ test "a question can be answered without any access, until it expires" {
     let open = WindowScope { selected: .Some(.new("t")) }
     let s = w.show(open, 99)
     assert s.can_decide() && s.can_stop() && !s.can_send() && s.notice.is_empty() && s.threads[0].status is .Question(q)
-        && q.id == "q"
-    assert (try w.job(.new(1), answer_to("q"), open, 99)) is .Ok(.Answer { question: "q", .. })
+        && q.id.text == "q"
+    assert (try w.job(.new(1), answer_to("q"), open, 99)) is .Ok(.Answer { question, .. }) && question.text == "q"
     assert (try w.job(.new(1), answer_to("other"), open, 99)) is .Err(.Changed)
     let late = w.show(open, 100)
     assert !late.can_decide() && late.notice.starts_with("This question expired")
@@ -58,7 +58,7 @@ priv fn be_asked(
     l.open(live.link.Shown { threads: [thread.clone()] })
     let w = l.until() { w => w.questions.contains(thread) && w.thread(thread) is .Some(t) && t.state() is .Waiting }?
     let scope = WindowScope { selected: .Some(thread.clone()) }
-    let question = if w.questions.get_cloned(thread) is .Some(q) { q.question_id.clone() } else { "" }
+    let question = if w.questions.get_cloned(thread) is .Some(q) { q.question_id.clone() } else { model.QuestionId {} }
     let job = try w.job(
         .new(2)
         model.workspace.ConversationRequest {

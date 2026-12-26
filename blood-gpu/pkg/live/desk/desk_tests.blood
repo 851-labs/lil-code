@@ -417,7 +417,7 @@ test "an answer goes to the server only for the exact request that was shown" {
     }
     let details = page.review(true, 1000).details
     let request = model.workspace.ConversationRequest {
-        thread: .Some(.new("t")), action: .Decide { approval: "a", details: details.clone(), allow: true }
+        thread: .Some(.new("t")), action: .Decide { approval: .new("a"), details: details.clone(), allow: true }
     }
     let job = try w.job(.new(1), request, scope, 1000)
     assert job is .Ok(.Decide { details: sent, allow: true, .. }) && sent == details

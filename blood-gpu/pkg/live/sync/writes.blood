@@ -56,7 +56,7 @@ priv struct DecideBody {
     request_id: model.RequestId
     thread_id: model.ThreadId
     turn_id: model.TurnId
-    approval_id: str
+    approval_id: model.ApprovalId
     decision: str
 }
 
@@ -172,7 +172,7 @@ priv struct AnswerBody {
     request_id: model.RequestId
     thread_id: model.ThreadId
     turn_id: model.TurnId
-    question_id: str
+    question_id: model.QuestionId
     answers: Vec<FieldAnswer>
 }
 @derive(std.Json)
@@ -180,7 +180,9 @@ priv struct AnswerBody {
 priv struct FieldAnswer { field_id: str, value: str }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct SkipBody { request_id: model.RequestId, thread_id: model.ThreadId, turn_id: model.TurnId, question_id: str }
+priv struct SkipBody {
+    request_id: model.RequestId, thread_id: model.ThreadId, turn_id: model.TurnId, question_id: model.QuestionId
+}
 
 /// Answers every field of a question, or lets the turn go on without an answer.
 fn Api.respond(

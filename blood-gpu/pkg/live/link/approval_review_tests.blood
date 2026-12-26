@@ -9,7 +9,7 @@ fn waiting(action: str) -> live.sync.Transcript fails { std.json.Bad } {
     }
     t.turns[0] = live.sync.TurnRecord { access: "edit", status: "waiting", ..t.turns[0].clone() }
     t.pending = [live.sync.ApprovalRecord {
-        thread_id: model.ThreadId.new("t"), turn_id: model.TurnId.new("u1"), approval_id: "a", agent: "codex"
+        thread_id: model.ThreadId.new("t"), turn_id: model.TurnId.new("u1"), approval_id: .new("a"), agent: "codex"
         cwd: "/code", action: action.clone(), scope: "once", choices: ["allowOnce", "deny"], expires_at: 2000
     }]
     t

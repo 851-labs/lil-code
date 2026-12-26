@@ -180,7 +180,7 @@ priv fn State.decide(mut s: State, allow: bool) -> Out {
     let .Some(thread) = s.thread.clone() else { return .Nothing }
     match s.phase.clone() {
         .Waiting(approval) => {
-            if approval.server_id.is_empty() { return .Do(.Respond { thread, approval, allow }) }
+            if approval.server_id is .None { return .Do(.Respond { thread, approval, allow }) }
             s.open_sheet(Sheet.review(approval, allow))
             .Nothing
         }

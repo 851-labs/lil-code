@@ -26,7 +26,7 @@ priv fn QuestionRecord.is_familiar(q: QuestionRecord) -> bool {
         if ids.contains(f.field_id) || !f.allow_text && f.options.is_empty() { return false }
         ids.push(f.field_id.clone())
     }
-    live.service.is_id(q.question_id) && ids.len() >= 1 && ids.len() <= 3
+    live.service.is_id(q.question_id.text) && ids.len() >= 1 && ids.len() <= 3
 }
 /// Why it can't be answered, or nothing.
 fn QuestionRecord.refusal(q: QuestionRecord, t: ThreadRecord, now: u64) -> str {

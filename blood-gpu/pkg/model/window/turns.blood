@@ -7,7 +7,7 @@ enum TurnIntent {
     RetryFailed
     Stop
     Respond { approval: model.conversation.Approval, allow: bool }
-    Answer { question: str, answers: Vec<str> }
+    Answer { question: model.QuestionId, answers: Vec<str> }
 }
 
 fn App.start(mut app: App, move intent: TurnIntent, move input: model.conversation.Draft) -> Vec<Effect> {

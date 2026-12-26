@@ -28,7 +28,7 @@ pub fn live.sync.Transcript.review(t: live.sync.Transcript, subscription: bool, 
         && last.turn_id == thread.turn_id && last.owner_id == thread.owner_id
     let matches = thread.state() is .Waiting && !thread.archived && !thread.is_imported()
         && item.thread_id == thread.thread_id && item.turn_id == thread.turn_id && item.agent == thread.agent
-        && thread.path == .Some(item.cwd.clone()) && live.service.is_id(item.approval_id)
+        && thread.path == .Some(item.cwd.clone()) && live.service.is_id(item.approval_id.text)
     if !current || !matches { return refuse("This action does not match the current conversation and waiting turn.") }
     if item.expires_at <= now { return refuse("This approval has expired.") }
     let once = item.choices.len() == 2 && item.offers(true) && item.offers(false)
@@ -118,7 +118,7 @@ priv fn Preview.details(
         "Account  ${quoted((thread.account_id ?? model.AccountId {}).text)}"
         "Access  Ask before edits and commands"
         "Thread  ${quoted(item.thread_id.text)}", "Turn  ${quoted(item.turn_id.text)}"
-        "Approval  ${quoted(item.approval_id)}"
+        "Approval  ${quoted(item.approval_id.text)}"
         "Scope  once", "Choices  ${std.text.join(item.choices, ", ")}"
         "Expires  ${date(item.expires_at)} (${item.expires_at} ms since Unix epoch)\n"
         "Complete action", visible(item.action)

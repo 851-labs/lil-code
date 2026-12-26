@@ -108,7 +108,7 @@ priv fn foot_of(phase: model.conversation.Phase, agent: str, available: bool) ->
         .Idle => return .None
         .Streaming => kit.transcript.Row.status("$agent is working…")
         .Waiting(request) => {
-            let review = !request.server_id.is_empty()
+            let review = request.server_id is .Some(_)
             kit.transcript.Row.card(kit.transcript.Card {
                 symbol: .CheckmarkShield, title: "$agent requests approval", detail: request.action.clone()
                 folder: request.folder.clone()

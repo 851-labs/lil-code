@@ -19,7 +19,7 @@ namespace model.workspace
 pub enum RowStatus {
     Idle
     Working
-    Approval { id: str, summary: str, folder: str, details: str }
+    Approval { id: Option<model.ApprovalId>, summary: str, folder: str, details: str }
     Question(model.conversation.Question)
 }
 

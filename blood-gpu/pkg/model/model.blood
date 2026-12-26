@@ -31,6 +31,14 @@ pub fn AccountId.known(id: AccountId) -> Option<AccountId> { if id.is_empty() { 
 @derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct SectionId { pub text: str = "" }
 pub fn SectionId.new(text: str) -> SectionId { SectionId { text: text.clone() } }
 
+/// What a server asks the person to allow.
+@derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct ApprovalId { pub text: str = "" }
+pub fn ApprovalId.new(text: str) -> ApprovalId { ApprovalId { text: text.clone() } }
+
+/// What an agent wants to know from the person.
+@derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct QuestionId { pub text: str = "" }
+pub fn QuestionId.new(text: str) -> QuestionId { QuestionId { text: text.clone() } }
+
 /// One intention of a person, however often it is sent.
 @derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct RequestId { pub text: str = "" }
 pub fn RequestId.new(text: str) -> RequestId { RequestId { text: text.clone() } }

@@ -158,7 +158,11 @@ priv fn live.link.Snapshot.row(
                 live.link.ApprovalReview { details: "Open the conversation to review it." }
             }
             let live.link.ApprovalReview { approval, summary, details, .. } = move shown
-            let (id, folder) = if move approval is .Some(a) { (a.approval_id, a.cwd) } else { ("", details.clone()) }
+            let (id, folder) = if move approval is .Some(a) {
+                (Option.Some(a.approval_id), a.cwd)
+            } else {
+                (Option<model.ApprovalId>.None, details.clone())
+            }
             row.status = .Approval { id, summary, folder, details }
         }
         .Completed | .Failed | .Cancelled | .Interrupted | .Unknown => ()

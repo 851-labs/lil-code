@@ -116,7 +116,7 @@ priv fn Script.look_around(mut s: Script, project: str, codex: bool) {
 }
 
 pub fn sample_question() -> model.conversation.Question {
-    model.conversation.Question { id: "sample", fields: [
+    model.conversation.Question { id: .new("sample"), fields: [
         model.conversation.QuestionField {
             header: "Summary", text: "Which format should I use?"
             options: [

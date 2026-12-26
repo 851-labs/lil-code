@@ -148,7 +148,8 @@ priv fn model.workspace.RowStatus.phase(s: model.workspace.RowStatus) -> model.c
         .Working => .Streaming
         .Question(q) => .Asking(q.clone())
         .Approval { id, summary, folder, details } => .Waiting(model.conversation.Approval {
-            id: "approval/$id", action: summary.clone(), folder: folder.clone(), server_id: id.clone(), details: details.clone()
+            id: if id is .Some(known) { "approval/${known.text}" } else { "approval" }, action: summary.clone()
+            folder: folder.clone(), server_id: id.clone(), details: details.clone()
         })
     }
 }

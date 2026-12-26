@@ -23,7 +23,7 @@ pub enum Job {
     Stop { ticket: live.Ticket, turn: live.sync.Receipt }
     Decide { ticket: live.Ticket, thread: model.ThreadId, details: str, allow: bool, subscription: bool }
     /// Without answers the question is skipped.
-    Answer { ticket: live.Ticket, thread: model.ThreadId, question: str, answers: Vec<str> }
+    Answer { ticket: live.Ticket, thread: model.ThreadId, question: model.QuestionId, answers: Vec<str> }
     Arrange { ticket: live.Ticket, edit: model.workspace.SidebarEdit }
 }
 
@@ -131,7 +131,7 @@ priv fn live.sync.Api.decide_now(
 priv fn live.sync.Api.answer_now(
     a: live.sync.Api
     thread: model.ThreadId
-    question: str
+    question: model.QuestionId
     answers: Vec<str>
 ) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
     let page = a.transcript(thread, .None)?

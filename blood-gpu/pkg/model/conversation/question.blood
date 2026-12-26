@@ -3,7 +3,7 @@
 namespace model.conversation
 
 @derive(Eq) pub struct Question {
-    pub id: str
+    pub id: model.QuestionId
     pub fields: Vec<QuestionField>
 }
 @derive(Eq) pub struct QuestionField {
@@ -32,7 +32,7 @@ pub fn Question.accepts(q: Question, answers: Vec<str>) -> bool {
 }
 
 test "an answer is an offered label, or own words where they are allowed" {
-    let q = Question { id: "q", fields: [
+    let q = Question { id: .new("q"), fields: [
         QuestionField {
             text: "Which format?", options: [QuestionOption { label: "Brief" }, QuestionOption { label: "Detailed" }]
             allows_text: true

@@ -20,7 +20,7 @@ pub fn start(variant: u64) -> State {
     let request = model.samples.sample_review()
     if variant == 3 {
         let details = "Run in ~/Projects/miso\n\nswift test --filter Sidebar\ngit add Tests/Snapshots"
-        request = model.conversation.Approval { server_id: "sample", details, ..request }
+        request = model.conversation.Approval { server_id: .Some(.new("sample")), details, ..request }
         return .Asks(client.transcript.State.card(.Waiting(request), .new("sample"), "Codex"))
     }
     if variant == 4 {

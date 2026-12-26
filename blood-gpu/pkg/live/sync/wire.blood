@@ -52,7 +52,7 @@ pub struct AttachmentRecord { pub name: str }
 pub struct ApprovalRecord {
     pub thread_id: model.ThreadId
     pub turn_id: model.TurnId
-    pub approval_id: str
+    pub approval_id: model.ApprovalId
     pub agent: str
     pub cwd: str
     /// The exact JSON of what the agent wants to do.
@@ -78,7 +78,7 @@ pub struct Transcript {
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
 pub struct QuestionRecord {
-    pub thread_id: model.ThreadId, pub turn_id: model.TurnId, pub question_id: str
+    pub thread_id: model.ThreadId, pub turn_id: model.TurnId, pub question_id: model.QuestionId
     pub fields: Vec<FieldRecord>, pub expires_at: u64
 }
 @derive(std.Json, Eq)
