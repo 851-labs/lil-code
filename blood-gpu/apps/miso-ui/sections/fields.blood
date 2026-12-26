@@ -77,7 +77,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
         let b = kit.Button { use: kit.Use { enabled: !s.secret.is_empty() } }
-        f.slot(mut v, kit.button_width(mut v, "Save", b)) { mut v => kit.button(mut v, "save", "Save", b, p, .Save) }
+        f.slot(mut v, kit.button_width(mut v, "Save", b, p.m)) { mut v => kit.button(mut v, "save", "Save", b, p, .Save) }
         let words = match s.saved {
             .Some(n) => "Took $n characters and forgot them."
             .None => "Dots only, also for VoiceOver."

@@ -26,8 +26,6 @@ fn words_on(c: ui.Color) -> ui.Color {
 }
 /// The Mac writes white on its red and its blue, where black would read a little better.
 priv const WHITE_FIRST: f32 = 1.8
-/// How light an opaque color is, from 0 to 1, as WCAG counts it.
-fn luminance(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
 
 /// Says the same with a shape, for people who don't tell the colors apart.
 pub fn Tone.symbol(t: Tone) -> Symbol {

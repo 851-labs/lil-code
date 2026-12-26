@@ -48,7 +48,7 @@ pub fn toolbar_group<Msg>(
     v.stack(key, ui.Box { w: .Fixed(g.w), h: .Fixed(TOOLBAR_CONTROL) }) { mut v =>
         v.describe_name(label)
         glass_capsule(mut v, g.id, g.w, TOOLBAR_CONTROL, held) { mut v =>
-            let glow = ui.clamp01(v.spring("glow", flag(held), PRESS))
+            let glow = ui.clamp01(v.spring("glow", flag(held), p.moves(PRESS)))
             if glow > 0.0 {
                 let whole = ui.Rect.new(0.0, 0.0, g.w, TOOLBAR_CONTROL)
                 let swell = glass_swell(g.w, TOOLBAR_CONTROL) * glow

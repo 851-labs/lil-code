@@ -50,6 +50,8 @@ pub struct Palette {
     pub focus: ui.Color
     pub find: ui.Color
     pub red: ui.Color
+    /// Words on red.
+    pub on_red: ui.Color
     pub orange: ui.Color
     pub yellow: ui.Color
     pub green: ui.Color
@@ -61,6 +63,10 @@ pub struct Palette {
     /// The ground of a text field, and of a tip.
     pub field: ui.Color
     pub tip: ui.Color
+    /// The thumb of `tabs` in light mode.
+    pub thumb: ui.Color
+    /// What a page draws behind itself in a theme with its own `content`: the window has the Mac's.
+    pub ground: Option<ui.Color>
     /// What content fades into where it scrolls under a bar.
     pub edge: ui.Color
     /// Mixed into glass, if the theme has a color for that.

@@ -143,11 +143,11 @@ priv fn Number.nudge(mut s: Number, by: f64, o: NumberField) {
 pub fn number_field<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, s: Number, o: NumberField, p: Palette, send: |move NumberMsg| -> Msg
 ) {
-    let h = Size.Regular.height()
+    let h = p.height(.Regular)
     let id = field_id(v.scope_id().child(key))
     let f = feel(mut v, id, o.use, p)
     let words = match s.draft { .Some(text) => text.clone(), .None => number_text(s.value, o.decimals) }
-    let box = v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id })
+    let box = v.style(ui.Style { radius: p.m.radii.field, focus_for: id })
     if s.draft is .Some(_) && !v.is_focused(id) { v.tell(send(.Commit)) }
     v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: box }) { mut v =>
         field_face(mut v, f, o.w, h, p)
@@ -157,7 +157,7 @@ pub fn number_field<Msg>(
         let unit: f32 = if o.unit.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(o.unit, small)) + SPACE_XS }
         let name = if o.unit.is_empty() { label.clone() } else { "$label, ${o.unit}" }
         let ink = p.words(o.use.enabled)
-        let pad = ui.Insets { left: FIELD_TEXT.left + lead, top: SPACE_XS, right: ARROWS_W + unit, bottom: SPACE_XS }
+        let pad = ui.Insets { left: FIELD_SIDE + lead, right: ARROWS_W + unit, ..p.field_pad(h) }
         if o.use.enabled {
             let spec = ui.FieldSpec { w: .Fill, h: .Fill, style: bare_field(mut v, ink, pad, p) }
             v.field("field", label, words, spec) { move t => send(.Edit(move t)) }
@@ -175,7 +175,7 @@ pub fn number_field<Msg>(
             let at = ui.Rect.new(o.w - ARROWS_W - unit, (h - p.line(.Body)) / 2.0, unit, p.line(.Body))
             place_named_text(mut v, "unit", o.unit, at, small, if o.use.enabled { p.secondary } else { ink })
         }
-        if lead > 0.0 { number_handle(mut v, o, ui.Size { w: FIELD_TEXT.left + lead, h }, p, send) }
+        if lead > 0.0 { number_handle(mut v, o, ui.Size { w: FIELD_SIDE + lead, h }, p, send) }
         number_arrows(mut v, o, h, p, send)
     }
 }
@@ -199,7 +199,7 @@ priv fn number_handle<Msg>(
 ) {
     v.stack("handle", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
         line(
-            mut v, o.handle, FIELD_TEXT.left, size.w - FIELD_TEXT.left, p.font(.Body),
+            mut v, o.handle, FIELD_SIDE, size.w - FIELD_SIDE, p.font(.Body),
             if o.use.enabled { p.secondary } else { p.shade(DIM) }
         )
         if !o.use.enabled { return }

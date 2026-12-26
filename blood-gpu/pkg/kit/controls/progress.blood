@@ -29,7 +29,7 @@ pub fn progress_ring<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: Opti
         v.describe_role(.Progress)
         v.describe_name(label)
         if value is .Some(_) { v.describe_u64(0u8, percent(share)) }
-        let t = ui.clamp01(v.spring("value", share, ui.motion.REFLOW))
+        let t = ui.clamp01(v.spring("value", share, p.moves(ui.motion.REFLOW)))
         v.canvas("ring", ui.Size { w: side, h: side }) { mut c, _ =>
             let middle = ui.canvas.Pt.new(side / 2.0, side / 2.0)
             let radius = (side - line) / 2.0
@@ -92,8 +92,8 @@ pub fn step_progress<Msg>(
         // The shapes come first: a box paints only under its children.
         for i in 0..n {
             let at_dot = step_place(i, each)
-            let done = step_done(mut v, i, at)
-            let full = std.num.max(done, step_here(mut v, i, at))
+            let done = step_done(mut v, i, at, p)
+            let full = std.num.max(done, step_here(mut v, i, at, p))
             if i + 1 < n {
                 let y = (STEP_DOT - STEP_LINE) / 2.0
                 let long = std.num.max(0.0, each - STEP_DOT - STEP_GAP * 2.0)
@@ -119,17 +119,17 @@ pub fn step_progress<Msg>(
 priv fn step_place(i: u64, each: f32) -> ui.Rect {
     ui.Rect.new(each * (i.to_f32() + 0.5) - STEP_DOT / 2.0, 0.0, STEP_DOT, STEP_DOT)
 }
-priv fn step_done<Msg>(mut v: ui.View<Msg>, i: u64, at: u64) -> f32 {
-    ui.clamp01(v.spring("done $i", flag(i < at), ui.motion.REFLOW))
+priv fn step_done<Msg>(mut v: ui.View<Msg>, i: u64, at: u64, p: Palette) -> f32 {
+    ui.clamp01(v.spring("done $i", flag(i < at), p.moves(ui.motion.REFLOW)))
 }
-priv fn step_here<Msg>(mut v: ui.View<Msg>, i: u64, at: u64) -> f32 {
-    ui.clamp01(v.spring("here $i", flag(i == at), ui.motion.SNAP))
+priv fn step_here<Msg>(mut v: ui.View<Msg>, i: u64, at: u64, p: Palette) -> f32 {
+    ui.clamp01(v.spring("here $i", flag(i == at), p.moves(ui.motion.SNAP)))
 }
 
 /// The number of a step, or the check that takes its place.
 priv fn step_mark<Msg>(mut v: ui.View<Msg>, i: u64, at: u64, r: ui.Rect, p: Palette) {
-    let done = step_done(mut v, i, at)
-    let here = step_here(mut v, i, at)
+    let done = step_done(mut v, i, at, p)
+    let here = step_here(mut v, i, at, p)
     ornament(mut v, "dot $i", r, ui.Style {}) { mut v =>
         let font = p.centered(.Subheadline, ui.FACE_SEMIBOLD)
         let color = ui.Color.mix_srgb(p.secondary, white(1.0), here).scale_alpha(1.0 - done)

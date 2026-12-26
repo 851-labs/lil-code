@@ -17,7 +17,9 @@ pub fn preview<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, p: kit.Palette
         kit.ornament(mut v, "name", ui.Rect.new(EDGE, 17.0, size.w - 120.0, 20.0), ui.Style {}) { mut v =>
             v.text(
                 "name", i.name,
-                v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) }),
+                v.style(ui.Style {
+                    color: .Some(p.label), font: ui.Font.sized(p.size(.Body) + 1.0, p.m.type.semibold)
+                }),
             )
         }
         v.row("done place", ui.Box { justify: .End, pad: ui.Insets { top: 12.0, right: 14.0 } }) { mut v =>
@@ -65,7 +67,7 @@ pub fn preview_sheet<Msg: std.Clone>(
         let face = v.style(ui.Style {
             radius: SHEET_RADIUS, bg: .Some(p.window), clip_children: true
             border: if p.dark { .Some(p.separator) } else { .None }, border_w: if p.dark { 0.5 } else { 0.0 }
-            shadow_blur: 34.0, shadow_dy: 12.0, shadow_alpha: 0.3
+            shadow_blur: 34.0, shadow_dy: 12.0, shadow_alpha: p.shadow(0.3)
             enter_dy: if p.reduce_motion { 0.0 } else { 10.0 }, transition: .Curve(kit.FADE)
         })
         v.stack("panel", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: face }) { mut v =>

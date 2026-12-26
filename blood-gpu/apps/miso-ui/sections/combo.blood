@@ -52,7 +52,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Pop-up", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 12.0 }
         // A steady width: that of the longest choice.
-        let wide = kit.popup_width(mut v, ACCESS[1], kit.Popup {})
+        let wide = kit.popup_width(mut v, ACCESS[1], kit.Popup {}, p.m)
         f.slot(mut v, wide) { mut v => kit.popup(mut v, "access", "Access", now, kit.Popup { w: wide }, p, .Ask(0)) }
         f.slot(mut v, wide) { mut v =>
             kit.popup(mut v, "off", "Access, off", now, kit.Popup { w: wide, use: off }, p, .Ask(0))

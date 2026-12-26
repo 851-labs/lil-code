@@ -129,7 +129,7 @@ priv fn dialog_open<Msg>(mut v: ui.View<Msg>, key: str, o: Dialog, p: Palette) -
     let most = std.num.max(at.h - head - DIALOG_FOOT, DIALOG_LEAST)
     let area = kit.scroll.open_area(mut v, "inside", ui.Box { h: .Hug, max_h: most }, DIALOG_SCROLL)
     if !o.text.is_empty() {
-        let look = v.style(ui.Style { font: Text.Body.font(), color: .Some(p.secondary) })
+        let look = v.style(ui.Style { font: p.font(.Body), color: .Some(p.secondary) })
         v.text_box("text", o.text, .Fill, .Hug, look)
     }
     // The view cuts off a focus ring that has no room around it.
@@ -186,17 +186,17 @@ priv fn dialog_face(o: Dialog, p: Palette) -> ui.Style {
     ui.Style {
         radius: DIALOG_RADIUS, squircle: true, bg: .Some(raised(p, p.window)), clip_children: true
         border: if edge { .Some(p.separator) } else { .None }, border_w: if edge { 0.5 } else { 0.0 }
-        shadow_blur: 34.0, shadow_dy: 12.0, shadow_alpha: 0.3
+        shadow_blur: 34.0, shadow_dy: 12.0, shadow_alpha: p.shadow(0.3)
         enter_dy: if p.reduce_motion { 0.0 } else if o.place is .Top { -16.0 } else { 10.0 }, transition: .Curve(FADE)
     }
 }
 
 /// The title with its symbol, in as many lines as it needs. Returns how tall that is.
 priv fn dialog_title<Msg>(mut v: ui.View<Msg>, o: Dialog, w: f32, p: Palette) -> f32 {
-    let font = Text.Large.weight(ui.FACE_SEMIBOLD)
+    let font = p.weight(.Large, ui.FACE_SEMIBOLD)
     let lead: f32 = if o.symbol.is_none() { 0.0 } else { DIALOG_SYMBOL + SPACE_S }
     let lines = v.wrap_rich(o.title, [ui.RichSpan { end: o.title.len().to_u32(), font }], w - lead).lines.len()
-    let h = DIALOG_PAD + std.num.max(lines, 1).to_f32() * Text.Large.line() + SPACE_S
+    let h = DIALOG_PAD + std.num.max(lines, 1).to_f32() * p.line(.Large) + SPACE_S
     let pad = ui.Insets { left: DIALOG_PAD, top: DIALOG_PAD, right: DIALOG_PAD, bottom: 0.0 }
     v.row("head", ui.Box { h: .Fixed(h), gap: SPACE_S, pad }) { mut v =>
         if !o.symbol.is_none() {

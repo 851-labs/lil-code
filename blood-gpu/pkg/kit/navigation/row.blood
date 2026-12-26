@@ -113,8 +113,8 @@ fn State.draw_fill(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look) {
     }
     // The row at the bottom of a menu follows the corners of its panel. A short list doesn't reach them.
     let low = menu && l.last && s.corner > 0.0 && s.top + s.layout.height() + s.pad() >= s.held.view
-    let round = if low { s.corner } else { kit.RADIUS_ROW }
-    let radii = ui.CornerRadii.new(kit.RADIUS_ROW, kit.RADIUS_ROW, round, round)
+    let round = if low { s.corner } else { p.m.radii.row }
+    let radii = ui.CornerRadii.new(p.m.radii.row, p.m.radii.row, round, round)
     let h = l.m.content_height - if low { 0.0 } else { 1.0 }
     let style = ui.Style { bg: .Some(fill), radii: .Some(radii), squircle: true }
     kit.ornament(mut v, "fill", ui.Rect.new(s.pad(), 0.0, l.w - s.pad() * 2.0, h), style) { mut _v => }

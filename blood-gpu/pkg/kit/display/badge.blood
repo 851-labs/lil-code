@@ -20,14 +20,14 @@ priv const BADGE_PAD: f32 = 5.0
 priv const BADGE_SYMBOL: f32 = 9.0
 priv const BADGE_GAP: f32 = 3.0
 
-priv fn badge_font() -> ui.Font { Text.Subheadline.centered(ui.FACE_MEDIUM) }
+priv fn badge_font(m: Metrics) -> ui.Font { ui.Font { align: .Center, ..m.font(.Subheadline, ui.FACE_MEDIUM) } }
 priv fn Badge.beside(b: Badge) -> f32 {
     if b.symbol.is_none() { 0.0 } else { b.symbol.width(BADGE_SYMBOL) + BADGE_GAP }
 }
 
 /// How wide `badge` comes out. It is never narrower than a circle.
-pub fn badge_width<Msg>(mut v: ui.View<Msg>, text: str, b: Badge) -> f32 {
-    std.num.max(BADGE_H, std.f32.ceil(v.measure_text(text, badge_font()) + b.beside()) + BADGE_PAD * 2.0)
+pub fn badge_width<Msg>(mut v: ui.View<Msg>, text: str, b: Badge, m: Metrics = Metrics {}) -> f32 {
+    std.num.max(BADGE_H, std.f32.ceil(v.measure_text(text, badge_font(m)) + b.beside()) + BADGE_PAD * 2.0)
 }
 
 /// Words or a number in a capsule. It widens with them on a spring.
@@ -36,15 +36,15 @@ pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, b: Badge, p: Palette
     // A window behind others shows no accent, and neither does what is off.
     let live = feel(mut v, ui.Id.none(), u, p).front && u.enabled
     let tone: Tone = if live { b.tone } else { .Quiet }
-    let want = badge_width(mut v, text, b)
+    let want = badge_width(mut v, text, b, p.m)
     let solid = b.look is .Solid && !(tone is .Quiet)
     let ink = if !u.enabled { p.shade(DIM) } else if solid { words_on(tone.color(p)) } else { tone.words(p) }
     v.stack(key, ui.Box { w: .Fixed(want), h: .Fixed(BADGE_H) }) { mut v =>
-        let w = v.spring("w", want, ui.motion.POP)
+        let w = v.spring("w", want, p.moves(ui.motion.POP))
         let at = ui.Rect.new((want - w) / 2.0, 0.0, w, BADGE_H)
         match b.look {
-            .Outline => stroke(mut v, at, BADGE_H, 1.0, ink.scale_alpha(0.5))
-            _ => plate(mut v, at, BADGE_H, if solid { tone.color(p) } else { tone.wash(p) })
+            .Outline => stroke(mut v, at, p.pill(BADGE_H), 1.0, ink.scale_alpha(0.5))
+            _ => plate(mut v, at, p.pill(BADGE_H), if solid { tone.color(p) } else { tone.wash(p) })
         }
         let beside = b.beside()
         if beside > 0.0 {
@@ -52,7 +52,7 @@ pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, b: Badge, p: Palette
             symbol_at(mut v, "symbol", b.symbol, mid, BADGE_SYMBOL, ui.SYMBOL_SEMIBOLD, ink)
         }
         let pad = ui.Insets { left: beside, top: 1.0, right: 0.0, bottom: 1.0 }
-        v.text_box("text", text, .Fill, .Fill, v.style(ui.Style { font: badge_font(), color: .Some(ink), pad }))
+        v.text_box("text", text, .Fill, .Fill, v.style(ui.Style { font: badge_font(p.m), color: .Some(ink), pad }))
         if !b.name.is_empty() { v.describe_name(b.name) }
     }
 }

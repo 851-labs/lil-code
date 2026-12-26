@@ -22,9 +22,9 @@ priv fn tab_lead(items: [Segment]) -> f32 {
 }
 
 /// Where the thumb goes for each title, and the control's width.
-priv fn tab_rects<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Tabs) -> (Vec<ui.Rect>, f32) {
-    let extra = s.size.pad() * 2.0 + tab_lead(items)
-    let font = Text.Body.font()
+priv fn tab_rects<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Tabs, m: Metrics) -> (Vec<ui.Rect>, f32) {
+    let extra = m.pads.of(s.size) * 2.0 + tab_lead(items)
+    let font = m.font(.Body)
     let widths = [std.f32.ceil(v.measure_text(g.title, font) * 2.0) / 2.0 + extra for g in items]
     let all = EDGE * 2.0 - BETWEEN
     for w in widths { all += w + BETWEEN }
@@ -33,7 +33,7 @@ priv fn tab_rects<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Tabs) -> (Vec<u
     let x = EDGE
     for one in widths {
         let w = one + spare
-        out.push(ui.Rect.new(x, EDGE, w, s.size.height() - EDGE * 2.0))
+        out.push(ui.Rect.new(x, EDGE, w, m.heights.of(s.size) - EDGE * 2.0))
         x += w + BETWEEN
     }
     // The whole is a round number of points, and the last title gets the rest.
@@ -59,10 +59,12 @@ pub fn tabs<Msg>(
     if n == 0 { return }
     let at_ix = std.num.min(selected, n - 1)
     let lead = tab_lead(items)
-    let (rects, w) = tab_rects(mut v, items, s)
-    let h = s.size.height()
+    let (rects, w) = tab_rects(mut v, items, s, p.m)
+    let h = p.height(s.size)
     // AppKit rounds only the large one all the way.
-    let round = if s.size.is_round() || s.on_glass { h / 2.0 } else { RADIUS_CONTROL }
+    let round = if s.size.is_round() || s.on_glass { p.pill(h) } else { p.m.radii.control }
+    // The thumb shares the center of its corners with the track, down to a hint of one.
+    let inner = std.num.max(round - EDGE, std.num.min(round, 1.0))
     let u = s.use
     let id = v.scope_id().child(key)
     let f = feel(mut v, touch_id(id), u, p)
@@ -74,24 +76,28 @@ pub fn tabs<Msg>(
         let grip = if s.on_glass { Option<Grip>.None } else { thumb_grip(mut v, touch_id(id), rects, at_ix, u) }
         let under = if grip is .Some(g) { g.at } else { at_ix }
         let to = rects[under]
-        let left = v.spring("left", to.x, LEFT_EDGE)
-        let right = v.spring("right", to.right(), RIGHT_EDGE)
-        let held = v.spring("held", flag(f.held || f.press), PRESS)
-        if !s.on_glass { plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p.shade(CONTROL)) }
+        let left = v.spring("left", to.x, p.moves(LEFT_EDGE))
+        let right = v.spring("right", to.right(), p.moves(RIGHT_EDGE))
+        let held = v.spring("held", flag(f.held || f.press), p.moves(PRESS))
+        if !s.on_glass {
+            plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p.shade(CONTROL))
+            outline(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p)
+        }
         let lit = ui.clamp01(v.spring("lens", flag(grip is .Some(_)), LENS))
         // On glass the thumb stays and grows. On a track it becomes a lens.
         let grow = if s.on_glass { held } else { 0.0 }
         let thumb = ui.Rect.new(left, EDGE, std.num.max(right - left, 8.0), h - EDGE * 2.0).inset(-grow)
-        if lit < 1.0 { thumb_plates(mut v, thumb, round - EDGE + grow, s.on_glass, 1.0 - lit, p) }
-        pinned_ring(mut v, f, rects[at_ix], round - EDGE, p)
-        let font = Text.Body.centered()
+        if lit < 1.0 { thumb_plates(mut v, thumb, inner + grow, s.on_glass, 1.0 - lit, p) }
+        pinned_ring(mut v, f, rects[at_ix], inner, p)
+        let font = p.centered(.Body)
         for i in 0..n {
             line(mut v, items[i].title, rects[i].x + lead, rects[i].w - lead, font, p.words(u.enabled))
         }
         if lead > 0.0 {
             for i in 0..n {
                 symbol_at(
-                    mut v, "symbol-${i}", items[i].symbol, rects[i].x + s.size.pad() + 9.0, BODY, 0u8, p.words(u.enabled)
+                    mut v, "symbol-${i}", items[i].symbol, rects[i].x + p.m.pads.of(s.size) + 9.0, p.size(.Body), 0u8
+                    p.words(u.enabled)
                 )
             }
         }
@@ -101,7 +107,7 @@ pub fn tabs<Msg>(
         if lit > 0.0 { tabs_lens(mut v, items, rects, s, wide, lit, p) }
         for i in 0..n {
             tab_choice(
-                mut v, items[i].title, rects[i], round - EDGE,
+                mut v, items[i].title, rects[i], inner,
                 Choice { row: id, i, on: i == at_ix, stop: i == stop, enabled: u.enabled }, send(i)
             )
         }
@@ -145,11 +151,11 @@ priv fn thumb_grip<Msg>(mut v: ui.View<Msg>, touch: ui.Id, rects: [ui.Rect], at_
 priv fn tabs_lens<Msg>(
     mut v: ui.View<Msg>, items: [Segment], rects: [ui.Rect], s: Tabs, r: ui.Rect, shown: f32, p: Palette
 ) {
-    let (w, h) = (rects[rects.len() - 1].right() + EDGE, s.size.height())
+    let (w, h) = (rects[rects.len() - 1].right() + EDGE, p.height(s.size))
     let lead = tab_lead(items)
     lens(mut v, w, h, r, shown, p) { mut v =>
-        plate(mut v, ui.Rect.new(LENS_ROOM, LENS_ROOM, w, h).inset(LENS_INSET), h, p.shade(CONTROL))
-        let font = ui.Font.sized(BODY * LENS_ZOOM, ui.FACE_REGULAR)
+        plate(mut v, ui.Rect.new(LENS_ROOM, LENS_ROOM, w, h).inset(LENS_INSET), p.pill(h), p.shade(CONTROL))
+        let font = ui.Font.sized(p.size(.Body) * LENS_ZOOM, p.m.type.regular)
         // Every title grows from its own middle.
         for i in 0..rects.len() {
             let mid = LENS_ROOM + rects[i].x + rects[i].w / 2.0
@@ -162,8 +168,8 @@ priv fn tabs_lens<Msg>(
         for i in 0..rects.len() {
             let mid = LENS_ROOM + rects[i].x + rects[i].w / 2.0
             symbol_at(
-                mut v, "seen-${i}", items[i].symbol, mid + (s.size.pad() + 9.0 - rects[i].w / 2.0) * LENS_ZOOM,
-                BODY * LENS_ZOOM, 0u8, p.words(true)
+                mut v, "seen-${i}", items[i].symbol, mid + (p.m.pads.of(s.size) + 9.0 - rects[i].w / 2.0) * LENS_ZOOM,
+                p.size(.Body) * LENS_ZOOM, 0u8, p.words(true)
             )
         }
     }
@@ -198,14 +204,14 @@ priv fn thumb_plates<Msg>(mut v: ui.View<Msg>, r: ui.Rect, round: f32, on_glass:
         stroke(mut v, r, round, 0.75, white(0.16 * shown))
         stroke(mut v, r, round, 2.0, white(0.035 * shown))
     } else {
-        plate(mut v, r, round, if on_glass { white(0.75 * shown) } else { ui.Color.from_rgb(0xF6F6F6, shown) })
+        plate(mut v, r, round, if on_glass { white(0.75 * shown) } else { p.thumb.scale_alpha(shown) })
         stroke(mut v, r, round, 1.25, white(0.9 * shown))
         stroke(mut v, r, round, 3.0, white(0.35 * shown))
     }
 }
 
 /// How wide `tabs` comes out, for the panel under it.
-pub fn tabs_width<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Tabs) -> f32 {
-    let (_, w) = tab_rects(mut v, items, s)
+pub fn tabs_width<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Tabs, m: Metrics = Metrics {}) -> f32 {
+    let (_, w) = tab_rects(mut v, items, s, m)
     w
 }

@@ -13,11 +13,13 @@ namespace kit
     pub down: ui.Color
     /// The capsule before the pointer comes.
     pub fill: ui.Color = ui.Color.clear()
+    /// The theme's sizes and radii.
+    pub m: Metrics = Metrics {}
 }
 
 /// On the window and its sidebar.
 pub fn Palette.quiet(p: Palette, on: bool) -> Quiet {
-    Quiet { on, rest: p.secondary, full: p.label, off: p.tertiary, hover: p.hover, down: p.press }
+    Quiet { on, rest: p.secondary, full: p.label, off: p.tertiary, hover: p.hover, down: p.press, m: p.m }
 }
 
 /// Draws the capsule and gives `body` the style its words and symbol take. `body` says what the button
@@ -27,11 +29,12 @@ pub fn quiet<Msg>(mut v: ui.View<Msg>, key: str, w: f32, h: f32, q: Quiet, body:
     let ink = if q.on { q.rest } else { q.off }
     let lit = if q.on { q.full } else { q.off }
     let words = v.style(ui.Style {
-        font: Text.Body.font(), color: .Some(ink), hover_color: .Some(lit), pressed_color: .Some(lit)
+        font: q.m.font(.Body), color: .Some(ink), hover_color: .Some(lit), pressed_color: .Some(lit)
         inherit_hover: true
     })
     let look = v.style(ui.Style {
-        corners: .Capsule, clip_children: true, animate: false, bg: .Some(q.fill), focus_for: v.scope_id().child(key)
+        radius: std.num.min(q.m.radii.pill, h / 2.0), clip_children: true, animate: false, bg: .Some(q.fill)
+        focus_for: v.scope_id().child(key)
         hover_bg: if q.on { .Some(q.hover) } else { .None }, pressed_bg: if q.on { .Some(q.down) } else { .None }
     })
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: look }) { mut v => body(mut v, words) }
@@ -51,6 +54,8 @@ pub fn quiet_press<Msg>(mut v: ui.View<Msg>, name: str, on: bool, move msg: Msg)
     /// Before the symbol, and after the title.
     pub lead: f32 = 13.0
     pub trail: f32 = 13.0
+    /// The theme's type.
+    pub m: Metrics = Metrics {}
 }
 
 priv const QUIET_GAP: f32 = 3.5
@@ -62,7 +67,7 @@ pub fn QuietLabel.room(l: QuietLabel, w: f32) -> f32 { w - l.title_at() - l.trai
 
 /// How wide the button is with all of `title`.
 pub fn QuietLabel.width<Msg>(l: QuietLabel, mut v: ui.View<Msg>, title: str) -> f32 {
-    std.f32.ceil(l.title_at() + v.measure_text(title, Text.Body.font()) + l.trail)
+    std.f32.ceil(l.title_at() + v.measure_text(title, l.m.font(.Body)) + l.trail)
 }
 
 /// Draws it in the open quiet button of `w` by `h`.
@@ -72,7 +77,7 @@ pub fn QuietLabel.draw<Msg>(
     if l.icon > 0.0 {
         // In a box as tall as the button, which even a laptop fits at its full size.
         place(mut v, "icon", ui.Rect.new(l.lead + (l.icon - h) / 2.0, 0.0, h, h)) { mut v =>
-            v.system_symbol_styled("s", symbol.name(), h, BODY, 0u8, .StyleInk, words)
+            v.system_symbol_styled("s", symbol.name(), h, l.m.type.body, 0u8, .StyleInk, words)
         }
     }
     // Two points more than it measures, so that rounding never cuts its last letter.

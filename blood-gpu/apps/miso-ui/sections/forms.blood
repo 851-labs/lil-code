@@ -20,7 +20,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.form_row(mut v, "theme", kit.FormRow { title: "Theme", first: true, w: gw }, p) { mut v =>
                 kit.popup(
                     mut v, "popup", "Theme", THEMES[s.theme],
-                    kit.Popup { w: kit.popup_width(mut v, THEMES[0], kit.Popup {}) }, p, .Ask
+                    kit.Popup { w: kit.popup_width(mut v, THEMES[0], kit.Popup {}, p.m) }, p, .Ask
                 )
             }
             let row = kit.FormRow { title: "Text size", detail: "In replies and code", w: gw }

@@ -17,21 +17,24 @@ pub struct Search {
 pub fn search<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, value: str, o: Search, p: Palette, send: |move str| -> Msg
 ) {
-    let h = o.size.height()
+    let h = p.height(o.size)
+    let round = p.pill(h)
+    let text = p.line(.Body)
     let w = o.w
     let u = o.use
     let id = field_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
     v.stack(
-        key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }
+        key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: round, focus_for: id }) }
     ) { mut v =>
         let r = ui.Rect.new(0.0, 0.0, w, h)
-        stroke(mut v, r.inset(-1.0), h, 1.0, p.field_edge(if p.dark { 0.09 } else { 0.078 }))
-        plate(mut v, r, h, ui.Color.from_rgb(if p.dark { 0x171717 } else { 0xFFFFFF }, 0.976))
-        pinned_ring(mut v, f, r, h, p)
+        stroke(mut v, r.inset(-1.0), round + 1.0, 1.0, p.field_edge(if p.dark { 0.09 } else { 0.078 }))
+        plate(mut v, r, round, p.field.with_alpha(0.976))
+        outline(mut v, r.inset(-1.0), round + 1.0, p)
+        pinned_ring(mut v, f, r, round, p)
         let lead: f32 = if o.size is .Large { 28.0 } else { 24.0 }
         if u.enabled {
-            let pad = ui.Insets { left: lead, top: (h - 16.0) / 2.0, right: 24.0, bottom: (h - 16.0) / 2.0 }
+            let pad = ui.Insets { left: lead, top: (h - text) / 2.0, right: 24.0, bottom: (h - text) / 2.0 }
             let st = bare_field(mut v, if value.is_empty() { p.secondary } else { p.label }, pad, p)
             v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
             v.describe_role(.SearchField)
@@ -40,7 +43,7 @@ pub fn search<Msg: std.Clone>(
         } else {
             v.stack("field", ui.Box { h: .Fill }) { mut v =>
                 line(
-                    mut v, if value.is_empty() { o.prompt } else { value }, lead, w - lead - 8.0, Text.Body.font(),
+                    mut v, if value.is_empty() { o.prompt } else { value }, lead, w - lead - 8.0, p.font(.Body),
                     p.shade(DIM)
                 )
                 v.describe_role(.SearchField)
@@ -54,7 +57,7 @@ pub fn search<Msg: std.Clone>(
                 .Color { color: if u.enabled { p.secondary } else { p.shade(DIM) } }
             )
         }
-        let shown = v.spring("clear", flag(!value.is_empty() && u.enabled), ui.motion.POP)
+        let shown = v.spring("clear", flag(!value.is_empty() && u.enabled), p.moves(ui.motion.POP))
         if !value.is_empty() && u.enabled || shown > 0.01 {
             let hold = v.style(ui.Style {
                 pad: ui.Insets { left: w - 22.0 + 6.0 * (1.0 - shown), top: (h - 18.0) / 2.0, right: 0.0, bottom: 0.0 },

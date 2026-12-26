@@ -28,7 +28,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         }
     }
     miso_ui.shelf(mut v, "Pop-up", 24.0, w, p) { mut v =>
-        let wide = kit.popup_width(mut v, MODES[2], kit.Popup {})
+        let wide = kit.popup_width(mut v, MODES[2], kit.Popup {}, p.m)
         kit.popup(mut v, "mode", "Mode", MODES[s.mode], kit.Popup { w: wide }, p, .Mode)
     }
     miso_ui.shelf(mut v, "Context", 72.0, w, p) { mut v =>

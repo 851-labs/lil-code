@@ -47,21 +47,24 @@ fn Segment.label(g: Segment) -> str { if !g.name.is_empty() { g.name.clone() } e
 priv fn is_in(list: [u64], i: u64) -> bool { for x in list { if x == i { return true } }; false }
 
 /// The room of a segment's symbol and what is between it and the title.
-fn Segment.lead(g: Segment) -> f32 {
-    if g.symbol.is_none() { 0.0 } else { g.symbol.width(BODY) + if !g.title.is_empty() { SYMBOL_GAP } else { 0.0 } }
+fn Segment.lead(g: Segment, m: Metrics) -> f32 {
+    if g.symbol.is_none() { return 0.0 }
+    g.symbol.width(m.type.body) + if !g.title.is_empty() { SYMBOL_GAP } else { 0.0 }
 }
 
 /// How much of a segment its symbol and title take.
-priv fn segment_ink<Msg>(mut v: ui.View<Msg>, g: Segment) -> f32 {
-    g.lead() + if !g.title.is_empty() { half_up(v.measure_text(g.title, Text.Body.font())) } else { 0.0 }
+priv fn segment_ink<Msg>(mut v: ui.View<Msg>, g: Segment, m: Metrics) -> f32 {
+    g.lead(m) + if !g.title.is_empty() { half_up(v.measure_text(g.title, m.font(.Body))) } else { 0.0 }
 }
 
 /// The width of each segment. In a fixed width, one that needs more than its share gets it from the others.
-priv fn segmented_widths<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segmented) -> Vec<f32> {
+priv fn segmented_widths<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segmented, m: Metrics) -> Vec<f32> {
     let out: Vec<f32> = []
     let most: f32 = 0.0
     for g in items {
-        let w = if g.title.is_empty() { s.size.height() } else { segment_ink(mut v, g) + s.size.pad() * 2.0 }
+        let w = if g.title.is_empty() {
+            m.heights.of(s.size)
+        } else { segment_ink(mut v, g, m) + m.pads.of(s.size) * 2.0 }
         out.push(w)
         most = std.num.max(most, w)
     }
@@ -91,9 +94,9 @@ priv fn fair_share(needs: [f32], room: f32) -> f32 {
 }
 
 /// How wide `segmented` comes out.
-pub fn segmented_width<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segmented) -> f32 {
+pub fn segmented_width<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segmented, m: Metrics = Metrics {}) -> f32 {
     let w: f32 = 0.0
-    for one in segmented_widths(mut v, items, s) { w += one }
+    for one in segmented_widths(mut v, items, s, m) { w += one }
     w
 }
 
@@ -105,12 +108,12 @@ pub fn segmented<Msg>(
 ) {
     let n = items.len()
     if n == 0 { return }
-    let widths = segmented_widths(mut v, items, s)
+    let widths = segmented_widths(mut v, items, s, p.m)
     let w: f32 = 0.0
     let xs: Vec<f32> = []
     for one in widths { xs.push(std.f32.round(w * 2.0) / 2.0); w += one }
-    let h = s.size.height()
-    let round = s.round()
+    let h = p.height(s.size)
+    let round = s.round(p)
     let id = v.scope_id().child(key)
     let ids: Vec<ui.Id> = []
     let live: Vec<bool> = []
@@ -132,23 +135,24 @@ pub fn segmented<Msg>(
             )
         }
         plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p.shade(CONTROL))
+        outline(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p)
         chosen_plates(mut v, xs, ui.Size { w, h }, round, chosen, front, s.use.enabled, p)
         for i in 0..n {
             let on = is_in(chosen, i)
             let r = ui.Rect.new(xs[i], 0.0, (if i + 1 < n { xs[i + 1] } else { w }) - xs[i], h)
-            let press = ui.clamp01(v.spring("press-${i}", flag(feels[i].press), PRESS))
+            let press = ui.clamp01(v.spring("press-${i}", flag(feels[i].press), p.moves(PRESS)))
             if press > 0.0 { plate(mut v, r, round, p.shade(SEGMENT_PRESSED).scale_alpha(press)) }
             // The line at a chosen or a pressed segment goes, except between two that are chosen.
             if i + 1 < n && !on && !is_in(chosen, i + 1) && !feels[i].press && !feels[i + 1].press {
                 let inset: f32 = match s.size { .Mini => 3.0, .Small => 4.0, .ExtraLarge => 8.0, _ => 5.0 }
                 plate(mut v, ui.Rect.new(r.right(), inset, 1.0, h - inset * 2.0), 0.5, p.shade(DIVIDER))
             }
-            segment_title(mut v, items[i], r, segment_color(on && white_on, live[i], p))
+            segment_title(mut v, items[i], r, segment_color(on && white_on, live[i], p), p.m)
             if i == stop { pinned_ring(mut v, feels[i], r, round, p) }
         }
         for i in 0..n {
             let r = ui.Rect.new(xs[i], 0.0, (if i + 1 < n { xs[i + 1] } else { w }) - xs[i], h)
-            segment_symbol(mut v, i, items[i], r, segment_color(is_in(chosen, i) && white_on, live[i], p))
+            segment_symbol(mut v, i, items[i], r, segment_color(is_in(chosen, i) && white_on, live[i], p), p.m)
             let hold = v.style(ui.Style { pad: ui.Insets { left: r.x, top: 0.0, right: 0.0, bottom: 0.0 } })
             v.col("segment-${i}", ui.Box { h: .Fill, style: hold }) { mut v =>
                 v.stack(
@@ -169,9 +173,9 @@ pub fn segmented<Msg>(
     }
 }
 
-fn Segmented.round(s: Segmented) -> f32 {
-    if s.corners is .Capsule || s.corners is .Automatic && s.size.is_round() { return s.size.height() / 2.0 }
-    match s.size { .Mini => RADIUS_SMALL, .Small => RADIUS_FIELD, _ => RADIUS_CONTROL }
+fn Segmented.round(s: Segmented, p: Palette) -> f32 {
+    if s.corners is .Capsule || s.corners is .Automatic && s.size.is_round() { return p.pill(p.height(s.size)) }
+    match s.size { .Mini => p.m.radii.small, .Small => p.m.radii.field, _ => p.m.radii.control }
 }
 
 /// Neighbors that are both chosen share one plate with a line between them.
@@ -191,18 +195,18 @@ priv fn chosen_plates<Msg>(
 }
 
 priv fn segment_color(lit: bool, live: bool, p: Palette) -> ui.Color {
-    if lit { white(if live { 1.0 } else { 0.45 }) } else { p.words(live) }
+    if lit { p.on_accent.scale_alpha(if live { 1.0 } else { 0.45 }) } else { p.words(live) }
 }
 
-priv fn segment_title<Msg>(mut v: ui.View<Msg>, g: Segment, r: ui.Rect, ink: ui.Color) {
+priv fn segment_title<Msg>(mut v: ui.View<Msg>, g: Segment, r: ui.Rect, ink: ui.Color, m: Metrics) {
     if g.title.is_empty() { return }
-    line(mut v, g.title, r.x + (r.w - segment_ink(mut v, g)) / 2.0 + g.lead(), r.w, Text.Body.font(), ink)
+    line(mut v, g.title, r.x + (r.w - segment_ink(mut v, g, m)) / 2.0 + g.lead(m), r.w, m.font(.Body), ink)
 }
 
 /// Symbols are nodes, so they come after everything that is painted on the control itself.
-priv fn segment_symbol<Msg>(mut v: ui.View<Msg>, i: u64, g: Segment, r: ui.Rect, ink: ui.Color) {
+priv fn segment_symbol<Msg>(mut v: ui.View<Msg>, i: u64, g: Segment, r: ui.Rect, ink: ui.Color, m: Metrics) {
     if g.symbol.is_none() { return }
-    let w = g.symbol.width(BODY)
-    let mid = r.x + (r.w - segment_ink(mut v, g) + w) / 2.0
-    symbol_at(mut v, "symbol-${i}", g.symbol, mid, BODY, 0u8, ink)
+    let w = g.symbol.width(m.type.body)
+    let mid = r.x + (r.w - segment_ink(mut v, g, m) + w) / 2.0
+    symbol_at(mut v, "symbol-${i}", g.symbol, mid, m.type.body, 0u8, ink)
 }

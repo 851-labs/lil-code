@@ -20,7 +20,6 @@ namespace kit
 
 /// The Mac's height. With a palette it is `p.height(size)`.
 pub fn Size.height(s: Size) -> f32 { (Metrics {}).heights.of(s) }
-fn Size.pad(s: Size) -> f32 { (Metrics {}).pads.of(s) }
 /// The theme's number for a control of `size`: `p.m.heights.of(.Small)`.
 pub fn Steps.of(s: Steps, size: Size) -> f32 {
     match size {
@@ -29,8 +28,12 @@ pub fn Steps.of(s: Steps, size: Size) -> f32 {
 }
 pub fn Palette.height(p: Palette, s: Size) -> f32 { p.m.heights.of(s) }
 /// The type of a push button. Pop-up buttons and segments are 13 points in every size.
-fn Size.type_size(s: Size) -> f32 { match s { .Mini => 9.0, .Small => Text.Subheadline.size(), _ => BODY } }
-fn Size.font(s: Size) -> ui.Font { ui.Font.sized(s.type_size(), ui.FACE_REGULAR) }
+/// The Mac's padding. In a theme it is `p.m.pads.of(size)`.
+fn Size.pad(s: Size) -> f32 { (Metrics {}).pads.of(s) }
+fn Metrics.title_size(m: Metrics, s: Size) -> f32 {
+    match s { .Mini => m.type.body - 4.0, .Small => m.type.subheadline, _ => m.type.body }
+}
+fn Metrics.title_font(m: Metrics, s: Size) -> ui.Font { ui.Font.sized(m.title_size(s), m.type.regular) }
 /// AppKit rounds the larger ones all the way.
 fn Size.is_round(s: Size) -> bool { s is .Large | .ExtraLarge }
 /// AppKit rounds the width of a title up to half a point.
@@ -40,7 +43,10 @@ fn half_up(w: f32) -> f32 { std.f32.ceil(w * 2.0) / 2.0 }
 /// outlines then. It makes the fills themselves stronger.
 @derive(Copy) struct Shade { usual: f32, light: f32, dark: f32 }
 
-fn Palette.amount(p: Palette, s: Shade) -> f32 { if !p.contrast { s.usual } else if p.dark { s.dark } else { s.light } }
+fn Palette.amount(p: Palette, s: Shade) -> f32 {
+    let a = if !p.contrast { s.usual } else if p.dark { s.dark } else { s.light }
+    std.num.min(a * p.m.fill, 1.0)
+}
 fn Palette.shade(p: Palette, s: Shade) -> ui.Color { p.ink(p.amount(s)) }
 /// On the way from one shade to another.
 fn Palette.between(p: Palette, a: Shade, b: Shade, t: f32) -> ui.Color { p.ink(lerp(p.amount(a), p.amount(b), t)) }
@@ -106,6 +112,11 @@ fn stroke<Msg>(mut v: ui.View<Msg>, at: ui.Rect, radius: f32, w: f32, ink: ui.Co
         at, fill: ui.Color.clear(), radius: std.num.min(radius, std.num.min(at.w, at.h) / 2.0), border_w: w,
         border_color: ink
     })
+}
+
+/// The line around a control that has a fill, in a theme that wants one.
+fn outline<Msg>(mut v: ui.View<Msg>, at: ui.Rect, radius: f32, p: Palette) {
+    if p.m.outline > 0.0 { stroke(mut v, at, radius, p.m.outline, p.ink(if p.contrast { 0.5 } else { 0.2 })) }
 }
 
 /// The focus ring, for a pinned pose. The engine draws the live one.
@@ -175,15 +186,21 @@ fn elbow(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, tip: ui.canvas.Pt, b: ui.canvas.
     if len > skip { c.line(ui.canvas.Pt.new(lerp(tip.x, b.x, skip / len), lerp(tip.y, b.y, skip / len)), b, st) }
 }
 
-/// A white capsule with the two soft shadows of a macOS thumb.
+/// A white thumb with the two soft shadows of a macOS thumb.
 fn knob<Msg>(mut v: ui.View<Msg>, r: ui.Rect, enabled: bool, p: Palette) {
     let s: f32 = if enabled { 1.0 } else { 0.4 }
     ornament(
         mut v, "glow", r,
-        ui.Style { corners: .Capsule, bg: .Some(white(1.0)), shadow_blur: 9.0, shadow_dy: 2.0, shadow_alpha: 0.14 * s }
+        ui.Style {
+            radius: p.pill(r.h), bg: .Some(white(1.0)), shadow_blur: 9.0, shadow_dy: 2.0
+            shadow_alpha: p.shadow(0.14 * s)
+        }
     ) { mut _v => }
     ornament(
         mut v, "knob", r,
-        ui.Style { corners: .Capsule, bg: .Some(white(1.0)), shadow_blur: 1.5, shadow_dy: 0.5, shadow_alpha: 0.12 * s }
+        ui.Style {
+            radius: p.pill(r.h), bg: .Some(white(1.0)), shadow_blur: 1.5, shadow_dy: 0.5
+            shadow_alpha: p.shadow(0.12 * s)
+        }
     ) { mut _v => }
 }

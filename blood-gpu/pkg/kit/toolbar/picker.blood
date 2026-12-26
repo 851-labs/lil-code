@@ -12,8 +12,8 @@ priv const PICKER_PAD: f32 = SPACE_M
 }
 
 /// How wide `toolbar_picker` comes out with `value`. Give the longest choice for a steady width.
-pub fn toolbar_picker_width<Msg>(mut v: ui.View<Msg>, value: str) -> f32 {
-    half_up(v.measure_text(value, Text.Body.font())) + PICKER_PAD + 25.5
+pub fn toolbar_picker_width<Msg>(mut v: ui.View<Msg>, value: str, m: Metrics = Metrics {}) -> f32 {
+    half_up(v.measure_text(value, m.font(.Body))) + PICKER_PAD + 25.5
 }
 
 /// Shows `value`. Answer `msg` with `Cmds.pop_up` and a menu whose chosen item is `checked`.
@@ -21,7 +21,7 @@ pub fn toolbar_picker<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, label: str, value: str, t: ToolbarPicker, p: Palette, move msg: Msg
 ) {
     let use = t.use
-    let wide = if t.w > 0.0 { t.w } else { toolbar_picker_width(mut v, value) }
+    let wide = if t.w > 0.0 { t.w } else { toolbar_picker_width(mut v, value, p.m) }
     let h = TOOLBAR_CONTROL
     let who = glass_id(v.scope_id().child(key))
     let f = feel(mut v, who, use, p)
@@ -33,7 +33,7 @@ pub fn toolbar_picker<Msg: std.Clone>(
             let ink = p.glass_ink(use.enabled)
             glass_shine(mut v, ui.Rect.new(0.0, 0.0, wide, h), true, Feel { press: f.press || open, ..f }, p)
             pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, wide, h), h, p)
-            line(mut v, value, PICKER_PAD, wide - PICKER_PAD - 24.0, Text.Body.font(), ink)
+            line(mut v, value, PICKER_PAD, wide - PICKER_PAD - 24.0, p.font(.Body), ink)
             let asks = msg.clone()
             touch(mut v, label, use, move msg)
             v.describe_role(.PopUp)

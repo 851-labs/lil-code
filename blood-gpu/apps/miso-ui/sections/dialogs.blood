@@ -23,7 +23,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         let f = miso_ui.Flow { w: room, h: 28.0, gap: 12.0 }
         for kind in Kind.values() {
             let b = kit.Button { size: .Large }
-            let bw = kit.button_width(mut v, kind.title(), b)
+            let bw = kit.button_width(mut v, kind.title(), b, p.m)
             f.slot(mut v, bw) { mut v => kit.button(mut v, "open", kind.title(), b, p, .Open(kind)) }
         }
     }

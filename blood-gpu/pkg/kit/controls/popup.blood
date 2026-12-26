@@ -12,10 +12,10 @@ pub struct Popup {
 }
 
 /// How wide `popup` comes out. AppKit makes room for the longest item of the menu: give that one as `value`.
-pub fn popup_width<Msg>(mut v: ui.View<Msg>, value: str, o: Popup) -> f32 {
-    let lead = if !o.symbol.is_none() { o.symbol.width(BODY) + SYMBOL_GAP } else { 0.0 }
+pub fn popup_width<Msg>(mut v: ui.View<Msg>, value: str, o: Popup, m: Metrics = Metrics {}) -> f32 {
+    let lead = if !o.symbol.is_none() { o.symbol.width(m.type.body) + SYMBOL_GAP } else { 0.0 }
     std.f32.ceil(
-        half_up(v.measure_text(value, Text.Body.font())) + lead + o.size.pad() * 2.0 + match o.size {
+        half_up(v.measure_text(value, m.font(.Body))) + lead + m.pads.of(o.size) * 2.0 + match o.size {
             .Mini | .Small => 19.5, .Regular => 23.5, _ => 27.5
         }
     )
@@ -26,25 +26,26 @@ pub fn popup_width<Msg>(mut v: ui.View<Msg>, value: str, o: Popup) -> f32 {
 pub fn popup<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, label: str, value: str, o: Popup, p: Palette, move msg: Msg
 ) {
-    let font = Text.Body.font()
-    let h = o.size.height()
-    let pad = o.size.pad()
-    let lead = if !o.symbol.is_none() { o.symbol.width(BODY) + SYMBOL_GAP } else { 0.0 }
-    let w = if o.w > 0.0 { o.w } else { popup_width(mut v, value, o) }
+    let font = p.font(.Body)
+    let h = p.height(o.size)
+    let pad = p.m.pads.of(o.size)
+    let lead = if !o.symbol.is_none() { o.symbol.width(p.size(.Body)) + SYMBOL_GAP } else { 0.0 }
+    let w = if o.w > 0.0 { o.w } else { popup_width(mut v, value, o, p.m) }
     let id = touch_id(v.scope_id().child(key))
     let u = o.use
     // AppKit rounds only the large one all the way.
-    let round = if o.size.is_round() { h / 2.0 } else { RADIUS_CONTROL }
+    let round = if o.size.is_round() { p.pill(h) } else { p.m.radii.control }
     let f = feel(mut v, id, u, p)
     v.stack(
         key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: round, focus_for: id }) }
     ) { mut v =>
         // It stays down as long as its menu is open.
-        let press = ui.clamp01(v.spring("press", flag(f.press || v.menu_open(id)), PRESS))
+        let press = ui.clamp01(v.spring("press", flag(f.press || v.menu_open(id)), p.moves(PRESS)))
         plate(
             mut v, ui.Rect.new(0.0, 0.0, w, h), round,
             if u.enabled { p.between(CONTROL, CONTROL_PRESSED, press) } else { p.shade(CONTROL_OFF) }
         )
+        outline(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p)
         pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), round, p)
         let ink = p.words(u.enabled)
         // A set width can be too small for the value. VoiceOver reads all of it.
@@ -56,7 +57,7 @@ pub fn popup<Msg: std.Clone>(
         v.describe(0u8, value)
         if u.enabled { v.opens_menu(if o.pull_down { .PullDown } else { .PopUp }, move press_msg) }
         if !o.symbol.is_none() {
-            symbol_at(mut v, "symbol", o.symbol, pad + o.symbol.width(BODY) / 2.0, BODY, 0u8, ink)
+            symbol_at(mut v, "symbol", o.symbol, pad + o.symbol.width(p.size(.Body)) / 2.0, p.size(.Body), 0u8, ink)
         }
         let (edge, scale): (f32, f32) = match o.size {
             .Mini | .Small => (11.5, 0.85), .Regular => (if o.pull_down { 13.5 } else { 14.0 }, 1.0), _ => (15.5, 1.3)

@@ -27,7 +27,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             (.ExtraLarge, "extra large")
         ] {
             let k = kit.Segmented { size }
-            f.slot(mut v, kit.segmented_width(mut v, days, k)) { mut v =>
+            f.slot(mut v, kit.segmented_width(mut v, days, k, p.m)) { mut v =>
                 kit.segmented(mut v, name, "Range, $name", days, [s.size], k, p, |i| -> Msg { .Size(i) })
             }
         }
@@ -40,11 +40,11 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.Segment { symbol: .Strikethrough, name: "Strikethrough" }
         ]
         let k = kit.Segmented { choosing: .Any }
-        f.slot(mut v, kit.segmented_width(mut v, marks, k)) { mut v =>
+        f.slot(mut v, kit.segmented_width(mut v, marks, k, p.m)) { mut v =>
             kit.segmented(mut v, "marks", "Text style", marks, s.any, k, p, |i| -> Msg { .Any(i) })
         }
         let names = kit.titled(["Bold", "Italic", "Underline", "Strikethrough"])
-        f.slot(mut v, kit.segmented_width(mut v, names, k)) { mut v =>
+        f.slot(mut v, kit.segmented_width(mut v, names, k, p.m)) { mut v =>
             kit.segmented(mut v, "names", "Text style by name", names, s.any, k, p, |i| -> Msg { .Any(i) })
         }
     }
@@ -55,7 +55,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.Segment { title: "Paste ${s.count[2]}", enabled: s.count[1] > 0 }
         ]
         let k = kit.Segmented { choosing: .Momentary, equal: true }
-        f.slot(mut v, kit.segmented_width(mut v, steps, k)) { mut v =>
+        f.slot(mut v, kit.segmented_width(mut v, steps, k, p.m)) { mut v =>
             kit.segmented(mut v, "steps", "Clipboard", steps, [], k, p, |i| -> Msg { .Now(i) })
         }
         f.slot(mut v, 220.0) { mut v =>
@@ -72,7 +72,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.Segment { symbol: .RectangleSplit3x1, name: "Columns" }
         ]
         let k = kit.Segmented { size: .Large }
-        f.slot(mut v, kit.segmented_width(mut v, views, k)) { mut v =>
+        f.slot(mut v, kit.segmented_width(mut v, views, k, p.m)) { mut v =>
             kit.segmented(mut v, "views", "View", views, [s.picture], k, p, |i| -> Msg { .Picture(i) })
         }
         let both: Vec<kit.Segment> = [
@@ -80,7 +80,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.Segment { title: "Grid", symbol: .SquareGrid2x2 }
             kit.Segment { title: "Columns", symbol: .RectangleSplit3x1 }
         ]
-        f.slot(mut v, kit.segmented_width(mut v, both, k)) { mut v =>
+        f.slot(mut v, kit.segmented_width(mut v, both, k, p.m)) { mut v =>
             kit.segmented(mut v, "both", "View by name", both, [s.picture], k, p, |i| -> Msg { .Picture(i) })
         }
     }
@@ -88,7 +88,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 14.0 }
         for (corners, name) in [(kit.Corners.Rounded, "rounded"), (.Capsule, "capsule")] {
             let k = kit.Segmented { corners }
-            f.slot(mut v, kit.segmented_width(mut v, days, k)) { mut v =>
+            f.slot(mut v, kit.segmented_width(mut v, days, k, p.m)) { mut v =>
                 kit.segmented(mut v, name, "Range, $name", days, [s.size], k, p, |i| -> Msg { .Size(i) })
             }
         }
@@ -104,7 +104,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             (kit.Use { pose: .Behind, tab: false }, "behind")
         ] {
             let k = kit.Segmented { use }
-            f.slot(mut v, kit.segmented_width(mut v, days, k)) { mut v =>
+            f.slot(mut v, kit.segmented_width(mut v, days, k, p.m)) { mut v =>
                 kit.segmented(mut v, name, "Range, $name", days, [s.size], k, p, |i| -> Msg { .Size(i) })
             }
         }
@@ -117,26 +117,26 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Sliding thumb", 28.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 28.0, gap: 14.0 }
         let k = kit.Tabs {}
-        f.slot(mut v, kit.tabs_width(mut v, tabs, k)) { mut v =>
+        f.slot(mut v, kit.tabs_width(mut v, tabs, k, p.m)) { mut v =>
             kit.tabs(mut v, "tabs", "Tab", tabs, s.tab, k, p, |i| -> Msg { .Tab(i) })
         }
-        f.slot(mut v, kit.tabs_width(mut v, tabs, k) + 60.0) { mut v =>
+        f.slot(mut v, kit.tabs_width(mut v, tabs, k, p.m) + 60.0) { mut v =>
             kit.tabs(
                 mut v, "symbols", "Tab with symbols", marked, s.tab, k, p, |i| -> Msg { .Tab(i) }
             )
         }
         let small = kit.Tabs { size: .Regular }
-        f.slot(mut v, kit.tabs_width(mut v, tabs, small)) { mut v =>
+        f.slot(mut v, kit.tabs_width(mut v, tabs, small, p.m)) { mut v =>
             kit.tabs(mut v, "small", "Tab, small", tabs, s.tab, small, p, |i| -> Msg { .Tab(i) })
         }
         let off = kit.Tabs { use: kit.Use { enabled: false } }
-        f.slot(mut v, kit.tabs_width(mut v, tabs, off)) { mut v =>
+        f.slot(mut v, kit.tabs_width(mut v, tabs, off, p.m)) { mut v =>
             kit.tabs(mut v, "off", "Tab, off", tabs, s.tab, off, p, |i| -> Msg { .Tab(i) })
         }
     }
     miso_ui.shelf(mut v, "On glass", 32.0, w, p) { mut v =>
         let k = kit.Tabs { on_glass: true }
-        let gw = kit.tabs_width(mut v, tabs, k)
+        let gw = kit.tabs_width(mut v, tabs, k, p.m)
         v.glass_panel("glass", PANES + 1, ui.Box { w: .Fixed(gw), h: .Fixed(28.0) }, 14.0) { mut v =>
             kit.tabs(mut v, "tabs", "Tab on glass", tabs, s.tab, k, p, |i| -> Msg { .Tab(i) })
         }

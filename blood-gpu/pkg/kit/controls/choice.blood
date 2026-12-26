@@ -17,14 +17,17 @@ pub fn switch<Msg>(
         .Mini => (36.0, 16.0, 20.5), .Small => (44.0, 20.0, 26.0), .Regular => (54.0, 24.0, 32.0)
         _ => (64.0, 28.0, 38.0)
     }
+    let by = p.height(s.size) / s.size.height()
+    let (w, h, kw) = (w * by, h * by, kw * by)
+    let round = p.pill(h)
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
     v.stack(
-        key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }
+        key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: round, focus_for: id }) }
     ) { mut v =>
         let turned = if v.dragged(id, FLIP) != 0.0 { switch_side(mut v, id, w) ?? on } else { on }
-        let pos = v.spring("pos", flag(turned), THROW)
-        let press = ui.clamp01(v.spring("press", flag(f.held || f.press), PRESS))
+        let pos = v.spring("pos", flag(turned), p.moves(THROW))
+        let press = ui.clamp01(v.spring("press", flag(f.held || f.press), p.moves(PRESS)))
         let lit = ui.clamp01(v.spring("lens", flag(f.held), LENS))
         let t = ui.clamp01(pos)
         let off = well(u, press, p).scale_alpha(1.0 - t)
@@ -33,12 +36,13 @@ pub fn switch<Msg>(
         } else {
             p.pushed(p.tinted(if u.enabled { p.accent } else { faded(p.accent) }), press).scale_alpha(t)
         }
-        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, off)
-        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, full)
+        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, off)
+        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, full)
+        if !u.enabled || t < 0.5 { outline(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p) }
         if p.differentiate {
-            switch_marks(mut v, ui.Size { w, h }, kw, t, if f.front { white(1.0) } else { p.label }, p)
+            switch_marks(mut v, ui.Size { w, h }, kw, t, if f.front { p.on_accent } else { p.label }, p)
         }
-        pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), h, p)
+        pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), round, p)
         touch(mut v, label, u, send(!on))
         v.describe_switch(on)
         if u.enabled { v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
@@ -53,8 +57,8 @@ pub fn switch<Msg>(
         if lit > 0.0 {
             lens(mut v, w, h, ui.Rect.new(2.0 + t * (w - 4.0 - kw) - 8.0, -3.0, kw + 16.0, h + 6.0), lit, p) { mut v =>
                 let seen = ui.Rect.new(LENS_ROOM, LENS_ROOM, w, h).inset(LENS_INSET)
-                plate(mut v, seen, h, off)
-                plate(mut v, seen, h, full)
+                plate(mut v, seen, round, off)
+                plate(mut v, seen, round, full)
             }
         }
     }
@@ -97,7 +101,7 @@ fn Labeled.room(c: Labeled) -> ui.Box { ui.Box { w: .Hug, h: .Hug, min_w: BOX, m
 priv fn choice_title<Msg>(mut v: ui.View<Msg>, label: str, c: Labeled, p: Palette) {
     if label.is_empty() { return }
     v.text_box("title", label, .Hug, .Hug, v.style(ui.Style {
-        font: Text.Body.font(), color: .Some(p.words(c.use.enabled)), pad: ui.Insets { left: LABEL_AT }
+        font: p.font(.Body), color: .Some(p.words(c.use.enabled)), pad: ui.Insets { left: LABEL_AT }
     }))
     v.decorative()
 }
@@ -123,12 +127,13 @@ priv fn mark_fills<Msg>(mut v: ui.View<Msg>, t: f32, press: f32, f: Feel, u: Use
         p.pushed(p.accent, press)
     }
     plate(mut v, r, radius, on.scale_alpha(t))
+    if t < 0.5 || !u.enabled { outline(mut v, r, radius, p) }
     pinned_ring(mut v, f, r, radius, p)
 }
 
 /// The ink mixed with the box under it. The strokes of a check overlap, which would show in a clear ink.
 priv fn mark_ink(f: Feel, u: Use, p: Palette) -> ui.Color {
-    if u.enabled && f.front { return white(1.0) }
+    if u.enabled && f.front { return p.on_accent }
     let ink = p.ink(1.0)
     let box = ui.Color.over_srgb(p.content, ink, p.amount(if u.enabled { WELL_BEHIND } else { CHOSEN_OFF }))
     ui.Color.over_srgb(box, ink, p.amount(if u.enabled { MARK } else { MARK_OFF }))
@@ -143,13 +148,15 @@ pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, state: Check, c:
         let filled = v.spring("filled", flag(!(state is .Off)), ui.motion.SNAP)
         let check = v.spring("check", flag(state is .On), ui.motion.SETTLE)
         let dash = v.spring("dash", flag(state is .Mixed), ui.motion.SETTLE)
-        let press = ui.clamp01(v.spring("press", flag(f.press), PRESS))
-        mark_fills(mut v, ui.clamp01(filled), press, f, u, 4.75, p)
+        let press = ui.clamp01(v.spring("press", flag(f.press), p.moves(PRESS)))
+        mark_fills(mut v, ui.clamp01(filled), press, f, u, p.m.radii.check, p)
         choice_title(mut v, label, c, p)
         touch(mut v, label, u, move msg)
         v.describe_role(.CheckBox)
         v.describe(if state is .On { ui.CHECKED } else { 0u8 }, if state is .Mixed { "mixed" } else { "" })
-        ornament(mut v, "ring", ui.Rect.new(0.0, 0.0, BOX, BOX), ui.Style { radius: 4.75, focus_for: id }) { mut v =>
+        ornament(
+            mut v, "ring", ui.Rect.new(0.0, 0.0, BOX, BOX), ui.Style { radius: p.m.radii.check, focus_for: id }
+        ) { mut v =>
             let ink = mark_ink(f, u, p)
             v.canvas("mark", ui.Size { w: BOX, h: BOX }) { mut c, _ =>
                 paint_mark(mut c, ui.clamp01(check), ui.clamp01(dash), ink)
@@ -195,8 +202,8 @@ priv fn radio_in<Msg>(
         .None => (id, false)
     }
     v.stack(key, c.room()) { mut v =>
-        let t = v.spring("on", flag(on), THROW)
-        let press = ui.clamp01(v.spring("press", flag(f.press || tapped), PRESS))
+        let t = v.spring("on", flag(on), p.moves(THROW))
+        let press = ui.clamp01(v.spring("press", flag(f.press || tapped), p.moves(PRESS)))
         mark_fills(mut v, ui.clamp01(t), press, f, u, BOX, p)
         let dot = std.num.max(0.0, 5.0 * t)
         plate(mut v, ui.Rect.new((BOX - dot) / 2.0, (BOX - dot) / 2.0, dot, dot), dot, mark_ink(f, u, p))
@@ -255,7 +262,7 @@ pub fn explained_radios<Msg>(
                     radio_in(mut v, "radio", one.label, i == selected, c, .Some((id, i == now)), p, send(i))
                     if !one.about.trim().is_empty() {
                         let pad = ui.Insets { left: ABOUT_AT }
-                        let look = ui.Style { font: Text.Subheadline.font(), color: .Some(p.secondary), pad }
+                        let look = ui.Style { font: p.font(.Subheadline), color: .Some(p.secondary), pad }
                         v.text_box("about", one.about, .Hug, .Hug, v.style(look))
                     }
                 }

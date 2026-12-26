@@ -155,9 +155,11 @@ fn ComboState.reveal<Msg>(
 }
 
 /// The size for all of its options, so that a search never moves the field.
-pub fn combo_size<Msg>(mut v: ui.View<Msg>, options: Vec<ComboOption>, o: ComboPanel) -> ui.Size {
-    let normal = Text.Body.font()
-    let small = Text.Subheadline.font()
+pub fn combo_size<Msg>(
+    mut v: ui.View<Msg>, options: Vec<ComboOption>, o: ComboPanel, m: Metrics = Metrics {}
+) -> ui.Size {
+    let normal = m.font(.Body)
+    let small = m.font(.Subheadline)
     let margins = 2.0 * (MENU_INSET + 10.0)
     let w = std.num.max(194.0, std.f32.ceil(v.measure_text(o.prompt, normal)) + 58.0)
     let rows = options.len()

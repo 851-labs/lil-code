@@ -115,7 +115,7 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if s.variant == 0 {
         let items = panes()
-        let w = kit.tabs_width(mut v, items, kit.Tabs {})
+        let w = kit.tabs_width(mut v, items, kit.Tabs {}, p.m)
         kit.place(mut v, "pane", ui.Rect.new(((area.w - w) / 2.0).floor(), 0.0, w, area.h)) { mut v =>
             kit.tabs(
                 mut v, "control", "Pane style", items, s.lines[0].chosen[0], kit.Tabs {}, p
@@ -131,7 +131,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     for l in s.lines {
         // A label has 2 points on either side of its words, and 24 before the control.
         if l.caption != "" { words = std.f32.max(words, std.f32.ceil(v.measure_text(l.caption, font) + 4.0) + 24.0) }
-        widest = std.f32.max(widest, kit.segmented_width(mut v, l.items, l.look))
+        widest = std.f32.max(widest, kit.segmented_width(mut v, l.items, l.look, p.m))
     }
     let x = ((area.w - words - widest) / 2.0).floor()
     let y: f32 = 0.0

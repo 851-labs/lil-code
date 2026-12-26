@@ -32,7 +32,7 @@ priv fn Card.style(c: Card, f: Feel, press: f32, p: Palette) -> ui.Style {
     ui.Style {
         bg: .Some(fill), border: edge
         border_w: if c.chosen { CHOSEN_EDGE } else if edge is .None { 0.0 } else { 1.0 }
-        shadow_alpha: if lifts { CARD_SHADOW } else { 0.0 }, shadow_blur: if lifts { 6.0 } else { 0.0 }
+        shadow_alpha: if lifts { p.shadow(CARD_SHADOW) } else { 0.0 }, shadow_blur: if lifts { 6.0 } else { 0.0 }
         shadow_dy: if lifts { 1.0 } else { 0.0 }, ..group_box(p)
     }
 }
@@ -63,7 +63,7 @@ pub fn card_button<Msg>(
 ) {
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, c.use, p)
-    let press = ui.clamp01(v.spring("$key press", flag(f.press), PRESS))
+    let press = ui.clamp01(v.spring("$key press", flag(f.press), p.moves(PRESS)))
     let look = ui.Style { focus_for: id, opacity: if c.use.enabled { 1.0 } else { 0.5 }, ..c.style(f, press, p) }
     let g = v.open_stack(key, ui.Box { style: v.style(look), pad: ui.Insets.zero(), ..c.box })
     touch(mut v, label, c.use, move msg)
@@ -96,12 +96,12 @@ pub fn card_head<Msg>(mut v: ui.View<Msg>, key: str, h: CardHead, p: Palette) {
         }
         v.col("words", ui.Box { gap: SPACE_XXS }) { mut v =>
             if !h.title.is_empty() {
-                let look = ui.Style { font: Text.Body.weight(ui.FACE_SEMIBOLD), color: .Some(p.label) }
+                let look = ui.Style { font: p.weight(.Body, ui.FACE_SEMIBOLD), color: .Some(p.label) }
                 v.text_box("title", h.title, .Fill, .Hug, v.style(look))
                 v.describe_heading(3)
             }
             if !h.detail.is_empty() {
-                let look = ui.Style { font: Text.Subheadline.font(), color: .Some(p.secondary) }
+                let look = ui.Style { font: p.font(.Subheadline), color: .Some(p.secondary) }
                 v.text_box("detail", h.detail, .Fill, .Hug, v.style(look))
             }
         }

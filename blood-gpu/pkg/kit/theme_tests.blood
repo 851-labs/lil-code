@@ -3,10 +3,9 @@ namespace kit.theme_tests
 
 /// WCAG's contrast of two opaque colors.
 priv fn contrast(a: ui.Color, b: ui.Color) -> f32 {
-    let (x, y) = (luminance(a) + 0.05, luminance(b) + 0.05)
+    let (x, y) = (kit.luminance(a) + 0.05, kit.luminance(b) + 0.05)
     std.num.max(x, y) / std.num.min(x, y)
 }
-priv fn luminance(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
 /// `ink` as it looks on `ground`.
 priv fn on(ink: ui.Color, ground: ui.Color) -> f32 { contrast(ui.Color.over_srgb(ground, ink, ink.a), ground) }
 
@@ -44,6 +43,7 @@ priv fn problems(name: str, p: kit.Palette, mac: bool) -> Vec<str> {
     found.push(unreadable("label on a button", p.label, button, 4.5))
     found.push(unreadable("label on a quiet selection", p.label, p.selected_quiet, 4.5))
     found.push(unreadable("words on a selection", p.on_selected, p.selected, 4.5))
+    found.push(unreadable("words on red", p.on_red, p.red, if mac { 3.0 } else { 4.5 }))
     found.push(unreadable("link", p.link, p.content, 4.5))
     for (what, ink) in [("red", p.red), ("orange", p.orange), ("yellow", p.yellow), ("green", p.green)] {
         found.push(unreadable(what, ink, p.content, std.num.min(hue, 4.0)))
@@ -66,6 +66,19 @@ test "Text can be read on its background in every theme" {
         for (name, p) in palettes(t) { for f in problems(name, p, t.name == "Mac") { all.push("$f\n") } }
     }
     assert all == ""
+}
+
+priv fn draw_save(p: kit.Palette, mut v: ui.View<u8>) {
+    v.col("page", ui.Box { h: .Fill }) { mut v => kit.button(mut v, "save", "Save", kit.Button {}, p, 1u8) }
+}
+test "A control has the sizes and corners of its theme" {
+    for t in kit.THEMES {
+        let (w, shell) = (ui.Scene.new<u8>(200.0, 100.0), ui.FakeShell {})
+        let _ = w.step_with(t.palette(ui.Look.standard(false)), mut shell, ui.OutlineText {}, draw_save)
+        assert w.place_named("Save") is .Some(r) && r.h == t.metrics.heights.regular
+    }
+    assert kit.GRID.palette(ui.Look.standard(false)).pill(24.0) < 6.0
+    assert kit.MAC.palette(ui.Look.standard(false)).pill(24.0) == 12.0
 }
 
 test "Increase Contrast and the person's accent reach every theme" {

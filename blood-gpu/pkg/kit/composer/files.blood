@@ -120,7 +120,7 @@ priv fn draw_picture(mut v: ui.View<Msg>, file: ui.Parcel, w: f32) {
 }
 
 priv fn draw_name(mut v: ui.View<Msg>, file: ui.Parcel, w: f32, p: kit.Palette) {
-    let font = kit.Text.Subheadline.font()
+    let font = p.font(.Subheadline)
     let from: f32 = 32.0
     let room = w - from - CROSS - 6.0
     // What is painted on a container comes before its children.

@@ -33,7 +33,7 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     // As wide as the longest choice needs, so that it stays the same.
     let w: f32 = 0.0
-    for c in s.choices { w = std.f32.max(w, kit.popup_width(mut v, c, kit.Popup {})) }
+    for c in s.choices { w = std.f32.max(w, kit.popup_width(mut v, c, kit.Popup {}, p.m)) }
     let h = kit.Size.Regular.height()
     // AppKit centers it by its width before that is rounded up.
     let x = ((area.w - w) / 2.0 * 2.0).round() / 2.0 + 0.5

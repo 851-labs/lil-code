@@ -5,8 +5,6 @@ priv const FORM_INSET: f32 = 10.0
 /// Between two groups.
 pub const FORM_GAP: f32 = 28.0
 priv const FORM_TITLE: f32 = 27.0
-priv const FORM_ROW: f32 = 38.0
-priv const FORM_NOTE: f32 = 11.5
 
 /// Groups under each other, `w` wide. Put `form_group`s in `body`.
 @inline
@@ -47,8 +45,8 @@ priv fn open_group<Msg>(mut v: ui.View<Msg>, key: str, title: str, b: ui.Box, p:
         v.text_box(
             "title", title, .Fill, .Fixed(FORM_TITLE),
             v.style(ui.Style {
-                font: Text.Body.weight(ui.FACE_SEMIBOLD), color: .Some(p.label),
-                pad: ui.Insets { left: FORM_INSET, top: 0.0, right: FORM_INSET, bottom: FORM_TITLE - 16.0 }
+                font: p.weight(.Body, ui.FACE_SEMIBOLD), color: .Some(p.label),
+                pad: ui.Insets { left: FORM_INSET, top: 0.0, right: FORM_INSET, bottom: FORM_TITLE - p.line(.Body) }
             })
         )
         v.describe_heading(2)
@@ -63,7 +61,7 @@ priv fn close_group<Msg>(mut v: ui.View<Msg>, move g: Grouped, note: str, p: Pal
         v.text_box(
             "note", note, .Fill, .Hug,
             v.style(ui.Style {
-                font: ui.Font.sized(FORM_NOTE, ui.FACE_REGULAR), color: .Some(p.secondary),
+                font: ui.Font.sized(p.size(.Subheadline) + 0.5, p.m.type.regular), color: .Some(p.secondary),
                 pad: ui.Insets { left: FORM_INSET, top: SPACE_S, right: FORM_INSET, bottom: 1.0 }
             })
         )
@@ -94,17 +92,17 @@ pub fn form_row<Msg>(
     mut v: ui.View<Msg>, key: str, r: FormRow, p: Palette, trailing: |mut ui.View<Msg>| -> ()
 ) {
     let pad = v.style(ui.Style { pad: ui.Insets { left: FORM_INSET + CELL, top: 0.0, right: FORM_INSET, bottom: 0.0 } })
-    let g = v.open_stack(key, ui.Box { h: .Hug, min_h: FORM_ROW })
+    let g = v.open_stack(key, ui.Box { h: .Hug, min_h: p.m.form_row })
     if !r.first { form_line(mut v, p) }
-    let line = v.open_row("line", ui.Box { h: .Hug, min_h: FORM_ROW, gap: SPACE_M, align: .Center, style: pad })
+    let line = v.open_row("line", ui.Box { h: .Hug, min_h: p.m.form_row, gap: SPACE_M, align: .Center, style: pad })
     let words = v.open_col(
         "words", ui.Box { w: .Fill, h: .Hug, gap: SPACE_XXS, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 6.0) }) }
     )
-    v.text_box("title", r.title, .Fill, .Hug, v.style(ui.Style { font: Text.Body.font(), color: .Some(p.label) }))
+    v.text_box("title", r.title, .Fill, .Hug, v.style(ui.Style { font: p.font(.Body), color: .Some(p.label) }))
     if !r.detail.is_empty() {
         v.text_box(
             "detail", r.detail, .Fill, .Hug,
-            v.style(ui.Style { font: Text.Subheadline.font(), color: .Some(p.secondary) })
+            v.style(ui.Style { font: p.font(.Subheadline), color: .Some(p.secondary) })
         )
     }
     v.end(move words)
@@ -121,12 +119,12 @@ pub fn form_row<Msg>(
 /// A row that only says something: a project's name, a keyboard shortcut. A long value loses its middle,
 /// and VoiceOver reads all of it.
 pub fn form_value<Msg>(mut v: ui.View<Msg>, key: str, r: FormRow, value: str, p: Palette) {
-    let short = shorten(mut v, value, Text.Body.font(), form_end(r.w) - CELL, .Middle)
+    let short = shorten(mut v, value, p.font(.Body), form_end(r.w) - CELL, .Middle)
     form_row(mut v, key, r, p) { mut v =>
         v.text_box(
-            "value", short, .Hug, .Fixed(16.0),
+            "value", short, .Hug, .Fixed(p.line(.Body)),
             v.style(ui.Style {
-                font: Text.Body.font(), color: .Some(p.secondary),
+                font: p.font(.Body), color: .Some(p.secondary),
                 pad: ui.Insets { left: 0.0, top: 0.0, right: CELL, bottom: 0.0 }
             })
         )
@@ -144,4 +142,9 @@ priv fn form_line<Msg>(mut v: ui.View<Msg>, p: Palette) {
 }
 
 /// The look of the rounded panel around a group, as `NSBox` draws it.
-pub fn group_box(p: Palette) -> ui.Style { ui.Style { radius: RADIUS_GROUP, squircle: true, bg: .Some(p.ink(0.031)) } }
+pub fn group_box(p: Palette) -> ui.Style {
+    ui.Style {
+        radius: p.m.radii.group, squircle: true, bg: .Some(p.ink(0.031)), border_w: p.m.outline
+        border: if p.m.outline > 0.0 { .Some(p.separator) } else { .None }
+    }
+}

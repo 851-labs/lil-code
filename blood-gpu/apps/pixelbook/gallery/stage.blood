@@ -121,7 +121,7 @@ priv fn Page.streams(g: Page, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         if e.picker is .Some(k) {
             let items = kit.titled(k.options)
             let look = kit.Segmented { use: kit.Use { tab: false } }
-            kit.place(mut v, "count", ui.Rect.new(99.0, 11.0, kit.segmented_width(mut v, items, look), 24.0)) { mut v =>
+            kit.place(mut v, "count", ui.Rect.new(99.0, 11.0, kit.segmented_width(mut v, items, look, p.m), 24.0)) { mut v =>
                 kit.segmented(
                     mut v, "segments", "Number of local streams", items, [k.selected], look, p,
                     |i| -> Msg { .PickAt(i) }

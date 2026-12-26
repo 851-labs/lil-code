@@ -55,7 +55,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     miso_ui.shelf(mut v, "Picker", 36.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 36.0, gap: 10.0 }
-        let wide = kit.toolbar_picker_width(mut v, MODELS[2])
+        let wide = kit.toolbar_picker_width(mut v, MODELS[2], p.m)
         f.slot(mut v, wide) { mut v =>
             kit.toolbar_picker(
                 mut v, "model", "Model", MODELS[s.model], kit.ToolbarPicker { id: PANES + 6, w: wide }, p, .Ask

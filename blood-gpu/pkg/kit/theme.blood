@@ -26,6 +26,7 @@ pub struct Colors {
     /// Secondary labels are at least this strong.
     pub secondary: f32 = 0.0
     pub content: Option<u32> = .None
+    /// Also the ground of sidebars, instead of the Mac's material.
     pub window: Option<u32> = .None
     pub under_page: Option<u32> = .None
     /// The ground of a text field.
@@ -261,6 +262,14 @@ priv fn grayed(base: Option<(ui.Color, ui.Color)>, system: ui.Color, ink: f32) -
     match base { .Some((content, full)) => ui.Color.over_srgb(content, full, ink), .None => system }
 }
 
+/// White, or the dark `other` where that reads better on `c`.
+priv fn readable_on(c: ui.Color, other: ui.Color) -> ui.Color {
+    let (light, dark) = (luminance(c) + 0.05, luminance(other) + 0.05)
+    if light / dark > 1.05 / light { other } else { ui.Color.from_rgb(0xFFFFFF, 1.0) }
+}
+/// How light an opaque color is, from 0 to 1, as WCAG counts it.
+fn luminance(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+
 pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
     let dark = look.dark
     let own = if dark { t.dark } else { t.light }
@@ -305,7 +314,8 @@ pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
         focus: color(own.focus, if hers { accent } else { c.keyboard_focus_indicator })
             .with_alpha(c.keyboard_focus_indicator.a)
         find: c.find_highlight
-        red, orange: color(own.orange, c.orange), yellow: color(own.yellow, c.yellow)
+        red, on_red: if own.red is .Some(_) { readable_on(red, content) } else { ui.Color.from_rgb(0xFFFFFF, 1.0) }
+        orange: color(own.orange, c.orange), yellow: color(own.yellow, c.yellow)
         green: color(own.green, c.green), blue, pink, cyan, purple
         field: color(own.field, if own.content is .Some(_) && !dark {
             content
@@ -313,6 +323,8 @@ pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
             ui.Color.from_rgb(if !dark { 0xFFFFFF } else if look.contrast { 0x0D0D0D } else { 0x171717 }, 1.0)
         })
         tip: color(own.tip, grayed(base, ui.Color.from_rgb(if dark { 0x2D2D2D } else { 0xF3F3F3 }, 1.0), 0.06))
+        thumb: grayed(base, ui.Color.from_rgb(0xF6F6F6, 1.0), 0.0)
+        ground: solid(own.content)
         edge: grayed(
             base, ui.Color.from_rgb(if dark { 0x313131 } else { 0xFFFFFF }, 1.0), if dark { 0.085 } else { 0.0 }
         ).with_alpha(0.61)

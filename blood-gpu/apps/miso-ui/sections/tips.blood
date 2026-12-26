@@ -34,7 +34,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 "A longer explanation takes more than one line when there is not enough room for all of it beside the pointer, as on the Mac."
             )
         ] {
-            f.slot(mut v, kit.button_width(mut v, name, kit.Button {})) { mut v =>
+            f.slot(mut v, kit.button_width(mut v, name, kit.Button {}, p.m)) { mut v =>
                 kit.button(mut v, "button", name, kit.Button {}, p, .Press)
                 kit.tip(mut v, "button", s.tips, words) { move m => .Tip(move m) }
             }

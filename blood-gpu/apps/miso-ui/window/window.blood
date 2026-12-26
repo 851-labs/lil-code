@@ -18,6 +18,7 @@ fn window(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     keys(mut v)
     v.row("miso", ui.Box { h: .Fill }) { mut v =>
         let clip = v.style(ui.Style { clip_children: true })
+        let page = v.style(ui.Style { clip_children: true, bg: p.ground })
         v.stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip }) { mut v =>
             v.material("material", .Sidebar, ui.CornerRadii {})
             // A closing sidebar slides out whole.
@@ -29,7 +30,7 @@ fn window(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
         v.describe_name("Sidebar")
-        v.stack("stage", ui.Box { w: .Fixed(std.f32.max(1.0, w - left)), h: .Fill, style: clip }) { mut v =>
+        v.stack("stage", ui.Box { w: .Fixed(std.f32.max(1.0, w - left)), h: .Fill, style: page }) { mut v =>
             draw_page(s, std.f32.max(1.0, w - left), h, p, mut v)
         }
         v.describe_name("Components")

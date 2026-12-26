@@ -58,15 +58,15 @@ pub fn range_slider<Msg>(
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(SLIDER_H) }) { mut v =>
         v.describe_role(.Group)
         v.describe_name(label)
-        let from = v.spring("low", now.low, if low.held { FOLLOW } else { ui.motion.SNAP }) * (w - SLIDER_KNOB)
-        let to = v.spring("high", now.high, if high.held { FOLLOW } else { ui.motion.SNAP }) * (w - SLIDER_KNOB)
+        let from = v.spring("low", now.low, if low.held { FOLLOW } else { p.moves(ui.motion.SNAP) }) * (w - SLIDER_KNOB)
+        let to = v.spring("high", now.high, if high.held { FOLLOW } else { p.moves(ui.motion.SNAP) }) * (w - SLIDER_KNOB)
         slider_rail(mut v, w, from + SLIDER_KNOB / 2.0, to + SLIDER_KNOB / 2.0, low, u, p)
         // Each thumb takes the presses on its side of the middle between them. So two that meet can both be grabbed.
         let middle = (slider_middle(now.low, w) + slider_middle(now.high, w)) / 2.0
         range_touch(mut v, label, .Low, ui.Rect.new(0.0, 0.0, middle, SLIDER_H), now, s, send)
         range_touch(mut v, label, .High, ui.Rect.new(middle, 0.0, w - middle, SLIDER_H), now, s, send)
         for (end, x, id, f) in [(RangeEnd.Low, from, low_id, low), (.High, to, high_id, high)] {
-            let held = v.spring("held ${end.key()}", flag(f.held), PRESS)
+            let held = v.spring("held ${end.key()}", flag(f.held), p.moves(PRESS))
             v.stack("thumb ${end.key()}", ui.Box { h: .Fill }) { mut v => slider_thumb(mut v, x, held, id, f, u, p) }
             v.decorative()
         }

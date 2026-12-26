@@ -162,7 +162,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 
 priv fn one(mut v: ui.View<Msg>, mut f: miso_ui.Flow, key: str, label: str, b: kit.Button, p: kit.Palette) {
     let name = if label == "" { b.name.clone() } else { label.clone() }
-    f.slot(mut v, kit.button_width(mut v, label, b)) { mut v =>
+    f.slot(mut v, kit.button_width(mut v, label, b, p.m)) { mut v =>
         kit.button(mut v, key, label, b, p, .Press(name.clone()))
     }
 }

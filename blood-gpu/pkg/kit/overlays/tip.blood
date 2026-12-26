@@ -135,7 +135,7 @@ pub fn tip_layer<Msg>(mut v: ui.View<Msg>, s: Tips, p: Palette, send: |move TipM
 }
 
 priv fn tip_box<Msg>(mut v: ui.View<Msg>, text: str, pointer: (f32, f32), p: Palette) {
-    let font = Text.Subheadline.font()
+    let font = p.font(.Subheadline)
     let window = ui.Size { w: v.width(), h: v.height() }
     let room = std.num.min(TIP_W, window.w - SPACE_S - TIP_PAD_X * 2.0)
     let flow = v.wrap_rich(text, [ui.RichSpan { end: text.len().to_u32(), font }], room)
@@ -147,9 +147,10 @@ priv fn tip_box<Msg>(mut v: ui.View<Msg>, text: str, pointer: (f32, f32), p: Pal
         overlay: true, blocks_input: false, pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }
     })
     let look = v.style(ui.Style {
-        bg: .Some(ui.Color.from_rgb(if p.dark { 0x2D2D2D } else { 0xF3F3F3 }, 1.0)), border_w: 0.5,
-        border: .Some(p.ink(if p.dark { 0.2 } else { 0.16 })), radius: RADIUS_FIELD, squircle: true, shadow_blur: 10.0,
-        shadow_dy: 3.0, shadow_alpha: 0.2, fade_exit: true, transition: .Curve(FADE), blocks_input: false
+        bg: .Some(p.tip), border_w: 0.5,
+        border: .Some(p.ink(if p.dark { 0.2 } else { 0.16 })), radius: p.m.radii.field, squircle: true
+        shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: p.shadow(0.2)
+        fade_exit: true, transition: .Curve(FADE), blocks_input: false
     })
     v.col("place", ui.Box { h: .Fill, style: hold }) { mut v =>
         v.col(

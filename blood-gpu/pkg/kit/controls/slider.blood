@@ -16,6 +16,10 @@ priv const KNOB_SWELL: f32 = 1.5
 /// Page Up and Page Down move a thumb this many steps.
 priv const PAGE_STEPS: f32 = 4.0
 
+/// The filled part when it is off, and in a window behind others.
+priv const RAIL_OFF: Shade = Shade { usual: 0.145, light: 0.145, dark: 0.145 }
+priv const RAIL_BEHIND: Shade = Shade { usual: 0.227, light: 0.227, dark: 0.227 }
+
 /// Where the thumb's middle is for `value`.
 fn slider_middle(value: f32, w: f32) -> f32 { ui.clamp01(value) * (w - SLIDER_KNOB) + SLIDER_KNOB / 2.0 }
 
@@ -43,8 +47,8 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, s: Sli
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(SLIDER_H) }) { mut v =>
-        let pos = v.spring("pos", now, if f.held { FOLLOW } else { ui.motion.SNAP })
-        let held = v.spring("held", flag(f.held), PRESS)
+        let pos = v.spring("pos", now, if f.held { FOLLOW } else { p.moves(ui.motion.SNAP) })
+        let held = v.spring("held", flag(f.held), p.moves(PRESS))
         let x = pos * (w - SLIDER_KNOB)
         slider_rail(mut v, w, 0.0, if now > 0.0 || x > 0.01 { x + SLIDER_KNOB / 2.0 } else { 0.0 }, f, u, p)
         // Only the arrows and a drag change it. A press by key or by VoiceOver must not.
@@ -66,9 +70,9 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, s: Sli
 /// The track, `w` wide, filled between the two places.
 fn slider_rail<Msg>(mut v: ui.View<Msg>, w: f32, from: f32, to: f32, f: Feel, u: Use, p: Palette) {
     let y = (SLIDER_H - RAIL_H) / 2.0
-    plate(mut v, ui.Rect.new(0.0, y, w, RAIL_H), RAIL_H, p.shade(if u.enabled { WELL } else { WELL_OFF }))
-    let fill = if !u.enabled { p.ink(0.145) } else if !f.front { p.ink(0.227) } else { p.accent }
-    if to > from { plate(mut v, ui.Rect.new(from, y, to - from, RAIL_H), RAIL_H, fill) }
+    plate(mut v, ui.Rect.new(0.0, y, w, RAIL_H), p.pill(RAIL_H), p.shade(if u.enabled { WELL } else { WELL_OFF }))
+    let fill = if !u.enabled { p.shade(RAIL_OFF) } else if !f.front { p.shade(RAIL_BEHIND) } else { p.accent }
+    if to > from { plate(mut v, ui.Rect.new(from, y, to - from, RAIL_H), p.pill(RAIL_H), fill) }
 }
 
 /// The thumb whose left edge is at `x`, with the focus ring of `id`. A `held` one swells.
@@ -76,10 +80,10 @@ fn slider_thumb<Msg>(mut v: ui.View<Msg>, x: f32, held: f32, id: ui.Id, f: Feel,
     let r = ui.Rect.new(x - held * KNOB_SWELL, 0.0, SLIDER_KNOB + held * KNOB_SWELL * 2.0, SLIDER_H)
     if f.ring {
         ornament(mut v, "pinned", r, ui.Style {}) { mut v =>
-            pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, r.w, r.h), r.h, p)
+            pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, r.w, r.h), p.pill(r.h), p)
         }
     }
-    ornament(mut v, "ring", r, ui.Style { corners: .Capsule, focus_for: id }) { mut _v => }
+    ornament(mut v, "ring", r, ui.Style { radius: p.pill(r.h), focus_for: id }) { mut _v => }
     knob(mut v, r, u.enabled, p)
 }
 

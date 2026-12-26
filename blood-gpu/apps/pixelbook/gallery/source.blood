@@ -108,7 +108,7 @@ fn Code.draw(c: Code, title: str, w: f32, glass: u32, p: kit.Palette, mut v: ui.
         }
         if c.source.folds {
             let words = if c.open { "Hide code" } else { "Show code" }
-            let bw = kit.button_width(mut v, words, kit.Button { size: .Large, min_w: 100.0 })
+            let bw = kit.button_width(mut v, words, kit.Button { size: .Large, min_w: 100.0 }, p.m)
             kit.place(mut v, "fold", ui.Rect.new(((w - bw) / 2.0).floor(), tall - 42.0, bw, 28.0)) { mut v =>
                 kit.glass_button(
                     mut v, "button", words,

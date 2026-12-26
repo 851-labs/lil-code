@@ -3,7 +3,8 @@ namespace kit
 
 pub struct Field {
     pub w: f32 = 200.0
-    pub h: f32 = 24.0
+    /// 0 is as tall as the theme's regular controls.
+    pub h: f32 = 0.0
     /// Shown while the field is empty.
     pub prompt: str = ""
     /// What is wrong with the text. It colors the edge, and VoiceOver says it. `field_note` shows the words.
@@ -11,23 +12,29 @@ pub struct Field {
     pub use: Use = Use {}
 }
 
+fn Field.height(o: Field, p: Palette) -> f32 { if o.h > 0.0 { o.h } else { p.height(.Regular) } }
+
 /// AppKit keeps the text at the top of a taller field.
-const FIELD_TEXT: ui.Insets = ui.Insets { left: 6.0, top: SPACE_XS, right: 6.0, bottom: 0.0 }
+const FIELD_SIDE: f32 = 6.0
+/// The Mac's. In a theme it is `Palette.field_pad`.
+const FIELD_TEXT: ui.Insets = ui.Insets { left: FIELD_SIDE, top: SPACE_XS, right: FIELD_SIDE, bottom: 0.0 }
 
 /// The edge of a field, `usual` strong. Increase Contrast makes it about twice as strong.
 fn Palette.field_edge(p: Palette, usual: f32) -> ui.Color { p.ink(if p.contrast { usual * 1.9 } else { usual }) }
 
 fn field_face<Msg>(mut v: ui.View<Msg>, f: Feel, w: f32, h: f32, p: Palette) {
     let r = ui.Rect.new(0.0, 0.0, w, h)
-    let ground = if !p.dark { 0xFFFFFF } else if p.contrast { 0x0D0D0D } else { 0x171717 }
-    plate(mut v, r.inset(-1.0), RADIUS_FIELD + 1.0, p.field_edge(if p.dark { 0.05 } else { 0.078 }))
-    plate(mut v, r, RADIUS_FIELD, ui.Color.from_rgb(ground, 1.0))
-    pinned_ring(mut v, f, r, RADIUS_FIELD, p)
+    let round = p.m.radii.field
+    plate(mut v, r.inset(-1.0), round + 1.0, p.field_edge(if p.dark { 0.05 } else { 0.078 }))
+    plate(mut v, r, round, p.field)
+    outline(mut v, r.inset(-1.0), round + 1.0, p)
+    pinned_ring(mut v, f, r, round, p)
 }
 
 /// The edge of a field with a problem.
 fn field_problem<Msg>(mut v: ui.View<Msg>, problem: str, w: f32, h: f32, p: Palette) {
-    if !problem.is_empty() { stroke(mut v, ui.Rect.new(0.0, 0.0, w, h).inset(-1.0), RADIUS_FIELD + 1.0, 1.0, p.red) }
+    if problem.is_empty() { return }
+    stroke(mut v, ui.Rect.new(0.0, 0.0, w, h).inset(-1.0), p.m.radii.field + 1.0, 1.0, p.red)
 }
 
 /// The style of a field on a box that something else draws. `ink` is the text's, or the prompt's while it is empty.
@@ -35,7 +42,7 @@ pub fn bare_field<Msg>(mut v: ui.View<Msg>, ink: ui.Color, pad: ui.Insets, p: Pa
     let clear: Option<ui.Color> = .Some(ui.Color.clear())
     v.style(ui.Style {
         bg: clear, hover_bg: clear, pressed_bg: clear, color: .Some(ink), caret_ink: .Some(p.accent)
-        font: Text.Body.font(), pad
+        font: p.font(.Body), pad
     })
 }
 
@@ -45,27 +52,29 @@ pub fn text_field<Msg>(
 ) {
     let id = field_id(v.scope_id().child(key))
     let f = feel(mut v, id, o.use, p)
-    let font = Text.Body.font()
+    let font = p.font(.Body)
+    let h = o.height(p)
     v.stack(
-        key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id }) }
+        key,
+        ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: v.style(ui.Style { radius: p.m.radii.field, focus_for: id }) }
     ) { mut v =>
-        field_face(mut v, f, o.w, o.h, p)
-        field_problem(mut v, o.problem, o.w, o.h, p)
+        field_face(mut v, f, o.w, h, p)
+        field_problem(mut v, o.problem, o.w, h, p)
         let ink = p.shade(DIM)
         let words = if value.is_empty() { o.prompt } else { value }
         if o.use.enabled {
-            let st = field_words(mut v, value.is_empty(), o.h, p)
+            let st = field_words(mut v, value.is_empty(), h, p)
             v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
             v.describe_name(field_name(label, o.prompt))
             if !o.problem.is_empty() { v.describe_help(field_name(label, o.prompt), o.problem) }
         } else {
             v.stack(
-                "field", ui.Box { h: .Fill, style: v.style(ui.Style { pad: FIELD_TEXT, clip_children: true }) }
+                "field", ui.Box { h: .Fill, style: v.style(ui.Style { pad: p.field_pad(h), clip_children: true }) }
             ) { mut v =>
                 v.describe_role(.TextField)
                 v.describe_name(field_name(label, o.prompt))
                 v.describe(ui.DISABLED, value)
-                v.text_box("words", words, .Fill, .Fixed(16.0), v.style(ui.Style { font, color: .Some(ink) }))
+                v.text_box("words", words, .Fill, .Fixed(p.line(.Body)), v.style(ui.Style { font, color: .Some(ink) }))
                 v.decorative()
             }
         }
@@ -83,11 +92,12 @@ pub fn owned_field<Msg>(
 ) {
     let id = field_id(v.scope_id().child(key))
     let f = feel(mut v, id, o.use, p)
-    let box = v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id })
-    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: box }) { mut v =>
-        field_face(mut v, f, o.w, o.h, p)
-        field_problem(mut v, o.problem, o.w, o.h, p)
-        let st = field_words(mut v, field.value.is_empty(), o.h, p)
+    let h = o.height(p)
+    let box = v.style(ui.Style { radius: p.m.radii.field, focus_for: id })
+    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: box }) { mut v =>
+        field_face(mut v, f, o.w, h, p)
+        field_problem(mut v, o.problem, o.w, h, p)
+        let st = field_words(mut v, field.value.is_empty(), h, p)
         v.text_field("field", o.prompt, field, ui.FieldSpec { w: .Fill, h: .Fill, style: st }) { move c =>
             send(.Edit(move c))
         }
@@ -98,8 +108,15 @@ pub fn owned_field<Msg>(
     }
 }
 
+/// The text of a taller field stands as high as in a regular one.
+fn Palette.field_pad(p: Palette, h: f32) -> ui.Insets {
+    let line = p.line(.Body)
+    let top = std.f32.floor((p.height(.Regular) - line) / 2.0)
+    ui.Insets { left: FIELD_SIDE, top, right: FIELD_SIDE, bottom: h - top - line }
+}
+
 priv fn field_words<Msg>(mut v: ui.View<Msg>, empty: bool, h: f32, p: Palette) -> ui.StyleId {
-    let pad = ui.Insets { bottom: h - FIELD_TEXT.top - 16.0, ..FIELD_TEXT }
+    let pad = p.field_pad(h)
     bare_field(mut v, if empty { p.secondary } else { p.label }, pad, p)
 }
 
@@ -112,7 +129,7 @@ fn field_name(label: str, prompt: str) -> str {
 /// and a long note goes on in more lines.
 pub fn field_note<Msg>(mut v: ui.View<Msg>, key: str, note: str, w: f32, p: Palette) {
     let look = v.style(ui.Style {
-        font: Text.Callout.font(), color: .Some(p.secondary),
+        font: p.font(.Callout), color: .Some(p.secondary),
         pad: ui.Insets { left: CELL, top: 0.0, right: CELL, bottom: 3.0 }
     })
     v.col(key, ui.Box { w: .Fixed(w), h: .Hug, min_h: 18.0 }) { mut v =>

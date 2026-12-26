@@ -36,11 +36,11 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
     if indicates { end -= INDICATOR_STEP }
 
     let font = if heading {
-        kit.Text.Subheadline.weight(ui.FACE_SEMIBOLD)
+        p.weight(.Subheadline, ui.FACE_SEMIBOLD)
     } else {
-        kit.Text.Body.font()
+        p.font(.Body)
     }
-    let small = kit.Text.Subheadline.font()
+    let small = p.font(.Subheadline)
     let start = s.title_x(item, k)
     if !item.detail.is_empty() && !l.acting {
         let full = std.f32.ceil(v.measure_text(item.detail, small)) + kit.CELL * 4.0
