@@ -2,12 +2,12 @@ namespace chat.protocol
 
 test "replies skip unknown fields and keep unknown words unknown" {
     let t = std.json.decode<Thread>(thread_json("dreaming"))?
-    assert t.state() == .Unknown && t.is_active() && !t.pinned && t.imported == "null"
+    assert t.state() == .Unknown("dreaming") && t.is_active() && !t.pinned && t.imported == "null"
     assert std.json.decode<Thread>(thread_json("completed"))?.state() == .Completed
     // Each word is unknown by itself, and the rest of the reply still counts.
     let later = thread_json("completed").replace("\"local\"", "\"cloud\"").replace("\"none\"", "\"admin\"")
     let odd = std.json.decode<Thread>(later)?
-    assert odd.location.checkout() is .Unknown && odd.granted() is .None && odd.state() is .Completed
+    assert odd.location.checkout() == .Unknown("cloud") && odd.granted() is .None && odd.state() is .Completed
     for access in chat.drafts.Access.values() {
         let known = std.json.decode<Thread>(thread_json("completed").replace("\"none\"", "\"${access_name(access)}\""))?
         assert known.granted() == .Some(access)
@@ -17,7 +17,7 @@ test "replies skip unknown fields and keep unknown words unknown" {
         credential_status: "lost"
     }
     assert std.json.decode<Account>(std.json.encode(account))? == account
-    assert account.billing() is .Unknown && account.credential() is .Unknown
+    assert account.billing() == .Unknown("barter") && account.credential() == .Unknown("lost")
 }
 
 test "an approval keeps the exact action" {

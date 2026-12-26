@@ -151,7 +151,7 @@ priv fn Reader.apply(mut r: Reader, group: Vec<chat.protocol.Change>) {
             }
             .Project { .. } | .RemovedProject(_) | .Account(_) | .RemovedAccount(_) => { r.need.known = true }
             .Text(_) | .Entry { .. } | .Approval { .. } | .Question { .. } | .Sidebar(_) | .RemovedThread(_)
-            | .RemovedTurn(_) | .RemovedEntry(_) | .Unknown => ()
+            | .RemovedTurn(_) | .RemovedEntry(_) | .Unknown(_) => ()
         }
     }
     r.unseen = true

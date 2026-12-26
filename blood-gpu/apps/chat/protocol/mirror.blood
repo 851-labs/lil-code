@@ -58,7 +58,7 @@ priv fn Mirror.apply_projects(mut m: Mirror, group: Vec<Change>) {
             .RemovedProject(id) => m.workspace.projects.retain { p => p.project_id != id }
             .Text(_) | .Entry { .. } | .Thread(_) | .Turn(_) | .Approval { .. } | .Question { .. } | .Account(_)
                 | .Sidebar(_) | .RemovedAccount(_) | .RemovedThread(_) | .RemovedTurn(_) | .RemovedEntry(_)
-                | .Unknown => {}
+                | .Unknown(_) => {}
         }
     }
     for i in 0..group.len() {
@@ -109,7 +109,7 @@ priv fn Mirror.apply_one(mut m: Mirror, change: Change) -> Applied {
             }
         }
         // These went first.
-        .Turn(_) | .Project { .. } | .RemovedProject(_) | .Unknown => {}
+        .Turn(_) | .Project { .. } | .RemovedProject(_) | .Unknown(_) => {}
     }
     .Done
 }

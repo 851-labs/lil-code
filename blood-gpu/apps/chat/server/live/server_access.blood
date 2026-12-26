@@ -103,7 +103,7 @@ priv fn is_as_expected(m: chat.connection.sync.Listed) -> bool {
 priv fn work_of(threads: Vec<chat.protocol.Thread>) -> chat.server.ServerWork {
     let work = chat.server.ServerWork.Idle
     for t in threads {
-        if t.state() is .Unknown { return .Unknown(t.status) }
+        if t.state() is .Unknown(status) { return .Unknown(status) }
         if t.is_active() { work = .Running }
     }
     work

@@ -68,6 +68,6 @@ test "every kind of change is read" {
     assert change(r#""type":"removed","kind":"thread","id":"x""#) == .Some(.RemovedThread(.new("x")))
     assert change(r#""type":"removed","kind":"turn","id":"x""#) == .Some(.RemovedTurn(.new("x")))
     assert change(r#""type":"removed","kind":"entry","id":"x""#) == .Some(.RemovedEntry("x"))
-    assert change(r#""type":"removed","kind":"later","id":"x""#) == .Some(.Unknown)
-    assert change(r#""type":"later","entry":7"#) == .Some(.Unknown)
+    assert change(r#""type":"removed","kind":"later","id":"x""#) == .Some(.Unknown("removed later"))
+    assert change(r#""type":"later","entry":7"#) == .Some(.Unknown("later"))
 }

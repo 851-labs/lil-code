@@ -25,8 +25,8 @@ namespace chat.protocol
     RemovedThread(chat.ids.ThreadId)
     RemovedTurn(chat.ids.TurnId)
     RemovedEntry(str)
-    /// Something that this build doesn't know.
-    Unknown
+    /// Something that this build doesn't know, by the name of its type.
+    Unknown(str)
 }
 
 /// The conversation that this changes. A removal inside of one names only what is gone.
@@ -38,7 +38,7 @@ pub fn Change.thread(c: Change) -> Option<chat.ids.ThreadId> {
         .Entry { thread_id, .. } | .Approval { thread_id, .. } | .Question { thread_id, .. } => .Some(thread_id.clone())
         .RemovedThread(id) => .Some(id.clone())
         .Project { .. } | .Account(_) | .Sidebar(_) | .RemovedProject(_) | .RemovedAccount(_) | .RemovedTurn(_)
-        | .RemovedEntry(_) | .Unknown => .None
+        | .RemovedEntry(_) | .Unknown(_) => .None
     }
 }
 fn Change.changes_project(c: Change, id: chat.ids.ProjectId) -> bool {
@@ -155,9 +155,9 @@ priv fn read_change(name: str, data: str) -> Option<Change> {
                 "thread" => .RemovedThread(.new(b.id))
                 "turn" => .RemovedTurn(.new(b.id))
                 "entry" => .RemovedEntry(b.id.clone())
-                _ => .Unknown
+                _ => .Unknown("removed ${b.kind}")
             })
         }
-        _ => .Some(.Unknown)
+        _ => .Some(.Unknown(name.clone()))
     }
 }

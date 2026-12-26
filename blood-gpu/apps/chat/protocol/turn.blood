@@ -31,7 +31,7 @@ fn Turn.notice(t: Turn) -> Option<str> {
         .Cancelled => .Some("Stopped")
         .Interrupted => .Some("Interrupted")
         .Failed => .Some(failure(t.error.clone() ?? ""))
-        .Unknown => .Some("Unknown turn status")
+        .Unknown(_) => .Some("Unknown turn status")
     }
 }
 priv fn failure(code: str) -> str {
@@ -52,7 +52,7 @@ priv fn Turn.outcome(t: Turn, notice: str) -> chat.conversation.Outcome {
         .Completed => .Completed
         .Cancelled => .Stopped { notice: notice.clone() }
         .Failed | .Interrupted => .Failed
-        .Running | .Waiting | .Stopping | .Unknown => .Running
+        .Running | .Waiting | .Stopping | .Unknown(_) => .Running
     }
 }
 

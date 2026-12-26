@@ -90,7 +90,7 @@ test "changes to what wasn't read are left out" {
     assert m.apply([
         .Turn(elsewhere), .Text(TextPiece { thread_id: .new("closed"), ..old.clone() }), .Turn(turn_at("old", 2))
         .Text(old), put(entry_at("old", "e", 1, .Reply("x"))), .RemovedTurn(.new("gone")), .RemovedEntry("gone")
-        .Unknown
+        .Unknown("later")
     ]).is_empty()
     assert m.open == before
 }

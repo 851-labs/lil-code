@@ -178,7 +178,7 @@ priv fn chat.connection.link.Snapshot.row(
             }
             row.status = .Approval { id, summary, folder, details }
         }
-        .Completed | .Failed | .Cancelled | .Interrupted | .Unknown => ()
+        .Completed | .Failed | .Cancelled | .Interrupted | .Unknown(_) => ()
     }
     if t.state() is .Waiting && w.question(t.thread_id) is .Some(q) { row.status = .Question(q.shown()) }
     row
@@ -241,7 +241,7 @@ priv fn chat.connection.link.Snapshot.permit_open(
     match t.state() {
         .Running => { s.mode = .Open(.Turn { stop: w.offers(.Stop), decide: false }) }
         .Stopping => return ("Stopping…", .None)
-        .Unknown => return ("Unrecognized server state", .Some(.Refresh))
+        .Unknown(_) => return ("Unrecognized server state", .Some(.Refresh))
         .Waiting => {
             let stop = w.offers(.Stop)
             s.mode = .Open(.Turn { stop, decide: false })
