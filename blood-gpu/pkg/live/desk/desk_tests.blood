@@ -185,11 +185,19 @@ test "an account that is chosen again leaves the unsent text where it was, once"
     let _ = d.act(window, mut p, .Write("hello"))
     let left = p.app.drafts.value.clone()
     let account = p.app.state.account_id.clone() ?? fail NotFound {}
+    let _ = d.handle(window, mut p.app, .Send(.ChooseAccount(account.clone())), 0)
+    p.errands = []
+    d.play(window, mut p, [left.clone()])
+    assert !p.app.state.locked() && p.app.draft().text == "hello"
+    assert !(p.errands.any { e => e is .Save { .. } }) && !d.can_reopen(window)
+
+    // When the save before that failed, the disk has something older.
+    let _ = d.act(window, mut p, .Write("hello again"))
     let _ = d.handle(window, mut p.app, .Send(.ChooseAccount(account)), 0)
     p.errands = []
     d.play(window, mut p, [left])
-    assert !p.app.state.locked() && p.app.draft().text == "hello"
-    assert !(p.errands.any { e => e is .Save { .. } }) && !d.can_reopen(window)
+    assert p.app.draft().text == "hello again" && !d.can_reopen(window)
+    assert p.errands.any { e => e is .Save { window: saved, .. } && saved.fresh.text == "hello again" }
 }
 
 test "drafts that were read for another client are not shown" {
