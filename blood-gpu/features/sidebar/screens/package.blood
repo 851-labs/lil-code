@@ -1,0 +1,8 @@
+/// The list of conversations beside a window.
+Package {
+    name: "client.sidebar"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }, Dep { name: "core" }
+        Dep { name: "model" }, Dep { name: "client.chrome", allow_ffi: true }
+    ]
+}

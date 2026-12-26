@@ -1,33 +1,64 @@
 /// The sidebar, driven with the events a person makes.
 namespace client.sidebar
 
-struct Page { s: Sidebar, data: client.samples.Sample, out: Out = .Nothing }
+/// A window's owner. One with a workspace carries out edits of the sidebar at once.
+struct Page { s: Sidebar, app: model.window.App, out: Out = .Nothing }
 impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) {
         let p = kit.palette(false)
-        let app = s.data.work.app
         v.stack("window", ui.Box { h: .Fill }) { mut v =>
-            v.stack("side", ui.Box { w: .Fixed(WIDTH), h: .Fill }) { mut v => s.s.draw(app, p, WIDTH, v.vh, mut v) }
-            s.s.draw_over(app, p, ui.Size { w: v.vw, h: v.vh }, mut v)
+            v.stack("side", ui.Box { w: .Fixed(WIDTH), h: .Fill }) { mut v => s.s.draw(s.app, p, WIDTH, v.vh, mut v) }
+            s.s.draw_over(s.app, p, ui.Size { w: v.vw, h: v.vh }, mut v)
             s.s.draw_carried(p, mut v)
         }
     }
     fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
-        s.out = s.s.on(msg.clone(), s.data.work.app, mut cmds)
+        s.out = s.s.on(msg.clone(), s.app, mut cmds)
         match s.out.clone() {
-            .Do { action, .. } => s.data.work.perform(move action, cmds.now())
-            .CreateSection { name, moving, .. } => s.data.work.create_section(name, moving, cmds.now())
+            .Do { action, .. } => s.perform(move action)
+            .CreateSection { name, moving, .. } => {
+                let section = model.workspace.ThreadSection { id: .new(s.app.make_id("section")), name }
+                s.perform(.Choose(.Organize(.Create { section, moving })))
+            }
             _ => ()
         }
-        // Nothing here waits for a timer of the driver.
-        s.data.run(mut ui.Cmds.new<client.samples.Msg>())
-        s.s.sync(s.data.work.app, cmds.now())
+        s.s.sync(s.app, cmds.now())
+    }
+}
+fn Page.perform(mut s: Page, move action: model.window.Action) {
+    for effect in move s.app.perform(move action) {
+        if effect is .Send(.Organize(edit)) {
+            let state = s.app.state.clone()
+            if state.directory.clone() is .Some(directory) {
+                assert directory.apply(edit)
+                state.directory = .Some(move directory)
+            }
+            let _ = s.app.apply(move state)
+        }
     }
 }
 
-fn desk(move data: client.samples.Sample, w: f32 = 700.0) -> kit.testing.Desk<Page, Msg> {
-    let s = Sidebar.new(data.work.app)
-    kit.testing.Desk.open(w, 600.0, Page { data: move data, s })
+fn mock() -> model.window.App { model.window.App.sample(model.samples.MockClient {}) }
+/// Two conversations of a workspace.
+fn connected() -> model.window.App {
+    let titles = [("map", "Plan a trail map"), ("keys", "Map shortcuts")]
+    let entries = [
+        model.conversation.DirectoryEntry {
+            id: .new(t.0), owner_id: "mac", host: "Mac", project: "Trails", provider: .Claude, title: t.1.clone()
+        } for t in titles
+    ]
+    let state = model.workspace.ConnectedState {
+        threads: [
+            model.workspace.ConversationRow { id: .new(t.0), title: t.1.clone(), model: "Default" } for t in titles
+        ]
+        directory: .Some(model.workspace.ConversationDirectory { device_id: "mac", reader_id: "me", entries })
+    }
+    model.window.App.connect(state, model.window.WindowDrafts.new(model.workspace.SavedWindow {}, false))
+}
+
+fn desk(move app: model.window.App, w: f32 = 700.0) -> kit.testing.Desk<Page, Msg> {
+    let s = Sidebar.new(app)
+    kit.testing.Desk.open(w, 600.0, Page { app: move app, s })
 }
 
 /// The middle of every row, and a place beside the sidebar.
@@ -54,41 +85,41 @@ fn pull(mut d: kit.testing.Desk<Page, Msg>, key: str, to: f32) {
 }
 
 test "a click opens a conversation, and the keyboard goes to the composer" {
-    let d = desk(client.samples.mock())
+    let d = desk(mock())
     click(mut d, "thread/split-panes")
-    assert d.page.data.work.app.selected == .Some(.new("split-panes")) && d.page.s.selected == .Some("thread/split-panes")
+    assert d.page.app.selected == .Some(.new("split-panes")) && d.page.s.selected == .Some("thread/split-panes")
     d.say(.Pick("thread/sidebar-shortcuts"))
     assert d.page.out is .Do { keyboard: .Composer, .. }
 }
 
 test "a click on a heading folds it, and a selection opens what hides it" {
-    let d = desk(client.samples.mock())
+    let d = desk(mock())
     click(mut d, "main")
     assert d.page.s.layout.is_collapsed(.Main)
     click(mut d, "archived")
     assert !d.page.s.layout.is_collapsed(.Archived)
     click(mut d, "pinned")
     assert d.page.s.layout.is_collapsed(.Pinned) && !d.page.s.threads().contains(.new("split-panes"))
-    d.page.data.work.perform(.Choose(.Select(.new("split-panes"))), 0)
-    d.page.s.sync(d.page.data.work.app, 0)
+    d.page.perform(.Choose(.Select(.new("split-panes"))))
+    d.page.s.sync(d.page.app, 0)
     assert !d.page.s.layout.is_collapsed(.Pinned)
 }
 
 test "arrow keys walk the list, fold it and open what they reach" {
-    let d = desk(client.samples.mock())
+    let d = desk(mock())
     d.say(.Enter("thread/pinned-threads"))
     d.frames(2)
     assert d.scene.eph.focus == d.page.s.list.focus_id()
     d.key(.Down)
-    assert d.page.data.work.app.selected == .Some(.new("split-panes"))
+    assert d.page.app.selected == .Some(.new("split-panes"))
     d.key(.Down)
-    assert d.page.s.list.active() == .Some("main") && d.page.data.work.app.selected == .Some(.new("split-panes"))
+    assert d.page.s.list.active() == .Some("main") && d.page.app.selected == .Some(.new("split-panes"))
     d.key(.Left)
     assert d.page.s.layout.is_collapsed(.Main)
     d.key(.Right)
     assert !d.page.s.layout.is_collapsed(.Main)
     d.key(.Right)
-    assert d.page.data.work.app.selected == .Some(.new("sidebar-shortcuts"))
+    assert d.page.app.selected == .Some(.new("sidebar-shortcuts"))
     d.key(.Left)
     assert d.page.s.list.active() == .Some("main")
     d.key(.Home)
@@ -99,35 +130,35 @@ test "arrow keys walk the list, fold it and open what they reach" {
     assert d.scene.eph.focus == d.page.s.list.focus_id()
     d.kind("ter")
     d.frames(3)
-    assert d.page.data.work.app.selected == .Some(.new("color-presets"))
+    assert d.page.app.selected == .Some(.new("color-presets"))
 }
 
 test "a drag pins a conversation where it is dropped" {
-    let d = desk(client.samples.mock())
+    let d = desk(mock())
     let from = middle(d, "thread/composer")
     pull(mut d, "thread/composer", middle(d, "thread/split-panes") - 8.0)
     assert d.page.s.carried == .Some("thread/composer")
     d.send(.Up { x: ACROSS, y: middle(d, "thread/split-panes") - 8.0 })
     let ids = d.page.s.threads()
     assert ids[0].text == "pinned-threads" && ids[1].text == "composer" && ids[2].text == "split-panes" && from > 0.0
-    assert d.page.s.carried is .None && d.page.data.work.app.selected is .None
+    assert d.page.s.carried is .None && d.page.app.selected is .None
     // Back to the threads that keep no order.
     d.frames(30)
     pull(mut d, "thread/composer", middle(d, "main"))
     d.send(.Up { x: ACROSS, y: middle(d, "main") })
-    assert d.page.data.work.app.thread(.new("composer")) is .Some(t) && !t.pinned
+    assert d.page.app.thread(.new("composer")) is .Some(t) && !t.pinned
 }
 
 test "nothing lands in the archive, and Escape or a drop outside changes nothing" {
-    let d = desk(client.samples.mock())
+    let d = desk(mock())
     pull(mut d, "thread/pinned-threads", middle(d, "main"))
     d.send(.Move { x: OUTSIDE, y: 300.0 })
     d.send(.Up { x: OUTSIDE, y: 300.0 })
-    assert d.page.data.work.app.thread(.new("pinned-threads")) is .Some(t) && t.pinned
+    assert d.page.app.thread(.new("pinned-threads")) is .Some(t) && t.pinned
 }
 
 test "a drag near the end scrolls the list" {
-    let d = desk(client.samples.mock())
+    let d = desk(mock())
     pull(mut d, "thread/composer", 595.0)
     d.frames(20)
     assert d.page.s.list.above(d.scene.now_ns) > 20.0
@@ -135,28 +166,28 @@ test "a drag near the end scrolls the list" {
 }
 
 test "a new section takes the conversation it was made for" {
-    let d = desk(client.samples.mock())
+    let d = desk(mock())
     d.say(.NameSection(.Some(.new("composer"))))
     d.frames(3)
     d.kind("Side Projects")
     assert d.page.s.name is .Some(e) && e.field.value == "Side Projects"
     d.key(.Enter)
-    assert d.page.s.name is .None && d.page.data.work.app.sections.len() == 1
-    let id = d.page.data.work.app.sections[0].id.clone()
-    assert d.page.data.work.app.thread(.new("composer")) is .Some(t) && t.section_id == Option.Some(id)
+    assert d.page.s.name is .None && d.page.app.sections.len() == 1
+    let id = d.page.app.sections[0].id.clone()
+    assert d.page.app.thread(.new("composer")) is .Some(t) && t.section_id == Option.Some(id)
     // The name is taken now, whatever its case.
     d.say(.NameSection(.None))
     d.frames(3)
     d.kind("side projects")
-    assert d.page.s.name is .Some(e) && e.hint(d.page.data.work.app) == "Choose a unique section name."
+    assert d.page.s.name is .Some(e) && e.hint(d.page.app) == "Choose a unique section name."
     d.key(.Enter)
     assert d.page.s.name is .Some(_)
     d.key(.Escape)
-    assert d.page.s.name is .None && d.page.data.work.app.sections.len() == 1
+    assert d.page.s.name is .None && d.page.app.sections.len() == 1
 }
 
 test "renaming starts with the old name selected, in a field with a focus ring" {
-    let d = desk(client.samples.mock())
+    let d = desk(mock())
     d.say(.NameThread(.new("composer")))
     d.frames(3)
     assert d.scene.a11y.speak(d.scene.focused()).starts_with("Thread name")
@@ -165,11 +196,11 @@ test "renaming starts with the old name selected, in a field with a focus ring" 
     assert d.page.s.name is .Some(_)
     d.kind("A better name")
     d.key(.Enter)
-    assert d.page.data.work.app.thread(.new("composer")) is .Some(t) && t.title == "A better name"
+    assert d.page.app.thread(.new("composer")) is .Some(t) && t.title == "A better name"
 }
 
 test "the panel for a name fits a narrow window, and its button a longer word" {
-    let d = desk(client.samples.mock(), 200.0)
+    let d = desk(mock(), 200.0)
     d.say(.NameThread(.new("composer")))
     d.frames(3)
     let (field, cancel, rename) = (d.place("Thread name"), d.place("Cancel"), d.place("Rename"))
@@ -178,20 +209,20 @@ test "the panel for a name fits a narrow window, and its button a longer word" {
 }
 
 test "a workspace's sidebar groups through the workspace, and its buttons pin and archive" {
-    let d = desk(client.samples.example(client.samples.Start { sample_history: true }))
+    let d = desk(connected())
     assert d.page.s.threads().len() == 2
     d.say(.Group(.Project))
-    assert d.page.data.work.app.state.directory is .Some(f) && f.grouping == model.workspace.SidebarGrouping.Project
+    assert d.page.app.state.directory is .Some(f) && f.grouping == model.workspace.SidebarGrouping.Project
     d.say(.List(.Act { id: "thread/keys", action: "Pin Map shortcuts" }))
     // A click on the button that was there before does nothing.
     d.say(.List(.Act { id: "thread/keys", action: "Pin Map shortcuts" }))
     assert d.page.s.threads()[0].text == "keys" && d.page.s.rows[0].item() == model.window.SidebarItem.Group(.Pinned)
     d.say(.List(.Act { id: "thread/map", action: "Archive Plan a trail map" }))
-    assert d.page.data.work.app.thread(.new("map")) is .Some(t) && t.archived
+    assert d.page.app.thread(.new("map")) is .Some(t) && t.archived
 }
 
 test "the arrow keys leave the keyboard in the list where a conversation waits" {
-    let d = desk(client.samples.mock())
+    let d = desk(mock())
     d.say(.Enter("thread/sidebar-shortcuts"))
     assert d.page.out is .Do { keyboard: .List, .. }
     d.frames(2)
@@ -199,7 +230,7 @@ test "the arrow keys leave the keyboard in the list where a conversation waits" 
 }
 
 test "a heading is marked only while it has the keyboard" {
-    let d = desk(client.samples.mock())
+    let d = desk(mock())
     d.say(.Enter("thread/pinned-threads"))
     d.frames(2)
     d.key(.Up)
@@ -211,32 +242,32 @@ test "a heading is marked only while it has the keyboard" {
 }
 
 test "only a letter or a number starts to find a title" {
-    let d = desk(client.samples.mock())
+    let d = desk(mock())
     d.say(.Enter("thread/pinned-threads"))
     d.frames(2)
     d.kind("-")
-    assert d.page.data.work.app.selected == .Some(.new("pinned-threads"))
+    assert d.page.app.selected == .Some(.new("pinned-threads"))
     d.kind("R")
-    assert d.page.data.work.app.selected == .Some(.new("split-panes"))
+    assert d.page.app.selected == .Some(.new("split-panes"))
 }
 
 test "Escape lets go of a conversation until the button comes up" {
-    let d = desk(client.samples.mock())
+    let d = desk(mock())
     pull(mut d, "thread/pinned-threads", middle(d, "main"))
     d.key(.Escape)
     assert d.page.s.carried is .None
     d.send(.Move { x: ACROSS, y: 300.0 })
     assert d.page.s.carried is .None
     d.send(.Up { x: ACROSS, y: middle(d, "main") })
-    assert d.page.data.work.app.thread(.new("pinned-threads")) is .Some(t) && t.pinned
+    assert d.page.app.thread(.new("pinned-threads")) is .Some(t) && t.pinned
     pull(mut d, "thread/pinned-threads", middle(d, "main"))
     assert d.page.s.carried is .Some(_)
     d.send(.Up { x: ACROSS, y: middle(d, "main") })
-    assert d.page.data.work.app.thread(.new("pinned-threads")) is .Some(t) && !t.pinned
+    assert d.page.app.thread(.new("pinned-threads")) is .Some(t) && !t.pinned
 }
 
 test "the keyboard goes back to the list or the composer after a name" {
-    let d = desk(client.samples.mock())
+    let d = desk(mock())
     d.say(.NameThread(.new("composer")))
     d.frames(3)
     d.key(.Escape)
@@ -251,7 +282,7 @@ test "the keyboard goes back to the list or the composer after a name" {
 }
 
 test "the name of a conversation is asked for at its row" {
-    let d = desk(client.samples.mock())
+    let d = desk(mock())
     d.say(.NameThread(.new("composer")))
     assert d.page.s.name is .Some(e) && (e.y + e.row / 2.0 - middle(d, "thread/composer")).abs() < 1.0
 }
