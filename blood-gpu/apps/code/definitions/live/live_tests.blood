@@ -114,3 +114,38 @@ test "folders of a build are asked about once" {
     let ours = Task { turn: 1, news: .Some(.Folders(["/p/src"])) }
     assert r.strangers(ours).is_empty() && r.skip(ours, []) && r.minds(["/p/out/a"])
 }
+/// A text of the project, and one more in `free` if the room is.
+priv fn read_free(room: std.sync.Mutex<Room>, free: std.sync.Atomic<u64>, path: str) -> Option<str> {
+    if !room.is_locked() { let _ = free.fetch_add(1, .SeqCst) }
+    .Some(if path == "a.blood" { "namespace a\nfn bb() {}" } else { "namespace m\nfn f() { a.bb() }" })
+}
+test "nobody holds the names while a file is read, and a change that comes meanwhile isn’t lost" {
+    let room = std.sync.Mutex.new(Room.new("/p", 1))
+    room.with { mut r =>
+        r.is_reading = false
+        r.shelf.put(code.definitions.read("a.blood", "namespace a\nfn bb() {}"))
+        r.shelf.keep("main.blood", 1, "namespace m\nfn f() {}")
+    }
+    let free = std.sync.Atomic.new<u64>(0)
+    let asked = Asked { ticket: .new(1), job: .Find(code.definitions.Spot { path: "other.blood", at: 23 }) }
+    let event = answer(room, asked, 1, { _, path => read_free(room, free, path) })
+    // The file with the question, and the one with the answer.
+    assert event is .Some(.Found(a)) && a.places.len() == 1 && a.places[0].text == "fn bb() {}"
+    assert free.load(.SeqCst) == 2
+    assert answer(room, asked, 2, { _, path => read_free(room, free, path) }) is .None
+
+    // While the text is read, the task that reads the project comes first with a newer one.
+    let newer = Look { inode: 1, size: 9, modified: 9 }
+    let_go(room, "main.blood") { _, path =>
+        room.with { mut r =>
+            r.files.insert(path.clone(), newer)
+            r.shelf.put(code.definitions.read(path, "namespace m\nfn newer() {}"))
+        }
+        .Some((Look { inode: 1, size: 1, modified: 1 }, "namespace m\nfn older() {}"))
+    }
+    let find = Asked { ticket: .new(2), job: .Find(code.definitions.Spot { path: "a.blood", at: 2 }) }
+    let known = answer(room, find, 1, { _, _ => .Some("m.newer()") })
+    assert known is .Some(.Found(a)) && a.places.len() == 1 && a.places[0].path == "main.blood"
+    assert room.with({ r => r.files.lookup("main.blood") }) == .Some(newer)
+    let _ = std.sync.Mutex.into_inner(move room)
+}

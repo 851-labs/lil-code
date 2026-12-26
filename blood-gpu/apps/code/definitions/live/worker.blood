@@ -42,9 +42,10 @@ pub fn serve(
                     let _ = tasks.try_send(Task { turn })
                 }
                 .Keep { path, version, words } => room.with { mut r => r.shelf.keep(path, version, words) }
-                .LetGo(path) => room.with { mut r => r.let_go(path) }
+                .LetGo(path) => let_go(room, path) { root, name => file_at(root, name) }
                 .Find(_) => {
-                    let event = room.with({ mut r => r.answer(asked) }) ?? continue
+                    let turn = room.with { r => r.turn }
+                    let event = answer(room, asked, turn, { root, path => text_at(root, path) }) ?? continue
                     far.post(code.definitions.Heard { ticket: asked.ticket, event: move event })
                 }
                 .Uses { .. } => {
@@ -76,14 +77,6 @@ priv fn tell_changes(
         if turn > 0 { let _ = tasks.try_send(Task { turn, news: .Some(move moved) }) }
     }
 }
-/// An editor has the same text as the disk again.
-priv fn Room.let_go(mut r: Room, path: str) needs { std.sys.Fs } {
-    if !r.shelf.let_go(path) { return }
-    if text_at(r.root, path) is .Some(words) && code.definitions.is_code(path) {
-        r.shelf.put(code.definitions.read(path, words.clone()))
-    } else { r.shelf.drop(path) }
-}
-
 priv fn read_files(
     room: std.sync.Mutex<Room>, tasks: std.sync.Channel<Task>
     voices: std.sync.Channel<worker.Voice<code.definitions.Heard>>
@@ -91,22 +84,18 @@ priv fn read_files(
     let voice = voices.recv() ?? return
     while (try tasks.recv()) is .Ok(task) {
         read_all(room, task)
-        let answers = room.with { mut r => if r.turn == task.turn { r.catch_up() } else { [] } }
-        for heard in move answers { voice.post(move heard) }
+        for asked in room.with({ mut r => r.catch_up(task.turn) }) {
+            let event = answer(room, asked, task.turn, { root, path => text_at(root, path) }) ?? continue
+            voice.post(code.definitions.Heard { ticket: asked.ticket, event: move event })
+        }
     }
     worker.Voice.end<code.definitions.Heard>(move voice)
 }
-/// Everything has been read: the questions that waited for it.
-priv fn Room.catch_up(mut r: Room) -> Vec<code.definitions.Heard> needs { std.sys.Fs } {
+/// Everything has been read. Gives the questions that waited for it.
+priv fn Room.catch_up(mut r: Room, turn: u64) -> Vec<Asked> {
+    if r.turn != turn { return [] }
     r.is_reading = false
-    let waiting = std.mem.replace(mut r.waiting, [])
-    let out: Vec<code.definitions.Heard> = []
-    for asked in move waiting {
-        if r.answer(asked) is .Some(event) {
-            out.push(code.definitions.Heard { ticket: asked.ticket, event: event.clone() })
-        }
-    }
-    out
+    std.mem.replace(mut r.waiting, [])
 }
 /// Reads the files that aren't as they were. The names of the rest stay.
 priv fn read_all(room: std.sync.Mutex<Room>, task: Task) needs { std.sys.Fs, std.sys.Process } {

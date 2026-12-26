@@ -35,20 +35,35 @@ fn Shelf.words(s: Shelf, path: str) -> Option<str> {
 
 /// `read` gives the text of a file on the disk.
 pub fn Shelf.find(s: Shelf, at: Spot, read: |str| -> Option<str> from { read }) -> Event {
-    let version = if s.kept.find_index({ k => k.path == at.path }) is .Some(i) { s.kept[i].version } else { 0 }
-    if version != at.version { return .Outdated }
     let words = s.words(at.path) ?? read(at.path) ?? return .Outdated
-    if at.at > words.len() { return .Outdated }
+    let (event, texts) = s.look_up(at, move words)
+    with_lines(move event, texts, read)
+}
+/// The first half of `find`, which needs no disk: `words` is the text of the file. The texts are those that an editor
+/// has of the files in the answer, by their paths, for `with_lines`.
+pub fn Shelf.look_up(s: Shelf, at: Spot, move words: str) -> (Event, Vec<(str, str)>) {
+    let version = if s.kept.find_index({ k => k.path == at.path }) is .Some(i) { s.kept[i].version } else { 0 }
+    if version != at.version || at.at > words.len() { return (.Outdated, []) }
     let answer = s.index.find(at.path, move words, at.at)
     answer.places.truncate(PLACES)
-    // Each with its line. Those of one file often come together.
+    let texts = [(k.path.clone(), k.words.clone()) for k in s.kept if answer.places.any({ p => p.path == k.path })]
+    (.Found(move answer), move texts)
+}
+/// The second half: gives each place its line. Those of one file often come together.
+pub fn with_lines(move event: Event, texts: [(str, str)], read: |str| -> Option<str> from { read }) -> Event {
+    let answer = match move event {
+        .Found(found) => found
+        .Outdated => return .Outdated
+        .Uses { places, more } => return .Uses { places, more }
+    }
     let last = ""
     let text = ""
     for place in mut answer.places {
         if !place.text.is_empty() { continue }
         if place.path != last || text.is_empty() {
             last = place.path.clone()
-            text = s.words(last) ?? read(last) ?? ""
+            let kept = texts.find_index({ t => t.0 == last })
+            text = if kept is .Some(i) { texts[i].1.clone() } else { read(last) ?? "" }
         }
         place.text = line_of(text, place.span.line.to_u64())
     }
