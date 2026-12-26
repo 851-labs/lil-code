@@ -1,11 +1,18 @@
 /// The service with harmless programs of the system, and its test layer.
 namespace shell
 
+/// Waits for the bell, but not for more than ten seconds. Whether it rang.
+priv shareable service Rung { fn wait() -> bool }
+priv layer Doorbell: Bell, Rung {
+    let rung: std.sync.Semaphore = std.sync.Semaphore.new(0)
+    fn ring() { rung.release(1) }
+    fn wait() -> bool { rung.acquire_timeout(1, std.time.seconds(10)) }
+}
+
 /// Takes events until the program ended. Answers what it wrote, and how it ended.
-priv fn finish(id: Id, wrote: str) -> (str, Option<Exit>) needs { Shell, std.tasks.Tasks } {
+priv fn finish(id: Id, wrote: str) -> (str, Option<Exit>) needs { Shell, Rung } {
     let out = wrote.clone()
-    // Ten seconds at most.
-    for _ in 0..1000 {
+    loop {
         for heard in Shell.take() {
             if heard.id != id { continue }
             match heard.event {
@@ -14,17 +21,17 @@ priv fn finish(id: Id, wrote: str) -> (str, Option<Exit>) needs { Shell, std.tas
                 .Failed(why) => return ("failed: $why", .None)
             }
         }
-        std.tasks.sleep(std.time.millis(10)) ?? ()
+        if !Rung.wait() { break }
     }
     (move out, .None)
 }
 /// Takes output until `words` is in it.
-priv fn until(words: str) -> str needs { Shell, std.tasks.Tasks } {
+priv fn until(words: str) -> str needs { Shell, Rung } {
     let out = ""
-    for _ in 0..1000 {
+    loop {
         for heard in Shell.take() { if heard.event is .Output(bytes) { out.push(std.text.from_utf8_lossy(bytes)) } }
         if out.contains(words) { break }
-        std.tasks.sleep(std.time.millis(10)) ?? ()
+        if !Rung.wait() { break }
     }
     out
 }
@@ -34,7 +41,7 @@ priv fn command(program: str, args: Vec<str>) -> Command {
 priv const SMALL: Size = Size { cols: 40, rows: 10 }
 
 test "programs run on a terminal, hear what is typed and its size, and end" {
-    provide { std.tasks.PoolTasks, std.sys.Poll.Live, Bell.Silent, pty.PtySys, std.os.Libc } {
+    provide { std.tasks.PoolTasks, std.sys.Poll.Live, Doorbell, pty.PtySys, std.os.Libc } {
         let hub = Hub.open()?
         scope {
             let work = fork { serve(hub) }
@@ -79,15 +86,38 @@ test "programs run on a terminal, hear what is typed and its size, and end" {
     }
 }
 
+test "programs end with the task that has them, also when nobody finished it" {
+    provide { std.tasks.PoolTasks, std.sys.Poll.Live, Doorbell, pty.PtySys, std.os.Libc } {
+        let hub = Hub.open()?
+        let (begun, told) = provide { Shell.Live(hub) } {
+            // It ignores that its terminal closes, and reads nothing of what is typed.
+            let id = Shell.open(command("/bin/sh", ["-c", "trap '' HUP; echo ready; exec sleep 100"]), SMALL)
+            let begun = scope {
+                let work = fork { serve(hub) }
+                defer std.tasks.Task.cancel(move work)
+                let begun = until("ready")
+                for _ in 0..3 { Shell.write(id, "x".repeat(MOST_TYPED / 2)) }
+                begun
+            }
+            (begun, Shell.take())
+        }
+        hub.close()
+        assert begun.contains("ready")
+        assert told.view_of().any({ h => h.event is .Ended(.Signal(9)) })
+    }
+}
+
 test "the test layer notes what is asked and answers what the test says" {
     let board = std.sync.Mutex.new(Board.new())
     provide { Shell.Test(board) } {
         let run = Command { program: "/bin/sh" }
         let id = Shell.open(run, SMALL)
         Shell.write(id, "ls\r")
+        for i in 1..50 { Shell.resize(id, Size { cols: i, rows: 10 }) }
         Shell.close(id)
         assert board.with({ mut b => b.take_asked() })
-            == [.Open { id, command: run, size: SMALL }, .Write { id, text: "ls\r" }, .Close(id)]
+            == [.Open { id, command: run, size: SMALL }, .Write { id, text: "ls\r" }
+                .Resize { id, size: Size { cols: 49, rows: 10 } }, .Close(id)]
         let first = board.with { mut b => b.tell(id, .Output(b"hi".to_vec())) }
         let second = board.with { mut b => b.tell(id, .Ended(.Code(0))) }
         assert first && !second

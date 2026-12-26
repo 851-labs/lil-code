@@ -31,7 +31,7 @@ pub struct Command {
 pub service Shell {
     /// Starts a program. If that isn't possible, `Event.Failed` says why.
     fn open(command: Command, size: Size) -> Id
-    /// Types into it.
+    /// Types into it. What a program doesn't read waits, up to 16 MB. A piece that would go beyond that is dropped.
     fn write(id: Id, text: str)
     fn resize(id: Id, size: Size)
     /// Closes the terminal, as closing its window does. A program that doesn't end is killed after a while. What it
@@ -68,6 +68,7 @@ pub enum Asked {
 /// Both directions between the app and the programs.
 pub struct Board {
     priv made: u64 = 0
+    /// The task takes it at once, whatever the programs do.
     priv asked: Vec<Asked> = []
     priv heard: Vec<Heard> = []
     /// How many bytes of output nobody took yet.
@@ -81,7 +82,13 @@ fn Board.open(mut b: Board, command: Command, size: Size) -> Id {
     b.asked.push(.Open { id, command: command.clone(), size })
     id
 }
-fn Board.ask(mut b: Board, move asked: Asked) { b.asked.push(move asked) }
+/// Of sizes that follow each other, as while someone drags a window's edge, only the last counts.
+fn Board.ask(mut b: Board, move asked: Asked) {
+    let n = b.asked.len()
+    if asked is .Resize { id, .. } && n > 0 && b.asked[n - 1] is .Resize { id: before, .. } && before == id {
+        b.asked[n - 1] = move asked
+    } else { b.asked.push(move asked) }
+}
 /// What was asked since the last call.
 fn Board.take_asked(mut b: Board) -> Vec<Asked> { std.mem.replace(mut b.asked, []) }
 /// Answers. Whether that's the first since the last `take`.
