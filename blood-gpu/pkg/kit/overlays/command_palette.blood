@@ -52,7 +52,7 @@ pub fn CommandPalette.recent(s: CommandPalette) -> [str] { s.recent.view_of() }
 /// Takes those from another time.
 pub fn CommandPalette.remember(mut s: CommandPalette, recent: [str]) { s.recent = [id.clone() for id in recent] }
 /// How many it remembers.
-priv const RECENT: u64 = 20
+priv const RECENT_COMMANDS: u64 = 20
 /// What is in its search.
 pub fn CommandPalette.typed(s: CommandPalette) -> str { s.query.clone() }
 
@@ -158,7 +158,7 @@ pub fn CommandPalette.on<Msg>(
 priv fn CommandPalette.run<Msg>(mut s: CommandPalette, id: str, mut c: ui.Cmds<Msg>) -> Option<str> {
     s.dismiss(mut c)
     let before = std.mem.replace(mut s.recent, [id.clone()])
-    for one in before { if one != id && s.recent.len() < RECENT { s.recent.push(one.clone()) } }
+    for one in before { if one != id && s.recent.len() < RECENT_COMMANDS { s.recent.push(one.clone()) } }
     .Some(id.clone())
 }
 /// Highlights the first command of a search.
