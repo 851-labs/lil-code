@@ -29,6 +29,8 @@ pub linear struct Far<Job: std.Storable, Event: std.Storable> {
     priv inbox: Shared<Mutex<Vec<Event>>>
     priv settled: std.sync.Sink<u64>
 }
+/// For a second task of the worker that has news of its own. Like the ends, it gets there through a channel.
+pub linear struct Voice<Event: std.Storable> { priv inbox: Shared<Mutex<Vec<Event>>> }
 
 pub fn line<Job: std.Storable, Event: std.Storable>() -> (Line<Job, Event>, std.sync.Channel<Far<Job, Event>>) {
     let (near, way) = open_line<Job, Event>()
@@ -139,6 +141,17 @@ pub fn Far.try_next<Job: std.Storable, Event: std.Storable>(f: Far<Job, Event>) 
 pub fn Far.post<Job: std.Storable, Event: std.Storable>(f: Far<Job, Event>, move event: Event) needs { Wake } {
     f.inbox.with_mutex() { q => q.push(move event) }
     Wake.ring()
+}
+pub fn Far.voice<Job: std.Storable, Event: std.Storable>(f: Far<Job, Event>) -> Voice<Event> {
+    Voice<Event> { inbox: f.inbox.share() }
+}
+pub fn Voice.post<Event: std.Storable>(v: Voice<Event>, move event: Event) needs { Wake } {
+    v.inbox.with_mutex() { q => q.push(move event) }
+    Wake.ring()
+}
+pub fn Voice.end<Event: std.Storable>(move v: Voice<Event>) {
+    let Voice { inbox } = move v
+    Shared.release_mutex(move inbox)
 }
 pub fn Far.settle<Job: std.Storable, Event: std.Storable>(f: Far<Job, Event>, round: u64) { tell(f.settled, round) }
 pub fn Far.hang_up<Job: std.Storable, Event: std.Storable>(move f: Far<Job, Event>) {

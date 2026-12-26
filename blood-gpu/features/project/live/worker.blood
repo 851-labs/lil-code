@@ -1,0 +1,122 @@
+/// The two tasks behind the layer: one does the jobs, the other waits for what other programs change. They take turns
+/// with the open project, so that a save is never seen half done.
+namespace live.project
+
+/// Does jobs in their order until the line is closed. `folder` is the app's own.
+pub fn serve(
+    way: std.sync.Channel<connection.link.Far<Asked, model.project.Heard>>
+    folder: str
+) needs { std.sys.Fs, std.tasks.Tasks, connection.link.Wake, Disk } {
+    let far = way.recv() ?? return
+    let watch = Disk.watch_new()
+    let project: std.sync.Mutex<Known> = std.sync.Mutex.new(Known {})
+    let voices = std.sync.Channel.unbounded<connection.link.Voice<model.project.Heard>>()
+    if move voices.try_send(far.voice()) is .Err(.Full { item } | .Closed { item }) {
+        connection.link.Voice.end<model.project.Heard>(move item)
+    }
+    scope {
+        let watching = fork { tell_changes(watch, project, voices) }
+        while far.next() is .Some(asked) {
+            let event = do_job(asked.job, watch, folder, project, far) ?? continue
+            far.post(model.project.Heard { ticket: .Some(asked.ticket), event })
+        }
+        Disk.watch_stop(watch)
+        std.tasks.Task.join_ok(move watching)
+    }
+    std.sync.Channel.close_drain(move voices) { move v => connection.link.Voice.end<model.project.Heard>(move v) }
+    Disk.watch_free(watch)
+    let _ = std.sync.Mutex.into_inner(move project)
+    connection.link.Far.hang_up<Asked, model.project.Heard>(move far)
+}
+
+priv fn tell_changes(
+    watch: u64
+    project: std.sync.Mutex<Known>
+    voices: std.sync.Channel<connection.link.Voice<model.project.Heard>>
+) needs { std.sys.Fs, Disk, connection.link.Wake } {
+    let voice = voices.recv() ?? return
+    while next_moved(watch) is .Some(moved) {
+        let (folders, files) = project.with { mut p => p.news(moved) }
+        if folders.is_empty() && files.is_empty() { continue }
+        voice.post(model.project.Heard { event: .Changed { folders, files } })
+    }
+    connection.link.Voice.end<model.project.Heard>(move voice)
+}
+
+/// Nothing for a job without an answer.
+priv fn do_job(
+    job: Job, watch: u64, folder: str, project: std.sync.Mutex<Known>
+    far: connection.link.Far<Asked, model.project.Heard>
+) -> Option<model.project.Event> needs { std.sys.Fs, Disk } {
+    match job {
+        .Open(root) => .Some(open(root, watch, folder, project))
+        .Close => {
+            Disk.watch_close(watch)
+            project.with { mut p => p = Known {} }
+            .None
+        }
+        .LetGo(path) => {
+            project.with { mut p => p.let_go(path) }
+            .None
+        }
+        .Settle { round } => {
+            far.settle(round)
+            .None
+        }
+        .Recents => .Some(.Recents(recents(folder)))
+        .Forget(root) => {
+            forget(folder, root)
+            .Some(.Recents(recents(folder)))
+        }
+        .List(path) | .Read(path) | .Save { path, .. } => .Some(project.with { mut p =>
+            match move (try in_project(mut p, job)) {
+                .Ok(event) => move event
+                .Err(why) => .Failed { path: path.clone(), why }
+            }
+        })
+    }
+}
+priv fn open(
+    root: str, watch: u64, folder: str, project: std.sync.Mutex<Known>
+) -> model.project.Event needs { std.sys.Fs, Disk } {
+    let real = match move (try folder_at(root)) {
+        .Ok(real) => move real
+        .Err(why) => return .Failed { path: root.clone(), why }
+    }
+    // Before anything is read, so that no change is missed.
+    if !Disk.watch_open(watch, real, GATHER) { return .Failed { path: root.clone(), why: .Other } }
+    project.with { mut p => p = Known.of(real) }
+    remember(folder, real)
+    .Opened(model.project.Project { root: real.clone(), name: model.project.name_of(real) })
+}
+/// The real path of a folder that can be listed.
+priv fn folder_at(root: str) -> str needs { std.sys.Fs } fails { model.project.Fault } {
+    if !root.starts_with("/") { fail model.project.Fault.Missing }
+    try {
+        let real = std.sys.Fs.resolve(root)?
+        if !(std.sys.Fs.stat(real)?.kind is .Dir) { fail model.project.Fault.WrongKind }
+        let _ = std.sys.Fs.list_lossless(real)?
+        real
+    } catch {
+        std.sys.IoError { kind, .. } => fail fault_of(kind)
+        _ => ?
+    }
+}
+priv fn in_project(
+    mut o: Known, job: Job
+) -> model.project.Event needs { std.sys.Fs, Disk } fails { model.project.Fault } {
+    match job {
+        .List(folder) => .Listed { folder: folder.clone(), entries: o.list(folder)? }
+        .Read(path) => {
+            let (contents, stamp) = read_file(o.root()?, path)?
+            o.hold(path, stamp)
+            .Read { path: path.clone(), contents, stamp }
+        }
+        .Save { path, contents, stamp } => {
+            let saved = save_file(o.root()?, path, contents, stamp)?
+            if o.holds(path) { o.hold(path, saved) }
+            .Saved { path: path.clone(), stamp: saved }
+        }
+        .Open(_) | .Close | .LetGo(_) | .Recents | .Forget(_) | .Settle { .. } => fail model.project.Fault.Other
+    }
+}

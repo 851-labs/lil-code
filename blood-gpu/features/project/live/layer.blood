@@ -1,0 +1,52 @@
+/// The project service with this Mac's disk behind it. Provide it on the thread that has the windows:
+///
+///     let (line, way) = live.project.line()
+///     let held = std.sync.Mutex.new(live.project.ProjectLink.new(line))
+///     provide { live.project.Files(held) } { .. }
+///
+/// `live.project.serve(way, folder)` runs in the background meanwhile, with the app's own folder for the recent
+/// projects. `line.close(move way)` ends it.
+namespace live.project
+
+enum Job {
+    Open(str), Close, List(str), Read(str), LetGo(str)
+    Save { path: str, contents: model.project.Contents, stamp: model.project.Stamp }
+    Recents, Forget(str)
+    /// The app quits: says when everything before this is done.
+    Settle { round: u64 }
+}
+pub struct Asked { priv ticket: core.Ticket, priv job: Job }
+
+pub fn line() -> (
+    connection.link.Line<Asked, model.project.Heard>
+    std.sync.Channel<connection.link.Far<Asked, model.project.Heard>>
+) { connection.link.line<Asked, model.project.Heard>() }
+
+pub struct ProjectLink { priv line: connection.link.Line<Asked, model.project.Heard>, priv made: u64 = 0 }
+pub fn ProjectLink.new(line: connection.link.Line<Asked, model.project.Heard>) -> ProjectLink {
+    ProjectLink { line: line.clone() }
+}
+priv fn ProjectLink.ask(mut a: ProjectLink, move job: Job) -> core.Ticket {
+    a.made += 1
+    let ticket = core.Ticket.new(a.made)
+    a.line.send(Asked { ticket, job: move job })
+    ticket
+}
+/// Waits until every save so far is done, but not after `until`, in the clock's milliseconds.
+pub fn ProjectLink.settle(a: ProjectLink, until: u64) -> bool needs { std.sys.Clock } {
+    a.line.settle(until, { round => Asked { ticket: .new(0), job: .Settle { round } } })
+}
+
+pub layer Files(held: view Mutex<ProjectLink>): model.project.Service {
+    fn open(root: str) -> core.Ticket { held.with { mut a => a.ask(.Open(root.clone())) } }
+    fn close() { let _ = held.with { mut a => a.ask(.Close) } }
+    fn list(folder: str) -> core.Ticket { held.with { mut a => a.ask(.List(folder.clone())) } }
+    fn read(path: str) -> core.Ticket { held.with { mut a => a.ask(.Read(path.clone())) } }
+    fn let_go(path: str) { let _ = held.with { mut a => a.ask(.LetGo(path.clone())) } }
+    fn save(path: str, contents: model.project.Contents, stamp: model.project.Stamp) -> core.Ticket {
+        held.with { mut a => a.ask(.Save { path: path.clone(), contents: contents.clone(), stamp }) }
+    }
+    fn recents() -> core.Ticket { held.with { mut a => a.ask(.Recents) } }
+    fn forget(root: str) -> core.Ticket { held.with { mut a => a.ask(.Forget(root.clone())) } }
+    fn take() -> Vec<model.project.Heard> { held.with { mut a => a.line.take() } }
+}

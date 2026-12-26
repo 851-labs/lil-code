@@ -1,0 +1,31 @@
+/// What only the Mac's own calls can do, from `disk.m`. The app provides `Disk` next to `std.sys.Host`.
+namespace live.project
+
+pub shareable extern service Disk {
+    fn watch_new() -> u64 = "project_watch_new"
+    fn watch_open(watch: u64, root: [u8], seconds: f64) -> bool = "project_watch_open"
+    fn watch_close(watch: u64) = "project_watch_close"
+    fn watch_wait(watch: u64, mut out: [u8]) -> u64 = "project_watch_wait"
+    fn watch_stop(watch: u64) = "project_watch_stop"
+    fn watch_free(watch: u64) = "project_watch_free"
+    fn can_write(path: [u8]) -> i32 = "project_can_write"
+    fn copy_facts(old: [u8], new: [u8]) -> i32 = "project_copy_facts"
+}
+/// How long changes are gathered, in seconds.
+const GATHER: f64 = 0.1
+
+/// Folders with changes, by their real paths.
+enum Moved { Folders(Vec<str>), Anything }
+/// Waits for changes. Nothing means that the watch was stopped.
+fn next_moved(watch: u64) -> Option<Moved> needs { Disk } {
+    let out: Vec<u8> = Vec.filled(65_536, 0)
+    let n = Disk.watch_wait(watch, mut out)
+    if n == 0 { return .None }
+    let all = std.text.from_utf8_lossy(out[0..n])
+    if all == "*" { return .Some(.Anything) }
+    .Some(.Folders([folder_path(path) for path in all.split("\0") if !path.is_empty()]))
+}
+/// The system puts a slash at the end.
+priv fn folder_path(path: str) -> str {
+    if path.ends_with("/") { path[0..path.len() - 1].clone() } else { path.clone() }
+}
