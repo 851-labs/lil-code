@@ -418,14 +418,14 @@ test "what the last connection heard says nothing about the next" (seed: u64) {
 }
 
 /// Asks for something before there is a connection. Returns what came back without one.
-priv fn ask_too_early(l: Ends) -> Vec<u64> needs { std.tasks.Tasks } fails { chat.connection.service.Failure } {
+priv fn ask_too_early(l: Ends) -> Vec<u64> needs { std.tasks.Tasks } {
     l.send(Job.Arrange { ticket: .new(7), edit: .Create { id: .new("temporary"), name: "Work" } })
     after(10)
     tickets(l.take())
 }
 test "what is asked for without a connection is turned away at once" (seed: u64) {
     provide { Rehearsal } {
-        assert rehearse<Vec<u64>>(seed) { l => try ask_too_early(l) }? == [7]
+        assert rehearse<Vec<u64>>(seed) { l => .Ok(ask_too_early(l)) }? == [7]
         assert Play.look().made == 0
     }
 }
