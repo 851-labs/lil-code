@@ -90,6 +90,5 @@ pub fn Options.start(o: Options, mut k: replay.tools.Tools, name: str, bench: st
         .Ok(steps) => k.steps = move steps
         .Err(line) => fail .Script("line $line of the script makes no sense")
     }
-    let wrong = k.start()
-    if !wrong.is_empty() { fail .Script(move wrong) }
+    if k.start() is .Some(wrong) { fail .Script(wrong.clone()) }
 }

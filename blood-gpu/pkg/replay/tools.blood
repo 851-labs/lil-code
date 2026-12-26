@@ -75,19 +75,19 @@ pub fn Tools.toggle_hud(mut k: Tools) {
     if k.bench.is_empty() { k.log = replay.hud.FrameLog {} }
 }
 
-/// Checks the steps and runs them from the next turn on. Gives what is wrong with them, or an empty text.
-pub fn Tools.start(mut k: Tools) -> str {
+/// Checks the steps and runs them from the next turn on. Gives what is wrong with them, if anything is.
+pub fn Tools.start(mut k: Tools) -> Option<str> {
     let n = k.steps.len()
-    if n == 0 { return "the script has no steps" }
+    if n == 0 { return .Some("the script has no steps") }
     if !k.bench.is_empty() {
         if k.steps[n - 1].at_ms > LONGEST_BENCH_MS {
-            return "a bench may take ${LONGEST_BENCH_MS / 1000} seconds at most"
+            return .Some("a bench may take ${LONGEST_BENCH_MS / 1000} seconds at most")
         }
     } else if k.steps[n - 1].act != replay.script.Act.Quit {
         k.steps.push(replay.script.Step { at_ms: k.steps[n - 1].at_ms + 500, act: .Quit })
     }
     k.running = true
-    ""
+    .None
 }
 
 /// Takes one picture when the window rests, for a program that changes what it shows between them.
