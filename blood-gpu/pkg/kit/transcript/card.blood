@@ -122,11 +122,15 @@ pub fn State.review_focus(mut s: State, at: ui.Id) -> Option<ui.Id> {
     s.over = 0.0
     s.settle()
     s.prepare_near()
-    for row in s.rows {
-        let .Some(card) = row.card else { continue }
-        let which = if card.decline.is_empty() || !card.declines { "accept" } else { "decline" }
-        let card = at.child("transcript").child("rows").child("row${row.id.raw}").child("card").child("all")
-        return .Some(kit.touch_id(card.child("buttons").child(which)))
-    }
+    for row in s.rows { if row.card is .Some(_) { return row.first_button(at.child("transcript").child("rows")) } }
     .None
+}
+/// The same for a card that `draw_alone` draws in the scope `at`.
+pub fn State.card_focus(s: State, at: ui.Id) -> Option<ui.Id> { s.rows[0].first_button(at.child("alone")) }
+/// `rows` is the node with the rows.
+priv fn Row.first_button(r: Row, rows: ui.Id) -> Option<ui.Id> {
+    let .Some(card) = r.card else { return .None }
+    let which = if card.decline.is_empty() || !card.declines { "accept" } else { "decline" }
+    let all = rows.child("row${r.id.raw}").child("card").child("all")
+    .Some(kit.touch_id(all.child("buttons").child(which)))
 }

@@ -51,6 +51,12 @@ test "a question has a form, and every control of it has a name" {
     assert stops.len() == 5 && stops[0].contains("radio group") && !stops.contains("")
     d.press(.Escape)
     assert d.scene.place_named("Answer these questions") is .None && d.s.page.sections[4].said == ""
+    // The keyboard is back on the button that opened it, so Space opens it again.
+    d.wait(4)
+    d.press(.Space)
+    d.wait(60)
+    assert d.scene.place_named("Answer these questions") is .Some(_)
+    d.press(.Escape)
     d.click("Answer…")
     d.wait(60)
     d.click("Skip Question")

@@ -94,8 +94,13 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         }
         .Asks(talk) => {
             if move m is .Talk(m) {
+                let open = !(talk.sheet is .None)
                 let out = c.scope(|move m: client.transcript.Msg| -> Msg { .Talk(move m) }) { mut c =>
                     talk.on(move m, mut c)
+                }
+                // As in the app's window, a sheet that closes without an answer gives the keyboard back to the card.
+                if open && talk.sheet is .None && out is .Nothing {
+                    if talk.view.card_focus(host.at.child("talk").child("transcript")) is .Some(id) { c.focus(id) }
                 }
                 if decision(out) is .Some(said) {
                     // What was decided takes the place of the card.
