@@ -1,6 +1,7 @@
 use super::*;
 use crate::{Providers, open, transport::Transport};
 use iroh_base::SecretKey;
+use miso_store::kinds;
 use serde_json::json;
 use std::{sync::Mutex, time::Duration};
 use tokio::time::timeout;
@@ -241,8 +242,12 @@ async fn an_expired_action_is_neither_listed_nor_answerable_on_its_owner() {
     action["expiresAt"] = json!(0);
     {
         let db = app.lock().unwrap();
-        db.remember("approval", turn["turnId"].as_str().unwrap(), &action)
-            .unwrap();
+        db.write_local(
+            kinds::APPROVAL.json_fixture(),
+            turn["turnId"].as_str().unwrap(),
+            &action,
+        )
+        .unwrap();
         let list = ListApprovals {
             thread_id: turn["threadId"].as_str().unwrap().to_owned(),
         };

@@ -1,4 +1,5 @@
 use super::{Db, Error, Identity, remove};
+use miso_store::kinds;
 
 #[test]
 fn only_a_known_refusal_can_restore_retired_checkout_authority() {
@@ -9,14 +10,15 @@ fn only_a_known_refusal_can_restore_retired_checkout_authority() {
     let db = open();
     let identities: [(&str, Identity); 2] = [("child", (1, 2)), ("owner", (1, 3))];
     for (id, identity) in identities {
-        db.remember("checkout", id, &path).unwrap();
-        db.remember("checkoutIdentity", id, &identity).unwrap();
+        db.write_local(kinds::CHECKOUT, id, &path).unwrap();
+        db.write_local(kinds::CHECKOUT_IDENTITY, id, &identity)
+            .unwrap();
     }
     let users = db.checkout_users(&path).unwrap();
     let detached = |db: &Db| {
         assert!(db.checkout_users(&path).unwrap().is_empty());
         for (id, _) in identities {
-            assert_eq!(db.local::<Identity>("checkoutIdentity", id).unwrap(), None);
+            assert_eq!(db.read_local(kinds::CHECKOUT_IDENTITY, id).unwrap(), None);
         }
     };
 
@@ -28,7 +30,7 @@ fn only_a_known_refusal_can_restore_retired_checkout_authority() {
     assert_eq!(db.checkout_users(&path).unwrap(), users);
     for (id, identity) in identities {
         assert_eq!(
-            db.local::<Identity>("checkoutIdentity", id).unwrap(),
+            db.read_local(kinds::CHECKOUT_IDENTITY, id).unwrap(),
             Some(identity)
         );
     }

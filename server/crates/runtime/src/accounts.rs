@@ -13,6 +13,10 @@ use miso_protocol::{
     Account, AccountAuth, Accounts, Ack, BindAccount, CredentialStatus, Grant, Preferences,
     RemoveAccount, SaveAccount, SetPreference, valid_label as label,
 };
+use miso_store::kinds::{
+    self,
+    wire::{ACCOUNT, PREFERENCE},
+};
 use serde::{
     Deserialize, Deserializer, Serialize,
     de::{DeserializeOwned, IntoDeserializer},
@@ -33,8 +37,7 @@ pub(crate) use native::{native_bound, validate_native};
 pub(crate) use portable::{credential, key_agent};
 pub(crate) use preferences::read_preferences;
 
-const ACCOUNT: &str = "account";
-const PREFERENCE: &str = "preference";
+const PROFILE: kinds::Shared<Profile> = kinds::Shared::new(ACCOUNT);
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -163,7 +166,7 @@ fn profile(db: &Db, id: &str) -> Result<Profile> {
     if !valid_id(id) {
         return Err(Error::invalid("Invalid accountId"));
     }
-    db.get(ACCOUNT, id)
+    db.read(PROFILE, id)
 }
 
 pub(crate) fn agent(db: &Db, id: &str) -> Result<String> {
@@ -200,7 +203,7 @@ fn account_view(db: &Db, p: Profile) -> Result<Account> {
 }
 
 fn profiles(db: &Db) -> Result<Vec<Profile>> {
-    let mut all = db.account_profiles::<Profile>()?;
+    let mut all = db.account_profiles(PROFILE)?;
     all.sort_by(|a, b| (&a.name, &a.account_id).cmp(&(&b.name, &b.account_id)));
     Ok(all)
 }
@@ -217,7 +220,7 @@ fn write_profile(db: &Db, profile: &Profile) -> Result<()> {
             "This agent already has an account with that name",
         ));
     }
-    db.put(ACCOUNT, &profile.account_id, profile)
+    db.write(PROFILE, &profile.account_id, profile)
 }
 
 fn save(db: &Db, mut input: SaveAccount) -> Result<Account> {
@@ -272,7 +275,7 @@ fn save(db: &Db, mut input: SaveAccount) -> Result<Account> {
 
 fn remove(db: &Db, id: &str) -> Result<()> {
     native::unbind(db, &profile(db, id)?)?;
-    db.put(ACCOUNT, id, &())?;
+    db.tombstone(PROFILE, id)?;
     portable::write(db, id, None)?;
     preferences::clear_default(db, id)
 }

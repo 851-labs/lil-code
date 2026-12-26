@@ -1,8 +1,9 @@
 //! Isolated encrypted stores, real signatures and the same record validation
 //! used by the device service. No account, host path or network is required.
 
-use super::{Authority, BTreeSet, Db, RULES, apply, export_allowed};
+use super::{Authority, BTreeSet, Db, RULES, THREAD, apply, export_allowed};
 use miso_protocol::{Grouping, Placement};
+use miso_store::kinds;
 use serde_json::{Value, json};
 
 fn transfer(from: &Db, to: &Db, roster: &Authority<'_>) {
@@ -17,8 +18,8 @@ fn layout(db: &Db) -> Value {
 }
 
 fn chat(db: &Db, id: &str) {
-    db.put(
-        "thread",
+    db.write(
+        THREAD,
         id,
         &json!({
             "threadId":id,"projectId":null,"ownerId":db.id(),"title":"Test",
@@ -83,7 +84,7 @@ fn offline_move_rename_and_delete_converge_even_with_a_later_stale_name() {
     });
     assert_eq!(layout(&a), expected);
     assert_eq!(layout(&b), expected);
-    assert_eq!(b.list::<Value>("thread").unwrap().len(), 4);
+    assert_eq!(b.list(kinds::THREAD).unwrap().len(), 4);
     assert!(b.rename_section("z", "Resurrect").is_err());
     // Inserting between equal positions may need to re-space existing
     // entries. It must not undo an offline move to another section.
@@ -134,7 +135,7 @@ fn no_orphan_ids_and_repeated_insertions_keep_their_exact_order() {
     let db = Db::open(&root.path().join("profile"), "temporary fixture").unwrap();
     db.create_section("work", "Work").unwrap();
     place(&db, "a", "work", None);
-    db.put("pin", "b", &true).unwrap();
+    db.write(kinds::PIN, "b", &true).unwrap();
     let early = layout(&db);
     assert_eq!(early["pinnedThreadIds"], json!([]));
     assert_eq!(early["sections"][0]["threadIds"], json!([]));
@@ -164,34 +165,44 @@ fn invalid_signed_layout_values_reject_the_whole_page() {
         active: BTreeSet::from([a.id(), b.id()]),
         removed: &BTreeSet::new(),
     };
+    let fixture = kinds::Shared::<Value>::new;
     for (kind, id, value) in [
-        ("title", "thread", json!("bad\nlabel")),
-        ("section", "s", json!(" ")),
-        ("section", "s", json!("x".repeat(121))),
-        ("sectionOrder", "s", json!(1.5)),
-        ("memberOrder", "t", json!("zero")),
-        ("sectionMember", "t", json!("")),
-        ("sectionMember", "t", json!({"sectionId":"","position":0})),
-        ("sectionMember", "t", json!(["s", 1])),
+        (fixture(kinds::wire::TITLE), "thread", json!("bad\nlabel")),
+        (fixture(kinds::wire::SECTION), "s", json!(" ")),
+        (fixture(kinds::wire::SECTION), "s", json!("x".repeat(121))),
+        (fixture(kinds::wire::SECTION_ORDER), "s", json!(1.5)),
+        (fixture(kinds::wire::MEMBER_ORDER), "t", json!("zero")),
+        (fixture(kinds::wire::SECTION_MEMBER), "t", json!("")),
         (
-            "sectionMember",
+            fixture(kinds::wire::SECTION_MEMBER),
+            "t",
+            json!({"sectionId":"","position":0}),
+        ),
+        (fixture(kinds::wire::SECTION_MEMBER), "t", json!(["s", 1])),
+        (
+            fixture(kinds::wire::SECTION_MEMBER),
             "t",
             json!({"sectionId":"s","position":0,"ownerId":"other"}),
         ),
-        ("pinOrder", "t", json!(true)),
-        ("grouping", "sidebar", json!("agent")),
-        ("grouping", "sidebar", json!({"host":null})),
-        ("grouping", "unknown", json!("project")),
+        (fixture(kinds::wire::PIN_ORDER), "t", json!(true)),
+        (fixture(kinds::wire::GROUPING), "sidebar", json!("agent")),
+        (
+            fixture(kinds::wire::GROUPING),
+            "sidebar",
+            json!({"host":null}),
+        ),
+        (fixture(kinds::wire::GROUPING), "unknown", json!("project")),
     ] {
         let cursor = a.revision().unwrap();
-        a.put("pin", "first", &true).unwrap();
-        a.put(kind, id, &value).unwrap();
+        a.write(kinds::PIN, "first", &true).unwrap();
+        let name = kind.name();
+        a.write(kind, id, &value).unwrap();
         let page = export_allowed(&a, cursor, &roster, &RULES).unwrap();
         let tx = b.transaction().unwrap();
         assert_eq!(
             apply(&b, page, &roster, &RULES).unwrap_err().code,
             "invalid_params",
-            "{kind}"
+            "{name}"
         );
         assert_eq!(b.revision().unwrap(), 0);
         drop(tx);

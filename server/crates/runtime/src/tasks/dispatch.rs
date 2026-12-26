@@ -9,9 +9,8 @@ use crate::{
     threads::PreparedTurn,
     uid,
 };
-use miso_protocol::{
-    Binding, CreateTask, Grant, Location, Project, StartThread, TaskInfo, TaskTrigger, TriggerTask,
-};
+use miso_protocol::{CreateTask, Grant, Location, StartThread, TaskInfo, TaskTrigger, TriggerTask};
+use miso_store::kinds;
 use std::path::Path;
 
 impl StoredTask {
@@ -133,7 +132,7 @@ fn verify(db: &Db, task: &TaskInfo) -> Result<(u64, u64)> {
 }
 
 fn trusted_checkout(db: &Db, project: &str) -> Result<(u64, u64)> {
-    db.get::<Project>("project", project)?;
+    db.read(kinds::PROJECT, project)?;
     let missing = || {
         Error::conflict(
             "checkout_unavailable",
@@ -141,13 +140,13 @@ fn trusted_checkout(db: &Db, project: &str) -> Result<(u64, u64)> {
         )
     };
     let binding = db
-        .local::<Binding>("binding", project)?
+        .read_local(kinds::BINDING, project)?
         .ok_or_else(missing)?;
     if !binding.trusted {
         return Err(Error::conflict("untrusted", "Project requires local trust"));
     }
     let source = crate::projects::checkout::identity(Path::new(&binding.path))?;
-    if db.local::<(u64, u64)>("bindingIdentity", project)? != Some(source) {
+    if db.read_local(kinds::BINDING_IDENTITY, project)? != Some(source) {
         return Err(missing());
     }
     Ok(source)

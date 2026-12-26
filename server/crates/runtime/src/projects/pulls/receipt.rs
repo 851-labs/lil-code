@@ -7,13 +7,14 @@ use crate::{
     db::{Db, Lookup, ReceiptKey},
 };
 use miso_protocol::PublishedPull;
+use miso_store::kinds;
 
 // A competing request may have claimed this ID during preflight. Recheck
 // under the profile lock and commit the reservation before contacting GitHub.
 pub(super) fn reserve(key: &ReceiptKey<'_>, db: &Db) -> Result<Option<PublishedPull>> {
     let conflict = || Error::conflict("request_conflict", "Request ID already reserved");
-    if db.local::<[u8; 32]>("joining", &key.request)?.is_some()
-        || db.local::<[u8; 32]>("forwarded", &key.request)?.is_some()
+    if db.read_local(kinds::JOINING, &key.request)?.is_some()
+        || db.read_local(kinds::FORWARDED, &key.request)?.is_some()
     {
         return Err(conflict());
     }
@@ -47,12 +48,11 @@ mod tests {
             fingerprint: blake3::hash(b"publish"),
         };
 
-        for kind in ["joining", "forwarded"] {
-            db.remember(kind, kind, key.fingerprint.as_bytes()).unwrap();
-            let competing = ReceiptKey {
-                request: kind.into(),
-                ..key
-            };
+        for kind in [kinds::JOINING, kinds::FORWARDED] {
+            let request = kind.name().to_owned();
+            db.write_local(kind, &request, key.fingerprint.as_bytes())
+                .unwrap();
+            let competing = ReceiptKey { request, ..key };
             assert!(matches!(reserve(&competing, &db), Err(e) if e.code == "request_conflict"));
         }
 

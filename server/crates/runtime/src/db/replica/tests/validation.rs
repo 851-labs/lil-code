@@ -1,8 +1,9 @@
 //! Server-owned validators and store-owned identity checks must both run.
 
 use super::{active, change, edit, export_allowed, incoming, open, preference, rows};
+use crate::db::fixtures;
 use crate::db::replica::RULES;
-use miso_protocol::{Item, Patch};
+use miso_store::kinds;
 use miso_store::replica::Validators;
 use serde_json::{Value, json};
 
@@ -14,46 +15,47 @@ fn thread_ids_and_child_records_belong_to_their_original_owner() {
     let founder = a.id();
     let allowed = active(&founder, &[&a, &b]);
     let thread = |owner: String| json!({"threadId":"t","ownerId":owner,"projectId":"p","title":"Test","turnId":"u","agent":"fake","location":{"kind":"local"},"access":"read","status":"completed","updatedAt":1});
-    a.put("thread", "t", &thread(a.id())).unwrap();
-    a.put(
-        "turn",
+    a.write(fixtures::THREAD, "t", &thread(a.id())).unwrap();
+    a.write(
+        fixtures::TURN,
         "u",
         &json!({"threadId":"t","turnId":"u","ownerId":a.id(),"number":1,"access":"read","status":"completed"}),
     )
     .unwrap();
-    a.put("item", "m", &json!({"threadId":"t","turnId":"u","ownerId":a.id(),"itemId":"m","position":1,"role":"tool","text":"result"})).unwrap();
-    a.put("patch", "u", &json!({"threadId":"t","turnId":"u","ownerId":a.id(),"files":[],"preexisting":[],"available":true})).unwrap();
-    a.put("pin", "t", &true).unwrap();
-    a.put("organization", "t", &false).unwrap();
+    a.write(fixtures::ITEM, "m", &json!({"threadId":"t","turnId":"u","ownerId":a.id(),"itemId":"m","position":1,"role":"tool","text":"result"})).unwrap();
+    a.write(fixtures::PATCH, "u", &json!({"threadId":"t","turnId":"u","ownerId":a.id(),"files":[],"preexisting":[],"available":true})).unwrap();
+    a.write(kinds::PIN, "t", &true).unwrap();
+    a.write(kinds::ORGANIZATION, "t", &false).unwrap();
     assert_eq!(
         incoming(&b, export_allowed(&a, 0, &allowed).unwrap(), &allowed).unwrap(),
         6
     );
-    assert_eq!(b.get::<Item>("item", "m").unwrap().text, "result");
+    assert_eq!(b.read(kinds::ITEM, "m").unwrap().text, "result");
     let after = b.revision().unwrap();
-    b.put("title", "t", &"Renamed on another host").unwrap();
+    b.write(kinds::TITLE, "t", &"Renamed on another host".to_owned())
+        .unwrap();
     incoming(&a, export_allowed(&b, after, &allowed).unwrap(), &allowed).unwrap();
     assert_eq!(
-        a.get::<String>("title", "t").unwrap(),
+        a.read(kinds::TITLE, "t").unwrap(),
         "Renamed on another host"
     );
-    assert_eq!(a.get::<Value>("thread", "t").unwrap(), thread(a.id()));
-    b.put("thread", "t", &thread(a.id())).unwrap();
+    assert_eq!(a.read(fixtures::THREAD, "t").unwrap(), thread(a.id()));
+    b.write(fixtures::THREAD, "t", &thread(a.id())).unwrap();
     assert!(incoming(&a, export_allowed(&b, 0, &allowed).unwrap(), &allowed).is_err());
-    b.put("thread", "t", &thread(b.id())).unwrap();
+    b.write(fixtures::THREAD, "t", &thread(b.id())).unwrap();
     assert!(incoming(&a, export_allowed(&b, 0, &allowed).unwrap(), &allowed).is_err());
     let after = b.revision().unwrap();
-    b.put(
-        "turn",
+    b.write(
+        fixtures::TURN,
         "u2",
         &json!({"threadId":"t","turnId":"u2","ownerId":b.id(),"number":2,"access":"read","status":"completed"}),
     )
     .unwrap();
     assert!(incoming(&a, export_allowed(&b, after, &allowed).unwrap(), &allowed).is_err());
-    assert!(a.get::<Value>("turn", "u2").is_err());
+    assert!(a.read(fixtures::TURN, "u2").is_err());
     let mut local = thread(b.id());
     local["path"] = json!("/private/fixture");
-    b.put("thread", "t", &local).unwrap();
+    b.write(fixtures::THREAD, "t", &local).unwrap();
     assert!(export_allowed(&b, 0, &allowed).is_err());
 }
 
@@ -68,7 +70,7 @@ fn legacy_private_patches_cannot_be_sent_or_forwarded_and_do_not_stall_sync() {
         let patch = json!({"ownerId":founder,"threadId":"thread","turnId":id,
             "files":[{"path":path,"status":"modified","patch":"fake-private-value","truncated":false}],
             "preexisting":[],"available":true});
-        a.put("patch", id, &patch).unwrap();
+        a.write(fixtures::PATCH, id, &patch).unwrap();
     };
     export_old("old", ".env");
     // Emulate a legacy sender that allowed this particular sensitive file.
@@ -82,9 +84,9 @@ fn legacy_private_patches_cannot_be_sent_or_forwarded_and_do_not_stall_sync() {
     std::fs::create_dir(&root).unwrap();
     std::fs::write(root.join("single"), "test").unwrap();
     std::fs::hard_link(root.join("single"), temp.path().join("alias")).unwrap();
-    a.remember("checkout", "thread", &root).unwrap();
-    a.remember(
-        "checkoutIdentity",
+    a.write_local(kinds::CHECKOUT, "thread", &root).unwrap();
+    a.write_local(
+        kinds::CHECKOUT_IDENTITY,
         "thread",
         &crate::projects::checkout::identity(&root).unwrap(),
     )
@@ -98,7 +100,7 @@ fn legacy_private_patches_cannot_be_sent_or_forwarded_and_do_not_stall_sync() {
     // Simulate an older client that still exports a signed sensitive patch.
     let page = edit(&page, |records| records.insert(0, legacy));
     assert_eq!(incoming(&b, page, &allowed).unwrap(), 1);
-    assert!(b.get::<Patch>("patch", "old").is_err());
+    assert!(b.read(kinds::PATCH, "old").is_err());
     assert_eq!(preference(&b, "theme"), "dark");
     assert_eq!(rows(&export_allowed(&b, 0, &allowed).unwrap()).len(), 1);
 }
@@ -110,10 +112,10 @@ fn interaction_events_and_their_claimed_signer_are_checked_independently() {
     let b = open(&dir, "reader");
     let founder = a.id();
     let allowed = active(&founder, &[&a, &b]);
-    a.put("pin", "thread", &true).unwrap();
+    a.write(kinds::PIN, "thread", &true).unwrap();
     let send = |owner: &str, events: Value| {
-        a.put(
-            "interaction",
+        a.write(
+            fixtures::INTERACTION,
             "turn",
             &json!({
                 "ownerId":owner,"threadId":"thread","turnId":"turn","events":events,
@@ -148,8 +150,8 @@ fn a_signed_item_cannot_attach_files_to_an_assistant_response() {
         "name":"input.txt","mediaType":"text/plain","byteLength":4,
     });
     let send = |role: &str| {
-        a.put(
-            "item",
+        a.write(
+            fixtures::ITEM,
             "item",
             &json!({
                 "ownerId":founder,"threadId":"thread","turnId":"turn","itemId":"item",

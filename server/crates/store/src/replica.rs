@@ -18,6 +18,7 @@ mod tests;
 mod validate;
 mod wire;
 
+use crate::kinds::wire as names;
 use crate::{Db, Error, Result, SqlResult};
 use miso_protocol::{Patch, Thread};
 use rusqlite::params;
@@ -47,8 +48,8 @@ pub struct Authority<'a> {
 fn account_deleted(db: &Db, id: &str) -> Result<bool> {
     db.conn
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM records WHERE kind='account' AND id=? AND body='null')",
-            [id],
+            "SELECT EXISTS(SELECT 1 FROM records WHERE kind=? AND id=? AND body='null')",
+            [names::ACCOUNT, id],
             |r| r.get(0),
         )
         .safe()
@@ -56,11 +57,11 @@ fn account_deleted(db: &Db, id: &str) -> Result<bool> {
 
 impl Record {
     fn is_account_profile(&self) -> bool {
-        self.kind == "account" && !self.id.starts_with("credential:")
+        self.kind == names::ACCOUNT && !self.id.starts_with("credential:")
     }
 
     fn credential_for(&self) -> Option<&str> {
-        if self.kind == "account" {
+        if self.kind == names::ACCOUNT {
             self.id.strip_prefix("credential:")
         } else {
             None
@@ -70,7 +71,7 @@ impl Record {
     /// Both directions omit private patches, including those saved before the
     /// current policy. Never edit an already signed record to redact it.
     fn private_patch(&self, db: &Db, rules: &Validators) -> Result<bool> {
-        Ok(self.kind == "patch" && !(rules.safe_patch)(db, &self.parse::<Patch>()?)?)
+        Ok(self.kind == names::PATCH && !(rules.safe_patch)(db, &self.parse::<Patch>()?)?)
     }
 
     fn exportable(&self, db: &Db, allowed: &Authority<'_>, rules: &Validators) -> Result<bool> {
@@ -138,7 +139,7 @@ pub fn export_allowed(
             }
             // A client-facing view can contain an absolute path. Only the
             // underlying path-free thread belongs on the peer connection.
-            if record.kind == "thread" && record.parse::<Thread>()?.path.is_some() {
+            if record.kind == names::THREAD && record.parse::<Thread>()?.path.is_some() {
                 return Err(Error::forbidden());
             }
             batch.records.push(record);

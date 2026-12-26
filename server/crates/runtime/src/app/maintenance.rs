@@ -2,7 +2,7 @@
 //! stop a service or gain access to its local service manager.
 use super::Control;
 use anyhow::{Result, anyhow, ensure};
-use miso_protocol::Thread;
+use miso_store::kinds;
 
 impl Control {
     /// Serialize idle shutdown with dispatch. An accepted turn has a durable
@@ -29,7 +29,7 @@ impl Control {
             || app.logins.busy()
             || !app.running.lock().is_ok_and(|jobs| jobs.is_empty())
             || db
-                .list::<Thread>("thread")
+                .list(kinds::THREAD)
                 .map_err(|_| anyhow!("Could not verify active work"))?
                 .iter()
                 .any(|t| t.owner_id == db.id() && t.status.active())

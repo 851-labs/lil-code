@@ -11,6 +11,7 @@ use crate::{
 };
 use miso_projects::{Checkout, Cleanup, CleanupScope, Error as ProjectError};
 use miso_protocol::{Ack, Location, ManagedList, ManagedQuery, ManagedTree, RemoveTree, Thread};
+use miso_store::kinds;
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
@@ -24,7 +25,7 @@ impl checkout::Access<'_> {
         let root = checkout::trusted(self, &query.project_id, None, false)?;
         let mut worktrees = vec![];
         let deadline = Instant::now() + CLEANUP_TIMEOUT;
-        for thread in self.db.list::<Thread>("thread")? {
+        for thread in self.db.list(kinds::THREAD)? {
             let Some(base) = &thread.base_commit else {
                 continue;
             };
@@ -37,8 +38,9 @@ impl checkout::Access<'_> {
                 || !matches!(thread.location, Location::NewWorktree { .. })
                 || self
                     .db
-                    .local::<String>("checkout", &thread.thread_id)?
+                    .read_local(kinds::CHECKOUT, &thread.thread_id)?
                     .as_deref()
+                    .and_then(std::path::Path::to_str)
                     != self.managed_path(&thread).to_str()
             {
                 continue;
@@ -66,7 +68,7 @@ impl checkout::Access<'_> {
 
     pub(crate) fn remove_tree(&self, request: RemoveTree, write: HostWrite<'_>) -> Result<Ack> {
         let root = checkout::trusted(self, &request.project_id, None, false)?;
-        let thread: Thread = self.db.get("thread", &request.thread_id)?;
+        let thread: Thread = self.db.read(kinds::THREAD, &request.thread_id)?;
         if !self.permits_thread(&request.project_id, &thread) || thread.owner_id != self.db.id() {
             return Err(Error::forbidden());
         }
@@ -97,7 +99,7 @@ impl checkout::Access<'_> {
         let ids = self.db.checkout_users(&self.managed_path(thread))?;
         let mut users = Vec::with_capacity(ids.len());
         for id in ids {
-            let user: Thread = self.db.get("thread", &id)?;
+            let user: Thread = self.db.read(kinds::THREAD, &id)?;
             if !self.permits_thread(project, &user)
                 || user.owner_id != self.db.id()
                 || user.thread_id != id

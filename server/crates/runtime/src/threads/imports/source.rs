@@ -3,9 +3,8 @@
 
 use super::{format_error, preview, project_error, stale};
 use crate::{Error, Result, db::Db, projects::checkout::identity};
-use miso_protocol::{
-    Binding, ImportSession, PreviewSession, Project, SessionPreview, SessionSource,
-};
+use miso_protocol::{ImportSession, PreviewSession, SessionPreview, SessionSource};
+use miso_store::kinds;
 use rustix::fs::{Mode, OFlags, open, openat};
 use serde::Deserialize;
 use serde_json::Value;
@@ -40,16 +39,16 @@ pub(crate) struct Draft {
 }
 
 fn trusted_project(db: &Db, id: &str) -> Result<BoundProject> {
-    db.get::<Project>("project", id)?;
+    db.read(kinds::PROJECT, id)?;
     let binding = db
-        .local::<Binding>("binding", id)?
+        .read_local(kinds::BINDING, id)?
         .ok_or_else(project_error)?;
     if !binding.trusted {
         return Err(Error::conflict("untrusted", "Project requires local trust"));
     }
     let path = Path::new(&binding.path);
     let source = identity(path)?;
-    if db.local::<(u64, u64)>("bindingIdentity", id)? != Some(source)
+    if db.read_local(kinds::BINDING_IDENTITY, id)? != Some(source)
         || path.canonicalize().ok().as_deref() != Some(path)
     {
         return Err(project_error());

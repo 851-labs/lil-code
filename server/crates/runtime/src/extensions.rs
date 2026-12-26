@@ -10,9 +10,10 @@ use miso_protocol::{
     Ack, ExtensionContent, ExtensionEnable, ExtensionInspect, ExtensionList, ExtensionRevoke,
     Extensions, Grant,
 };
+use miso_store::kinds;
 use std::{collections::BTreeMap, sync::Arc};
 
-const KIND: &str = "extensions";
+const KIND: kinds::Local<Approvals> = kinds::Local::new(kinds::private::EXTENSIONS);
 
 type Approvals = BTreeMap<String, String>;
 
@@ -47,16 +48,13 @@ impl checkout::Access<'_> {
 
     pub(crate) fn extension_revoke(&self, p: ExtensionRevoke) -> Result<Pending<Ack>> {
         // Missing and moved manifests can still have their permission removed.
-        let mut approved = self
-            .db
-            .local::<Approvals>(KIND, &p.project_id)?
-            .unwrap_or_default();
+        let mut approved = self.db.read_local(KIND, &p.project_id)?.unwrap_or_default();
         approved.remove(&p.path).ok_or_else(Error::missing)?;
         self.save_extensions(p.project_id, &approved)
     }
 
     fn save_extensions(&self, project: String, approved: &Approvals) -> Result<Pending<Ack>> {
-        self.db.remember(KIND, &project, approved)?;
+        self.db.write_local(KIND, &project, approved)?;
         Ok(Pending::new(Ack { ok: true }).notify(Change::Project(project)))
     }
 }

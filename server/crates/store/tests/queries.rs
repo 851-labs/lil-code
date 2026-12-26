@@ -2,8 +2,15 @@
 
 use miso_protocol::{Access, AttachmentRef, Grant, Status, Thread, ThreadsQuery, Turn};
 use miso_store::Db;
+use miso_store::kinds;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
+
+// Query fixtures include partial rows that must be filtered before decoding.
+const ACCOUNT: kinds::Shared<Value> = kinds::Shared::new(kinds::wire::ACCOUNT);
+const THREAD: kinds::Shared<Value> = kinds::Shared::new(kinds::wire::THREAD);
+const ITEM: kinds::Shared<Value> = kinds::Shared::new(kinds::wire::ITEM);
+const TURN: kinds::Shared<Value> = kinds::Shared::new(kinds::wire::TURN);
 
 #[test]
 fn metadata_queries_exclude_credentials_and_deleted_profiles() {
@@ -15,10 +22,10 @@ fn metadata_queries_exclude_credentials_and_deleted_profiles() {
 
     let dir = tempfile::tempdir().unwrap();
     let db = Db::open(&dir.path().join("fixture"), "metadata fixture").unwrap();
-    db.put("account", "p", &json!({"name":"Sample"})).unwrap();
-    db.put("account", "old", &()).unwrap();
-    db.put(
-        "account",
+    db.write(ACCOUNT, "p", &json!({"name":"Sample"})).unwrap();
+    db.tombstone(ACCOUNT, "old").unwrap();
+    db.write(
+        ACCOUNT,
         "credential:p",
         &json!({
             "agent":"fake","credential":"fixture-only-value",
@@ -27,7 +34,9 @@ fn metadata_queries_exclude_credentials_and_deleted_profiles() {
     .unwrap();
 
     // Neither the credential nor the tombstone can decode into Profile.
-    let profiles = db.account_profiles::<Profile>().unwrap();
+    let profiles = db
+        .account_profiles(kinds::Shared::<Profile>::new(kinds::wire::ACCOUNT))
+        .unwrap();
     assert_eq!(profiles.len(), 1);
     assert_eq!(profiles[0].name, "Sample");
     assert!(!db.account_exists("old").unwrap());
@@ -59,12 +68,12 @@ fn summaries_filter_before_decoding_and_only_join_eligible_local_paths() {
             "accountId":account, "agent":"fake", "location":{"kind":"local"},
             "access":access, "turnId":"v", "status":"completed", "updatedAt":42
         });
-        db.put("thread", id, &row).unwrap();
-        db.remember("checkout", id, &format!("checkout-{id}"))
+        db.write(THREAD, id, &row).unwrap();
+        db.write_local(kinds::CHECKOUT, id, &format!("checkout-{id}").into())
             .unwrap();
     }
-    db.put("pin", "d", &true).unwrap();
-    db.put("organization", "b", &true).unwrap();
+    db.write(kinds::PIN, "d", &true).unwrap();
+    db.write(kinds::ORGANIZATION, "b", &true).unwrap();
     let mut grant = Grant {
         client_id: "reader".into(),
         project_id: None,
@@ -99,8 +108,8 @@ fn summaries_filter_before_decoding_and_only_join_eligible_local_paths() {
 
     // The row has valid JSON but cannot decode as a Thread. It belongs to
     // another account and must never enter the reader's result set.
-    db.put(
-        "thread",
+    db.write(
+        THREAD,
         "hidden",
         &json!({"accountId":"two","projectId":"p"}),
     )
@@ -122,22 +131,22 @@ fn an_attachment_must_belong_to_a_visible_turn_with_matching_metadata() {
         "name":"input.txt","mediaType":"text/plain","byteLength":4
     }))
     .unwrap();
-    db.put(
-        "item",
+    db.write(
+        ITEM,
         "i",
         &json!({"threadId":"t","turnId":"v","attachments":[meta]}),
     )
     .unwrap();
-    db.put(
-        "thread",
+    db.write(
+        THREAD,
         "t",
         &json!({"threadId":"t","accountId":"first","projectId":"p"}),
     )
     .unwrap();
     assert!(!db.account_references_attachment("first", &meta).unwrap());
-    db.put("turn", "v", &json!({"threadId":"other"})).unwrap();
+    db.write(TURN, "v", &json!({"threadId":"other"})).unwrap();
     assert!(!db.account_references_attachment("first", &meta).unwrap());
-    db.put("turn", "v", &json!({"threadId":"t"})).unwrap();
+    db.write(TURN, "v", &json!({"threadId":"t"})).unwrap();
     assert!(db.account_references_attachment("first", &meta).unwrap());
     assert!(!db.account_references_attachment("second", &meta).unwrap());
     meta.name = "different.txt".into();
@@ -159,8 +168,8 @@ fn history_pages_filter_by_owner_and_status_before_counting_turns() {
         (2, "two", "failed", "edit"),
         (3, "three", "completed", "read"),
     ] {
-        db.put(
-            "turn",
+        db.write(
+            TURN,
             id,
             &json!({
                 "threadId":"t","turnId":id,"ownerId":db.id(),"number":number,"status":status,
@@ -169,8 +178,8 @@ fn history_pages_filter_by_owner_and_status_before_counting_turns() {
         )
         .unwrap();
     }
-    db.put(
-        "item",
+    db.write(
+        ITEM,
         "m",
         &json!({
             "threadId":"t","turnId":"three","ownerId":db.id(),"itemId":"m",
@@ -200,7 +209,10 @@ fn history_pages_filter_by_owner_and_status_before_counting_turns() {
     #[cfg(target_pointer_width = "64")]
     for oversized in [i64::MAX as usize, usize::MAX] {
         assert!(db.page(&thread, None, oversized).is_err());
-        assert!(db.task_run_page("taskRun:t", "100", oversized).is_err());
+        assert!(
+            db.task_run_page(kinds::task_run("t"), "100", oversized)
+                .is_err()
+        );
     }
 }
 
@@ -234,7 +246,7 @@ fn replay_cursors_count_only_completed_turns_between_the_branch_and_the_head() {
             _ => Status::Completed,
         };
         let entry = turn(db.id(), number, status);
-        db.put("turn", &entry.turn_id, &entry).unwrap();
+        db.write(kinds::TURN, &entry.turn_id, &entry).unwrap();
     }
 
     let latest = db.completed_history(&thread, 1, 7, 1).unwrap();

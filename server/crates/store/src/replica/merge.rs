@@ -6,6 +6,7 @@ use super::{
     Authority, Batch, Record, Validators, account_deleted, retention,
     wire::{Ownership, Page},
 };
+use crate::kinds::wire as names;
 use crate::{Db, Error, Result, SqlResult};
 use rusqlite::{OptionalExtension, Row, params};
 use std::collections::BTreeSet;
@@ -52,7 +53,7 @@ impl StoredVersion {
 
         // A stale rename must never resurrect a deleted account or section.
         // Credentials, preferences and thread placement remain reversible.
-        let permanent = incoming.is_account_profile() || incoming.kind == "section";
+        let permanent = incoming.is_account_profile() || incoming.kind == names::SECTION;
         let removed = permanent && self.tombstone;
         let removing = permanent && incoming.body == "null";
         Ok((removing, candidate) > (removed, current))
@@ -127,8 +128,8 @@ impl<'a> Merge<'a> {
             changed += db
                 .conn
                 .execute(
-                    "DELETE FROM records WHERE kind='account' AND id=?",
-                    [format!("credential:{id}")],
+                    "DELETE FROM records WHERE kind=? AND id=?",
+                    params![names::ACCOUNT, format!("credential:{id}")],
                 )
                 .safe()?;
         }

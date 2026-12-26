@@ -1,7 +1,8 @@
 //! Resolve device-local checkout authority for both workers and public APIs.
 //! A replicated project or thread never carries a usable host path.
 use crate::{Error, Result, db::Db, sandbox, terminal, threads::busy};
-use miso_protocol::{Access as ThreadAccess, Binding, Grant, Location, Project, Thread};
+use miso_protocol::{Access as ThreadAccess, Grant, Location, Thread};
+use miso_store::kinds;
 use std::path::{Path, PathBuf};
 
 pub(crate) use miso_projects::identity;
@@ -39,16 +40,14 @@ pub(crate) fn directory(raw: &str) -> Result<PathBuf> {
 }
 
 pub(crate) fn root(db: &Db, project: &str) -> Result<(PathBuf, Identity)> {
-    db.get::<Project>("project", project)?;
-    let binding = db
-        .local::<Binding>("binding", project)?
-        .ok_or_else(absent)?;
+    db.read(kinds::PROJECT, project)?;
+    let binding = db.read_local(kinds::BINDING, project)?.ok_or_else(absent)?;
     if !binding.trusted {
         return Err(Error::conflict("untrusted", "Project requires local trust"));
     }
     let path = directory(&binding.path)?;
     let key = identity(&path)?;
-    if db.local::<Identity>("bindingIdentity", project)? != Some(key)
+    if db.read_local(kinds::BINDING_IDENTITY, project)? != Some(key)
         || sandbox::overlaps(&path, db.profile()).unwrap_or(true)
     {
         return Err(absent());
@@ -92,12 +91,17 @@ pub(crate) fn current(db: &Db, thread: &Thread, root: &Path) -> Result<PathBuf> 
         return Err(Error::forbidden());
     }
     let source = identity(root)?;
-    if db.local::<Identity>("source", id)? != Some(source) {
+    if db.read_local(kinds::SOURCE, id)? != Some(source) {
         return Err(absent());
     }
-    let path = directory(&db.local::<String>("checkout", id)?.ok_or_else(absent)?)?;
+    let path = directory(
+        db.read_local(kinds::CHECKOUT, id)?
+            .ok_or_else(absent)?
+            .to_str()
+            .ok_or_else(absent)?,
+    )?;
     let key = identity(&path)?;
-    if db.local::<Identity>("checkoutIdentity", id)? != Some(key) {
+    if db.read_local(kinds::CHECKOUT_IDENTITY, id)? != Some(key) {
         return Err(absent());
     }
     match thread.location {
@@ -113,14 +117,18 @@ pub(crate) fn current(db: &Db, thread: &Thread, root: &Path) -> Result<PathBuf> 
             {
                 return Err(absent());
             }
-            let original = db.get::<Thread>("thread", owner)?;
+            let original = db.read(kinds::THREAD, owner)?;
             if original.project_id != thread.project_id
                 || original.account_id != thread.account_id
                 || original.owner_id != db.id()
                 || !matches!(original.location, Location::NewWorktree { .. })
-                || db.local::<String>("checkout", owner)?.as_deref() != path.to_str()
-                || db.local::<Identity>("checkoutIdentity", owner)? != Some(key)
-                || db.local::<Identity>("source", owner)? != Some(source)
+                || db
+                    .read_local(kinds::CHECKOUT, owner)?
+                    .as_deref()
+                    .and_then(Path::to_str)
+                    != path.to_str()
+                || db.read_local(kinds::CHECKOUT_IDENTITY, owner)? != Some(key)
+                || db.read_local(kinds::SOURCE, owner)? != Some(source)
             {
                 return Err(absent());
             }
@@ -143,7 +151,7 @@ pub(crate) fn resolve(
     }
     let (root, _) = root(access.db, project)?;
     let path = if let Some(id) = thread {
-        let t = access.db.get::<Thread>("thread", id)?;
+        let t = access.db.read(kinds::THREAD, id)?;
         if !access.permits_thread(project, &t) {
             return Err(Error::forbidden());
         }
@@ -155,7 +163,7 @@ pub(crate) fn resolve(
         if terminal::overlaps(access.terminals, &path)? {
             return Err(busy());
         }
-        for other in access.db.list::<Thread>("thread")? {
+        for other in access.db.list(kinds::THREAD)? {
             // A conversation with no project access has no live checkout.
             // A prior turn's saved checkout identity is only for future reuse.
             if other.owner_id != access.db.id()
@@ -166,15 +174,14 @@ pub(crate) fn resolve(
             }
             let active = access
                 .db
-                .local::<String>("checkout", &other.thread_id)?
+                .read_local(kinds::CHECKOUT, &other.thread_id)?
                 .ok_or_else(busy)?;
-            let dir = Path::new(&active);
             // Setup can have an exclusive, reserved worktree name before
             // there is a directory to compare. Its source Git metadata is busy.
             if other.project_id.as_deref() == Some(project)
                 && other.base_commit.is_none()
                 && matches!(other.location, Location::NewWorktree { .. })
-                || sandbox::overlaps(&path, dir).unwrap_or(true)
+                || sandbox::overlaps(&path, &active).unwrap_or(true)
             {
                 return Err(busy());
             }
@@ -203,8 +210,8 @@ pub(crate) fn bound(
     thread: Option<&str>,
 ) -> Result<Checkout> {
     let expected = match thread {
-        Some(id) => db.local("checkoutIdentity", id)?,
-        None => db.local("bindingIdentity", project)?,
+        Some(id) => db.read_local(kinds::CHECKOUT_IDENTITY, id)?,
+        None => db.read_local(kinds::BINDING_IDENTITY, project)?,
     }
     .ok_or(ProjectError::FileUnavailable)?;
     Ok(Checkout::open(path, expected)?)

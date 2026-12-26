@@ -18,6 +18,7 @@ use crate::{
 use miso_protocol::{
     Bind, Binding, Empty, Grant, Project, ProjectId, ProjectUpdate, ProjectView, Projects, Register,
 };
+use miso_store::kinds;
 use std::path::Path;
 
 pub(crate) fn register(db: &Db, p: Register) -> Result<Pending<ProjectId>> {
@@ -32,9 +33,9 @@ pub(crate) fn register(db: &Db, p: Register) -> Result<Pending<ProjectId>> {
     if name.trim().is_empty() || name.len() > 200 {
         return Err(Error::invalid("Choose a short nonempty project name"));
     }
-    for project in db.list::<Project>("project")? {
+    for project in db.list(kinds::PROJECT)? {
         if db
-            .local::<Binding>("binding", &project.project_id)?
+            .read_local(kinds::BINDING, &project.project_id)?
             .is_some_and(|b| b.path == path)
         {
             return Err(Error::conflict(
@@ -44,8 +45,8 @@ pub(crate) fn register(db: &Db, p: Register) -> Result<Pending<ProjectId>> {
         }
     }
     let project_id = uid();
-    db.put(
-        "project",
+    db.write(
+        kinds::PROJECT,
         &project_id,
         &Project {
             project_id: project_id.clone(),
@@ -56,18 +57,18 @@ pub(crate) fn register(db: &Db, p: Register) -> Result<Pending<ProjectId>> {
 }
 
 pub(crate) fn bind(db: &Db, p: Bind) -> Result<Pending<ProjectId>> {
-    db.get::<Project>("project", &p.project_id)?;
+    db.read(kinds::PROJECT, &p.project_id)?;
     crate::threads::ensure_idle(db, &p.project_id)?;
     set_binding(db, p.project_id, folder(db.profile(), &p.path)?, p.trusted)
 }
 
 pub(crate) fn rename(db: &Db, p: ProjectUpdate) -> Result<Pending<ProjectId>> {
-    db.get::<Project>("project", &p.project_id)?;
+    db.read(kinds::PROJECT, &p.project_id)?;
     if p.name.trim().is_empty() || p.name.len() > 200 {
         return Err(Error::invalid("Invalid project name"));
     }
-    db.put(
-        "project",
+    db.write(
+        kinds::PROJECT,
         &p.project_id,
         &Project {
             project_id: p.project_id.clone(),
@@ -113,15 +114,15 @@ fn set_binding(
     trusted: bool,
 ) -> Result<Pending<ProjectId>> {
     let identity = checkout::identity(Path::new(&path))?;
-    let previous = db.local::<Binding>("binding", &project_id)?;
+    let previous = db.read_local(kinds::BINDING, &project_id)?;
     let existing = previous.is_some();
     let rebind = previous.is_some_and(|b| b.trusted != trusted || b.path != path)
-        || db.local::<(u64, u64)>("bindingIdentity", &project_id)? != Some(identity);
+        || db.read_local(kinds::BINDING_IDENTITY, &project_id)? != Some(identity);
     if rebind {
         db.revoke_checkout_grants(&project_id)?;
     }
-    db.remember("bindingIdentity", &project_id, &identity)?;
-    db.remember("binding", &project_id, &Binding { path, trusted })?;
+    db.write_local(kinds::BINDING_IDENTITY, &project_id, &identity)?;
+    db.write_local(kinds::BINDING, &project_id, &Binding { path, trusted })?;
     // An unchanged binding still refreshes the project. Only an authority
     // change invalidates the project's running terminals after commit.
     if rebind {
@@ -138,11 +139,11 @@ fn set_binding(
 
 pub(crate) fn list(db: &Db, grant: &Grant, _: Empty) -> Result<Projects> {
     let mut projects = vec![];
-    for p in db.list::<Project>("project")? {
+    for p in db.list(kinds::PROJECT)? {
         if !grant.permits(&p.project_id) {
             continue;
         }
-        let b = db.local::<Binding>("binding", &p.project_id)?;
+        let b = db.read_local(kinds::BINDING, &p.project_id)?;
         projects.push(ProjectView {
             project_id: p.project_id,
             name: p.name,

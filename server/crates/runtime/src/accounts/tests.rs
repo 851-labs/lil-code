@@ -1,4 +1,4 @@
-use super::portable::{ApiKey, key_id};
+use super::portable::{CREDENTIAL, key_id};
 use super::preferences::{set, validate_preference};
 use super::*;
 use crate::db::replica;
@@ -268,7 +268,7 @@ fn paired_accounts_and_preferences_merge_offline() {
     assert!(!prefs.shortcuts.contains_key("run"));
     assert_eq!(prefs.shortcuts["stop"], "Esc");
     assert!(matches!(
-        b.get::<ApiKey>(ACCOUNT, &key_id(&id)),
+        b.read(CREDENTIAL, &key_id(&id)),
         Err(e) if e.code == "not_found"
     ));
 }

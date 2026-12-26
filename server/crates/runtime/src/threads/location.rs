@@ -11,7 +11,8 @@ use crate::{
     worker::Worktree,
 };
 use miso_protocol::{Access, Location, Thread};
-use std::path::{Path, PathBuf};
+use miso_store::kinds;
+use std::path::PathBuf;
 
 const MAX_ACTIVE: usize = 16;
 
@@ -58,7 +59,7 @@ impl Target {
     ) -> Result<Self> {
         let start = Start::classify(db, thread, number)?;
         let active = db
-            .list::<Thread>("thread")?
+            .list(kinds::THREAD)?
             .into_iter()
             .filter(|other| other.owner_id == thread.owner_id && other.status.active())
             .collect::<Vec<_>>();
@@ -89,11 +90,11 @@ impl Target {
         let id = &thread.thread_id;
         // Bind an initially text-only conversation on first access. Keep
         // this identity across downgrades, even if a worktree is removed.
-        let pinned = db.local::<(u64, u64)>("source", id)?;
+        let pinned = db.read_local(kinds::SOURCE, id)?;
         let first_binding =
             start == Start::New || (pinned.is_none() && matches!(thread.location, Location::Local));
         if first_binding {
-            db.remember("source", id, &source)?;
+            db.write_local(kinds::SOURCE, id, &source)?;
         } else if pinned != Some(source) || (start != Start::Branch && base.is_some()) {
             return Err(absent());
         }
@@ -107,7 +108,7 @@ impl Target {
                 }),
             }
         } else if first_binding {
-            db.remember("checkoutIdentity", id, &source)?;
+            db.write_local(kinds::CHECKOUT_IDENTITY, id, &source)?;
             Self {
                 start,
                 folder: root,
@@ -138,17 +139,16 @@ impl Target {
         }
         for other in active.into_iter().filter(|t| t.access == Access::Edit) {
             let other_path = db
-                .local::<String>("checkout", &other.thread_id)?
+                .read_local(kinds::CHECKOUT, &other.thread_id)?
                 .ok_or_else(busy)?;
-            if path == other_path {
+            if Some(path) == other_path.to_str() {
                 return Err(busy());
             }
             // Distinct pending worktree paths are reserved in the disjoint
             // profile. Existing directories also need physical identity checks.
-            let other_dir = Path::new(&other_path);
             if self.worktree.is_none()
-                && (other_dir.exists() || !matches!(other.location, Location::NewWorktree { .. }))
-                && sandbox::overlaps(&self.folder, other_dir).unwrap_or(true)
+                && (other_path.exists() || !matches!(other.location, Location::NewWorktree { .. }))
+                && sandbox::overlaps(&self.folder, &other_path).unwrap_or(true)
             {
                 return Err(busy());
             }

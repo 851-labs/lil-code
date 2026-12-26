@@ -1,5 +1,6 @@
 use super::{StoredTask, enabled, storage};
 use crate::{Providers, db::Db, open};
+use miso_store::kinds;
 use miso_store::testing::Faults;
 use serde_json::{Value, json};
 
@@ -9,6 +10,8 @@ use serde_json::{Value, json};
 fn saved_definitions_and_receipts_keep_their_storage_format() {
     let root = tempfile::tempdir().unwrap();
     let db = Db::open(&root.path().join("profile"), "synthetic task fixture").unwrap();
+    const TASK: kinds::Local<Value> = kinds::Local::new("task");
+    const EVENT: kinds::Local<Value> = kinds::Local::new("taskEvent:t");
     let saved = json!({
         "source": [11, 22],
         "info": {
@@ -18,13 +21,13 @@ fn saved_definitions_and_receipts_keep_their_storage_format() {
             "paused": true, "nextDueAt": null, "runCount": 1
         }
     });
-    db.remember("task", "t", &saved).unwrap();
+    db.write_local(TASK, "t", &saved).unwrap();
     let task = StoredTask::get(&db, "t").unwrap();
     task.save(&db).unwrap();
-    assert_eq!(db.local::<Value>("task", "t").unwrap(), Some(saved));
+    assert_eq!(db.read_local(TASK, "t").unwrap(), Some(saved));
 
     let receipt = json!({"taskId":"t","runNumber":1,"threadId":"thread","turnId":"turn"});
-    db.remember("taskEvent:t", "42", &receipt).unwrap();
+    db.write_local(EVENT, "42", &receipt).unwrap();
     let event = serde_json::from_value(json!({
         "taskId":"t","eventType":"build.done","eventId":"42","requestId":"retry"
     }))
@@ -94,13 +97,18 @@ async fn replayed_ticks_rollback_and_coalesce_with_a_finite_attempt_cap() {
         let db = app.lock().unwrap();
         let id = task["taskId"].as_str().unwrap();
         let due = DUE + 47 * STEP;
-        let slot = db
-            .local::<u64>(&format!("taskSlot:{id}"), &due.to_string())
-            .unwrap();
+        let slot_key = kinds::task_slot(id);
+        assert_eq!(slot_key.name(), format!("taskSlot:{id}"));
+        let slot = db.read_local(slot_key, &due.to_string()).unwrap();
         assert_eq!(slot, Some(1));
-        assert_eq!(db.local::<u64>("taskDue", id).unwrap(), Some(due + STEP));
+        assert_eq!(
+            db.read_local(kinds::TASK_DUE, id).unwrap(),
+            Some(due + STEP)
+        );
+        let run_key = kinds::task_run(id);
+        assert_eq!(run_key.name(), format!("taskRun:{id}"));
         let run = db
-            .local::<Value>(&format!("taskRun:{id}"), "00000000000000000001")
+            .read_local(run_key.json_fixture(), "00000000000000000001")
             .unwrap();
         assert_eq!(run, Some(runs[0].clone()));
     }

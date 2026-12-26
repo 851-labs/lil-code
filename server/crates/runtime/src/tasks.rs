@@ -19,9 +19,12 @@ use miso_protocol::{
     Ack, Cancel, CancelTask, ConfigureTasks, CreateTask, DeleteTask, PauseTask, TaskId, TaskInfo,
     TaskReceipt, TaskRuns, TaskRunsQuery, Tasks, TriggerTask,
 };
+use miso_store::kinds;
 use serde::{Deserialize, Serialize};
 
 pub(crate) use storage::enabled;
+
+const TASK: kinds::Local<StoredTask> = kinds::Local::new(kinds::private::TASK);
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct StoredTask {

@@ -1,11 +1,13 @@
 //! Exercise the public profile and transaction contract on disposable data.
 
 use miso_protocol::error::Kind;
+use miso_store::kinds;
 use miso_store::{Db, Lookup, ReceiptKey};
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
+const LOCAL: kinds::Local<String> = kinds::Local::new("local");
 const PASSWORD: &str = "temporary profile fixture";
 
 #[test]
@@ -37,7 +39,15 @@ fn a_profile_stays_private_encrypted_and_exclusive_across_restart() {
     assert!(Db::open(&path, PASSWORD).is_err());
 
     let marker = "storage-fixture-private-value";
-    db.remember("binding", "sample", &marker).unwrap();
+    db.write_local(
+        kinds::BINDING,
+        "sample",
+        &miso_protocol::Binding {
+            path: marker.into(),
+            trusted: false,
+        },
+    )
+    .unwrap();
     for entry in fs::read_dir(&path).unwrap() {
         let bytes = fs::read(entry.unwrap().path()).unwrap();
         assert!(!bytes.windows(marker.len()).any(|s| s == marker.as_bytes()));
@@ -50,7 +60,10 @@ fn a_profile_stays_private_encrypted_and_exclusive_across_restart() {
     let db = Db::open(&path, PASSWORD).unwrap();
     assert_eq!(db.id(), identity);
     assert_eq!(
-        db.local::<String>("binding", "sample").unwrap().as_deref(),
+        db.read_local(kinds::BINDING, "sample")
+            .unwrap()
+            .map(|b| b.path)
+            .as_deref(),
         Some(marker)
     );
 }
@@ -97,22 +110,24 @@ fn changes_private_rows_and_client_receipts_commit_or_roll_back_together() {
     };
     let result = json!({"projectId":"p"});
     let save = || {
-        db.put("pin", "p", &true).unwrap();
-        db.insert_once("local", "p", &"fixture").unwrap();
+        db.write(kinds::PIN, "p", &true).unwrap();
+        db.insert_once(LOCAL, "p", &"fixture".to_owned()).unwrap();
         key.insert(&db, &result).unwrap();
     };
     {
         let _transaction = db.transaction().unwrap();
         save();
         assert!(db.transaction().is_err());
-        let error = db.insert_once("local", "p", &"private").unwrap_err();
+        let error = db
+            .insert_once(LOCAL, "p", &"private".to_owned())
+            .unwrap_err();
         assert_eq!(error.kind, Kind::Internal);
         assert_eq!(error.code, "internal");
         assert_eq!(error.to_string(), "Server could not complete the operation");
     }
     assert_eq!(db.revision().unwrap(), 0);
-    assert!(db.list::<bool>("pin").unwrap().is_empty());
-    assert!(db.local::<String>("local", "p").unwrap().is_none());
+    assert!(db.list(kinds::PIN).unwrap().is_empty());
+    assert!(db.read_local(LOCAL, "p").unwrap().is_none());
     assert!(matches!(key.lookup::<Value>(&db).unwrap(), Lookup::Vacant));
 
     let tx = db.transaction().unwrap();
@@ -121,10 +136,10 @@ fn changes_private_rows_and_client_receipts_commit_or_roll_back_together() {
     drop(db);
 
     let db = Db::open(&path, PASSWORD).unwrap();
-    assert!(db.get::<bool>("pin", "p").unwrap());
+    assert!(db.read(kinds::PIN, "p").unwrap());
     assert_eq!(db.revision().unwrap(), 1);
     assert_eq!(
-        db.local::<String>("local", "p").unwrap().as_deref(),
+        db.read_local(LOCAL, "p").unwrap().as_deref(),
         Some("fixture")
     );
     assert!(key.release_pending(&db).is_err());

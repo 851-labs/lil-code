@@ -15,6 +15,7 @@ use crate::{
     error::{Error, Result},
     now,
 };
+use miso_store::kinds::{self, wire};
 use miso_sync::{Error as SyncError, Group, PullPlan, Signed};
 use serde::{Deserialize, Serialize};
 use std::{net::SocketAddr, sync::Arc};
@@ -44,7 +45,7 @@ impl miso_sync::Page for Page {
 }
 
 fn cursor(db: &Db, peer: &str) -> Result<i64> {
-    Ok(db.local("cursor", peer)?.unwrap_or_default())
+    Ok(db.read_local(kinds::CURSOR, peer)?.unwrap_or_default())
 }
 
 pub(super) fn pull(db: &Db, peer: &str, membership: Signed, after: i64) -> Result<Update<Reply>> {
@@ -90,27 +91,27 @@ pub(super) fn receive(
     let refresh_only = batch.0.record_kinds().all(|kind| {
         matches!(
             kind,
-            "preference"
-                | "pin"
-                | "organization"
-                | "title"
-                | "grouping"
-                | "section"
-                | "sectionOrder"
-                | "sectionMember"
-                | "memberOrder"
-                | "pinOrder"
-                | "thread"
-                | "turn"
-                | "item"
-                | "interaction"
-                | "attachment"
-                | "patch"
+            wire::PREFERENCE
+                | wire::PIN
+                | wire::ORGANIZATION
+                | wire::TITLE
+                | wire::GROUPING
+                | wire::SECTION
+                | wire::SECTION_ORDER
+                | wire::SECTION_MEMBER
+                | wire::MEMBER_ORDER
+                | wire::PIN_ORDER
+                | wire::THREAD
+                | wire::TURN
+                | wire::ITEM
+                | wire::INTERACTION
+                | wire::ATTACHMENT
+                | wire::PATCH
         )
     });
     let count = replica::apply(db, batch.0, &authority(&group))?;
     if let Some(through) = advance {
-        db.remember("cursor", peer, &through)?;
+        db.write_local(kinds::CURSOR, peer, &through)?;
     }
     let impact = if count == 0 {
         Impact::None
@@ -188,9 +189,9 @@ impl App {
                 load(&db)?.check_generation(id, generation)?;
                 // Only acknowledge successful exchanges. Coalesce idle writes
                 // to avoid one FULL WAL sync per peer every second.
-                let last = db.local::<u64>("syncTime", id)?.unwrap_or_default();
+                let last = db.read_local(kinds::SYNC_TIME, id)?.unwrap_or_default();
                 if now().saturating_sub(last) >= LAST_SYNC_INTERVAL_MS {
-                    db.remember("syncTime", id, &now())?;
+                    db.write_local(kinds::SYNC_TIME, id, &now())?;
                 }
                 break;
             }

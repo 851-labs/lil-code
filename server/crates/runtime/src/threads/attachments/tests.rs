@@ -1,6 +1,8 @@
 use super::*;
+use crate::db::fixtures;
 use crate::{db::replica, uid};
 use base64::{Engine, engine::general_purpose::STANDARD};
+use miso_store::kinds;
 use serde_json::json;
 use std::collections::BTreeSet;
 
@@ -31,8 +33,12 @@ fn signed_but_invalid_files_cannot_commit_a_replica_page() {
         removed: &BTreeSet::new(),
     };
     let p = uid();
-    a.put("project", &p, &json!({"projectId":p,"name":"Sample"}))
-        .unwrap();
+    a.write(
+        fixtures::PROJECT,
+        &p,
+        &json!({"projectId":p,"name":"Sample"}),
+    )
+    .unwrap();
     let original = file(a.id(), &p, b"demo");
     let id = &original.attachment.attachment_id;
     let mut bad = serde_json::to_value(&original).unwrap();
@@ -45,14 +51,14 @@ fn signed_but_invalid_files_cannot_commit_a_replica_page() {
         ("path", json!("/private/demo.txt")),
     ] {
         bad["attachment"][field] = replacement;
-        a.put(KIND, id, &bad).unwrap();
+        a.write(fixtures::ATTACHMENT, id, &bad).unwrap();
         let page = replica::export_allowed(&a, 0, &allowed).unwrap();
         assert!(replica::apply(&b, page, &allowed).is_err());
         assert_eq!(b.revision().unwrap(), 0);
         bad = serde_json::to_value(&original).unwrap();
     }
     bad["dataBase64"] = json!(STANDARD.encode("fake"));
-    a.put(KIND, id, &bad).unwrap();
+    a.write(fixtures::ATTACHMENT, id, &bad).unwrap();
     assert!(
         replica::apply(
             &b,
@@ -65,7 +71,7 @@ fn signed_but_invalid_files_cannot_commit_a_replica_page() {
     let malformed = file(a.id(), &p, b"\xff");
     let raw = serde_json::to_string(&malformed).unwrap();
     assert!(validate_record(&malformed.attachment.attachment_id, &a.id(), &raw).is_err());
-    a.put(KIND, id, &original).unwrap();
+    a.write(kinds::ATTACHMENT, id, &original).unwrap();
     let page = replica::export_allowed(&a, 0, &allowed).unwrap();
     assert_eq!(replica::apply(&b, page.clone(), &allowed).unwrap(), 2);
     assert_eq!(replica::apply(&b, page, &allowed).unwrap(), 0);
@@ -98,7 +104,8 @@ fn history_requires_matching_project_metadata_and_arrival_of_the_signed_file() {
         !items[0].attachments.is_empty()
     };
     assert!(!visible(&item));
-    db.put(KIND, &data.attachment.attachment_id, &data).unwrap();
+    db.write(kinds::ATTACHMENT, &data.attachment.attachment_id, &data)
+        .unwrap();
     assert!(visible(&item));
     item.role = "tool".into();
     assert!(validate_item(&item).is_err());
@@ -109,8 +116,12 @@ fn history_requires_matching_project_metadata_and_arrival_of_the_signed_file() {
     item.attachments[0].name = "forged.txt".into();
     assert!(!visible(&item));
     let different = file(db.id(), &uid(), b"private");
-    db.put(KIND, &different.attachment.attachment_id, &different)
-        .unwrap();
+    db.write(
+        kinds::ATTACHMENT,
+        &different.attachment.attachment_id,
+        &different,
+    )
+    .unwrap();
     item.attachments[0] = different.attachment;
     assert!(!visible(&item));
 }
@@ -202,8 +213,8 @@ fn credential_rotation_rechecks_previously_accepted_names_and_bytes() {
     let clean = STANDARD.encode(b"clean text");
     let check = |name: &str, encoded: &str| checked_bytes(&db, name, Media::Text, encoded);
     check(name, &body).unwrap();
-    db.put(
-        "account",
+    db.write(
+        fixtures::ACCOUNT,
         "credential:fixture",
         &json!({"credential":"fixture-marker"}),
     )
@@ -211,8 +222,8 @@ fn credential_rotation_rechecks_previously_accepted_names_and_bytes() {
     assert!(check(name, &clean).is_err());
     assert!(check("ok.txt", &body).is_err());
     check("ok.txt", &clean).unwrap();
-    db.put(
-        "account",
+    db.write(
+        fixtures::ACCOUNT,
         "credential:fixture",
         &json!({"credential":"replacement-marker"}),
     )

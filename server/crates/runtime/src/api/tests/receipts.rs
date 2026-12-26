@@ -1,6 +1,7 @@
 //! Receipt insertion is the final fallible write before a local turn commits.
 
 use crate::{App, Change, Control, Providers, Runtime, open};
+use miso_store::kinds;
 use miso_store::testing::Faults;
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc};
@@ -87,9 +88,9 @@ async fn failed_start_receipt_rolls_back_and_retry_launches_once() {
         json!({"requestId":"start","projectId":project,"agent":"fake","prompt":"wait"}),
         || {
             let db = app.lock().unwrap();
-            for kind in ["thread", "turn", "item"] {
-                assert!(db.list::<Value>(kind).unwrap().is_empty());
-            }
+            assert!(db.list(kinds::THREAD).unwrap().is_empty());
+            assert!(db.list(kinds::TURN).unwrap().is_empty());
+            assert!(db.list(kinds::ITEM).unwrap().is_empty());
         },
     );
     let threads = app.execute(app.owner, "thread.list", json!({})).unwrap();
@@ -216,7 +217,7 @@ async fn a_failed_receipt_neither_publishes_nor_consumes_the_request_id() {
     assert!(matches!(events.try_recv(), Err(TryRecvError::Empty)));
     {
         let db = app.lock().unwrap();
-        assert!(db.list::<Value>("project").unwrap().is_empty());
+        assert!(db.list(kinds::PROJECT).unwrap().is_empty());
         assert!(!db.has_receipt("owner", "same").unwrap());
         db.fail_receipt_writes(false).unwrap();
     }

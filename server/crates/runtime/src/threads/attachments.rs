@@ -17,12 +17,11 @@ use crate::{
     error::{Error, Result},
 };
 use miso_protocol::{
-    Attachment, AttachmentMediaType as Media, AttachmentRef, Item, Project, ReadAttachment, Thread,
+    Attachment, AttachmentMediaType as Media, AttachmentRef, Item, ReadAttachment, Thread,
     UploadAttachment,
 };
+use miso_store::kinds;
 use zeroize::Zeroizing;
-
-const KIND: &str = "attachment";
 
 fn invalid() -> Error {
     Error::invalid("Invalid or oversized attachment")
@@ -36,7 +35,7 @@ impl super::Scope<'_> {
         if !self.grant.permits(&input.project_id) {
             return Err(Error::forbidden());
         }
-        self.db.get::<Project>("project", &input.project_id)?;
+        self.db.read(kinds::PROJECT, &input.project_id)?;
         if !validation::valid_name(&input.name) {
             return Err(invalid());
         }
@@ -46,13 +45,16 @@ impl super::Scope<'_> {
         let id = &meta.attachment_id;
         let created = !self.db.has_attachment(id)?;
         if created {
-            self.db.put(KIND, id, &file)?;
+            self.db.write(kinds::ATTACHMENT, id, &file)?;
         }
         // An upload can precede its first history reference. Remember the
         // uploader even on deduplication, without granting a new read scope.
         if !self.grant.allows("read") || self.grant.account_id.is_some() {
-            self.db
-                .remember("upload", &format!("{}:{id}", self.grant.client_id), &true)?;
+            self.db.write_local(
+                kinds::UPLOAD,
+                &format!("{}:{id}", self.grant.client_id),
+                &true,
+            )?;
         }
         if created {
             let change = Change::Project(meta.project_id.clone());
@@ -99,7 +101,7 @@ impl super::Scope<'_> {
         }
         let uploaded_here = || {
             self.db
-                .local::<bool>("upload", &format!("{}:{id}", self.grant.client_id))
+                .read_local(kinds::UPLOAD, &format!("{}:{id}", self.grant.client_id))
         };
         // A full member can use replicated input on a paired turn. A run-only
         // client can only supply attachments it uploaded on this device.
@@ -110,7 +112,7 @@ impl super::Scope<'_> {
         {
             return Err(Error::forbidden());
         }
-        let file: Attachment = self.db.get(KIND, id)?;
+        let file: Attachment = self.db.read(kinds::ATTACHMENT, id)?;
         let meta = &file.attachment;
         if !self.grant.permits(&meta.project_id)
             || turn_project.is_some_and(|project| project != meta.project_id)

@@ -1,21 +1,26 @@
 //! Narrow projections for account metadata. Keys are separate signed rows.
 //! Neither listing nor inspection should deserialize a credential.
 
-use crate::{Db, Result, SqlResult};
+use crate::{
+    Db, Result, SqlResult,
+    kinds::{Shared, wire},
+};
 use rusqlite::{OptionalExtension, params};
 use serde::de::DeserializeOwned;
 
 impl Db {
     /// Decode only live profile metadata, excluding all credential rows.
-    pub fn account_profiles<T: DeserializeOwned>(&self) -> Result<Vec<T>> {
+    pub fn account_profiles<T: DeserializeOwned>(&self, key: Shared<T>) -> Result<Vec<T>> {
         let mut query = self
             .conn
             .prepare(
                 "SELECT body FROM records
-                 WHERE kind='account' AND id NOT GLOB 'credential:*' AND body!='null'",
+                 WHERE kind=? AND id NOT GLOB 'credential:*' AND body!='null'",
             )
             .safe()?;
-        let rows = query.query_map([], |r| r.get::<_, String>(0)).safe()?;
+        let rows = query
+            .query_map([key.name()], |r| r.get::<_, String>(0))
+            .safe()?;
         rows.map(|row| Ok(serde_json::from_str(&row.safe()?)?))
             .collect()
     }
@@ -25,8 +30,8 @@ impl Db {
         self.conn
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM records
-                 WHERE kind='account' AND id=? AND body!='null')",
-                [id],
+                 WHERE kind=? AND id=? AND body!='null')",
+                [wire::ACCOUNT, id],
                 |r| r.get(0),
             )
             .safe()
@@ -37,8 +42,8 @@ impl Db {
         self.conn
             .query_row(
                 "SELECT json_extract(body,'$.agent') FROM records
-                 WHERE kind='account' AND id=? AND body!='null'",
-                [key_id],
+                 WHERE kind=? AND id=? AND body!='null'",
+                [wire::ACCOUNT, key_id],
                 |r| r.get(0),
             )
             .optional()
@@ -51,10 +56,10 @@ impl Db {
         self.conn
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM records
-                 WHERE kind='account' AND id LIKE 'credential:%' AND body!='null'
-                 AND (instr(?1,json_extract(body,'$.credential'))>0
-                   OR instr(?2,CAST(json_extract(body,'$.credential') AS BLOB))>0))",
-                params![text, bytes],
+                 WHERE kind=? AND id LIKE 'credential:%' AND body!='null'
+                 AND (instr(?,json_extract(body,'$.credential'))>0
+                   OR instr(?,CAST(json_extract(body,'$.credential') AS BLOB))>0))",
+                params![wire::ACCOUNT, text, bytes],
                 |r| r.get(0),
             )
             .safe()

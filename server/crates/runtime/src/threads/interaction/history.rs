@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use miso_protocol::{InteractionEvent, ToolOutcome, Turn};
+use miso_store::kinds;
 use serde::{Deserialize, Serialize};
 
 use super::{invalid, questions, valid_text};
@@ -12,6 +13,8 @@ use crate::{
     error::{Error, Result},
     worker::Sink,
 };
+
+pub(crate) const INTERACTION: kinds::Shared<History> = kinds::Shared::new(kinds::wire::INTERACTION);
 
 const MAX_EVENTS: usize = 1024;
 const MAX_HISTORY_BYTES: usize = 512 * 1024;
@@ -29,7 +32,7 @@ pub(crate) struct History {
 
 impl History {
     pub(super) fn load(db: &Db, turn: &Turn) -> Result<Self> {
-        let history = match db.get::<Self>("interaction", &turn.turn_id) {
+        let history = match db.read(INTERACTION, &turn.turn_id) {
             Ok(history) => history,
             Err(error) if error.code == "not_found" => Self {
                 thread_id: turn.thread_id.clone(),
@@ -52,7 +55,7 @@ impl History {
         let mut history = Self::load(db, turn)?;
         history.events.push(event);
         history.validate()?;
-        db.put("interaction", &turn.turn_id, &history)
+        db.write(INTERACTION, &turn.turn_id, &history)
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -136,5 +139,5 @@ pub(crate) fn finish(db: &Db, turn: &Turn) -> Result<()> {
             outcome: ToolOutcome::Interrupted,
         });
     }
-    db.put("interaction", &turn.turn_id, &history)
+    db.write(INTERACTION, &turn.turn_id, &history)
 }

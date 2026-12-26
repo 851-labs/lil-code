@@ -1,7 +1,8 @@
 //! Checkout bindings are local. Multiple threads can share one directory,
 //! but every user must be accounted for before removing a worktree.
 
-use crate::{Db, Result, SqlResult};
+use crate::{Db, Result, SqlResult, kinds};
+use rusqlite::params;
 use std::path::Path;
 
 impl Db {
@@ -10,10 +11,10 @@ impl Db {
     pub fn revoke_checkout_grants(&self, project_id: &str) -> Result<()> {
         self.conn
             .execute(
-                "DELETE FROM private WHERE kind='client' AND json_extract(body,'$.projectId')=?1
+                "DELETE FROM private WHERE kind=? AND json_extract(body,'$.projectId')=?
                  AND EXISTS (SELECT 1 FROM json_each(body,'$.scopes')
                              WHERE value NOT IN ('read','organize','run','approve'))",
-                [project_id],
+                [kinds::CLIENT.name(), project_id],
             )
             .safe()?;
         Ok(())
@@ -37,10 +38,13 @@ impl Db {
     pub fn checkout_users(&self, folder: &Path) -> Result<Vec<String>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id FROM private WHERE kind='checkout' AND body=? ORDER BY id")
+            .prepare("SELECT id FROM private WHERE kind=? AND body=? ORDER BY id")
             .safe()?;
         let users = stmt
-            .query_map([serde_json::to_string(folder)?], |r| r.get(0))
+            .query_map(
+                params![kinds::CHECKOUT.name(), serde_json::to_string(folder)?],
+                |r| r.get(0),
+            )
             .safe()?
             .collect::<rusqlite::Result<Vec<String>>>()
             .safe()?;
@@ -51,8 +55,12 @@ impl Db {
     pub fn forget_checkout(&self, thread_id: &str) -> Result<()> {
         self.conn
             .execute(
-                "DELETE FROM private WHERE kind IN ('checkout','checkoutIdentity') AND id=?",
-                [thread_id],
+                "DELETE FROM private WHERE kind IN (?,?) AND id=?",
+                [
+                    kinds::CHECKOUT.name(),
+                    kinds::CHECKOUT_IDENTITY.name(),
+                    thread_id,
+                ],
             )
             .safe()?;
         Ok(())

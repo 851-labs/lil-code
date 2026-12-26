@@ -14,8 +14,9 @@ use crate::{
 };
 use miso_protocol::{
     Access, Ack, CloseTerminal, ListTerminals, OpenTerminal, ReadTerminal, ResizeTerminal,
-    Terminal, TerminalInput, TerminalOutput, Terminals, Thread,
+    Terminal, TerminalInput, TerminalOutput, Terminals,
 };
+use miso_store::kinds;
 use miso_terminal::{Error as TerminalError, Input, Opening, Origin, PendingInput, Session, Size};
 use std::{path::Path, sync::Arc};
 
@@ -77,25 +78,24 @@ pub(crate) fn overlaps(terminals: &Registry, folder: &Path) -> Result<bool> {
 pub(crate) fn open(access: &checkout::Access<'_>, p: OpenTerminal) -> Result<Pending<Terminal>> {
     let size = Size::new(p.columns, p.rows)?;
     let directory = checkout::resolve(access, &p.project_id, p.thread_id.as_deref(), false)?;
-    for t in access.db.list::<Thread>("thread")? {
+    for t in access.db.list(kinds::THREAD)? {
         if t.owner_id == access.db.id() && t.status.active() && t.access == Access::Edit {
             let folder = access
                 .db
-                .local::<String>("checkout", &t.thread_id)?
+                .read_local(kinds::CHECKOUT, &t.thread_id)?
                 .ok_or_else(threads::busy)?;
-            let folder = Path::new(&folder);
-            if folder.exists() && sandbox::overlaps(folder, &directory).unwrap_or(true) {
+            if folder.exists() && sandbox::overlaps(&folder, &directory).unwrap_or(true) {
                 return Err(threads::busy());
             }
         }
     }
     let (kind, id) = match p.thread_id.as_deref() {
-        Some(id) => ("checkoutIdentity", id),
-        None => ("bindingIdentity", p.project_id.as_str()),
+        Some(id) => (kinds::CHECKOUT_IDENTITY, id),
+        None => (kinds::BINDING_IDENTITY, p.project_id.as_str()),
     };
     let identity = access
         .db
-        .local(kind, id)?
+        .read_local(kind, id)?
         .ok_or(TerminalError::Unavailable)?;
     let origin = Origin {
         client_id: access.grant.client_id.clone(),
@@ -118,7 +118,7 @@ fn visible(access: &checkout::Access<'_>, origin: &Origin) -> Result<bool> {
     if grant.account_id.is_some()
         && let Some(id) = &origin.thread_id
     {
-        let thread = access.db.get("thread", id)?;
+        let thread = access.db.read(kinds::THREAD, id)?;
         return Ok(access.permits_thread(&origin.project_id, &thread));
     }
     Ok(true)

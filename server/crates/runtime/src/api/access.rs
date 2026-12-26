@@ -9,7 +9,8 @@ use crate::{
     projects::checkout,
     token, uid,
 };
-use miso_protocol::{Ack, Grant, Issue, Issued, Project, Revoke, Scope};
+use miso_protocol::{Ack, Grant, Issue, Issued, Revoke, Scope};
+use miso_store::kinds;
 use subtle::ConstantTimeEq;
 
 pub(crate) fn owner_grant() -> Grant {
@@ -25,7 +26,7 @@ pub(crate) fn authenticate(db: &Db, owner: &[u8; 32], hash: &[u8; 32]) -> Result
     if bool::from(owner.ct_eq(hash)) {
         return Ok(owner_grant());
     }
-    db.local::<Grant>("client", &blake3::Hash::from_bytes(*hash).to_string())?
+    db.read_local(kinds::CLIENT, &blake3::Hash::from_bytes(*hash).to_string())?
         .ok_or_else(Error::auth)
 }
 
@@ -60,7 +61,7 @@ pub(super) fn issue(access: &checkout::Access<'_>, p: Issue) -> Result<Pending<I
         ));
     }
     if let Some(id) = &p.project_id {
-        db.get::<Project>("project", id)?;
+        db.read(kinds::PROJECT, id)?;
     }
     if let Some(id) = &p.account_id {
         // An account filter can only narrow a reader. Combining it with
@@ -80,8 +81,8 @@ pub(super) fn issue(access: &checkout::Access<'_>, p: Issue) -> Result<Pending<I
     let token = token();
     let client_id = uid();
     let hash = blake3::hash(token.as_bytes()).to_string();
-    db.remember(
-        "client",
+    db.write_local(
+        kinds::CLIENT,
         &hash,
         &Grant {
             client_id: client_id.clone(),
@@ -94,15 +95,15 @@ pub(super) fn issue(access: &checkout::Access<'_>, p: Issue) -> Result<Pending<I
             account_id: p.account_id,
         },
     )?;
-    db.remember("clientId", &client_id, &hash)?;
+    db.write_local(kinds::CLIENT_ID, &client_id, &hash)?;
     Ok(Pending::new(Issued { token, client_id }))
 }
 
 pub(super) fn revoke(db: &Db, p: Revoke) -> Result<Pending<Ack>> {
     let hash = db
-        .local::<String>("clientId", &p.client_id)?
+        .read_local(kinds::CLIENT_ID, &p.client_id)?
         .ok_or_else(Error::missing)?;
-    db.forget("client", &hash)?;
+    db.remove_local(kinds::CLIENT, &hash)?;
     Ok(Pending::new(Ack { ok: true })
         .defer(crate::terminal::Effect::Revoke(p.client_id))
         .authority_changed()

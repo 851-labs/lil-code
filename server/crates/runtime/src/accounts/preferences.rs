@@ -2,14 +2,16 @@
 //! that key, so unrelated edits on offline devices remain independent.
 
 use miso_protocol::{Preferences, SetPreference};
+use miso_store::kinds;
 use serde::{Deserialize, Serialize};
 
-use super::{PREFERENCE, agent_supported, invalid_record, label, profile, valid_id};
+use super::{agent_supported, invalid_record, label, profile, valid_id};
 use crate::{
     db::Db,
     error::{Error, Result},
 };
 
+const PREFERENCE: kinds::Shared<Preference> = kinds::Shared::new(kinds::wire::PREFERENCE);
 const SHORTCUT_PREFIX: &str = "shortcut.";
 
 #[derive(Serialize, Deserialize)]
@@ -52,8 +54,8 @@ pub(super) fn validate_record(id: &str, body: &str) -> Result<()> {
 }
 
 pub(super) fn clear_default(db: &Db, id: &str) -> Result<()> {
-    match db.get::<Preference>(PREFERENCE, "defaultAccountId") {
-        Ok(p) if p.value == id => db.put(PREFERENCE, "defaultAccountId", &()),
+    match db.read(PREFERENCE, "defaultAccountId") {
+        Ok(p) if p.value == id => db.tombstone(PREFERENCE, "defaultAccountId"),
         Err(e) if e.code != "not_found" => Err(e),
         _ => Ok(()),
     }
@@ -67,7 +69,7 @@ pub(crate) fn read_preferences(db: &Db) -> Result<Preferences> {
         default_account_id: None,
         shortcuts: Default::default(),
     };
-    for p in db.list::<Preference>(PREFERENCE)? {
+    for p in db.list(PREFERENCE)? {
         match p.key.as_str() {
             "theme" => prefs.theme = p.value,
             "defaultAgent" => prefs.default_agent = Some(p.value),
@@ -96,6 +98,9 @@ pub(super) fn set(db: &Db, p: SetPreference) -> Result<Preferences> {
         key: p.key.clone(),
         value,
     });
-    db.put(PREFERENCE, &p.key, &value)?;
+    match value {
+        Some(value) => db.write(PREFERENCE, &p.key, &value)?,
+        None => db.tombstone(PREFERENCE, &p.key)?,
+    }
     read_preferences(db)
 }

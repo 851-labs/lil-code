@@ -14,6 +14,7 @@ use miso_protocol::{
     Ack, Approval, Cancel, Grant, ListApprovals, LiveApprovals, Receipt, Respond, StartThread,
     StartTurn, Thread,
 };
+use miso_store::kinds;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, to_value};
 use std::sync::{Arc, MutexGuard};
@@ -235,7 +236,7 @@ impl App {
         }
         let (address, roster) = devices::route(&db, &owner)?;
         if let Some(key) = reservation {
-            db.remember("forwarded", &key.request, key.fingerprint.as_bytes())?;
+            db.write_local(kinds::FORWARDED, &key.request, key.fingerprint.as_bytes())?;
         }
         drop(db);
         let expected = match &command {
@@ -299,7 +300,7 @@ impl App {
 }
 
 fn live(db: &Db, input: ListApprovals) -> Result<LiveApprovals> {
-    let thread: Thread = db.get("thread", &input.thread_id)?;
+    let thread: Thread = db.read(kinds::THREAD, &input.thread_id)?;
     threads::require_owner(db, &thread)?;
     let pending = threads::pending(db, &thread)?.into_iter().collect();
     Ok(LiveApprovals {

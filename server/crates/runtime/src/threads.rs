@@ -24,6 +24,7 @@ use crate::{
     now,
 };
 use miso_protocol::{Ack, Approval, Cancel, Decision, Grant, Respond, Status, Thread, Turn};
+use miso_store::kinds;
 
 /// Access to the current transaction under an authenticated client's grant.
 /// The grant may belong to a queued prompt's author or an unattended task.
@@ -47,7 +48,7 @@ pub(crate) fn pending(db: &Db, thread: &Thread) -> Result<Option<Approval>> {
         return Ok(None);
     }
     Ok(db
-        .local::<Approval>("approval", &thread.turn_id)?
+        .read_local(kinds::APPROVAL, &thread.turn_id)?
         .filter(|action| {
             action.thread_id == thread.thread_id
                 && action.turn_id == thread.turn_id
@@ -57,11 +58,11 @@ pub(crate) fn pending(db: &Db, thread: &Thread) -> Result<Option<Approval>> {
 
 pub(crate) fn recover(db: &Db) -> Result<()> {
     let tx = db.transaction()?;
-    for mut thread in db.list::<Thread>("thread")? {
+    for mut thread in db.list(kinds::THREAD)? {
         if thread.owner_id != db.id() || !thread.status.active() {
             continue;
         }
-        let mut turn: Turn = db.get("turn", &thread.turn_id)?;
+        let mut turn: Turn = db.read(kinds::TURN, &thread.turn_id)?;
         turn.error = Some("worker_lost".into());
         set_status(db, &mut thread, &mut turn, Status::Interrupted)?;
         queue::settle(db, &thread)?;
@@ -89,8 +90,8 @@ pub(crate) fn set_status(
     turn.status = status;
     thread.status = status;
     thread.updated_at = now();
-    db.put("turn", &turn.turn_id, turn)?;
-    db.put("thread", &thread.thread_id, thread)?;
+    db.write(kinds::TURN, &turn.turn_id, turn)?;
+    db.write(kinds::THREAD, &thread.thread_id, thread)?;
     Ok(())
 }
 
@@ -112,7 +113,7 @@ pub(crate) fn check_prompt(s: &str) -> Result<()> {
 }
 
 pub(crate) fn ensure_idle(db: &Db, project: &str) -> Result<()> {
-    if db.list::<Thread>("thread")?.iter().any(|t| {
+    if db.list(kinds::THREAD)?.iter().any(|t| {
         t.owner_id == db.id() && t.project_id.as_deref() == Some(project) && t.status.active()
     }) {
         return Err(busy());
@@ -132,7 +133,7 @@ impl Scope<'_> {
         targets.push(thread);
         let mut ids = Vec::with_capacity(targets.len());
         for mut target in targets {
-            let mut turn = self.db.get::<Turn>("turn", &target.turn_id)?;
+            let mut turn = self.db.read(kinds::TURN, &target.turn_id)?;
             set_status(self.db, &mut target, &mut turn, Status::Stopping)?;
             self.db.clear_prompts(&target.turn_id)?;
             ids.push(target.turn_id);
@@ -148,7 +149,7 @@ impl Scope<'_> {
         if !self.grant.allows("pairedRun")
             && self
                 .db
-                .local::<bool>("nativeSession", &thread.thread_id)?
+                .read_local(kinds::NATIVE_SESSION, &thread.thread_id)?
                 .unwrap_or(false)
         {
             return Err(Error::forbidden());
@@ -156,10 +157,10 @@ impl Scope<'_> {
         pending(self.db, &thread)?
             .filter(|a| a.turn_id == input.turn_id && a.approval_id == input.approval_id)
             .ok_or_else(stale)?;
-        let mut turn = self.db.get::<Turn>("turn", &input.turn_id)?;
-        self.db.forget("approval", &input.turn_id)?;
-        self.db.remember(
-            "decision",
+        let mut turn = self.db.read(kinds::TURN, &input.turn_id)?;
+        self.db.remove_local(kinds::APPROVAL, &input.turn_id)?;
+        self.db.write_local(
+            kinds::DECISION,
             &input.turn_id,
             &(
                 input.approval_id,

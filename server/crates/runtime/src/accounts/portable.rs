@@ -2,6 +2,7 @@
 //! material and validation of key records are confined to this module.
 
 use miso_protocol::{AccountAuth, SaveAccount};
+use miso_store::kinds;
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -14,6 +15,7 @@ use crate::{
     error::{Error, Result},
 };
 
+pub(super) const CREDENTIAL: kinds::Shared<ApiKey> = kinds::Shared::new(ACCOUNT);
 pub(super) const KEY_PREFIX: &str = "credential:";
 
 #[derive(Serialize, Deserialize)]
@@ -94,7 +96,11 @@ pub(super) fn take_key(input: &mut SaveAccount) -> Result<Option<ApiKey>> {
 
 /// None writes a replicated tombstone.
 pub(super) fn write(db: &Db, id: &str, key: Option<ApiKey>) -> Result<()> {
-    db.put(ACCOUNT, &key_id(id), &key)
+    let id = key_id(id);
+    match key {
+        Some(key) => db.write(CREDENTIAL, &id, &key),
+        None => db.tombstone(CREDENTIAL, &id),
+    }
 }
 
 /// Read only the agent name, so listing and inspection never load key material.
@@ -118,7 +124,7 @@ pub(crate) fn credential(db: &Db, account_id: &str, agent: &str) -> Result<Zeroi
     if native_bound(db, account_id, agent)? {
         return Err(account_mismatch());
     }
-    let mut key = match db.get::<ApiKey>(ACCOUNT, &key_id(account_id)) {
+    let mut key = match db.read(CREDENTIAL, &key_id(account_id)) {
         Ok(key) => key,
         Err(e) if e.code == "not_found" => {
             return Err(Error::conflict(

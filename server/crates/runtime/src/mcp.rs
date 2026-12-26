@@ -11,6 +11,7 @@ use miso_protocol::{
     Ack, Grant, McpCall, McpCatalog, McpDiscover, McpList, McpRegister, McpResult, McpRevoke,
     McpServer, McpServers, McpTool,
 };
+use miso_store::kinds;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -18,7 +19,7 @@ use std::{
     sync::Arc,
 };
 
-const KIND: &str = "mcp";
+const KIND: kinds::Local<Vec<Registration>> = kinds::Local::new(kinds::private::MCP);
 const MAX_TOOLS: usize = 64;
 const MAX_SERVER_BYTES: usize = 128 * 1024;
 
@@ -31,7 +32,7 @@ struct Registration {
 }
 
 fn registrations(db: &Db, project: &str) -> Result<Vec<Registration>> {
-    Ok(db.local(KIND, project)?.unwrap_or_default())
+    Ok(db.read_local(KIND, project)?.unwrap_or_default())
 }
 
 fn valid_symbol(s: &str) -> bool {
@@ -79,7 +80,7 @@ impl checkout::Access<'_> {
         if entries.len() > 16 || serde_json::to_vec(&entries)?.len() > 512 * 1024 {
             return Err(Error::invalid("Too many local MCP registrations"));
         }
-        self.db.remember(KIND, &project, &entries)?;
+        self.db.write_local(KIND, &project, &entries)?;
         Ok(Pending::new(output).notify(Change::Project(project)))
     }
 
@@ -182,9 +183,11 @@ impl App {
         }
         if grant.client_id != "owner" {
             let key = db
-                .local::<String>("clientId", &grant.client_id)?
+                .read_local(kinds::CLIENT_ID, &grant.client_id)?
                 .ok_or_else(Error::auth)?;
-            let current = db.local::<Grant>("client", &key)?.ok_or_else(Error::auth)?;
+            let current = db
+                .read_local(kinds::CLIENT, &key)?
+                .ok_or_else(Error::auth)?;
             if request.is_none()
                 || !current.allows("mcp")
                 || current.project_id.as_deref() != Some(project)

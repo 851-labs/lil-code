@@ -11,6 +11,7 @@ use miso_protocol::{
     Access, Ack, Cancel, CancelSubagent, ListSubagents, Location, Receipt, StartSubagent,
     StartThread, Status, SubagentOutcome, Subagents, Thread, Turn, WaitSubagents,
 };
+use miso_store::kinds;
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 use tokio::time::{Instant, timeout_at};
@@ -21,7 +22,7 @@ const DEFAULT_WAIT: u64 = 10_000;
 const MAX_WAIT: u64 = 30_000;
 
 pub(crate) fn is_child(db: &Db, id: &str) -> Result<bool> {
-    Ok(db.local::<ListSubagents>("subagent", id)?.is_some())
+    Ok(db.read_local(kinds::SUBAGENT, id)?.is_some())
 }
 
 pub(crate) fn single_turn() -> Error {
@@ -29,7 +30,7 @@ pub(crate) fn single_turn() -> Error {
 }
 
 fn links(db: &Db, turn: &str) -> Result<Vec<Receipt>> {
-    Ok(db.local("subagents", turn)?.unwrap_or_default())
+    Ok(db.read_local(kinds::SUBAGENTS, turn)?.unwrap_or_default())
 }
 
 fn child_access(parent: &Thread) -> Access {
@@ -63,9 +64,9 @@ pub(crate) fn attach(db: &Db, parent: &Thread, child: &Thread) -> Result<()> {
         thread_id: child.thread_id.clone(),
         turn_id: child.turn_id.clone(),
     });
-    db.remember("subagents", &parent.turn_id, &children)?;
-    db.remember(
-        "subagent",
+    db.write_local(kinds::SUBAGENTS, &parent.turn_id, &children)?;
+    db.write_local(
+        kinds::SUBAGENT,
         &child.thread_id,
         &ListSubagents {
             parent_thread_id: parent.thread_id.clone(),
@@ -75,8 +76,8 @@ pub(crate) fn attach(db: &Db, parent: &Thread, child: &Thread) -> Result<()> {
     if child.access == Access::None {
         // A downgraded parent can retain a worktree for a future turn. A
         // single-turn child with no project access must never pin it.
-        if db.local::<bool>("nativeSession", &parent.thread_id)? == Some(true) {
-            db.remember("nativeSession", &child.thread_id, &true)?;
+        if db.read_local(kinds::NATIVE_SESSION, &parent.thread_id)? == Some(true) {
+            db.write_local(kinds::NATIVE_SESSION, &child.thread_id, &true)?;
         }
         return Ok(());
     }
@@ -87,9 +88,9 @@ fn children(db: &Db, parent: &Thread, turn_id: &str) -> Result<Vec<Thread>> {
     links(db, turn_id)?
         .into_iter()
         .map(|link| {
-            let child: Thread = db.get("thread", &link.thread_id)?;
+            let child: Thread = db.read(kinds::THREAD, &link.thread_id)?;
             let target: ListSubagents = db
-                .local("subagent", &link.thread_id)?
+                .read_local(kinds::SUBAGENT, &link.thread_id)?
                 .ok_or_else(Error::missing)?;
             if child.owner_id != parent.owner_id
                 || child.project_id != parent.project_id
@@ -122,7 +123,7 @@ impl super::Scope<'_> {
                 "A delegated child cannot delegate",
             ));
         }
-        let turn: Turn = self.db.get("turn", turn_id)?;
+        let turn: Turn = self.db.read(kinds::TURN, turn_id)?;
         if turn.owner_id != parent.owner_id
             || turn.thread_id != thread_id
             || turn.turn_id != turn_id
@@ -178,7 +179,7 @@ impl super::Scope<'_> {
 }
 
 fn outcome(db: &Db, child: Thread) -> Result<SubagentOutcome> {
-    let turn: Turn = db.get("turn", &child.turn_id)?;
+    let turn: Turn = db.read(kinds::TURN, &child.turn_id)?;
     if turn.thread_id != child.thread_id
         || turn.owner_id != child.owner_id
         || turn.turn_id != child.turn_id

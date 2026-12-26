@@ -3,6 +3,7 @@
 //! have the same writer. Snapshot queries enforce that relationship on reads.
 
 use super::wire::{Ownership, Page, Record, valid_id};
+use crate::kinds::wire as names;
 use crate::{Db, Error, Result, SqlResult};
 use miso_protocol::{Access, Item, Location, Patch, Project, Thread, Turn, error::Kind};
 use rusqlite::OptionalExtension;
@@ -42,15 +43,15 @@ fn invalid() -> Error {
 impl Record {
     pub(super) fn validate(&self, db: &Db, page: &Page<'_>, rules: &Validators) -> Result<()> {
         match self.kind.as_str() {
-            "attachment" => (rules.attachment)(&self.id, &self.writer, &self.body),
-            "account" | "preference" => {
+            names::ATTACHMENT => (rules.attachment)(&self.id, &self.writer, &self.body),
+            names::ACCOUNT | names::PREFERENCE => {
                 let profile = self
                     .credential_for()
-                    .and_then(|id| page.get(&("account", id)))
+                    .and_then(|id| page.get(&(names::ACCOUNT, id)))
                     .map(|record| record.body.as_str());
                 (rules.settings)(db, &self.kind, &self.id, &self.body, profile)
             }
-            "grouping" => {
+            names::GROUPING => {
                 if self.id != "sidebar" || !self.body.trim_start().starts_with('"') {
                     return Err(invalid());
                 }
@@ -58,7 +59,7 @@ impl Record {
             }
             // Settings above have additional key rules.
             _ if self.body == "null" && self.ownership() == Ownership::AnyMember => Ok(()),
-            "project" => {
+            names::PROJECT => {
                 let project: Project = self.parse()?;
                 if project.project_id != self.id
                     || project.name.trim().is_empty()
@@ -68,22 +69,24 @@ impl Record {
                 }
                 Ok(())
             }
-            "pin" | "organization" => self.parse::<bool>().map(|_| ()),
-            "title" | "section" => {
-                let limit = if self.kind == "title" { 200 } else { 120 };
+            names::PIN | names::ORGANIZATION => self.parse::<bool>().map(|_| ()),
+            names::TITLE | names::SECTION => {
+                let limit = if self.kind == names::TITLE { 200 } else { 120 };
                 if !miso_protocol::valid_label(&self.parse::<String>()?, limit) {
                     return Err(invalid());
                 }
                 Ok(())
             }
-            "sectionOrder" | "pinOrder" | "memberOrder" => self.parse::<i64>().map(|_| ()),
-            "sectionMember" => {
+            names::SECTION_ORDER | names::PIN_ORDER | names::MEMBER_ORDER => {
+                self.parse::<i64>().map(|_| ())
+            }
+            names::SECTION_MEMBER => {
                 if !valid_id(&self.parse::<String>()?) {
                     return Err(invalid());
                 }
                 Ok(())
             }
-            "thread" => {
+            names::THREAD => {
                 let thread: Thread = self.parse()?;
                 let valid_project = match &thread.project_id {
                     Some(id) => valid_id(id),
@@ -105,23 +108,23 @@ impl Record {
                 self.check_identity(&thread.owner_id, &thread.thread_id)?;
                 self.check_thread_scope(db, &thread)
             }
-            "turn" => {
+            names::TURN => {
                 let turn: Turn = self.parse()?;
                 self.check_identity(&turn.owner_id, &turn.turn_id)?;
-                self.check_parent(db, page, "thread", &turn.thread_id)
+                self.check_parent(db, page, names::THREAD, &turn.thread_id)
             }
-            "item" => {
+            names::ITEM => {
                 let item: Item = self.parse()?;
                 (rules.item)(&item)?;
                 self.check_identity(&item.owner_id, &item.item_id)?;
                 self.check_parents(db, page, &item.thread_id, &item.turn_id)
             }
-            "interaction" => {
+            names::INTERACTION => {
                 let history = (rules.interaction)(&self.body)?;
                 self.check_identity(&history.owner_id, &history.turn_id)?;
                 self.check_parents(db, page, &history.thread_id, &history.turn_id)
             }
-            "patch" => {
+            names::PATCH => {
                 let patch: Patch = self.parse()?;
                 self.check_identity(&patch.owner_id, &patch.turn_id)?;
                 self.check_parents(db, page, &patch.thread_id, &patch.turn_id)
@@ -133,7 +136,7 @@ impl Record {
     // Changing the project would expose earlier messages to another grant.
     // A permission change within a thread must also keep its billing identity.
     fn check_thread_scope(&self, db: &Db, thread: &Thread) -> Result<()> {
-        let current = match db.get::<Thread>("thread", &self.id) {
+        let current = match db.read(crate::kinds::THREAD, &self.id) {
             Ok(current) => current,
             Err(error) if error.kind == Kind::NotFound => return Ok(()),
             Err(error) => return Err(error),
@@ -158,8 +161,8 @@ impl Record {
     }
 
     fn check_parents(&self, db: &Db, page: &Page<'_>, thread: &str, turn: &str) -> Result<()> {
-        self.check_parent(db, page, "thread", thread)?;
-        self.check_parent(db, page, "turn", turn)
+        self.check_parent(db, page, names::THREAD, thread)?;
+        self.check_parent(db, page, names::TURN, turn)
     }
 
     fn check_parent(&self, db: &Db, page: &Page<'_>, kind: &str, id: &str) -> Result<()> {

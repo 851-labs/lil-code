@@ -6,6 +6,7 @@ use super::{
 };
 use crate::{App, Error, Result, projects::checkout};
 use miso_protocol::{Extension, ExtensionContent, Extensions, Grant};
+use miso_store::kinds;
 use rustix::fs::{Dir, Mode, OFlags, open, openat};
 use std::{fs::File, io::Read, os::unix::fs::MetadataExt, sync::Arc};
 
@@ -24,9 +25,11 @@ fn snapshot(app: &Arc<App>, grant: &Grant, project: &str) -> Result<Local> {
     let db = app.lock()?;
     if grant.client_id != "owner" {
         let key = db
-            .local::<String>("clientId", &grant.client_id)?
+            .read_local(kinds::CLIENT_ID, &grant.client_id)?
             .ok_or_else(Error::auth)?;
-        let current = db.local::<Grant>("client", &key)?.ok_or_else(Error::auth)?;
+        let current = db
+            .read_local(kinds::CLIENT, &key)?
+            .ok_or_else(Error::auth)?;
         if !current.allows("extension") || current.project_id.as_deref() != Some(project) {
             return Err(Error::forbidden());
         }
@@ -68,7 +71,7 @@ impl Local {
         let root = checkout::resolve(access, project, None, false)?;
         let identity = access
             .db
-            .local::<(u64, u64)>("bindingIdentity", project)?
+            .read_local(kinds::BINDING_IDENTITY, project)?
             .ok_or_else(stale)?;
         let dir = File::from(
             open(
@@ -85,7 +88,7 @@ impl Local {
         Ok(Self {
             dir,
             identity,
-            approved: access.db.local(KIND, project)?.unwrap_or_default(),
+            approved: access.db.read_local(KIND, project)?.unwrap_or_default(),
             owner: access.grant.allows("admin"),
         })
     }

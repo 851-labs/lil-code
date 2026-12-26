@@ -4,12 +4,17 @@
 mod sidebar;
 
 use miso_protocol::error::Error;
+use miso_store::kinds;
 use miso_store::{
     Db,
     replica::{Authority, Validators, apply, export_allowed, freeze},
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+
+const THREAD: kinds::Shared<Value> = kinds::Shared::new(kinds::wire::THREAD);
+const PREFERENCE: kinds::Shared<Value> = kinds::Shared::new(kinds::wire::PREFERENCE);
+const UNKNOWN: kinds::Shared<String> = kinds::Shared::new("unknown");
 
 // No application record format is admitted by this fixture.
 const RULES: Validators = Validators {
@@ -34,7 +39,7 @@ fn replicated_threads_preserve_project_and_account_boundaries() {
     let send = |thread: &Value| {
         let cursor = author.revision().unwrap();
         author
-            .put("thread", thread["threadId"].as_str().unwrap(), thread)
+            .write(THREAD, thread["threadId"].as_str().unwrap(), thread)
             .unwrap();
         let page = export_allowed(&author, cursor, &roster, &RULES)?;
         let tx = reader.transaction().unwrap();
@@ -76,7 +81,7 @@ fn replicated_threads_preserve_project_and_account_boundaries() {
         bad[field] = value;
         assert_eq!(send(&bad).unwrap_err().code, "forbidden");
     }
-    assert_eq!(reader.get::<Value>("thread", "t").unwrap(), chat);
+    assert_eq!(reader.read(THREAD, "t").unwrap(), chat);
 
     // Changing the permission of a project thread must not detach its history.
     chat["threadId"] = json!("bound");
@@ -88,7 +93,7 @@ fn replicated_threads_preserve_project_and_account_boundaries() {
     assert_eq!(send(&chat).unwrap(), 1);
     chat["projectId"] = Value::Null;
     assert_eq!(send(&chat).unwrap_err().code, "forbidden");
-    let stored = reader.get::<Value>("thread", "bound").unwrap();
+    let stored = reader.read(THREAD, "bound").unwrap();
     assert_eq!(stored["projectId"], "p");
     assert_eq!(stored["access"], "none");
 }
@@ -105,22 +110,35 @@ fn a_peer_page_and_its_cursor_survive_restart_only_after_commit() {
         active: BTreeSet::from([id.clone(), reader.id()]),
         removed: &BTreeSet::new(),
     };
-    author.remember("binding", "p", &"device-only").unwrap();
-    author.put("pin", "p", &true).unwrap();
-    author.put("unknown", "p", &"unreviewed").unwrap();
+    author
+        .write_local(
+            kinds::BINDING,
+            "p",
+            &miso_protocol::Binding {
+                path: "device-only".into(),
+                trusted: false,
+            },
+        )
+        .unwrap();
+    author.write(kinds::PIN, "p", &true).unwrap();
+    author
+        .write(UNKNOWN, "p", &"unreviewed".to_owned())
+        .unwrap();
     let batch = export_allowed(&author, 0, &roster, &RULES).unwrap();
     assert!(batch.continues_from(0));
     assert!(!batch.more);
     assert_eq!(batch.through, author.revision().unwrap());
     let install = || {
         assert_eq!(apply(&reader, batch.clone(), &roster, &RULES).unwrap(), 1);
-        reader.remember("cursor", &id, &batch.through).unwrap();
+        reader
+            .write_local(kinds::CURSOR, &id, &batch.through)
+            .unwrap();
     };
     let tx = reader.transaction().unwrap();
     install();
     tx.rollback().unwrap();
     assert_eq!(reader.revision().unwrap(), 0);
-    assert_eq!(reader.local::<i64>("cursor", &id).unwrap(), None);
+    assert_eq!(reader.read_local(kinds::CURSOR, &id).unwrap(), None);
 
     let tx = reader.transaction().unwrap();
     install();
@@ -128,15 +146,12 @@ fn a_peer_page_and_its_cursor_survive_restart_only_after_commit() {
     drop(reader);
     let reader = Db::open(&path, "temporary reader").unwrap();
     assert_eq!(
-        reader.local::<i64>("cursor", &id).unwrap(),
+        reader.read_local(kinds::CURSOR, &id).unwrap(),
         Some(batch.through)
     );
-    assert!(reader.get::<bool>("pin", "p").unwrap());
-    assert!(reader.local::<String>("binding", "p").unwrap().is_none());
-    assert_eq!(
-        reader.get::<String>("unknown", "p").unwrap_err().code,
-        "not_found"
-    );
+    assert!(reader.read(kinds::PIN, "p").unwrap());
+    assert!(reader.read_local(kinds::BINDING, "p").unwrap().is_none());
+    assert_eq!(reader.read(UNKNOWN, "p").unwrap_err().code, "not_found");
     let tx = reader.transaction().unwrap();
     assert_eq!(apply(&reader, batch, &roster, &RULES).unwrap(), 0);
     tx.commit().unwrap();
@@ -154,15 +169,11 @@ fn all_signatures_are_verified_before_validation_and_installation() {
         active: BTreeSet::from([id.clone(), reader.id()]),
         removed: &BTreeSet::new(),
     };
-    author.put("pin", "p", &true).unwrap();
+    author.write(kinds::PIN, "p", &true).unwrap();
     author
-        .put(
-            "preference",
-            "theme",
-            &json!({"key":"theme","value":"dark"}),
-        )
+        .write(PREFERENCE, "theme", &json!({"key":"theme","value":"dark"}))
         .unwrap();
-    author.put("pin", "q", &true).unwrap();
+    author.write(kinds::PIN, "q", &true).unwrap();
     let good = export_allowed(&author, 0, &roster, &RULES).unwrap();
     let mut wire = serde_json::to_value(&good).unwrap();
     wire["records"][2]["sig"] = Value::String("invalid".into());
@@ -179,7 +190,7 @@ fn all_signatures_are_verified_before_validation_and_installation() {
     // The first pin must not be installed even when the caller commits.
     tx.commit().unwrap();
     assert_eq!(reader.revision().unwrap(), 0);
-    assert!(reader.list::<bool>("pin").unwrap().is_empty());
+    assert!(reader.list(kinds::PIN).unwrap().is_empty());
 }
 
 #[test]
@@ -196,7 +207,7 @@ fn v1_pin_bytes_and_retention_proof_survive_forwarding() {
         active: BTreeSet::from([founder_id.clone(), id.clone()]),
         removed: &BTreeSet::new(),
     };
-    author.put("pin", "thread", &true).unwrap();
+    author.write(kinds::PIN, "thread", &true).unwrap();
     let page = export_allowed(&author, 0, &before, &RULES).unwrap();
     // Pin each protocol byte independently of the serializer and signing helper.
     let body = format!(r#"["lil-code/record/1","pin","thread",1,"{id}","true"]"#);

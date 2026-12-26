@@ -15,6 +15,7 @@ mod accounts;
 mod checkouts;
 mod conversations;
 mod history;
+pub mod kinds;
 mod local;
 mod profile;
 mod receipts;

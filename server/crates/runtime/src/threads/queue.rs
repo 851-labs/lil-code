@@ -19,7 +19,10 @@ use crate::{
     threads::{check_prompt, require_owner},
 };
 use miso_protocol::{Access, Grant, Thread};
+use miso_store::kinds;
 use serde::{Deserialize, Serialize};
+
+const QUEUE: kinds::Local<Queue> = kinds::Local::new(kinds::private::QUEUE);
 
 #[derive(Default, Serialize, Deserialize)]
 struct Queue {
@@ -39,12 +42,12 @@ struct Entry {
 
 impl Queue {
     fn get(db: &Db, thread_id: &str) -> Result<Self> {
-        Ok(db.local("queue", thread_id)?.unwrap_or_default())
+        Ok(db.read_local(QUEUE, thread_id)?.unwrap_or_default())
     }
 
     fn save(&self, db: &Db, thread_id: &str) -> Result<()> {
         if self.items.is_empty() {
-            return db.forget("queue", thread_id);
+            return db.remove_local(QUEUE, thread_id);
         }
         if self.items.len() > 32
             || self.items.iter().map(|e| e.prompt.len()).sum::<usize>() > 1024 * 1024
@@ -54,7 +57,7 @@ impl Queue {
                 "A thread can queue 32 prompts and up to 1 MiB in total",
             ));
         }
-        db.remember("queue", thread_id, self)
+        db.write_local(QUEUE, thread_id, self)
     }
 
     fn index(&self, grant: &Grant, id: &str) -> Result<usize> {
@@ -112,7 +115,7 @@ pub(crate) fn scope(db: &Db, grant: &Grant, thread: &Thread) -> Result<()> {
     authorize_run(grant, thread)?;
     if !grant.allows("pairedRun")
         && db
-            .local::<bool>("nativeSession", &thread.thread_id)?
+            .read_local(kinds::NATIVE_SESSION, &thread.thread_id)?
             .unwrap_or(false)
     {
         return Err(Error::forbidden());
@@ -124,8 +127,11 @@ pub(crate) fn original_grant(db: &Db, author: &str, thread: &Thread) -> Result<G
     let grant = if author == "owner" {
         owner_grant()
     } else {
-        let hash: String = db.local("clientId", author)?.ok_or_else(Error::forbidden)?;
-        db.local("client", &hash)?.ok_or_else(Error::forbidden)?
+        let hash: String = db
+            .read_local(kinds::CLIENT_ID, author)?
+            .ok_or_else(Error::forbidden)?;
+        db.read_local(kinds::CLIENT, &hash)?
+            .ok_or_else(Error::forbidden)?
     };
     if grant.client_id != author {
         return Err(Error::forbidden());
@@ -138,7 +144,7 @@ fn validate_prompt(db: &Db, thread: &Thread, prompt: &str) -> Result<()> {
     check_prompt(prompt)?;
     if let Some(id) = thread.account_id.as_deref() {
         if db
-            .local::<bool>("nativeSession", &thread.thread_id)?
+            .read_local(kinds::NATIVE_SESSION, &thread.thread_id)?
             .unwrap_or(false)
         {
             return accounts::validate_native(db, id, &thread.agent);

@@ -1,8 +1,14 @@
 use super::{Inbox, Queue, advance, authorize_run, settle, steering};
+use crate::db::fixtures;
 use crate::{App, Providers, db::Db};
 use futures_util::FutureExt;
 use miso_protocol::{Access, Grant, Status, Thread};
+use miso_store::kinds;
 use serde_json::{Value, json};
+
+// Check the stored JSON, including missing optional fields.
+const QUEUE: kinds::Local<Value> = kinds::Local::new("queue");
+const STEER: kinds::Local<Value> = kinds::Local::new("steer");
 
 fn fixture(owner: &str) -> Thread {
     serde_json::from_value(json!({
@@ -27,22 +33,22 @@ fn uncertain_steering_and_the_queue_checkpoint_commit_together() {
         "state":{"turnId":"current","steerId":"input","status":"sending"},
         "author":"owner","access":"read","prompt":null
     });
-    db.remember("queue", &thread.thread_id, &queue).unwrap();
-    db.remember("steer", &thread.thread_id, &steer).unwrap();
-    let saved = |kind| db.local::<Value>(kind, &thread.thread_id).unwrap().unwrap();
+    db.write_local(QUEUE, &thread.thread_id, &queue).unwrap();
+    db.write_local(STEER, &thread.thread_id, &steer).unwrap();
+    let saved = |kind| db.read_local(kind, &thread.thread_id).unwrap().unwrap();
 
     // A stale worker cannot withdraw another turn's instruction.
     let mut old_turn = thread.clone();
     old_turn.turn_id = "previous".into();
     assert!(!steering::interrupt_pending(&db, &old_turn).unwrap());
-    assert_eq!(saved("steer"), steer);
+    assert_eq!(saved(STEER), steer);
 
     // A failed completion must not consume either pending request.
     let tx = db.transaction().unwrap();
     assert!(!settle(&db, &thread).unwrap());
     tx.rollback().unwrap();
-    assert_eq!(saved("queue"), queue);
-    assert_eq!(saved("steer"), steer);
+    assert_eq!(saved(QUEUE), queue);
+    assert_eq!(saved(STEER), steer);
 
     // A successful completion with an unacknowledged steer is ambiguous.
     // Leave the next prompt for explicit resume and reject a late answer.
@@ -51,8 +57,8 @@ fn uncertain_steering_and_the_queue_checkpoint_commit_together() {
     tx.commit().unwrap();
     queue["paused"] = json!("steer_interrupted");
     steer["state"]["status"] = json!("interrupted");
-    assert_eq!(saved("queue"), queue);
-    assert_eq!(saved("steer"), steer);
+    assert_eq!(saved(QUEUE), queue);
+    assert_eq!(saved(STEER), steer);
     assert_eq!(
         steering::resolve(&db, &thread, "input", Some("late answer".into()), 2)
             .unwrap_err()
@@ -60,7 +66,7 @@ fn uncertain_steering_and_the_queue_checkpoint_commit_together() {
         "stale_turn"
     );
     assert_eq!(
-        db.get::<Value>("item", "input").unwrap_err().code,
+        db.read(fixtures::ITEM, "input").unwrap_err().code,
         "not_found"
     );
 }
@@ -109,7 +115,7 @@ async fn permission_change_rejects_pending_steering_and_preserves_the_paused_hea
     let db = Db::open(&root.path().join("profile"), "synthetic queue fixture").unwrap();
     let mut thread = fixture(&db.id());
     thread.status = Status::Running;
-    db.put("thread", &thread.thread_id, &thread).unwrap();
+    db.write(kinds::THREAD, &thread.thread_id, &thread).unwrap();
     let app = App::new(db, Providers::default(), None, [0; 32]);
     for method in ["turn.steer", "queue.add"] {
         app.execute(
@@ -128,25 +134,22 @@ async fn permission_change_rejects_pending_steering_and_preserves_the_paused_hea
     thread.access = Access::Edit;
     app.lock()
         .unwrap()
-        .put("thread", &thread.thread_id, &thread)
+        .write(kinds::THREAD, &thread.thread_id, &thread)
         .unwrap();
     let mut inbox = Inbox::new(&app, &thread);
     assert!(inbox.next().now_or_never().is_none());
     let db = app.lock().unwrap();
-    let steer = db
-        .local::<Value>("steer", &thread.thread_id)
-        .unwrap()
-        .unwrap();
+    let steer = db.read_local(STEER, &thread.thread_id).unwrap().unwrap();
     assert_eq!(steer["state"]["status"], "rejected");
     assert!(steer["prompt"].is_null());
 
     thread.status = Status::Completed;
-    db.put("thread", &thread.thread_id, &thread).unwrap();
+    db.write(kinds::THREAD, &thread.thread_id, &thread).unwrap();
     assert!(settle(&db, &thread).unwrap());
     advance(&app, &db, &thread);
     let queue = Queue::get(&db, &thread.thread_id).unwrap();
     assert_eq!(queue.paused.as_deref(), Some("stale_queue"));
     assert_eq!(queue.items.len(), 1);
     assert_eq!(queue.items[0].access, Access::Read);
-    assert!(db.list::<Value>("turn").unwrap().is_empty());
+    assert!(db.list(kinds::TURN).unwrap().is_empty());
 }

@@ -6,7 +6,8 @@ use std::{
     time::Instant,
 };
 
-use miso_protocol::{Binding, CreatePull, Project, PublishedPull};
+use miso_protocol::{CreatePull, PublishedPull};
+use miso_store::kinds;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
@@ -91,8 +92,8 @@ pub(super) fn executable(app: &App, db: &Db) -> Result<PathBuf> {
     }
     // An executable writable via another project's grant would let that
     // project run code as the owner's authenticated GitHub CLI.
-    for project in db.list::<Project>("project")? {
-        if let Some(b) = db.local::<Binding>("binding", &project.project_id)? {
+    for project in db.list(kinds::PROJECT)? {
+        if let Some(b) = db.read_local(kinds::BINDING, &project.project_id)? {
             let folder = Path::new(&b.path);
             if path.starts_with(folder)
                 || (b.trusted

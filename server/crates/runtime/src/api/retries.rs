@@ -6,6 +6,7 @@ use crate::{
     db::{Db, Lookup, ReceiptKey},
     error::{Error, Result},
 };
+use miso_store::kinds;
 use serde_json::Value;
 use zeroize::Zeroizing;
 
@@ -45,8 +46,8 @@ pub(super) fn replay(db: &Db, key: &ReceiptKey<'_>, handler: &Handler) -> Result
     // A join or forwarded command releases the database lock to contact a peer.
     // These reservations belong only to the local profile owner.
     if key.client == "owner" {
-        for kind in ["joining", "forwarded"] {
-            let reserved: Option<[u8; 32]> = db.local(kind, &key.request)?;
+        for kind in [kinds::JOINING, kinds::FORWARDED] {
+            let reserved: Option<[u8; 32]> = db.read_local(kind, &key.request)?;
             if reserved.is_some_and(|digest| digest != *key.fingerprint.as_bytes()) {
                 return Err(Error::conflict(
                     "request_conflict",

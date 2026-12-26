@@ -3,6 +3,7 @@
 //! only pins and patches for a single synthetic filename.
 
 use super::{Authority, Batch, MAX_BODY, Validators, apply, export_allowed};
+use crate::kinds;
 use crate::{Db, Error, Result};
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -52,15 +53,16 @@ fn large_records_page_without_losing_changes_between_pages() {
     let founder = db.id();
     let allowed = active(&founder, &[&db]);
     let text = "\\".repeat((MAX_BODY - 512) / 2);
+    const PATCH: kinds::Shared<serde_json::Value> = kinds::Shared::new(kinds::wire::PATCH);
     let patch = |id: &str, text: &str| json!({"ownerId":db.id(),"turnId":id,"threadId":"t","files":[{"path":"fixture.txt","status":"modified","patch":text,"truncated":false}],"preexisting":[],"available":true});
     for id in ["a", "b"] {
-        db.put("patch", id, &patch(id, &text)).unwrap();
+        db.write(PATCH, id, &patch(id, &text)).unwrap();
     }
     let page = export(&db, 0, &allowed).unwrap();
     assert!(page.more);
     assert_eq!(page.records.len(), 1);
     assert!(serde_json::to_vec(&page).unwrap().len() < 8 * 1024 * 1024);
-    db.put("patch", "a", &patch("a", "updated")).unwrap();
+    db.write(PATCH, "a", &patch("a", "updated")).unwrap();
     let tail = export(&db, page.through, &allowed).unwrap();
     assert!(!tail.more);
     assert_eq!(tail.records.len(), 2);
@@ -78,7 +80,7 @@ fn duplicate_page_keys_and_same_writer_forks_leave_the_original_unchanged() {
     let receiver = open(&dir, "receiver");
     let id = author.id();
     let allowed = active(&id, &[&author, &receiver]);
-    author.put("pin", "thread", &true).unwrap();
+    author.write(kinds::PIN, "thread", &true).unwrap();
     let mut page = export(&author, 0, &allowed).unwrap();
     let mut duplicate = page.clone();
     duplicate.records.push(page.records[0].clone());
@@ -102,6 +104,6 @@ fn duplicate_page_keys_and_same_writer_forks_leave_the_original_unchanged() {
         incoming(&receiver, page, &allowed).unwrap_err().code,
         "record_fork"
     );
-    assert!(receiver.get::<bool>("pin", "thread").unwrap());
+    assert!(receiver.read(kinds::PIN, "thread").unwrap());
     assert_eq!(receiver.revision().unwrap(), 1);
 }

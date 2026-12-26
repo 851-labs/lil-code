@@ -2,6 +2,7 @@
 //! every writer on the page has been authenticated against the local roster.
 //! The original JSON string, including its whitespace, is the signed payload.
 
+use crate::kinds::wire as names;
 use std::collections::BTreeMap;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
@@ -142,12 +143,24 @@ pub(super) fn valid_id(id: &str) -> bool {
 impl Record {
     pub(super) fn ownership(&self) -> Ownership {
         match self.kind.as_str() {
-            "attachment" | "thread" | "turn" | "item" | "patch" | "interaction" => {
-                Ownership::OriginalWriter
-            }
-            "project" | "preference" | "account" | "pin" | "organization" | "title"
-            | "grouping" | "section" | "sectionOrder" | "sectionMember" | "pinOrder"
-            | "memberOrder" => Ownership::AnyMember,
+            names::ATTACHMENT
+            | names::THREAD
+            | names::TURN
+            | names::ITEM
+            | names::PATCH
+            | names::INTERACTION => Ownership::OriginalWriter,
+            names::PROJECT
+            | names::PREFERENCE
+            | names::ACCOUNT
+            | names::PIN
+            | names::ORGANIZATION
+            | names::TITLE
+            | names::GROUPING
+            | names::SECTION
+            | names::SECTION_ORDER
+            | names::SECTION_MEMBER
+            | names::PIN_ORDER
+            | names::MEMBER_ORDER => Ownership::AnyMember,
             _ => Ownership::LocalOnly,
         }
     }

@@ -1,7 +1,7 @@
 //! Read conversation history by owner, thread and turn. Individual views
 //! bound the data returned to clients and to parent turns.
 
-use crate::{Db, Error, Result, SqlResult};
+use crate::{Db, Error, Result, SqlResult, kinds};
 use miso_protocol::{AttachmentRef, Item, Thread, Turn};
 use rusqlite::{OptionalExtension, params};
 
@@ -125,8 +125,12 @@ impl Db {
             .conn
             .query_row(
                 "SELECT json_extract(body,'$.attachment') FROM records
-                 WHERE kind='attachment' AND id=? AND writer=?",
-                [&meta.attachment_id, &meta.owner_id],
+                 WHERE kind=? AND id=? AND writer=?",
+                [
+                    kinds::ATTACHMENT.name(),
+                    &meta.attachment_id,
+                    &meta.owner_id,
+                ],
                 |row| row.get(0),
             )
             .optional()
@@ -175,8 +179,8 @@ impl Db {
     pub fn has_attachment(&self, id: &str) -> Result<bool> {
         self.conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM records WHERE kind='attachment' AND id=?)",
-                [id],
+                "SELECT EXISTS(SELECT 1 FROM records WHERE kind=? AND id=?)",
+                [kinds::ATTACHMENT.name(), id],
                 |row| row.get(0),
             )
             .safe()
@@ -187,10 +191,10 @@ impl Db {
         let stored: Option<String> = self
             .conn
             .query_row(
-                "SELECT body FROM records WHERE kind='thread'
-                 AND json_extract(body,'$.projectId')=?1
-                 AND json_extract(body,'$.imported.fingerprint')=?2 LIMIT 1",
-                [project_id, fingerprint],
+                "SELECT body FROM records WHERE kind=?
+                 AND json_extract(body,'$.projectId')=?
+                 AND json_extract(body,'$.imported.fingerprint')=? LIMIT 1",
+                [kinds::THREAD.name(), project_id, fingerprint],
                 |row| row.get(0),
             )
             .optional()

@@ -1,8 +1,10 @@
 //! Device protocol compatibility is independent of the local HTTP version.
 
 use super::paired::{call, device, paired_start_request, snapshot};
+use crate::db::fixtures;
 use crate::devices::wire::Reply;
-use serde_json::{Value, json};
+use miso_store::kinds;
+use serde_json::json;
 use std::time::Duration;
 use tokio::time::timeout;
 
@@ -120,9 +122,9 @@ async fn incompatible_device_cannot_start_or_replicate_and_local_work_continues(
         let db = host.lock().unwrap();
         assert_eq!(db.revision().unwrap(), revision);
         assert!(!db.has_receipt(&namespace, "start").unwrap());
-        assert!(db.list::<Value>("thread").unwrap().is_empty());
-        assert!(db.list::<Value>("preference").unwrap().is_empty());
-        assert_eq!(db.local::<i64>("cursor", &peer).unwrap(), None);
+        assert!(db.list(kinds::THREAD).unwrap().is_empty());
+        assert!(db.list(fixtures::PREFERENCE).unwrap().is_empty());
+        assert_eq!(db.read_local(kinds::CURSOR, &peer).unwrap(), None);
         assert!(events.is_empty());
     }
     start["requestId"] = json!("local");
@@ -147,9 +149,9 @@ async fn incompatible_device_cannot_start_or_replicate_and_local_work_continues(
     {
         let db = host.lock().unwrap();
         assert!(db.has_receipt(&namespace, "start").unwrap());
-        assert_eq!(db.local::<i64>("cursor", &peer).unwrap(), Some(through));
+        assert_eq!(db.read_local(kinds::CURSOR, &peer).unwrap(), Some(through));
         assert_eq!(
-            db.get::<Value>("preference", "theme").unwrap()["value"],
+            db.read(fixtures::PREFERENCE, "theme").unwrap()["value"],
             "dark"
         );
     }

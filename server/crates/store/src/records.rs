@@ -1,7 +1,7 @@
 //! Replicated records. Signing, logical time and the local sequence cursor
 //! are separate so pruning a departed writer cannot rewind either clock.
 
-use crate::{Db, Error, Result, SqlResult};
+use crate::{Db, Error, Result, SqlResult, kinds::Shared};
 use rusqlite::{OptionalExtension, params};
 use serde::{Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
@@ -11,11 +11,33 @@ pub(crate) const MAX_STAMP: i64 = (1 << 53) - 1;
 
 impl Db {
     /// Decode the current signed value, treating a tombstone as missing.
+    pub fn read<T: DeserializeOwned>(&self, key: Shared<T>, id: &str) -> Result<T> {
+        self.find(key, id)?.ok_or_else(Error::missing)
+    }
+
+    /// Read an optional signed value without masking decode or storage failures.
+    pub fn find<T: DeserializeOwned>(&self, key: Shared<T>, id: &str) -> Result<Option<T>> {
+        self.optional(key.name(), id)
+    }
+
+    /// Sign and replace a shared record in the caller's transaction.
+    pub fn write<T: Serialize>(&self, key: Shared<T>, id: &str, value: &T) -> Result<()> {
+        self.put(key.name(), id, value)
+    }
+
+    /// Sign a JSON null for a kind that supports deletion.
+    pub fn tombstone<T>(&self, key: Shared<T>, id: &str) -> Result<()> {
+        self.put(key.name(), id, &())
+    }
+
+    /// Temporary string API for worker, views and steering during the streaming rewrite.
+    #[doc(hidden)]
     pub fn get<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<T> {
         self.optional(kind, id)?.ok_or_else(Error::missing)
     }
 
-    /// Read an optional signed value without masking decode or storage failures.
+    /// Temporary string API for views.
+    #[doc(hidden)]
     pub fn optional<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<Option<T>> {
         let body: Option<String> = self
             .conn
@@ -31,7 +53,7 @@ impl Db {
     }
 
     /// List live records of one kind in descending version order.
-    pub fn list<T: DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
+    pub fn list<T: DeserializeOwned>(&self, key: Shared<T>) -> Result<Vec<T>> {
         let mut stmt = self
             .conn
             .prepare(
@@ -40,7 +62,9 @@ impl Db {
                  ORDER BY stamp DESC, writer DESC, id",
             )
             .safe()?;
-        let rows = stmt.query_map([kind], |r| r.get::<_, String>(0)).safe()?;
+        let rows = stmt
+            .query_map([key.name()], |r| r.get::<_, String>(0))
+            .safe()?;
         rows.map(|row| Ok(serde_json::from_str(&Zeroizing::new(row.safe()?))?))
             .collect()
     }
@@ -71,8 +95,8 @@ impl Db {
         Ok(())
     }
 
-    /// Sign and replace one shared record. JSON null represents deletion.
-    /// Validate the value locally and write it within the caller’s transaction.
+    /// Temporary string API for worker, views and steering.
+    #[doc(hidden)]
     pub fn put(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
         let body = Zeroizing::new(serde_json::to_string(value)?);
         if body.len() > 4 * 1024 * 1024 {
@@ -124,6 +148,7 @@ pub(crate) fn signing_bytes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kinds;
 
     #[test]
     fn pruning_records_cannot_rewind_the_clock_or_cursor() {
@@ -132,13 +157,13 @@ mod tests {
         let password = "temporary test profile";
         let db = Db::open(&path, password).unwrap();
         db.observe(100).unwrap();
-        db.put("pin", "first", &true).unwrap();
+        db.write(kinds::PIN, "first", &true).unwrap();
         let seq = db.revision().unwrap();
         db.conn.execute("DELETE FROM records", []).unwrap();
         assert_eq!(db.revision().unwrap(), seq);
         drop(db);
         let db = Db::open(&path, password).unwrap();
-        db.put("pin", "first", &false).unwrap();
+        db.write(kinds::PIN, "first", &false).unwrap();
         assert!(db.revision().unwrap() > seq);
         let stamp: i64 = db
             .conn

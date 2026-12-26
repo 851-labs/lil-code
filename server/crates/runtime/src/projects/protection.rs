@@ -2,7 +2,7 @@
 use crate::{Result, db::Db};
 use miso_projects::Checkout;
 use miso_protocol::Patch;
-use std::path::PathBuf;
+use miso_store::kinds;
 
 /// Validate both reviewed and preexisting paths before serving a saved patch.
 /// A replaced local checkout fails closed. An absent one has only name checks.
@@ -11,11 +11,11 @@ pub(crate) fn safe_patch(db: &Db, patch: &Patch) -> Result<bool> {
     // that never had it. Do not resolve a remote author's paths locally.
     let mut root = None;
     if patch.owner_id == db.id()
-        && let Some(path) = db.local::<PathBuf>("checkout", &patch.thread_id)?
+        && let Some(path) = db.read_local(kinds::CHECKOUT, &patch.thread_id)?
     {
         match path.symlink_metadata() {
             Ok(_) => {
-                let Some(id) = db.local("checkoutIdentity", &patch.thread_id)? else {
+                let Some(id) = db.read_local(kinds::CHECKOUT_IDENTITY, &patch.thread_id)? else {
                     return Ok(false);
                 };
                 let Ok(checkout) = Checkout::open(path, id) else {

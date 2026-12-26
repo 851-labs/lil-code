@@ -4,8 +4,10 @@
 mod validation;
 
 use super::{Authority, Batch, apply, export_allowed, freeze, prune};
+use crate::db::fixtures;
 use crate::{db::Db, error::Result};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use miso_store::kinds;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use tempfile::TempDir;
@@ -48,12 +50,12 @@ fn signatures(page: &Batch) -> Vec<Value> {
 }
 
 fn change(db: &Db, key: &str, value: &str) {
-    db.put("preference", key, &json!({"key":key,"value":value}))
+    db.write(fixtures::PREFERENCE, key, &json!({"key":key,"value":value}))
         .unwrap()
 }
 
 fn preference(db: &Db, key: &str) -> String {
-    db.get::<Value>("preference", key).unwrap()["value"]
+    db.read(fixtures::PREFERENCE, key).unwrap()["value"]
         .as_str()
         .unwrap()
         .into()
@@ -69,27 +71,34 @@ fn an_intermediate_replica_can_restart_and_forward_without_the_original_device()
     let allowed = active(&founder, &[&a, &b, &c]);
     let account = crate::uid();
     let credential = format!("credential:{account}");
-    a.remember(
-        "binding",
+    a.write_local(
+        kinds::BINDING,
         "p",
-        &json!({"path":"/sample/local","trusted":true}),
+        &miso_protocol::Binding {
+            path: "/sample/local".into(),
+            trusted: true,
+        },
     )
     .unwrap();
-    a.put("project", "p", &json!({"projectId":"p","name":"Example"}))
-        .unwrap();
+    a.write(
+        fixtures::PROJECT,
+        "p",
+        &json!({"projectId":"p","name":"Example"}),
+    )
+    .unwrap();
     let initial = export_allowed(&a, 0, &allowed).unwrap();
     let cursor = initial.through;
     assert_eq!(incoming(&b, initial, &allowed).unwrap(), 1);
 
     // A new account and a key created after the first sync must follow it.
-    a.put(
-        "account",
+    a.write(
+        fixtures::ACCOUNT,
         &account,
         &json!({"accountId":account,"agent":"fake","name":"Sandbox","auth":"none"}),
     )
     .unwrap();
-    a.put(
-        "account",
+    a.write(
+        fixtures::ACCOUNT,
         &credential,
         &json!({"agent":"fake","credential":"dummy-replica-value"}),
     )
@@ -113,26 +122,26 @@ fn an_intermediate_replica_can_restart_and_forward_without_the_original_device()
         original_sigs
     );
     assert_eq!(
-        c.get::<Value>("account", &credential).unwrap()["credential"],
+        c.read(fixtures::ACCOUNT, &credential).unwrap()["credential"],
         "dummy-replica-value"
     );
-    assert!(c.local::<Value>("binding", "p").unwrap().is_none());
+    assert!(c.read_local(kinds::BINDING, "p").unwrap().is_none());
     assert_eq!(
         incoming(&b, export_allowed(&c, 0, &allowed).unwrap(), &allowed).unwrap(),
         0
     );
     assert_eq!(b.revision().unwrap(), revision);
 
-    c.put("account", &credential, &Value::Null).unwrap();
-    c.put("account", &account, &Value::Null).unwrap();
+    c.tombstone(fixtures::ACCOUNT, &credential).unwrap();
+    c.tombstone(fixtures::ACCOUNT, &account).unwrap();
     let stale = export_allowed(&b, 0, &allowed).unwrap();
     assert_eq!(
         incoming(&b, export_allowed(&c, 0, &allowed).unwrap(), &allowed).unwrap(),
         2
     );
     assert_eq!(incoming(&b, stale, &allowed).unwrap(), 0);
-    assert!(b.get::<Value>("account", &credential).is_err());
-    assert!(b.get::<Value>("account", &account).is_err());
+    assert!(b.read(fixtures::ACCOUNT, &credential).is_err());
+    assert!(b.read(fixtures::ACCOUNT, &account).is_err());
 }
 
 #[test]
@@ -179,8 +188,8 @@ fn tampering_and_unauthorized_changes_cannot_advance_local_state() {
     });
     assert!(incoming(&b, page, &allowed).is_err());
     assert_eq!(b.revision().unwrap(), 0);
-    a.put(
-        "preference",
+    a.write(
+        fixtures::PREFERENCE,
         "theme",
         &json!({"key":"defaultAgent","value":"fake"}),
     )
@@ -243,7 +252,7 @@ fn signed_updates_cannot_change_a_known_accounts_agent_or_auth() {
     let id = crate::uid();
     let profile = |agent: &str, auth: &str| json!({"accountId":id,"name":"Personal","agent":agent,"auth":auth});
     let original = profile("codex", "subscription");
-    a.put("account", &id, &original).unwrap();
+    a.write(fixtures::ACCOUNT, &id, &original).unwrap();
     incoming(&b, export_allowed(&a, 0, &allowed).unwrap(), &allowed).unwrap();
     let before = b.revision().unwrap();
     change(&a, "theme", "dark");
@@ -251,11 +260,11 @@ fn signed_updates_cannot_change_a_known_accounts_agent_or_auth() {
         profile("claude", "subscription"),
         profile("codex", "apiKey"),
     ] {
-        a.put("account", &id, &update).unwrap();
+        a.write(fixtures::ACCOUNT, &id, &update).unwrap();
         let page = export_allowed(&a, 0, &allowed).unwrap();
         assert!(matches!(incoming(&b, page, &allowed), Err(e) if e.code == "account_mismatch"));
         assert_eq!(b.revision().unwrap(), before);
-        assert_eq!(b.get::<Value>("account", &id).unwrap(), original);
+        assert_eq!(b.read(fixtures::ACCOUNT, &id).unwrap(), original);
     }
 }
 
@@ -271,9 +280,10 @@ fn subscription_and_key_conflict_fails_in_both_orders_across_and_within_pages() 
     let key = format!("credential:{id}");
     let profile =
         |auth: &str| json!({"accountId":id,"name":"Personal","agent":"codex","auth":auth});
-    a.put("account", &id, &profile("subscription")).unwrap();
-    a.put(
-        "account",
+    a.write(fixtures::ACCOUNT, &id, &profile("subscription"))
+        .unwrap();
+    a.write(
+        fixtures::ACCOUNT,
         &key,
         &json!({"agent":"codex","credential":"synthetic"}),
     )
@@ -301,10 +311,10 @@ fn subscription_and_key_conflict_fails_in_both_orders_across_and_within_pages() 
     assert!(b.credential_agent(&key).unwrap().is_none());
     assert!(!c.account_exists(&id).unwrap());
     // A delayed compatible profile can still complete a key-first import.
-    a.put("account", &id, &profile("apiKey")).unwrap();
+    a.write(fixtures::ACCOUNT, &id, &profile("apiKey")).unwrap();
     let compatible = export_allowed(&a, page.through, &allowed).unwrap();
     assert_eq!(incoming(&c, compatible, &allowed).unwrap(), 1);
-    assert_eq!(c.get::<Value>("account", &id).unwrap(), profile("apiKey"));
+    assert_eq!(c.read(fixtures::ACCOUNT, &id).unwrap(), profile("apiKey"));
 }
 
 #[test]
@@ -318,15 +328,17 @@ fn profile_removal_beats_offline_rename_and_key_rotation_in_either_order() {
     let key = format!("credential:{id}");
     let profile = |name: &str| json!({"accountId":id,"name":name,"agent":"fake","auth":"none"});
     let secret = |credential: &str| json!({"credential":credential,"agent":"fake"});
-    original.put("account", &id, &profile("Fixture")).unwrap();
     original
-        .put("account", &key, &secret("dummy-initial"))
+        .write(fixtures::ACCOUNT, &id, &profile("Fixture"))
+        .unwrap();
+    original
+        .write(fixtures::ACCOUNT, &key, &secret("dummy-initial"))
         .unwrap();
     let initial = export_allowed(&original, 0, &allowed).unwrap();
     incoming(&offline, initial.clone(), &allowed).unwrap();
 
-    original.put("account", &id, &Value::Null).unwrap();
-    original.put("account", &key, &Value::Null).unwrap();
+    original.tombstone(fixtures::ACCOUNT, &id).unwrap();
+    original.tombstone(fixtures::ACCOUNT, &key).unwrap();
     let removed = export_allowed(&original, 0, &allowed).unwrap();
     assert_eq!(rows(&removed).len(), 1);
     assert_eq!(rows(&removed)[0]["id"], id);
@@ -335,11 +347,13 @@ fn profile_removal_beats_offline_rename_and_key_rotation_in_either_order() {
     let tx = offline.transaction().unwrap();
     for _ in 0..100 {
         offline
-            .put("account", &key, &secret("dummy-rotated"))
+            .write(fixtures::ACCOUNT, &key, &secret("dummy-rotated"))
             .unwrap();
     }
     tx.commit().unwrap();
-    offline.put("account", &id, &profile("Renamed")).unwrap();
+    offline
+        .write(fixtures::ACCOUNT, &id, &profile("Renamed"))
+        .unwrap();
     let renamed = export_allowed(&offline, 0, &allowed).unwrap();
     let highest = rows(&renamed)
         .iter()
@@ -356,8 +370,8 @@ fn profile_removal_beats_offline_rename_and_key_rotation_in_either_order() {
         incoming(&replica, first.clone(), &allowed).unwrap();
         incoming(&replica, last.clone(), &allowed).unwrap();
         assert_eq!(incoming(&replica, renamed.clone(), &allowed).unwrap(), 0);
-        assert!(replica.get::<Value>("account", &id).is_err());
-        assert!(replica.get::<Value>("account", &key).is_err());
+        assert!(replica.read(fixtures::ACCOUNT, &id).is_err());
+        assert!(replica.read(fixtures::ACCOUNT, &key).is_err());
         let records = rows(&export_allowed(&replica, 0, &allowed).unwrap());
         assert_eq!(records.len(), 1);
         assert_eq!(records[0]["id"], id);
@@ -382,7 +396,7 @@ fn profile_removal_beats_offline_rename_and_key_rotation_in_either_order() {
     );
     // A stale key on disk must never be relayed beside a removed profile.
     offline
-        .put("account", &key, &secret("dummy-orphan"))
+        .write(fixtures::ACCOUNT, &key, &secret("dummy-orphan"))
         .unwrap();
     assert_eq!(
         rows(&export_allowed(&offline, 0, &allowed).unwrap()).len(),

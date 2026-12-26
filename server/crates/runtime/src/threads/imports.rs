@@ -13,6 +13,7 @@ use miso_protocol::{
     Access, ImportOrigin, ImportSession, Item, Location, PreviewSession, SessionImported,
     SessionMessage, SessionPreview, SessionSource, Status, Thread, Turn,
 };
+use miso_store::kinds;
 use zeroize::Zeroizing;
 
 fn format_error() -> Error {
@@ -151,7 +152,7 @@ fn store_thread(
         imported: Some(origin.clone()),
         path: None,
     };
-    db.put("thread", &thread.thread_id, &thread)?;
+    db.write(kinds::THREAD, &thread.thread_id, &thread)?;
     Ok(thread)
 }
 
@@ -177,7 +178,7 @@ fn store_turn(
         },
         error: None,
     };
-    db.put("turn", &turn.turn_id, &turn)?;
+    db.write(kinds::TURN, &turn.turn_id, &turn)?;
     for (position, message) in (1..).zip(messages) {
         let item = Item {
             thread_id: thread_id.into(),
@@ -189,7 +190,7 @@ fn store_turn(
             position,
             attachments: vec![],
         };
-        db.put("item", &item.item_id, &item)?;
+        db.write(kinds::ITEM, &item.item_id, &item)?;
     }
     Ok(turn)
 }

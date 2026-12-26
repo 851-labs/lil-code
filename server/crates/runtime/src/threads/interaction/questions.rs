@@ -5,6 +5,7 @@
 use std::{collections::BTreeSet, time::Duration};
 
 use miso_protocol::{InteractionEvent, Question, QuestionAnswer, QuestionField, Status};
+use miso_store::kinds;
 use tokio::{sync::broadcast, time::timeout};
 use zeroize::Zeroizing;
 
@@ -21,9 +22,6 @@ use crate::{
 
 const MAX_WAIT_MS: u64 = 300_000;
 const MAX_FIELDS_BYTES: usize = 64 * 1024;
-
-// The private row is a JSON pair of the question ID and its ordered answers.
-type Reply = (String, Vec<QuestionAnswer>);
 
 pub(super) fn valid_fields(fields: &[QuestionField]) -> bool {
     (1..=3).contains(&fields.len())
@@ -62,13 +60,11 @@ pub(super) fn answer_text(answers: &[QuestionAnswer]) -> Zeroizing<String> {
 }
 
 pub(super) fn pending(db: &Db, thread_id: &str, turn_id: &str) -> Result<Option<Question>> {
-    Ok(db
-        .local::<Question>("question", turn_id)?
-        .filter(|question| {
-            question.thread_id == thread_id
-                && question.turn_id == turn_id
-                && question.expires_at > now()
-        }))
+    Ok(db.read_local(kinds::QUESTION, turn_id)?.filter(|question| {
+        question.thread_id == thread_id
+            && question.turn_id == turn_id
+            && question.expires_at > now()
+    }))
 }
 
 pub(super) fn reply(
@@ -77,8 +73,8 @@ pub(super) fn reply(
     question_id: String,
     answers: Vec<QuestionAnswer>,
 ) -> Result<()> {
-    db.forget("question", turn_id)?;
-    db.remember("answer", turn_id, &(question_id, answers))
+    db.remove_local(kinds::QUESTION, turn_id)?;
+    db.write_local(kinds::ANSWER, turn_id, &(question_id, answers))
 }
 
 impl Sink {
@@ -110,7 +106,7 @@ impl Sink {
                 fields: fields.clone(),
                 expires_at,
             };
-            db.remember("question", &thread.turn_id, &question)?;
+            db.write_local(kinds::QUESTION, &thread.turn_id, &question)?;
             set_status(db, thread, turn, Status::Waiting)
         })
         .map_err(|_| Interrupted)?;
@@ -154,7 +150,7 @@ impl Pending {
                 _ => return Err(Interrupted.into()),
             }
             let (id, answers) = db
-                .local::<Reply>("answer", &turn.turn_id)
+                .read_local(kinds::ANSWER, &turn.turn_id)
                 .map_err(|_| Interrupted)?
                 .ok_or(Interrupted)?;
             // Only question.dismiss can write the empty reply. The provider
@@ -169,7 +165,7 @@ impl Pending {
             }
 
             let tx = db.transaction()?;
-            db.forget("answer", &turn.turn_id)?;
+            db.remove_local(kinds::ANSWER, &turn.turn_id)?;
             History::append(
                 &db,
                 &turn,
@@ -193,17 +189,17 @@ impl Drop for Pending {
         // and reply. A replacement question may already be visible.
         let _ = self.sink.change(|db, thread, turn| {
             if db
-                .local::<Reply>("answer", &thread.turn_id)?
+                .read_local(kinds::ANSWER, &thread.turn_id)?
                 .is_some_and(|(id, _)| id == self.id)
             {
-                db.forget("answer", &thread.turn_id)?;
+                db.remove_local(kinds::ANSWER, &thread.turn_id)?;
             }
             if thread.status == Status::Waiting
                 && db
-                    .local::<Question>("question", &thread.turn_id)?
+                    .read_local(kinds::QUESTION, &thread.turn_id)?
                     .is_some_and(|question| question.question_id == self.id)
             {
-                db.forget("question", &thread.turn_id)?;
+                db.remove_local(kinds::QUESTION, &thread.turn_id)?;
                 set_status(db, thread, turn, Status::Running)?;
             }
             Ok(())

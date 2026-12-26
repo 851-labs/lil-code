@@ -4,7 +4,7 @@
 mod history;
 mod questions;
 
-pub(crate) use history::{History, finish};
+pub(crate) use history::{History, INTERACTION, finish};
 
 use crate::{
     Change, accounts,
@@ -16,6 +16,7 @@ use miso_protocol::{
     Ack, AnswerQuestion, DismissQuestion, InteractionEvent, InteractionQuery, InteractionSnapshot,
     QuestionAnswer, Status, Turn,
 };
+use miso_store::kinds;
 
 fn invalid() -> Error {
     Error::invalid("Invalid interaction")
@@ -33,7 +34,7 @@ impl super::Scope<'_> {
     pub(crate) fn interactions(&self, query: InteractionQuery) -> Result<InteractionSnapshot> {
         let thread = self.thread(&query.thread_id)?;
         let turn_id = query.turn_id.as_ref().unwrap_or(&thread.turn_id);
-        let turn: Turn = self.db.get("turn", turn_id)?;
+        let turn: Turn = self.db.read(kinds::TURN, turn_id)?;
         if turn.thread_id != thread.thread_id
             || turn.owner_id != thread.owner_id
             || turn.turn_id != *turn_id
@@ -104,7 +105,7 @@ impl super::Scope<'_> {
             if thread.agent != "fake"
                 && !self
                     .db
-                    .local::<bool>("nativeSession", thread_id)?
+                    .read_local(kinds::NATIVE_SESSION, thread_id)?
                     .unwrap_or(false)
             {
                 let account = thread.account_id.as_deref().ok_or_else(Error::forbidden)?;
@@ -115,7 +116,7 @@ impl super::Scope<'_> {
             }
         }
 
-        let mut turn = self.db.get("turn", turn_id)?;
+        let mut turn = self.db.read(kinds::TURN, turn_id)?;
         if answers.is_none() {
             History::append(
                 self.db,

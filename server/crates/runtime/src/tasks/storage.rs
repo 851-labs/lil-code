@@ -9,24 +9,25 @@ use crate::{
 use miso_protocol::{
     Receipt, Status, TaskReceipt, TaskRun, TaskRuns, TaskRunsQuery, Tasks, TriggerTask, Turn,
 };
+use miso_store::kinds;
 
 const MAX_TASKS: i64 = 64;
 
 pub(crate) fn enabled(db: &Db) -> Result<Option<String>> {
-    db.local("taskConfig", "generation")
+    db.read_local(kinds::TASK_CONFIG, "generation")
 }
 
 /// Return a new generation only on a transition from disabled to enabled.
 pub(super) fn configure(db: &Db, enable: bool) -> Result<Option<String>> {
     if !enable {
-        db.forget("taskConfig", "generation")?;
+        db.remove_local(kinds::TASK_CONFIG, "generation")?;
         return Ok(None);
     }
     if enabled(db)?.is_some() {
         return Ok(None);
     }
     let generation = uid();
-    db.remember("taskConfig", "generation", &generation)?;
+    db.write_local(kinds::TASK_CONFIG, "generation", &generation)?;
     Ok(Some(generation))
 }
 
@@ -39,7 +40,7 @@ pub(super) fn check_capacity(db: &Db) -> Result<()> {
 
 pub(super) fn list(db: &Db) -> Result<Tasks> {
     let tasks = db
-        .stored_tasks::<StoredTask>()?
+        .stored_tasks(super::TASK)?
         .into_iter()
         .map(|task| task.info)
         .collect();
@@ -51,19 +52,19 @@ pub(super) fn list(db: &Db) -> Result<Tasks> {
 
 impl StoredTask {
     pub(super) fn get(db: &Db, id: &str) -> Result<Self> {
-        db.local("task", id)?.ok_or_else(Error::missing)
+        db.read_local(super::TASK, id)?.ok_or_else(Error::missing)
     }
 
     pub(super) fn save(&self, db: &Db) -> Result<()> {
         let task = &self.info;
-        db.remember("task", &task.task_id, self)?;
+        db.write_local(super::TASK, &task.task_id, self)?;
         // Idle ticks only scan due times, never the prompt text.
         if let Some(due) = task.next_due_at
             && !task.paused
         {
-            db.remember("taskDue", &task.task_id, &due)?;
+            db.write_local(kinds::TASK_DUE, &task.task_id, &due)?;
         } else {
-            db.forget("taskDue", &task.task_id)?;
+            db.remove_local(kinds::TASK_DUE, &task.task_id)?;
         }
         Ok(())
     }
@@ -96,25 +97,21 @@ impl StoredTask {
             },
             error: outcome.err().map(|err| err.code.into()),
         };
-        db.insert_once(&run_key(&row.task_id), &run_id(row.run_number), &row)?;
+        db.insert_once(kinds::task_run(&row.task_id), &run_id(row.run_number), &row)?;
         self.save(db)
     }
 }
 
 pub(super) fn reserve_slot(db: &Db, id: &str, due: u64, number: u64) -> Result<()> {
-    db.insert_once(&format!("taskSlot:{id}"), &due.to_string(), &number)
+    db.insert_once(kinds::task_slot(id), &due.to_string(), &number)
 }
 
 pub(super) fn event_receipt(db: &Db, event: &TriggerTask) -> Result<Option<TaskReceipt>> {
-    db.local(&format!("taskEvent:{}", event.task_id), &event.event_id)
+    db.read_local(kinds::task_event(&event.task_id), &event.event_id)
 }
 
 pub(super) fn save_event(db: &Db, id: &str, receipt: &TaskReceipt) -> Result<()> {
-    db.insert_once(&format!("taskEvent:{}", receipt.task_id), id, receipt)
-}
-
-fn run_key(task: &str) -> String {
-    format!("taskRun:{task}")
+    db.insert_once(kinds::task_event(&receipt.task_id), id, receipt)
 }
 
 // Run numbers are fixed-width text keys so SQLite orders them numerically.
@@ -123,7 +120,7 @@ fn run_id(number: u64) -> String {
 }
 
 pub(super) fn run(db: &Db, task: &str, number: u64) -> Result<TaskRun> {
-    db.local(&run_key(task), &run_id(number))?
+    db.read_local(kinds::task_run(task), &run_id(number))?
         .ok_or_else(Error::missing)
 }
 
@@ -133,7 +130,7 @@ pub(super) fn runs(db: &Db, query: TaskRunsQuery) -> Result<TaskRuns> {
         return Err(Error::invalid("Read 1 to 100 runs per page"));
     }
     let before = run_id(query.before.unwrap_or(u64::MAX));
-    let mut page = db.task_run_page(&run_key(&query.task_id), &before, limit)?;
+    let mut page = db.task_run_page(kinds::task_run(&query.task_id), &before, limit)?;
     for run in &mut page.runs {
         refresh_status(db, run)?;
     }
@@ -146,7 +143,7 @@ fn refresh_status(db: &Db, run: &mut TaskRun) -> Result<()> {
     let Some(id) = &run.turn_id else {
         return Ok(());
     };
-    let turn: Turn = db.get("turn", id)?;
+    let turn: Turn = db.read(kinds::TURN, id)?;
     if turn.owner_id != db.id() || run.thread_id.as_ref() != Some(&turn.thread_id) {
         return Err(Error::internal());
     }

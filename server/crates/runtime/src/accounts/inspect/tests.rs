@@ -1,3 +1,5 @@
+use crate::db::fixtures;
+use miso_store::kinds;
 use serde_json::json;
 
 #[test]
@@ -7,8 +9,8 @@ fn only_a_single_bound_login_with_network_can_trigger_an_authenticated_probe() {
     let db = Db::open(&temp.path().join("profile"), "synthetic-probe-passphrase").unwrap();
     let id = crate::uid();
     let key = format!("credential:{id}");
-    db.put(
-        "account",
+    db.write(
+        fixtures::ACCOUNT,
         &id,
         &json!({"accountId":id,"agent":"codex","auth":"subscription","name":"Sample"}),
     )
@@ -19,25 +21,25 @@ fn only_a_single_bound_login_with_network_can_trigger_an_authenticated_probe() {
         check(true),
         LoginCheck::Skip(Status::ReauthenticationRequired)
     ));
-    db.remember("nativeLogin", "codex", &id).unwrap();
+    db.write_local(kinds::NATIVE_LOGIN, "codex", &id).unwrap();
     assert!(matches!(
         check(false),
         LoginCheck::Skip(Status::NetworkDisabled)
     ));
     assert!(matches!(check(true), LoginCheck::Codex { profile } if profile == db.profile()));
     super::verify_result(&db, "codex", Some(&id)).unwrap();
-    db.forget("nativeLogin", "codex").unwrap();
+    db.remove_local(kinds::NATIVE_LOGIN, "codex").unwrap();
     assert_eq!(
         super::verify_result(&db, "codex", Some(&id))
             .unwrap_err()
             .code,
         "reauth_required"
     );
-    db.remember("nativeLogin", "codex", &id).unwrap();
+    db.write_local(kinds::NATIVE_LOGIN, "codex", &id).unwrap();
 
     // A conflicting record must never allow a provider probe or a fallback.
-    db.put(
-        "account",
+    db.write(
+        fixtures::ACCOUNT,
         &key,
         &json!({"agent":"codex","credential":"test-only"}),
     )
@@ -49,8 +51,8 @@ fn only_a_single_bound_login_with_network_can_trigger_an_authenticated_probe() {
         ));
     }
     assert!(super::verify_result(&db, "codex", Some(&id)).is_err());
-    db.put(
-        "account",
+    db.write(
+        fixtures::ACCOUNT,
         &key,
         &json!({"agent":"opencode","credential":"test-only"}),
     )
@@ -62,14 +64,14 @@ fn only_a_single_bound_login_with_network_can_trigger_an_authenticated_probe() {
 
     for agent in ["gemini", "antigravity"] {
         let id = crate::uid();
-        db.put(
-            "account",
+        db.write(
+            fixtures::ACCOUNT,
             &id,
             &json!({"accountId":id,"agent":agent,"auth":"apiKey","name":"Fixture"}),
         )
         .unwrap();
-        db.put(
-            "account",
+        db.write(
+            fixtures::ACCOUNT,
             &format!("credential:{id}"),
             &json!({"agent":agent,"credential":"test-only"}),
         )
