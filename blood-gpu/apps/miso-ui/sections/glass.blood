@@ -88,12 +88,12 @@ priv fn choose(mut v: ui.View<Msg>, name: str, names: [str], picked: u64, p: kit
 
 /// The panel at the bottom of a box of this size, with the three buttons over it.
 priv fn stage(s: State, size: ui.Size, p: kit.Palette, mut v: ui.View<Msg>) {
-    let clear = v.spring("clear", if s.kind is .Clear { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+    let frost = v.spring("frost", if s.kind is .Clear { 0.0 } else { p.m.frost }, ui.motion.SETTLE)
     let look = v.style(ui.Style { radius: 18.0, squircle: true, clip_children: true })
     v.stack("stage", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: look }) { mut v =>
         picture(size, p, mut v)
-        beads(s, size, clear, p, mut v)
-        panel(s, size, clear, p, mut v)
+        beads(s, size, frost, p, mut v)
+        panel(s, size, frost, p, mut v)
     }
 }
 
@@ -122,7 +122,7 @@ priv fn picture(size: ui.Size, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 /// Three buttons that run together into one capsule and pull apart again.
-priv fn beads(s: State, size: ui.Size, clear: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn beads(s: State, size: ui.Size, frost: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let open = v.spring("spread", if s.beads is .Apart { 1.0 } else { 0.0 }, kit.TURN)
     let apart = BEAD.w + open * SPREAD - OVERLAP
     let symbols: [kit.Symbol; 3] = [.SidebarLeft, .SquareAndPencil, .Ellipsis]
@@ -131,7 +131,7 @@ priv fn beads(s: State, size: ui.Size, clear: f32, p: kit.Palette, mut v: ui.Vie
         let at = ui.Rect.new(first + apart * i.to_f32(), 20.0, BEAD.w, BEAD.h)
         kit.place(mut v, "bead $i", at) { mut v =>
             let look = ui.GlassLook {
-                radius: BEAD.h / 2.0, group: GROUP, clear, tint: s.tint.color(p)
+                radius: BEAD.h / 2.0, group: GROUP, frost, tint: s.tint.color(p)
             }
             v.glass_box("glass", look, ui.Box { w: .Fixed(BEAD.w), h: .Fixed(BEAD.h) }) { mut v =>
                 v.col("knob", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
@@ -149,7 +149,7 @@ priv fn kept(away: Away, size: ui.Size, w: f32, h: f32) -> Away {
     Away { x: std.num.clamp(away.x, -side, side), y: std.num.clamp(away.y, -up, MARGIN) }
 }
 
-priv fn panel(s: State, size: ui.Size, clear: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn panel(s: State, size: ui.Size, frost: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let (to_w, to_h, to_r) = s.shape.size()
     let w = v.spring("w", std.f32.min(to_w, size.w - MARGIN * 2.0), kit.TURN)
     let h = v.spring("h", to_h, kit.TURN)
@@ -173,7 +173,7 @@ priv fn panel(s: State, size: ui.Size, clear: f32, p: kit.Palette, mut v: ui.Vie
         v.describe_name("Glass panel")
         let shape = v.style(ui.Style { clip_children: true, radius: r, squircle: true })
         v.glass_box(
-            "glass", ui.GlassLook { radius: r, clear, tint: s.tint.color(p) }, ui.Box { h: .Fill, style: shape }
+            "glass", ui.GlassLook { radius: r, frost, tint: s.tint.color(p) }, ui.Box { h: .Fill, style: shape }
         ) { mut v =>
             bodies(s, p.on_glass(), mut v)
         }

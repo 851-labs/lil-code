@@ -110,6 +110,8 @@ pub struct Metrics {
     /// How strong the fills of controls and the shadows are, as a part of the Mac's.
     pub fill: f32 = 1.0
     pub shadow: f32 = 1.0
+    /// How frosted glass is: 1 as the Mac's regular glass, 0 as its clear one.
+    pub frost: f32 = 1.0
     /// The light along the edge of glass, 1 as on the Mac.
     pub rim: f32 = 1.0
     /// The least contrast of words on a colored control that is off, 3 for one that can still be read. The Mac asks
@@ -225,7 +227,7 @@ pub fn Palette.shadow(p: Palette, alpha: f32) -> f32 { ui.clamp01(alpha * p.m.sh
 
 /// Glass as this theme has it: `ui.GlassLook { lift: 1.0, ..p.glass(radius) }`.
 pub fn Palette.glass(p: Palette, radius: f32) -> ui.GlassLook {
-    ui.GlassLook { radius, tint: p.glass_tint, shadow: p.m.shadow, rim: p.m.rim }
+    ui.GlassLook { radius, frost: p.m.frost, tint: p.glass_tint, shadow: p.m.shadow, rim: p.m.rim }
 }
 
 /// What the engine draws by itself in this theme: the focus ring, selected text and words without a color. Give it

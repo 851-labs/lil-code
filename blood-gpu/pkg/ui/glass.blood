@@ -38,8 +38,8 @@ pub fn View.material<Msg>(mut v: ui.View<Msg>, key: str, m: ui.Material, radii: 
 @derive(Copy, Eq)
 pub struct GlassLook {
     radius: f32 = 0.0
-    /// 0 blurs what is under the glass and 1 leaves it sharp.
-    clear: f32 = 0.0
+    /// 1 blurs what is under the glass, and 0 lets it be read.
+    frost: f32 = 1.0
     /// Mixed into the glass. Use a low opacity, or none.
     tint: Option<ui.Color> = .None
     /// Glass with the same `group`, 1 to 255, flows together when it comes near.
@@ -56,7 +56,7 @@ pub struct GlassLook {
 priv fn GlassLook.style(g: ui.GlassLook) -> ui.Style {
     ui.Style {
         radius: g.radius, squircle: true, bg: g.tint
-        glass: .Liquid(ui.Liquid { clear: g.clear, press: g.press, lift: g.lift, shadow: g.shadow, rim: g.rim, group: g.group })
+        glass: .Liquid(ui.Liquid { frost: g.frost, press: g.press, lift: g.lift, shadow: g.shadow, rim: g.rim, group: g.group })
     }
 }
 

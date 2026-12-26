@@ -285,8 +285,8 @@ pub enum Glass { Flat, Surface, Pill, Liquid(ui.Liquid) }
 /// How glass looks that shows what lies under it.
 @derive(Eq, Show, Hash, Copy)
 pub struct Liquid {
-    /// 0 blurs what is under it, and 1 only bends it at the rim.
-    clear: f32 = 0.0
+    /// 1 blurs what is under it into soft colors, and 0 mostly bends it at the rim.
+    frost: f32 = 1.0
     /// 0..1: how far it is held down, which lights it up.
     press: f32 = 0.0
     /// 0..1: how far it is off the page, which widens its shadow.
@@ -960,7 +960,7 @@ pub fn liquid_quad(rect: ui.Rect, clip: ui.Rect, flags: u32, radius: f32, g: ui.
         kind: ui.engine.QUAD_LIQUID
         flags
         radii: half4(radius, radius, radius, radius)
-        border: half4(ui.clamp01(g.clear), ui.clamp01(g.press), ui.clamp01(g.lift), ui.clamp01(alpha_mul))
+        border: half4(ui.clamp01(g.frost), ui.clamp01(g.press), ui.clamp01(g.lift), ui.clamp01(alpha_mul))
         fill: premul(tint, 1.0)
         second_ink: premul(solid, 1.0)
         shadow: half4((g.group & 0xFFu32).to_f32(), tone.to_f32(), ui.nonneg_f32(g.shadow), ui.nonneg_f32(g.rim))

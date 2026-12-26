@@ -18,7 +18,7 @@ static QuadInst glass(float x, float y, float w, float h, uint32_t band) {
     q.fill = (blood_f16x4){ 0, 0, 0, 0 };
     q.second_ink = (blood_f16x4){ 0, 0, 1, 1 };
     q.radii = (blood_f16x4){ 12, 12, 12, 12 };
-    q.border = (blood_f16x4){ 0, 0, 0, 1 };
+    q.border = (blood_f16x4){ 1, 0, 0, 1 };
     q.shadow = (blood_f16x4){ 0, 0, 1, 1 };
     return q;
 }
