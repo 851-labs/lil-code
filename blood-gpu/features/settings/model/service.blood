@@ -1,15 +1,48 @@
-/// Keeping the preferences. Whoever runs the app provides a layer: `live.settings.Settings` for a file,
-/// `model.settings.samples.SettingsMock` for the galleries and tests.
+/// The files that settings are kept in. Whoever runs the app provides a layer: `live.settings.Settings` for a Mac's
+/// disk, `model.settings.samples.SettingsMock` for the galleries and tests.
 namespace model.settings
 
 /// Whatever gives a ticket gets one answer for it. Nothing here waits.
 pub service Service {
-    /// What was saved, or the defaults before the first time.
-    fn load() -> core.Ticket
-    /// Saves happen in the order of the calls.
-    fn save(to: Preferences) -> core.Ticket
-    /// The answers since the last call.
+    /// Tells what is in the person's files and in those of the project with this root, and from then on whenever
+    /// another program changes one. "" is no project. It takes the place of the call before.
+    fn follow(project: str)
+    /// Changes entries in the newest text of a file, which is made if there is none. The answer has the text after it.
+    fn change(place: Place, changes: Vec<Change>) -> core.Ticket
+    /// Replaces the whole text, for a person who edits the file by hand. It may be broken. The answer is `Changed`,
+    /// and nothing is written, if the file no longer has the text `was`.
+    fn write(place: Place, text: str, was: str) -> core.Ticket
+    /// Answers and news since the last call.
     fn take() -> Vec<Heard>
 }
-pub struct Heard { pub ticket: core.Ticket, pub event: Event }
-@derive(Copy, Eq, Show) pub enum Event { Loaded(Preferences), Saved, Unreadable, NotSaved }
+@derive(Eq, Show) pub enum Place {
+    /// What the person chose, in the app's own folder, and the keys they chose for commands.
+    Person, Keys
+    /// What everybody has who opens the project with this root.
+    Project(str)
+}
+/// What a person calls the file of a place.
+pub fn Place.name(p: Place) -> str {
+    match p {
+        .Person => "settings.json"
+        .Keys => "keys.json"
+        .Project(_) => ".miso/settings.json"
+    }
+}
+
+/// Without a ticket it is news.
+@derive(Eq) pub struct Heard { pub ticket: Option<core.Ticket> = .None, pub place: Place, pub event: Event }
+@derive(Eq, Show) pub enum Event {
+    /// What the file has now: nothing if there is none.
+    Text(str)
+    Failed(Why)
+}
+@derive(Copy, Eq, Show) pub enum Why {
+    /// The file is there, but not as text that can be read. It is left alone.
+    Unreadable
+    /// The text is no JSON, so no entry of it can be changed.
+    Broken
+    /// Another program wrote it meanwhile.
+    Changed
+    NotSaved
+}

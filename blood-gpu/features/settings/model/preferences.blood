@@ -1,4 +1,4 @@
-/// What a person chose in Settings, for every window of the app.
+/// What a person chose in the Settings of the chat, for every window of the app.
 ///
 /// The app has one `Kept`. Whoever changes a preference tells the app, which shows it in every window at once and
 /// has it saved:
@@ -6,7 +6,7 @@
 ///     let kept = model.settings.Kept.load()
 ///     kept.save(to)                                       // a switch was pressed
 ///     for heard in Service.take() {
-///         if kept.hear(heard) is .Some(to) { .. }          // show these from now on
+///         if kept.hear(heard) is .Some(to) { .. }         // show these from now on
 ///     }
 namespace model.settings
 
@@ -15,26 +15,46 @@ namespace model.settings
     pub animations: bool = true
     pub timestamps: bool = true
 }
+priv fn entries() -> Vec<Entry> {
+    [
+        Entry {
+            id: "animations", group: "Appearance", title: "Animations", words: "Slides panes and folds rows."
+            kind: .Switch, usual: .On(true)
+        }
+        Entry {
+            id: "timestamps", group: "Appearance", title: "Timestamps", words: "Shows when each message was sent."
+            kind: .Switch, usual: .On(true)
+        }
+    ]
+}
 
 pub struct Kept {
-    /// What the last answer is for. Older ones don't count any more.
-    priv asked: core.Ticket
+    priv settings: Settings
     /// Why the preferences won't be there the next time, or nothing. A person reads it.
     pub problem: str = ""
 }
 /// Asks for what was saved. Until it comes, the defaults hold.
-pub fn Kept.load() -> Kept needs { Service } { Kept { asked: Service.load() } }
-pub fn Kept.save(mut k: Kept, to: Preferences) needs { Service } { k.asked = Service.save(to) }
-
-/// Returns what was saved, once, if the person hasn't chosen anything since.
+pub fn Kept.load() -> Kept needs { Service } {
+    let k = Kept { settings: Settings.new(entries()) }
+    k.settings.follow("")
+    move k
+}
+fn Kept.now(k: Kept) -> Preferences {
+    Preferences { animations: k.settings.is_on("animations"), timestamps: k.settings.is_on("timestamps") }
+}
+pub fn Kept.save(mut k: Kept, to: Preferences) needs { Service } {
+    let was = k.now()
+    if to.animations != was.animations { k.settings.choose(.Person, "animations", .Some(.On(to.animations))) }
+    if to.timestamps != was.timestamps { k.settings.choose(.Person, "timestamps", .Some(.On(to.timestamps))) }
+    k.tell()
+}
+priv fn Kept.tell(mut k: Kept) {
+    let f = k.settings.person
+    k.problem = if f.broken is .Some(_) { "Your changes last until you quit. ${f.fault()}." } else { f.problem.clone() }
+}
+/// Returns what holds now if that is something else than before.
 pub fn Kept.hear(mut k: Kept, heard: Heard) -> Option<Preferences> {
-    if heard.ticket != k.asked { return .None }
-    k.problem = ""
-    match heard.event {
-        .Loaded(saved) => return .Some(saved)
-        .Saved => ()
-        .Unreadable => { k.problem = "Couldn’t read the saved settings. Your next change replaces them." }
-        .NotSaved => { k.problem = "Couldn’t save this change. It lasts until you quit Miso." }
-    }
-    .None
+    let changed = k.settings.hear(heard)
+    k.tell()
+    if changed { .Some(k.now()) } else { .None }
 }

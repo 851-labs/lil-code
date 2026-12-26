@@ -1,14 +1,16 @@
-/// The settings service with a file behind it. Provide it on the thread that has the windows:
+/// The settings service with the disk behind it. Provide it on the thread that has the windows:
 ///
 ///     let (line, way) = live.settings.line()
 ///     let held = std.sync.Mutex.new(live.settings.SettingsLink.new(line))
 ///     provide { live.settings.Settings(held) } { .. }
 ///
-/// `live.settings.serve(way, files.folder)` runs in the background meanwhile. `line.close(move way)` ends it.
+/// `live.settings.serve(way, folder)` runs in the background meanwhile, with the app's own folder.
+/// `line.close(move way)` ends it.
 namespace live.settings
 
-pub enum Job {
-    Load, Save(model.settings.Preferences)
+priv enum Job {
+    Follow(str), Change(model.settings.Place, Vec<model.settings.Change>)
+    Write { place: model.settings.Place, text: str, was: str }
     /// The app quits: says when everything before this is done.
     Settle { round: u64 }
 }
@@ -19,7 +21,10 @@ pub fn line() -> (
     std.sync.Channel<connection.link.Far<Asked, model.settings.Heard>>
 ) { connection.link.line<Asked, model.settings.Heard>() }
 
-pub struct SettingsLink { priv line: connection.link.Line<Asked, model.settings.Heard>, priv made: u64 = 0 }
+pub struct SettingsLink {
+    priv line: connection.link.Line<Asked, model.settings.Heard>
+    priv made: u64 = 0
+}
 pub fn SettingsLink.new(line: connection.link.Line<Asked, model.settings.Heard>) -> SettingsLink {
     SettingsLink { line: line.clone() }
 }
@@ -35,7 +40,12 @@ pub fn SettingsLink.settle(a: SettingsLink, until: u64) -> bool needs { std.sys.
 }
 
 pub layer Settings(held: view Mutex<SettingsLink>): model.settings.Service {
-    fn load() -> core.Ticket { held.with { mut a => a.ask(.Load) } }
-    fn save(to: model.settings.Preferences) -> core.Ticket { held.with { mut a => a.ask(.Save(to)) } }
+    fn follow(project: str) { let _ = held.with { mut a => a.ask(.Follow(project.clone())) } }
+    fn change(place: model.settings.Place, changes: Vec<model.settings.Change>) -> core.Ticket {
+        held.with { mut a => a.ask(.Change(place.clone(), changes.clone())) }
+    }
+    fn write(place: model.settings.Place, text: str, was: str) -> core.Ticket {
+        held.with { mut a => a.ask(.Write { place: place.clone(), text: text.clone(), was: was.clone() }) }
+    }
     fn take() -> Vec<model.settings.Heard> { held.with { mut a => a.line.take() } }
 }

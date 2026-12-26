@@ -1,33 +1,65 @@
 /// What every working layer of the settings service has to do. The mock and the live layer both run it.
 namespace model.settings.samples
 
-/// Waits for the answer to `ticket`. Only that one may come. `rest` lets the layer work.
-priv fn answer_to(ticket: core.Ticket, rest: || -> () from { rest }) -> str needs { model.settings.Service } {
+/// Waits for `count` answers or news, and says them. `rest` lets the layer work.
+priv fn next(count: u64, rest: || -> () from { rest }) -> str needs { model.settings.Service } {
+    let told: Vec<str> = []
     for _ in 0..400 {
         for heard in model.settings.Service.take() {
-            return if heard.ticket == ticket { "${heard.event}" } else { "the answer to something else" }
+            let place = if heard.place is .Project(_) { "project" } else { heard.place.name() }
+            let from = if heard.ticket is .Some(_) { "answer" } else { "news" }
+            let what = match heard.event {
+                .Text(text) => std.json.encode(text)
+                .Failed(why) => "$why"
+            }
+            told.push("$from $place $what")
         }
+        if told.len() >= count { return std.text.join(told, "; ") }
         rest()
     }
-    "no answer"
+    "no answer after ${std.text.join(told, "; ")}"
+}
+priv fn change(
+    place: model.settings.Place, key: str, to: Option<model.settings.Value>
+) needs { model.settings.Service } {
+    let changes: Vec<model.settings.Change> = [model.settings.Change { key: key.clone(), to: to.clone() }]
+    let _ = model.settings.Service.change(place, changes)
 }
 
-/// The first start of an app, two changes and the next start. Compare what it returns with `SETTINGS_STORY`.
-pub fn settings_story(rest: || -> () from { rest }) -> Vec<str> needs { model.settings.Service } {
-    let told = [answer_to(model.settings.Service.load()) { => rest() }]
-    told.push(answer_to(model.settings.Service.save(model.settings.Preferences { animations: false })) { => rest() })
-    told.push(answer_to(model.settings.Service.save(model.settings.Preferences { timestamps: false })) { => rest() })
-    told.push(answer_to(model.settings.Service.load()) { => rest() })
+/// The first start of an app without files, changes from it in each, and another project. `root` is the folder of a
+/// project. Compare what it returns with `SETTINGS_STORY`.
+pub fn settings_story(root: str, rest: || -> () from { rest }) -> Vec<str> needs { model.settings.Service } {
+    model.settings.Service.follow(root)
+    let told: Vec<str> = [next(3) { => rest() }]
+    change(.Person, "a", .Some(.On(true)))
+    told.push(next(1) { => rest() })
+    let was = "{\n    \"a\": true\n}\n"
+    let _ = model.settings.Service.write(.Person, "{ // by hand\n", was)
+    let _ = model.settings.Service.write(.Person, "{}", was)
+    told.push(next(2) { => rest() })
+    change(.Person, "a", .None)
+    told.push(next(1) { => rest() })
+    let place: model.settings.Place = .Project(root.clone())
+    change(place, "size", .Some(.Number(2.0)))
+    change(place, "size", .None)
+    change(.Keys, "save", .Some(.Words(["cmd+s"])))
+    told.push(next(3) { => rest() })
+    model.settings.Service.follow("")
+    told.push(next(2) { => rest() })
     told
 }
-pub const SETTINGS_STORY: [str; 4] = [
-    "Event.Loaded { 0: Preferences { animations: true, timestamps: true } }", "Event.Saved", "Event.Saved"
-    "Event.Loaded { 0: Preferences { animations: true, timestamps: false } }"
+pub const SETTINGS_STORY: [str; 6] = [
+    "news settings.json \"\"; news keys.json \"\"; news project \"\""
+    "answer settings.json \"{\\n    \\\"a\\\": true\\n}\\n\""
+    "answer settings.json \"{ // by hand\\n\"; answer settings.json Why.Changed"
+    "answer settings.json Why.Broken"
+    "answer project \"{\\n    \\\"size\\\": 2\\n}\\n\"; answer project \"{\\n}\\n\"; answer keys.json \"{\\n    \\\"save\\\": [\\\"cmd+s\\\"]\\n}\\n\""
+    "news settings.json \"{ // by hand\\n\"; news keys.json \"{\\n    \\\"save\\\": [\\\"cmd+s\\\"]\\n}\\n\""
 ]
 
 test "the mock of settings keeps the contract" {
     let held = std.sync.Mutex.new(SettingsWorld.new())
-    let told = provide { SettingsMock(held) } { settings_story() { => () } }
+    let told = provide { SettingsMock(held) } { settings_story("/p") { => () } }
     let _ = std.sync.Mutex.into_inner(move held)
     assert told == [s.clone() for s in SETTINGS_STORY]
 }

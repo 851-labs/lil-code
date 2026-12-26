@@ -2,25 +2,26 @@ namespace model.settings
 
 test "what was saved comes back, unless the person chose something meanwhile" {
     let calm = Preferences { animations: false }
-    let held = std.sync.Mutex.new(model.settings.samples.SettingsWorld.new())
-    provide { model.settings.samples.SettingsMock(held) } {
-        let _ = Service.save(calm)
-        let _ = Service.take()
+    let held = std.sync.Mutex.new(samples.SettingsWorld.new())
+    provide { samples.SettingsMock(held) } {
+        held.with { mut w => w.edit(.Person, "{\"animations\":false,\"later\":1}") }
         let kept = Kept.load()
-        assert [kept.hear(h) for h in Service.take()] == [.Some(calm)]
+        assert [kept.hear(h) for h in Service.take()] == [.Some(calm), .None]
         let late = Kept.load()
-        late.save(Preferences {})
-        assert [late.hear(h) for h in Service.take()] == [.None, .None] && late.problem.is_empty()
+        late.save(Preferences { timestamps: false })
+        let both = Preferences { animations: false, timestamps: false }
+        assert [late.hear(h) for h in Service.take()] == [.None, .None, .Some(both)]
+        assert late.problem.is_empty()
     }
     let _ = std.sync.Mutex.into_inner(move held)
 }
 
 test "a change that isn’t saved says so until one is" {
-    let k = model.settings.samples.Keeper.new()
-    k.world.refuses = true
-    k.save(Preferences { timestamps: false })
-    assert k.kept.problem.starts_with("Couldn’t save")
-    k.world.refuses = false
-    k.save(Preferences {})
+    let k = samples.Keeper.new()
+    k.world.refuses = .Some(.NotSaved)
+    let _ = k.save(Preferences { timestamps: false })
+    assert k.kept.problem == "settings.json couldn’t be saved."
+    k.world.refuses = .None
+    let _ = k.save(Preferences { timestamps: false })
     assert k.kept.problem.is_empty()
 }

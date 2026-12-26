@@ -1,28 +1,76 @@
-/// The preferences without a file. The caller keeps what was saved, as with `model.server.samples.ServerMock`, and can
-/// have every save refused.
+/// The files of settings without a disk. The caller keeps the texts, as with `model.server.samples.ServerMock`, and
+/// can have every change refused.
 namespace model.settings.samples
 
 pub struct SettingsWorld {
-    pub saved: model.settings.Preferences = model.settings.Preferences {}
-    pub refuses: bool = false
+    priv files: Vec<(model.settings.Place, str)> = []
+    pub refuses: Option<model.settings.Why> = .None
+    /// Whom it tells about changes: "" without a project, and nobody before the first `follow`.
+    priv project: Option<str> = .None
     priv made: u64 = 0
     priv coming: Vec<model.settings.Heard> = []
 }
 pub fn SettingsWorld.new() -> SettingsWorld { SettingsWorld {} }
-priv fn SettingsWorld.answer(mut w: SettingsWorld, event: model.settings.Event) -> core.Ticket {
+pub fn SettingsWorld.text(w: SettingsWorld, place: model.settings.Place) -> str {
+    for (at, text) in w.files { if at == place { return text.clone() } }
+    ""
+}
+/// Another program writes a file.
+pub fn SettingsWorld.edit(mut w: SettingsWorld, place: model.settings.Place, text: str) {
+    w.put(place, text)
+    if w.follows(place) { w.coming.push(model.settings.Heard { place: place.clone(), event: .Text(text.clone()) }) }
+}
+priv fn SettingsWorld.put(mut w: SettingsWorld, place: model.settings.Place, text: str) {
+    w.files.retain({ f => f.0 != place })
+    w.files.push((place.clone(), text.clone()))
+}
+priv fn SettingsWorld.follows(w: SettingsWorld, place: model.settings.Place) -> bool {
+    let project = w.project ?? return false
+    if place is .Project(root) { root == project } else { true }
+}
+priv fn SettingsWorld.follow(mut w: SettingsWorld, project: str) {
+    w.project = .Some(project.clone())
+    let places: Vec<model.settings.Place> = [.Person, .Keys]
+    if !project.is_empty() { places.push(.Project(project.clone())) }
+    for place in move places {
+        let text = w.text(place)
+        w.coming.push(model.settings.Heard { place: move place, event: .Text(move text) })
+    }
+}
+/// `to` is what the file would have, or why it wouldn't.
+priv fn SettingsWorld.answer(
+    mut w: SettingsWorld, place: model.settings.Place, to: Result<str, model.settings.Why>
+) -> core.Ticket {
     w.made += 1
     let ticket = core.Ticket.new(w.made)
-    w.coming.push(model.settings.Heard { ticket, event })
+    let event: model.settings.Event = if w.refuses is .Some(why) { .Failed(why) } else {
+        match to {
+            .Ok(text) => {
+                w.put(place, text)
+                .Text(text.clone())
+            }
+            .Err(why) => .Failed(why)
+        }
+    }
+    w.coming.push(model.settings.Heard { ticket: .Some(ticket), place: place.clone(), event: move event })
     ticket
 }
 
 pub layer SettingsMock(held: view Mutex<SettingsWorld>): model.settings.Service {
-    fn load() -> core.Ticket { held.with { mut w => w.answer(.Loaded(w.saved)) } }
-    fn save(to: model.settings.Preferences) -> core.Ticket {
+    fn follow(project: str) { held.with { mut w => w.follow(project) } }
+    fn change(place: model.settings.Place, changes: Vec<model.settings.Change>) -> core.Ticket {
         held.with { mut w =>
-            if w.refuses { return w.answer(.NotSaved) }
-            w.saved = to
-            w.answer(.Saved)
+            let to: Result<str, model.settings.Why> = match move (try model.settings.changed(w.text(place), changes)) {
+                .Ok(text) => .Ok(move text)
+                .Err(_) => .Err(.Broken)
+            }
+            w.answer(place, to)
+        }
+    }
+    fn write(place: model.settings.Place, text: str, was: str) -> core.Ticket {
+        held.with { mut w =>
+            let same = w.text(place) == was
+            w.answer(place, if same { .Ok(text.clone()) } else { .Err(.Changed) })
         }
     }
     fn take() -> Vec<model.settings.Heard> { held.with { mut w => std.mem.replace(mut w.coming, []) } }
@@ -39,11 +87,13 @@ pub fn Keeper.new() -> Keeper {
     }
     Keeper { kept, world: std.sync.Mutex.into_inner(move held) }
 }
-pub fn Keeper.save(mut k: Keeper, to: model.settings.Preferences) {
+/// Returns what holds then.
+pub fn Keeper.save(mut k: Keeper, to: model.settings.Preferences) -> model.settings.Preferences {
     let held = std.sync.Mutex.new(std.mem.replace(mut k.world, .new()))
     provide { SettingsMock(held) } {
         k.kept.save(to)
         for heard in model.settings.Service.take() { let _ = k.kept.hear(heard) }
     }
     k.world = std.sync.Mutex.into_inner(move held)
+    k.kept.now()
 }

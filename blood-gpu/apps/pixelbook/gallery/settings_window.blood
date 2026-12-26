@@ -107,8 +107,7 @@ fn SettingsDesk.run(
     match move out {
         .Do(action) => work.perform(move action, now)
         .Prefer(to) => {
-            work.prefer(to)
-            k.keeper.save(to)
+            work.prefer(k.keeper.save(to))
         }
         .Close => k.open = false
         .Nothing => ()

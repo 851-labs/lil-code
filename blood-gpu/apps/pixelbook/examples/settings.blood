@@ -66,8 +66,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             match move out {
                 .Do(action) => s.work.perform(move action, c.now())
                 .Prefer(to) => {
-                    s.work.prefer(to)
-                    s.keeper.save(to)
+                    s.work.prefer(s.keeper.save(to))
                     host.report("Example preferences changed")
                 }
                 .Close | .Nothing => ()

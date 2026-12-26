@@ -33,9 +33,8 @@ struct Owned {
 }
 fn work() -> Owned { Owned { app: model.window.App.sample(model.samples.MockClient {}), keeper: .new() } }
 fn Owned.prefer(mut o: Owned, to: model.settings.Preferences) {
-    o.chosen = to
+    o.chosen = o.keeper.save(to)
     o.changes += 1
-    o.keeper.save(to)
 }
 fn Owned.perform(mut o: Owned, move action: model.window.Action) {
     let _ = o.app.perform(move action)
@@ -88,13 +87,12 @@ test "the switches change the preferences" {
     assert d.page.work.chosen == model.settings.Preferences { timestamps: false }
 }
 
-test "a change that couldn’t be saved holds, and the form says so" {
+test "a change that couldn’t be saved goes back, and the form says so" {
     let d = desk()
-    d.page.work.keeper.world.refuses = true
+    d.page.work.keeper.world.refuses = .Some(.NotSaved)
     d.press("Show thread timestamps")
     d.frames(2)
-    assert !d.page.work.chosen.timestamps
-        && d.scene.place_named("Couldn’t save this change. It lasts until you quit Miso.") is .Some(_)
+    assert d.page.work.chosen.timestamps && d.scene.place_named("settings.json couldn’t be saved.") is .Some(_)
 }
 
 test "the list of sections slides as the preferences have it" {
