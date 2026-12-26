@@ -13,6 +13,24 @@ typedef bool (*UiPicturePainter)(CGContextRef context, const char *name, uint32_
 /// `paint` answers for every picture whose name starts with `prefix`.
 void ui_picture_painter(const char *prefix, UiPicturePainter paint);
 
+/// A picture that somebody else makes in its own time, such as macOS the icon of a file.
+typedef const void *UiPictureJob;
+/// Asks for the picture `name` in `width` by `height` pixels, `scale` of them to a point. It is called while a frame is
+/// made, so it only takes a note. Every job ends with `ui_picture_end` or `ui_picture_lapse`, from any thread.
+typedef void (*UiPictureSource)(UiPictureJob job, const char *name, uint32_t width, uint32_t height, float scale);
+/// `ask` answers for every picture whose name starts with `prefix`.
+void ui_picture_source(const char *prefix, UiPictureSource ask);
+/// Whether the last frame still showed it. Ask before the work starts, and drop what scrolled away.
+bool ui_picture_wanted(UiPictureJob job);
+/// Shows `bitmap`, one of `ui_picture_context`. A job can give a better one later. Equal ones share their memory.
+void ui_picture_give(UiPictureJob job, CGContextRef bitmap);
+/// The job is done, also if it gave nothing.
+void ui_picture_end(UiPictureJob job);
+/// The job was dropped. The next frame that shows the picture asks again.
+void ui_picture_lapse(UiPictureJob job);
+/// An empty bitmap with the origin at the top left.
+CGContextRef ui_picture_context(uint32_t width, uint32_t height) CF_RETURNS_RETAINED;
+
 /// Draws the first image of `source` over the whole context, for a painter that has the bytes of one.
 bool ui_picture_draw(CGContextRef context, CGImageSourceRef source, uint32_t width, uint32_t height);
 

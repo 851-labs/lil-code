@@ -1,0 +1,49 @@
+/// Pictures of files. `draw` names what it wants in every frame, and the renderer keeps the pixels, up to a limit. What
+/// scrolls away before its turn is never made.
+namespace file_pictures
+
+pub extern service Mac { fn use() = "file_pictures_use_mac" }
+
+/// From now on the pictures are those that macOS shows. Until then they are samples, which are the same every time and
+/// touch no file. For an app with a window that somebody looks at; call it before that opens.
+pub fn use_mac() needs { Mac } { Mac.use() }
+
+/// `Package`: a folder that the Mac shows as one file, such as an app.
+@derive(Copy, Eq, Show) pub enum Kind { File, Folder, Package }
+/// `Thumbnail`: what is in the file, in a frame, for a view of icons. `Preview`: the same without the frame, to look
+/// at. Where there is none, both are the icon.
+@derive(Copy, Eq, Show) pub enum Look { Icon, Thumbnail, Preview }
+
+pub struct File {
+    pub path: str
+    pub kind: Kind
+    /// Any number that changes when the file does: its content, its tags or its icon.
+    pub stamp: u64
+}
+
+/// The picture of `f` in a square with sides of `side` points, as large as fits and in the middle. At once it is the
+/// icon that all files of the kind share, or what the file looked like before its last change.
+pub fn draw<Msg>(mut v: ui.View<Msg>, key: str, side: f32, f: File, look: Look) {
+    let what = match look { .Icon => "icon", .Thumbnail => "thumbnail", .Preview => "preview" }
+    let kind = match f.kind { .File => "file", .Folder => "folder", .Package => "package" }
+    let ending = if f.kind is .Folder { "" } else { ending_of(f.path) }
+    v.picture(key, ui.Size { w: side, h: side }, ui.Picture {
+        name: "file-picture:$what:$kind:${f.stamp}:${f.path}"
+        until: "file-kind:icon:$kind:0:x.$ending"
+        same: "$what:${f.path}"
+    }, ui.StyleId.none())
+}
+
+/// In lowercase, and empty without one. A name that starts with its only dot has none.
+fn ending_of(path: str) -> str {
+    let at = path.len()
+    while at > 0 {
+        at -= 1
+        let c = path.byte(at)
+        if c == '/' { return "" }
+        if c == '.' {
+            return if at == 0 || path.byte(at - 1) == '/' { "" } else { std.text.lower(path[at + 1..path.len()]) }
+        }
+    }
+    ""
+}

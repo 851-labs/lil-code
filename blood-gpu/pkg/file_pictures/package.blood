@@ -1,0 +1,13 @@
+/// The icon and the thumbnail of a file, as macOS has them or as samples, drawn without waiting for the disk.
+Package {
+    name: "file_pictures"
+    deps: [Dep { name: "ui", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: ["file_pictures_use_mac"]
+        macos: Link {
+            c_sources: ["source.m", "samples.m"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            frameworks: ["AppKit", "QuickLookThumbnailing", "UniformTypeIdentifiers"]
+        }
+    }
+}

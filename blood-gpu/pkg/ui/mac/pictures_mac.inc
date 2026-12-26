@@ -1,16 +1,20 @@
 // Named pictures: painted off the main thread or by a shader, kept while something shows them, and drawn as
 // images. `View.picture` asks for each one in every frame; see `ui_pictures.h` for who paints.
+// `picture_sources_mac.inc` has those that somebody else makes.
 
 #include "ui_pictures.h"
 
 #define PICTURE_BYTES (96u * 1024u * 1024u)
+// Names take memory too, when many of them share their pixels.
+#define PICTURE_COUNT 4096u
 #define PICTURE_SIDE 4096u
 #define PICTURE_SOURCES 32u
 static const char picture_tag[] = "picture ";
 
 static struct { const char *prefix; UiPicturePainter paint; } picture_painters[PICTURE_SOURCES];
 static struct { const char *name; const char *source; size_t length; } picture_shaders[PICTURE_SOURCES];
-static uint32_t picture_painter_count, picture_shader_count;
+static struct { const char *prefix; UiPictureSource ask; } picture_sources[PICTURE_SOURCES];
+static uint32_t picture_painter_count, picture_shader_count, picture_source_count;
 
 void ui_picture_painter(const char *prefix, UiPicturePainter paint) {
     if (picture_painter_count < PICTURE_SOURCES) {
@@ -27,16 +31,34 @@ void ui_picture_shader(const char *name, const char *source, size_t length) {
     }
 }
 
+@class UiPictures;
+/// What images sample. Pictures that came out equal share one.
+@interface UiPixels : NSObject {
+@public
+    id<MTLTexture> texture;
+    uint64_t bytes;
+    /// How much all of them take, in the window's pictures.
+    UiPictures *all;
+}
+@end
+
 /// One picture at one size. Workers and the render thread share its fields under the lock of `UiPictures`.
 @interface UiPicture : NSObject {
 @public
     uint32_t width, height;
     uint64_t frame;
-    int shader;
+    int shader, source;
     float want[4], drawn[4];
     bool hold, painted;
-    /// What images sample, and for a shader what it draws into.
-    id<MTLTexture> texture, target;
+    UiPixels *pixels;
+    /// What a shader draws into.
+    id<MTLTexture> target;
+    /// What shows until then: the picture that had its place before, or else the one with this number.
+    UiPixels *before;
+    uint32_t until, same;
+    /// For a source.
+    float scale;
+    bool asked;
 }
 @end
 @implementation UiPicture
@@ -46,20 +68,53 @@ void ui_picture_shader(const char *name, const char *source, size_t length) {
 @public
     NSMutableDictionary<NSNumber *, UiPicture *> *all;
     NSMutableDictionary<NSNumber *, id<MTLRenderPipelineState>> *pipelines;
-    dispatch_queue_t queue;
+    /// The last picture of each place.
+    NSMutableDictionary<NSNumber *, NSNumber *> *last;
+    /// By what they show.
+    NSMapTable<NSNumber *, UiPixels *> *shared;
+    /// What a window without a screen still waits for in this frame.
+    NSMutableArray *waited;
+    dispatch_queue_t queue, arrivals;
     uint64_t frame;
+    _Atomic uint64_t bytes;
+    bool closed;
 }
+@end
+@implementation UiPixels
+- (void)dealloc { atomic_fetch_sub(&all->bytes, bytes); }
 @end
 @implementation UiPictures
 - (instancetype)init {
     if ((self = [super init])) {
         all = [NSMutableDictionary dictionary];
         pipelines = [NSMutableDictionary dictionary];
+        last = [NSMutableDictionary dictionary];
+        waited = [NSMutableArray array];
+        shared = [NSMapTable strongToWeakObjectsMapTable];
+        arrivals = dispatch_queue_create("blood.ui.pictures.arrivals", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
         queue = dispatch_queue_create("blood.ui.pictures", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     }
     return self;
 }
 @end
+
+static UiPixels *picture_pixels(UiPictures *all, id<MTLTexture> texture) {
+    UiPixels *p = [UiPixels new];
+    p->texture = texture;
+    p->bytes = (uint64_t)texture.width * texture.height * 4u;
+    p->all = all;
+    atomic_fetch_add(&all->bytes, p->bytes);
+    return p;
+}
+
+/// Asks for a frame, now that there is something new to show.
+static void picture_arrived(UiMetal *m) {
+    pthread_mutex_lock(&m->icon_mu);
+    void (*cb)(void *) = m->icon_ready_cb;
+    void *ctx = m->icon_ready_ctx;
+    pthread_mutex_unlock(&m->icon_mu);
+    if (cb) cb(ctx);
+}
 
 /// Runs `work` away from the main thread and then asks for a frame. A window without a screen can't wait for one.
 static void picture_later(UiMetal *m, dispatch_block_t work) {
@@ -67,11 +122,7 @@ static void picture_later(UiMetal *m, dispatch_block_t work) {
     dispatch_async(m->pictures->queue, ^{
         if (atomic_load(&m->icon_shutdown)) return;
         @autoreleasepool { work(); }
-        pthread_mutex_lock(&m->icon_mu);
-        void (*cb)(void *) = m->icon_ready_cb;
-        void *ctx = m->icon_ready_ctx;
-        pthread_mutex_unlock(&m->icon_mu);
-        if (cb) cb(ctx);
+        picture_arrived(m);
     });
 }
 
@@ -99,6 +150,16 @@ static bool picture_file(CGContextRef c, const char *path, uint32_t w, uint32_t 
     return drawn;
 }
 
+CGContextRef ui_picture_context(uint32_t w, uint32_t h) {
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, (size_t)w * 4u, space, (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | (CGBitmapInfo)kCGBitmapByteOrder32Little);
+    CGColorSpaceRelease(space);
+    if (!c) return NULL;
+    CGContextTranslateCTM(c, 0, h);
+    CGContextScaleCTM(c, 1, -1);
+    return c;
+}
+
 /// A bitmap with the picture `text` in it, or NULL if nothing paints it.
 static CGContextRef picture_bitmap(const char *text, uint32_t w, uint32_t h) {
     UiPicturePainter paint = strncmp(text, "file:", 5) == 0 ? picture_file : NULL;
@@ -107,12 +168,8 @@ static CGContextRef picture_bitmap(const char *text, uint32_t w, uint32_t h) {
         if (strncmp(text, picture_painters[i].prefix, strlen(picture_painters[i].prefix)) == 0) paint = picture_painters[i].paint;
     }
     if (!paint) return NULL;
-    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, (size_t)w * 4u, space, (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | (CGBitmapInfo)kCGBitmapByteOrder32Little);
-    CGColorSpaceRelease(space);
+    CGContextRef c = ui_picture_context(w, h);
     if (!c) return NULL;
-    CGContextTranslateCTM(c, 0, h);
-    CGContextScaleCTM(c, 1, -1);
     if (paint(c, text, w, h)) return c;
     CGContextRelease(c);
     return NULL;
@@ -126,15 +183,21 @@ CGImageRef ui_picture_image(const char *name, uint32_t w, uint32_t h) {
     return image;
 }
 
+static id<MTLTexture> picture_upload(id<MTLDevice> device, CGContextRef c) {
+    NSUInteger w = CGBitmapContextGetWidth(c), h = CGBitmapContextGetHeight(c);
+    MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:w height:h mipmapped:NO];
+    d.storageMode = cpu_tex_storage_mode(device);
+    id<MTLTexture> texture = [device newTextureWithDescriptor:d];
+    [texture replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:CGBitmapContextGetData(c) bytesPerRow:CGBitmapContextGetBytesPerRow(c)];
+    return texture;
+}
+
 static void picture_paint(UiMetal *m, UiPicture *p, NSString *name) {
     uint32_t w = p->width, h = p->height;
     CGContextRef c = picture_bitmap(name.UTF8String, w, h);
     if (!c) return;
-    MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:w height:h mipmapped:NO];
-    d.storageMode = cpu_tex_storage_mode(m->device);
-    id<MTLTexture> texture = [m->device newTextureWithDescriptor:d];
-    [texture replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:CGBitmapContextGetData(c) bytesPerRow:CGBitmapContextGetBytesPerRow(c)];
-    @synchronized(m->pictures) { p->texture = texture; }
+    id<MTLTexture> texture = picture_upload(m->device, c);
+    @synchronized(m->pictures) { p->pixels = texture ? picture_pixels(m->pictures, texture) : nil; }
     CGContextRelease(c);
 }
 
@@ -151,21 +214,23 @@ static void picture_compile(UiMetal *m, int shader) {
     else @synchronized(m->pictures) { m->pictures->pipelines[@(shader)] = state; }
 }
 
-/// Drops what the last frame didn't show, the oldest first, once all of it takes too much memory.
+/// Drops what the last frame didn't show, the oldest first, once all of it takes too much memory. It goes on to a bit
+/// less than the limit, so that a long scroll doesn't sort them for every new one.
 static void pictures_trim(UiPictures *all) {
-    uint64_t bytes = 0;
-    for (UiPicture *p in all->all.allValues) bytes += (uint64_t)p->width * p->height * 4u;
-    while (bytes > PICTURE_BYTES) {
-        NSNumber *oldest = nil;
-        for (NSNumber *id in all->all) {
-            UiPicture *p = all->all[id];
-            if (p->frame + 1 < all->frame && (!oldest || p->frame < all->all[oldest]->frame)) oldest = id;
-        }
-        if (!oldest) return;
-        bytes -= (uint64_t)all->all[oldest]->width * all->all[oldest]->height * 4u;
-        [all->all removeObjectForKey:oldest];
+    if (atomic_load(&all->bytes) <= PICTURE_BYTES && all->all.count <= PICTURE_COUNT) return;
+    NSArray<NSNumber *> *oldest = [all->all keysSortedByValueUsingComparator:^NSComparisonResult(UiPicture *a, UiPicture *b) {
+        return a->frame < b->frame ? NSOrderedAscending : a->frame > b->frame ? NSOrderedDescending : NSOrderedSame;
+    }];
+    for (NSNumber *id in oldest) {
+        UiPicture *p = all->all[id];
+        if (p->frame + 1 >= all->frame) return;
+        if (atomic_load(&all->bytes) <= PICTURE_BYTES / 8u * 7u && all->all.count <= PICTURE_COUNT / 8u * 7u) return;
+        if ([all->last[@(p->same)] isEqual:id]) [all->last removeObjectForKey:@(p->same)];
+        @autoreleasepool { [all->all removeObjectForKey:id]; }
     }
 }
+
+#include "picture_sources_mac.inc"
 
 static bool picture_request(const uint8_t *text, uint32_t len) {
     return len > sizeof(picture_tag) && memcmp(text, picture_tag, sizeof(picture_tag) - 1) == 0;
@@ -177,10 +242,10 @@ static void picture_want(UiMetal *m, const uint8_t *bytes, uint32_t len) {
     if (len >= sizeof(text)) return;
     memcpy(text, bytes, len);
     text[len] = 0;
-    unsigned id = 0, w = 0, h = 0, hold = 0;
+    unsigned id = 0, w = 0, h = 0, hold = 0, until = 0, same = 0;
     float n[4] = { 0 };
     int at = 0;
-    if (sscanf(text + sizeof(picture_tag) - 1, "%u %u %u %u %f %f %f %f %n", &id, &w, &h, &hold, &n[0], &n[1], &n[2], &n[3], &at) < 8 || at == 0) return;
+    if (sscanf(text + sizeof(picture_tag) - 1, "%u %u %u %u %f %f %f %f %u %u %n", &id, &w, &h, &hold, &n[0], &n[1], &n[2], &n[3], &until, &same, &at) < 10 || at == 0) return;
     if (w == 0 || h == 0 || w > PICTURE_SIDE || h > PICTURE_SIDE) return;
     NSString *name = [NSString stringWithUTF8String:text + sizeof(picture_tag) - 1 + at];
     if (name.length == 0) return;
@@ -191,16 +256,27 @@ static void picture_want(UiMetal *m, const uint8_t *bytes, uint32_t len) {
         p->width = w;
         p->height = h;
         p->shader = -1;
+        p->frame = all->frame;
+        p->until = until;
+        p->same = same;
+        p->source = picture_source_of(name.UTF8String);
+        if (same != 0) {
+            UiPicture *old = all->last[@(same)] ? all->all[all->last[@(same)]] : nil;
+            if (old) p->before = old->pixels ?: old->before;
+            all->last[@(same)] = @(id);
+        }
         for (uint32_t i = 0; i < picture_shader_count; i++) if (strcmp(picture_shaders[i].name, name.UTF8String) == 0) p->shader = (int)i;
         all->all[@(id)] = p;
         pictures_trim(all);
         int shader = p->shader;
-        if (shader < 0) picture_later(m, ^{ picture_paint(m, p, name); });
+        if (p->source >= 0) {}  // Asked below.
+        else if (shader < 0) picture_later(m, ^{ picture_paint(m, p, name); });
         else if (!all->pipelines[@(shader)]) picture_later(m, ^{ if (!m->pictures->pipelines[@(shader)]) picture_compile(m, shader); });
     }
     p->frame = all->frame;
     p->hold = hold != 0;
     memcpy(p->want, n, sizeof(n));
+    if (p->source >= 0 && (!p->asked || p->scale != m->scale)) picture_ask(m, p, name);
 }
 
 /// Takes every request in a frame.
@@ -216,6 +292,7 @@ static void pictures_collect(UiMetal *m, const IconRun *icons, uint32_t count, c
             picture_want(m, text + run->byte_off, run->byte_len);
         }
     }
+    if (m->headless && m->pictures) pictures_wait(m->pictures);
 }
 
 /// Lets the shaders draw what changed, ahead of the passes that sample it.
@@ -232,9 +309,10 @@ static void pictures_encode(UiMetal *m, id<MTLCommandBuffer> cb) {
                 d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead | MTLTextureUsagePixelFormatView;
                 d.storageMode = MTLStorageModePrivate;
                 p->target = [m->device newTextureWithDescriptor:d];
-                p->texture = [p->target newTextureViewWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB];
+                id<MTLTexture> view = [p->target newTextureViewWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB];
+                p->pixels = view ? picture_pixels(m->pictures, view) : nil;
             }
-            if (!p->texture) continue;
+            if (!p->pixels) continue;
             MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
             pass.colorAttachments[0].texture = p->target;
             pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
@@ -257,12 +335,19 @@ static id<MTLTexture> picture_texture(UiMetal *m, uint32_t id) {
     @synchronized(m->pictures) {
         UiPicture *p = m->pictures->all[@(id)];
         // Until a shader's first pass its target holds nothing.
-        return p && (p->shader < 0 || p->painted) ? p->texture : nil;
+        if (!p || (p->shader >= 0 && !p->painted)) return nil;
+        if (p->pixels || p->before) return (p->pixels ?: p->before)->texture;
+        UiPicture *other = p->until ? m->pictures->all[@(p->until)] : nil;
+        return other && other->pixels ? other->pixels->texture : nil;
     }
 }
 
 static void pictures_close(UiMetal *m) {
     if (!m->pictures) return;
+    @synchronized(m->pictures) { m->pictures->closed = true; }
     dispatch_sync(m->pictures->queue, ^{});
+    dispatch_sync(m->pictures->arrivals, ^{});
+    // The pixels know the pictures they belong to.
+    @synchronized(m->pictures) { [m->pictures->all removeAllObjects]; }
     m->pictures = nil;
 }
