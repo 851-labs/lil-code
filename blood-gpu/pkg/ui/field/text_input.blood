@@ -177,7 +177,7 @@ pub fn View.text_commands<Msg>(mut v: ui.View<Msg>) {
 }
 
 /// The editor just given to `View.text_input` gives no selected text there. It gets Copy and Cut as keys when nothing
-/// is on the clipboard yet, and answers with `Cmds.copy_text`. For an editor where the selection can be megabytes,
+/// is on the clipboard yet, and answers with `Cmds.copy_text` or `Cmds.cut_text`. For an editor where the selection can be megabytes,
 /// which every frame would copy otherwise.
 pub fn View.text_copies<Msg>(mut v: ui.View<Msg>) {
     let n = v.decl.inputs.len()

@@ -75,6 +75,8 @@ pub struct Cmds<Msg> {
     answers: Vec<str> = []
     /// Text for the clipboard. Internal: set it with `Cmds.copy_text`.
     copied: str = ""
+    /// What to send once the clipboard has `copied`, or nothing. Internal: set it with `Cmds.cut_text`.
+    taken: Vec<Msg> = []
     /// When this turn runs. Internal: read it with `Cmds.now`.
     now_ns: u64 = 0u64
 }
@@ -91,7 +93,7 @@ pub fn Cmds.len<Msg>(c: ui.Cmds<Msg>) -> u64 {
 
 /// Whether the current `App.on` frame has pushed no effects.
 pub fn Cmds.is_empty<Msg>(c: ui.Cmds<Msg>) -> bool {
-    c.items.is_empty() && c.asks.is_empty()
+    c.items.is_empty() && c.asks.is_empty() && c.taken.is_empty()
 }
 
 /// Append `effect` to the current event turn.
@@ -178,7 +180,10 @@ pub fn Cmds.scope<Msg, Child, R>(mut c: ui.Cmds<Msg>, wrap: |move Child| -> Msg,
     child.now_ns = c.now_ns
     let out = body(mut child)
     c.answers = std.mem.replace(mut child.answers, [])
-    if !child.copied.is_empty() { c.copied = std.mem.replace(mut child.copied, "") }
+    if !child.copied.is_empty() {
+        c.copied = std.mem.replace(mut child.copied, "")
+        c.taken.clear()
+    }
     if !child.is_empty() {
         let base_len = c.items.len()
         let done = false
@@ -187,9 +192,12 @@ pub fn Cmds.scope<Msg, Child, R>(mut c: ui.Cmds<Msg>, wrap: |move Child| -> Msg,
         }
         c.items.reserve(child.items.len())
         c.asks.append_move(move child.asks)
-        // The messages of menus and dialogs line up behind the effects, so one loop maps them all.
+        // The messages of menus and dialogs line up behind the effects, and that of a cut behind them, so one loop maps
+        // them all.
         let effects = child.items.len()
         for msg in move child.ask_msgs { child.items.push(.Send { msg: move msg }) }
+        let asked = child.items.len()
+        for msg in move child.taken { child.items.push(.Send { msg: move msg }) }
         let at: u64 = 0u64
         for e in move child.items {
             at += 1u64
@@ -206,7 +214,8 @@ pub fn Cmds.scope<Msg, Child, R>(mut c: ui.Cmds<Msg>, wrap: |move Child| -> Msg,
                 .Authority { change } => { c.items.push(.Authority { change }); continue }
             }
             let mapped = wrap(move payload)
-            if at > effects { c.ask_msgs.push(move mapped) }
+            if at > asked { c.taken.push(move mapped) }
+            else if at > effects { c.ask_msgs.push(move mapped) }
             else if is_after { c.items.push(.After { delay_ns, msg: move mapped }) }
             else { c.items.push(.Send { msg: move mapped }) }
         }

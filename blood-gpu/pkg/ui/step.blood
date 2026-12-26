@@ -188,6 +188,8 @@ pub struct Scene<Msg> {
     clipboard: str
     /// True after a local copy/cut until the next sync_field_clipboard_out flush attempt (not retried on failure without a host change counter).
     clipboard_dirty: bool = false
+    /// What `Cmds.cut_text` sends when the clipboard has taken `clipboard`.
+    cut: Vec<Msg> = []
     host_clip: HostClip = .Local
     /// True iff the most recent painted step changed any `View.surface` placement; cleared on `Idle`.
     surfaces_dirty: bool = false
@@ -1049,6 +1051,8 @@ const STEP_FLAG_NEED_DRAW: u8 = 4u8
 
 /// Internal to `pkg/ui`: runs the pre-draw prologue of a frame step.
 fn step_begin<Msg, S: ui.engine.Backend>(mut w: ui.Scene<Msg>, mut shell: S) -> StepCtx {
+    // A host has answered by now. Without one the scene's own clipboard is all there is.
+    ui.engine.settle_cut(mut w, true)
     if !w.routing.preserve_pointer {
         w.routing.pointer_frozen = false
         w.routing.pointer_frame.block = .None
@@ -1703,6 +1707,8 @@ fn dispatch_commit<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
     if !sink.copied.is_empty() {
         w.clipboard = std.mem.replace(mut sink.copied, "")
         w.clipboard_dirty = true
+        w.cut = move sink.taken
+        sink.taken = []
     }
     drain_sink(mut sink, mut w.cmd_pending)
     w.cmd_buf = move sink

@@ -335,6 +335,19 @@ test "lines that touch are deleted and cut together" {
     f.key(.Char { ch: 'K' }, ui.Mods { cmd: true, shift: true })
     assert all(f) == "b\nc"
 }
+test "a cut takes the text out only once the clipboard has it" {
+    for typed in [false, true] {
+        let s = State.open("one two", Options {})
+        s.set_points([Point { caret: text.Caret { anchor: 0, head: 4 } }], 0)
+        let cmds = ui.Cmds.new<Msg>()
+        assert s.key(.Char { ch: 'x' }, CMD, mut cmds) == .Nothing && s.buffer.to_str() == "one two"
+        if typed { s.type_text("a ") } else { s.go(.Bottom, false) }
+        // It took what was selected then. An edit since has other places.
+        assert s.on(.CutTaken, mut cmds) == if typed { .Nothing } else { .Edited }
+        assert s.buffer.to_str() == if typed { "a two" } else { "two" }
+        assert s.on(.CutTaken, mut cmds) == .Nothing
+    }
+}
 test "a drag goes no further once the text has changed" {
     let d = swift("aa bbbb")
     let (x, y) = place(d.page.s, 0, 5)

@@ -871,9 +871,13 @@ pub fn sync_field_clipboard_out<Msg>(mut w: ui.Scene<Msg>, host: u64) needs { ui
     w.host_clip = .Local
     if !w.clipboard_dirty { return }
     w.clipboard_dirty = false
-    if host != 0u64 && w.clipboard.len > 0u64 {
-        let _ = host_clipboard_write(host, w.clipboard)
-    }
+    let taken = host == 0u64 || w.clipboard.len == 0u64 || host_clipboard_write(host, w.clipboard)
+    settle_cut(mut w, taken)
+}
+/// Sends the message of `Cmds.cut_text`, before the next input, or drops it if the clipboard didn't take the text.
+fn settle_cut<Msg>(mut w: ui.Scene<Msg>, taken: bool) {
+    let msg = try { w.cut.pop()? } catch { NotFound {} => { return } }
+    if taken { w.later.push(ui.engine.Later<Msg> { due_ns: w.now_ns, msg: move msg }) }
 }
 
 fn field_copy<Msg>(mut w: ui.Scene<Msg>, field: ui.Id) -> bool {

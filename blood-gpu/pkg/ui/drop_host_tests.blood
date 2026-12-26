@@ -2,7 +2,7 @@
 namespace ui.drop_host_tests
 
 @derive(Eq, Show)
-priv enum Msg { Got(str), Pasted(str), Lend, Copy(bool) }
+priv enum Msg { Got(str), Pasted(str), Lend, Copy(bool), Taken }
 
 priv struct State {
     log: Vec<str> = [], takes: bool = true
@@ -86,9 +86,10 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
     match move msg {
         .Got(what) | .Pasted(what) => s.log.push(move what)
         .Copy(cuts) => {
-            cmds.copy_text(s.own.clone())
-            s.log.push(if cuts { "cut" } else { "copied" })
+            if cuts { cmds.cut_text(s.own.clone(), .Taken) } else { cmds.copy_text(s.own.clone()) }
+            s.log.push(if cuts { "cuts" } else { "copies" })
         }
+        .Taken => s.log.push("taken")
         .Lend => if s.lends is .Some(p) {
             if p.kind is .Words { cmds.drag_text(p.source, tile(), [ui.Rect.new(0.0, 0.0, 9.0, 9.0)]) }
             else { cmds.drag_out(p, tile(), 0.0) }
@@ -217,8 +218,15 @@ test "an editor that copies by itself gets Copy and Cut as keys, and its text is
         d.paste()
         d.s.own = "another"
         d.command('x', 7)
+        d.turn()
         d.paste()
-        assert d.s.log == ["copied", "a line", "cut", "another"]
+        assert d.s.log == ["copies", "a line", "cuts", "taken", "another"]
+        // Without a board this window has no clipboard, so macOS refuses.
+        put_away()
+        d.s.log = []
+        d.command('x', 7)
+        for _ in 0..3u64 { d.turn() }
+        assert d.s.log == ["cuts"]
     }
 }
 

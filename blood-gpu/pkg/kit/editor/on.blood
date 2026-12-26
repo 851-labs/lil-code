@@ -165,15 +165,13 @@ fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods, mut cmds: ui.Cmds<Msg>) ->
             let empty = !s.points.any({ p => !p.caret.is_empty() })
             let words = s.to_copy()
             s.copied = if empty { words.clone() } else { "" }
-            cmds.copy_text(move words)
-            if key is .Char { ch } && (ch == 'c' || ch == 'C') || locked { return .Nothing }
-            // A caret without a selection has nothing on the clipboard, so it takes nothing.
-            if empty {
-                s.delete_lines()
+            if key is .Char { ch } && (ch == 'c' || ch == 'C') || locked {
+                cmds.copy_text(move words)
             } else {
-                s.put([Put.of(p.caret.lo(), p.caret.hi(), "") for p in s.points], .Alone)
+                s.cut = .Some(Cut { step: s.history.version(), points: s.points.clone(), main: s.main })
+                cmds.cut_text(move words, .CutTaken)
             }
-            return .Edited
+            return .Nothing
         }
         .Command { does } => {
             s.obey(does)
@@ -194,6 +192,19 @@ fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods, mut cmds: ui.Cmds<Msg>) ->
         .Tab => if m.shift { s.shift_lines(false) } else { s.tab() }
         .Char { ch } => s.type_text(std.text.from_scalar(ch))
         _ => return .Nothing
+    }
+    .Edited
+}
+/// Takes out what was cut. After an edit or while an input method writes, the places may be others, so it stays.
+priv fn State.finish_cut(mut s: State) -> Out {
+    let .Some(cut) = std.mem.replace(mut s.cut, .None) else { return .Nothing }
+    if s.marked is .Some(_) || s.history.version() != cut.step || s.options.read_only { return .Nothing }
+    s.set_points(cut.points, cut.main)
+    // Without a selection the lines went to the clipboard.
+    if s.points.any({ p => !p.caret.is_empty() }) {
+        s.put([Put.of(p.caret.lo(), p.caret.hi(), "") for p in s.points], .Alone)
+    } else {
+        s.delete_lines()
     }
     .Edited
 }
@@ -333,6 +344,7 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             if words == "\n" { s.new_line() } else { s.type_text(words) }
             out = .Edited
         }
+        .CutTaken => return s.finish_cut()
         .Paste(words) => {
             if locked { return .Nothing }
             s.unmark()

@@ -275,7 +275,17 @@ pub fn View.tell<Msg>(mut v: ui.View<Msg>, move msg: Msg) {
 pub fn View.pointer<Msg>(mut v: ui.View<Msg>, shape: ui.PointerCursor) { v.cursor = shape }
 
 /// Puts `text` on the clipboard.
-pub fn Cmds.copy_text<Msg>(mut c: ui.Cmds<Msg>, move text: str) { c.copied = move text }
+pub fn Cmds.copy_text<Msg>(mut c: ui.Cmds<Msg>, move text: str) {
+    c.copied = move text
+    c.taken.clear()
+}
+/// Puts `text` on the clipboard, and sends `taken` once it is there. If macOS refuses it, nothing is sent, so an app
+/// that takes the text out only then can't lose it.
+pub fn Cmds.cut_text<Msg>(mut c: ui.Cmds<Msg>, move text: str, move taken: Msg) {
+    c.copied = move text
+    c.taken.clear()
+    c.taken.push(move taken)
+}
 
 /// The scene's clock when this message arrived, the one `draw` reads as `now_ns`.
 @budget(max_heap_allocs: 0)
