@@ -12,12 +12,18 @@ fn State.pane_with(s: State, id: str) -> Option<PaneId> {
 pub fn State.carried(s: State, carry: kit.reorder.Carry) -> Option<PaneId> { s.pane_with(carry.held()?.id) }
 
 /// Lets a pane be dragged by `node`, which was just closed: its header. Buttons and tabs in it still work.
+/// `press` is the dock's own `.Press(pane)`, which the drag would keep from the pane.
 pub fn State.grab<M: std.Clone>(
-    s: State, mut v: ui.View<M>, node: ui.Id, pane: PaneId, carry: kit.reorder.Carry
+    s: State, mut v: ui.View<M>, node: ui.Id, pane: PaneId, carry: kit.reorder.Carry, move press: M
     send: |move kit.reorder.CarryMsg| -> M
 ) {
-    // The last pane has nowhere to go.
-    if s.tree.panes().len() > 1 { kit.reorder.grab(mut v, node, carry, s.carry_id(pane), .Nothing, send) }
+    // The last pane has nowhere to go, and hears of the press itself.
+    if s.tree.panes().len() < 2 { return }
+    kit.reorder.grab(mut v, node, carry, s.carry_id(pane), .Press(move press), send)
+    // Only a pointer drags it. The keys of `act_for` move a pane too, so Tab doesn't stop here.
+    v.describe_role(.Group)
+    v.describe_name("Pane header")
+    v.skip_tab()
 }
 
 /// Where a dragged pane would land: beside another, along a side of the dock, or in the middle of another, with which

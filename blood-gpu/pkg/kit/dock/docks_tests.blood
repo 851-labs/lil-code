@@ -116,6 +116,16 @@ test "a tab joins another pane in its middle or among its tabs, and an empty pan
     assert panes(d).len() == 1 && panes(d)[0].contains("three")
 }
 
+test "a tab that the keyboard moves keeps it" {
+    let d = desk()
+    assert d.tab_to("three")
+    d.key(.Left, ui.Mods { opt: true })
+    d.frames(3)
+    assert panes(d) == ["one three two"] && d.focus().starts_with("three")
+    d.key(.Left)
+    assert d.page.outs[d.page.outs.len() - 1] == .Walked("one") && d.focus().starts_with("one")
+}
+
 test "Escape and a drop outside leave a tab where it was" {
     let d = desk()
     lift(mut d, "two", W - 60.0, 200.0)

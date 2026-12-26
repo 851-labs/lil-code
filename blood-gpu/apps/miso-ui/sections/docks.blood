@@ -206,7 +206,8 @@ priv fn content(s: State, tab: str, one: kit.dock.Shown, p: kit.Palette, mut v: 
     }
     for f in s.files {
         if f.id != tab { continue }
-        v.scope("code", |move m: kit.editor.Msg| -> Msg { .Code { file: f.id.clone(), m: move m } }) { mut v =>
+        // Each file has its own place, so nothing of one is taken for the other.
+        v.scope("code $tab", |move m: kit.editor.Msg| -> Msg { .Code { file: f.id.clone(), m: move m } }) { mut v =>
             f.code.draw(p, mut v, w, h)
         }
         return
@@ -237,7 +238,8 @@ priv fn terminal(s: State, mut v: ui.View<Msg>, one: kit.dock.Shown, p: kit.Pale
                 }))
             }
         }
-        s.grid.grab(mut v, v.scope_id().child("head"), one.pane, s.carry) { move m => .Carry(move m) }
+        let head = v.scope_id().child("head")
+        s.grid.grab(mut v, head, one.pane, s.carry, .Grid(.Press(one.pane))) { move m => .Carry(move m) }
         let h = std.num.max(one.rest.h - kit.dock.HEADER - 0.5, 0.0)
         for t in s.terms {
             if t.pane != one.pane { continue }
@@ -291,9 +293,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Tree(m) => {
             let out = cmds.scope(|move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut c => s.tree.on(move m, mut c) }
             match move out {
-                .Some(.Opened { id, .. }) => {
+                .Some(.Opened { id, keep }) => {
                     s.read(id)
                     s.show(id, cmds.now())
+                    if keep { s.write_in(mut cmds) }
                 }
                 .Some(.Carry(m)) => s.carry.on(move m, mut cmds)
                 .Some(.Dropped { to }) => {
@@ -305,10 +308,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Carry(m) => s.carry.on(move m, mut cmds)
         .Nowhere => { let _ = s.carry.take() }
-        .CloseTab(tab) => { let _ = s.editor.close(tab, mut cmds) }
+        .CloseTab(tab) => s.close(tab, mut cmds)
         .Reset => s.editor = editor()
         .Editor(m) => match s.editor.on(mut s.carry, move m, mut cmds) {
-            .Some(.Close(tab)) => { let _ = s.editor.close(tab, mut cmds) }
+            .Some(.Selected(_)) => s.write_in(mut cmds)
+            .Some(.Close(tab)) => s.close(tab, mut cmds)
             .Some(.Menu(tab)) => {
                 let menu = ui.Menu.new<Msg>()
                 menu.item("Close", .CloseTab(move tab))
@@ -328,10 +332,27 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                     // The others go beside the first.
                     at = .Zone { pane: s.editor.panes.focused(), zone: .Join }
                 }
+                s.write_in(mut cmds)
             }
             _ => {}
         }
     }
+}
+priv fn State.close(mut s: State, tab: str, mut cmds: ui.Cmds<Msg>) {
+    if s.editor.close(tab, mut cmds) is .Some(_) { s.write_in(mut cmds) }
+}
+/// Gives the keyboard to what is in the selected tab.
+priv fn State.write_in(s: State, mut cmds: ui.Cmds<Msg>) {
+    let tab = s.editor.selected()
+    let box = s.editor.panes.box_of(s.editor.panes.focused())
+    let inside = box.child("pane")
+    cmds.focus(if tab == "Files" {
+        s.tree.focus_id()
+    } else if tab == "Terminal" {
+        inside.child("shell").child("term").child("terminal")
+    } else if s.files.any({ f => f.id == tab }) {
+        inside.child("code $tab").child("editor").child("code")
+    } else { box })
 }
 /// Shows a file where it is open, or among those in the middle.
 priv fn State.show(mut s: State, id: str, now: u64) {

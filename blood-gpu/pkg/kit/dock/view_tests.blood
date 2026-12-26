@@ -25,7 +25,8 @@ impl ui.App<Msg> for Page {
                     v.col("head", ui.Box { w: .Fill }) { mut v =>
                         kit.dock.header(mut v, p) { mut v => v.label("Title ${one.pane.n}") }
                     }
-                    s.dock.grab(mut v, v.scope_id().child("head"), one.pane, s.carry) { move m => .Carry(move m) }
+                    let head = v.scope_id().child("head")
+                    s.dock.grab(mut v, head, one.pane, s.carry, .Dock(.Press(one.pane))) { move m => .Carry(move m) }
                 }
             }
             let look = kit.dock.Look { w: s.w, h: H, keys: true }

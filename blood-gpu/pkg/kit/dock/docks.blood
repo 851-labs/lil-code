@@ -52,6 +52,8 @@ pub fn Docks.new(move tree: Tree) -> Docks {
 @derive(Eq) pub enum DocksOut {
     /// Somebody chose a tab. Give the keyboard to what is in it.
     Selected(str)
+    /// The keyboard came to a tab in its strip, or moved it there, and stays in the strip.
+    Walked(str)
     /// Somebody wants to close a tab. Answer with `close`, now or after asking.
     Close(str)
     /// Answer with `cmds.context_menu`.
@@ -116,11 +118,19 @@ pub fn Docks.on<Msg2>(
         .Panes(m) => d.on_panes(m, mut cmds)
         .Strip { pane, m } => {
             let .Some(i) = d.bars.find_index({ one => one.pane == pane }) else { return .None }
+            let walks = m is .Walk { .. } | .Shift { .. }
             let .Some(e) = d.bars[i].strip.on(mut carry, move m, mut cmds) else { return .None }
             match move e {
-                .Select(id) => d.show(move id, cmds.now())
+                .Select(id) => {
+                    if !d.change(cmds.now(), { mut g, mut t => g.select(mut t, id) }) { return .None }
+                    .Some(if walks { .Walked(move id) } else { .Selected(move id) })
+                }
                 .Close(id) => .Some(.Close(move id))
                 .Menu(id) => .Some(.Menu(move id))
+                .Place { id, to } if walks => {
+                    let _ = d.change(cmds.now()) { mut g, mut t => g.place(mut t, id, pane, to) }
+                    .Some(.Walked(move id))
+                }
                 .Place { id, to } => d.drop(move id, .Tabs { pane, to }, mut cmds)
             }
         }
@@ -182,10 +192,6 @@ priv fn Docks.drop_pane<Msg2>(mut d: Docks, from: PaneId, to: Landing, mut cmds:
     }
     if done { let _ = d.panes.chosen(mut cmds) }
     done
-}
-
-priv fn Docks.show(mut d: Docks, move id: str, now: u64) -> Option<DocksOut> {
-    if d.change(now, { mut g, mut t => g.select(mut t, id) }) { .Some(.Selected(move id)) } else { .None }
 }
 
 priv fn Docks.on_panes<Msg2>(mut d: Docks, m: Msg, mut cmds: ui.Cmds<Msg2>) -> Option<DocksOut> {

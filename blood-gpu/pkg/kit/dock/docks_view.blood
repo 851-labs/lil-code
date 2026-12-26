@@ -22,7 +22,8 @@ pub fn Docks.draw_tabs<M>(
         kit.strip.draw(mut v, "tabs", strip, hand, bar, p) { move m => .Strip { pane: group.pane, m: move m } }
         v.end(move grip)
         // Where there is no tab, the whole pane can be taken.
-        d.panes.grab(mut v, v.scope_id().child("grip"), one.pane, carry) { move m => .Carry(move m) }
+        let grip = v.scope_id().child("grip")
+        d.panes.grab(mut v, grip, one.pane, carry, .Panes(.Press(one.pane))) { move m => .Carry(move m) }
     }
     v.rect("line", ui.Box { h: .Fixed(LINE), style: v.style(ui.Style { bg: .Some(p.separator) }) })
     below

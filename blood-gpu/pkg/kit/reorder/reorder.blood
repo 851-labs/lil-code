@@ -190,7 +190,8 @@ pub fn Carry.finish<Msg>(c: Carry, mut v: ui.View<Msg>, move nowhere: Msg, send:
         v.tell(send(.Cancel))
         return
     }
-    if c.held is .Some(_) { v.key(.Escape, ui.Mods {}, send(.PutBack)) }
+    // First, because a terminal with the keyboard would take Escape for itself.
+    if c.held is .Some(_) { v.key_first(.Escape, ui.Mods {}, send(.PutBack)) }
     c.land(mut v, move nowhere)
 }
 
