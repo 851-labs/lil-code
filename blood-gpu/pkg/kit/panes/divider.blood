@@ -27,8 +27,10 @@ pub fn Divider.new() -> Divider { Divider {} }
 }
 @derive(Copy, Eq, Show) pub enum Resize { To(f32), Reset }
 
+/// Whether a hand is on it. The pane follows at once then, without a slide.
 pub fn Divider.is_held(d: Divider) -> bool { d.held is .Some(_) }
 
+/// Says how wide the pane should be. The owner keeps the width.
 pub fn Divider.on(mut d: Divider, m: DividerMsg) -> Option<Resize> {
     match m {
         .Take { x, w } => d.held = .Some((x, w))

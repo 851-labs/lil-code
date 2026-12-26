@@ -74,6 +74,7 @@ priv const MOST_TURNS: u64 = 20
 /// `history` is how many rows it keeps above the screen.
 pub fn State.new(history: u64 = 10_000) -> State { State { screen: terminal.Terminal.new(COLS, ROWS, history) } }
 
+/// What the program has drawn, for its title and its text. `feed` changes it.
 pub fn State.screen(s: State) -> view terminal.Terminal from { s } { s.screen }
 /// Titles, bells and the like since the last time.
 pub fn State.take_events(mut s: State) -> Vec<terminal.Event> { s.screen.take_events() }
@@ -153,6 +154,7 @@ fn State.strip(s: State, line: u64) -> terminal.Strip {
     out
 }
 
+/// Says what has to go to the program, such as keys and a new size.
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out> {
     let now = cmds.now()
     match move msg {

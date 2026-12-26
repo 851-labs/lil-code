@@ -38,14 +38,21 @@ pub struct Row {
     priv grow_from: f32 = 0.0
 }
 
+/// What the person wrote, as plain text in a bubble.
 pub fn Row.prompt(value: str) -> Row { Row { shape: .Prompt, source: value.clone() } }
+/// What the agent wrote, as Markdown. While it is still being written use `writing`.
 pub fn Row.reply(markdown: str) -> Row { Row { shape: .Reply, source: markdown.clone() } }
+/// The buttons under a reply. `copies` is what they copy and read aloud.
 pub fn Row.actions(copies: str) -> Row { Row { shape: .Actions, source: copies.clone() } }
+/// What goes on now, such as "Thinking…". A spinner turns beside it, so take it away when that is over.
 pub fn Row.status(words: str) -> Row { Row { shape: .Status, source: words.clone() } }
+/// A quiet line about what happened, such as "Stopped". It stays.
 pub fn Row.note(words: str) -> Row { Row { shape: .Note, source: words.clone() } }
+/// A file or a part of one, in a panel with its name. Code in a reply is Markdown.
 pub fn Row.code(file: str, source: str) -> Row {
     Row { shape: .Code, source: source.clone(), title: file.clone() }
 }
+/// For something that the person has to decide.
 pub fn Row.card(card: Card) -> Row {
     Row { shape: .Card, source: card.title.clone(), card: .Some(card.clone()) }
 }

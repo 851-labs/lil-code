@@ -69,7 +69,9 @@ pub struct State {
     /// The pane that lies over the others while it moves.
     priv top: Option<PaneId> = .None
 }
+/// For panes without tabs. `Docks` is the one with them.
 pub fn State.new(move tree: Tree) -> State { State { tree: move tree } }
+/// The pane that commands such as "split" and "close" are for.
 pub fn State.focused(s: State) -> PaneId { s.tree.focused() }
 
 /// How far one key press moves a divider, and with Shift.
@@ -102,6 +104,7 @@ fn State.change<R>(mut s: State, now: u64, work: |mut Tree| -> R) -> R {
     out
 }
 
+/// For all messages of the panes. Says what the owner has to do.
 pub fn State.on<Msg2>(mut s: State, m: Msg, mut cmds: ui.Cmds<Msg2>) -> Option<Out> {
     let now = cmds.now()
     let room = s.room

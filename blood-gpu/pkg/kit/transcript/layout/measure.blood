@@ -93,6 +93,7 @@ pub fn State.tail(s: State, now: u64, pref: ui.MotionPref) -> str {
 
 /// What a row says, once it came near the window.
 pub fn Row.words(row: Row) -> str { if row.doc is .Some(doc) { doc.text.clone() } else { "" } }
+/// Where its links go, once it came near the window.
 pub fn Row.links(row: Row) -> Vec<str> { if row.doc is .Some(doc) { doc.links.clone() } else { [] } }
 /// How many blocks of code an answer has.
 pub fn Row.code_blocks(row: Row) -> u64 {

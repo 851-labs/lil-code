@@ -15,6 +15,7 @@ priv struct Reading {
     numbered: bool = false
 }
 
+/// For the text of a patch. To compare two texts, use `File.of_texts`.
 pub fn read_patch(patch: str) -> Vec<File> {
     let r = Reading {}
     let lines = [line.clone() for line in patch.split("\n")]

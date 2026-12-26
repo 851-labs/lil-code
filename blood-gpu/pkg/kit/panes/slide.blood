@@ -10,11 +10,14 @@ pub struct Slide {
     priv start: u64 = 0
     priv long: u64 = 0
 }
+/// Both panes closed. `at_rest` starts with other widths.
 pub fn Slide.new() -> Slide { Slide {} }
 /// The first slice of a slide is in the frame that answers the click.
 const LEAD_NS: u64 = 8_333_333
 
+/// Starts with these widths, such as the ones from last time, without a motion.
 pub fn Slide.at_rest(w: Widths) -> Slide { Slide { from: w, to: w } }
+/// The widths it goes to or has, which are the ones to save.
 pub fn Slide.target(s: Slide) -> Widths { s.to }
 
 /// Moves to `to` from what shows now. A short way takes less time.
@@ -29,6 +32,7 @@ pub fn Slide.go(mut s: Slide, to: Widths, now: u64) {
 }
 /// Puts both at `to` at once, as under a hand.
 pub fn Slide.put(mut s: Slide, to: Widths) { s = Slide.at_rest(to) }
+/// Whether it still moves, and the window needs another frame.
 pub fn Slide.busy(s: Slide, now: u64) -> bool { s.from != s.to && now < s.start + s.long }
 
 fn Slide.at(s: Slide, now: u64) -> Widths {

@@ -54,6 +54,7 @@ pub enum LogOut {
 /// Around the text.
 const PAD_X: f32 = kit.SPACE_M
 const PAD_Y: f32 = kit.SPACE_S
+/// For output that only comes in. A program that reads keys needs a `State`.
 pub fn LogState.new() -> LogState { LogState { log: terminal.Log.new() } }
 
 fn LogState.log(s: LogState) -> view terminal.Log from { s } { s.log }
@@ -99,6 +100,7 @@ fn LogState.link_at(s: LogState, spot: Spot) -> Option<terminal.Link> {
     s.strip(spot.line).link_at(s.log.pool(), spot.col)
 }
 
+/// Scrolls, selects and copies by itself. Says when a link was clicked.
 pub fn LogState.on(mut s: LogState, move msg: LogMsg, mut cmds: ui.Cmds<LogMsg>) -> Option<LogOut> {
     let now = cmds.now()
     match move msg {

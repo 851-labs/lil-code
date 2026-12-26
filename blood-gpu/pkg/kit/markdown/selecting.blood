@@ -21,6 +21,7 @@ fn Selection.has(s: Selection, pos: Pos) -> bool {
     let (a, b) = s.ends()
     a != b && !pos.before(a) && !b.before(pos)
 }
+/// Whether there is nothing to copy: a click leaves a selection with both ends in one place.
 pub fn Selection.is_empty(s: Selection) -> bool {
     let (a, b) = s.ends()
     a == b

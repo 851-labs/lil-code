@@ -2,6 +2,7 @@
 /// code with it.
 namespace kit.cells
 
+/// The code font at its usual size, for what is measured or drawn beside code. Another size comes from a `Face`.
 pub fn font() -> ui.Font { Face {}.font() }
 /// The usual height of a row.
 const LINE: f32 = 20.0

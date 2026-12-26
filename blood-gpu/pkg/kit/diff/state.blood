@@ -93,6 +93,7 @@ fn Marked.ends(m: Marked) -> (Spot, Spot) {
 /// The press on the text took `lo` to `hi` first, and is at `x` and `y` now.
 @derive(Copy) enum Press { Text { grip: ui.TextGrip, lo: Spot, hi: Spot, x: f32, y: f32 }, Numbers }
 
+/// For files that are here already. For a diff that is still on its way start with none, and use `set_files`.
 pub fn State.new(move files: Vec<File>, move options: Options) -> State {
     let s = State { options: move options }
     s.set_files(move files)
@@ -122,9 +123,12 @@ pub fn State.set_files(mut s: State, move files: Vec<File>) {
     s.arrange()
     s.read()
 }
+/// File `i` in the order they were given, for the place that an action or a selection names.
 pub fn State.file(s: State, i: u64) -> view File { s.files[i].file }
+/// How many files it shows, also those that are folded.
 pub fn State.file_count(s: State) -> u64 { s.files.len() }
 
+/// For a switch between one column and two. What was selected is let go.
 pub fn State.set_layout(mut s: State, layout: Layout) {
     if s.options.layout == layout { return }
     s.options.layout = layout
@@ -135,6 +139,7 @@ pub fn State.set_layout(mut s: State, layout: Layout) {
     s.hover = .None
     s.arrange()
 }
+/// For a switch that wraps long lines. It goes back to the start of the lines.
 pub fn State.set_wrap(mut s: State, wrap: Wrap) {
     if s.options.wrap == wrap { return }
     s.options.wrap = wrap

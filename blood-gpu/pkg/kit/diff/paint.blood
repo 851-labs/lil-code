@@ -12,6 +12,7 @@ struct Paint {
     /// The parts of changed lines that are new or gone.
     priv words: Map<u32, Vec<Part>>
 }
+/// Colors for the file at `path`, whose ending says the language. Nothing is read yet.
 pub fn Paint.start(path: str) -> Paint {
     let first = text.LineLexer.start(text.Language.of_file(path).name())
     Paint { old: first, new: first, plain: first, words: Map.new() }

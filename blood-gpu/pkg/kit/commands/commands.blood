@@ -39,6 +39,7 @@ pub struct Binding {
     pub listed: bool = false
 }
 
+/// One without keys. Add them with `keys` or `keys_in`, and set the other fields after it.
 pub fn Command.new(id: str, title: str) -> Command { Command { id: id.clone(), title: title.clone() } }
 
 /// With usual keys such as "cmd+k cmd+s", for the whole app. The first are the ones it shows.

@@ -18,12 +18,15 @@ pub struct MasterDetail {
 
 /// Where the keyboard goes in a narrow one. `go` when something is chosen, `back` when nothing is any more.
 pub struct Way { priv from: ui.Id = ui.NO_KEY }
+/// Keep it beside what is chosen in the list.
 pub fn Way.new() -> Way { Way {} }
+/// For something that is chosen. In a narrow one the keyboard goes to the way back, if the list had it.
 pub fn Way.go<Msg>(mut w: Way, door: Door, wide: bool, mut cmds: ui.Cmds<Msg>) {
     w.from = door.from
     // Beside the detail the list keeps it.
     if !wide && door.to != ui.NO_KEY { cmds.focus(door.to) }
 }
+/// For the way back, when nothing is chosen any more. The keyboard goes to where it came from.
 pub fn Way.back<Msg>(mut w: Way, mut cmds: ui.Cmds<Msg>) {
     if w.from != ui.NO_KEY { cmds.focus_back(w.from) }
 }

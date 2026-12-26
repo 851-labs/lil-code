@@ -25,6 +25,7 @@ priv fn RailItem.spoken(i: RailItem) -> str {
 /// `selected` is empty while the side bar is closed.
 pub struct Rail { pub label: view str, pub items: view Vec<RailItem>, pub selected: view str, pub h: f32 }
 
+/// For the edge of a window with several side bars. What doesn't fit goes into a menu.
 pub fn rail<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, b: Rail, p: kit.Palette, send: |move BarMsg| -> Msg
 ) {

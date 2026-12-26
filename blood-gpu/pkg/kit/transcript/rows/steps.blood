@@ -50,6 +50,7 @@ fn Line.same(a: Line, b: Line) -> bool {
         && a.first == b.first && a.last == b.last && a.leads == b.leads && a.pictures == b.pictures
 }
 
+/// What the agent did. If its notes link to files or images, use `work_with`.
 pub fn Row.work(step: Step) -> Row { Row.work_with(step, kit.markdown.Assets {}) }
 /// The same, with the links in its notes that `assets` grants.
 pub fn Row.work_with(step: Step, assets: kit.markdown.Assets) -> Row {

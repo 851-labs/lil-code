@@ -31,11 +31,14 @@ pub struct Open { priv id: str, priv share: f32 }
 /// The title under the hand, and how it was when the hand took it.
 pub struct Hold { priv i: u64, priv y: f32, priv ids: Vec<str>, priv bodies: Vec<f32>, priv pair: (u64, u64) }
 
+/// `open` are the ids of those that are open from the start. They share the height.
 pub fn Panels.new(open: Vec<str>) -> Panels { Panels { open: [Open { id: id.clone(), share: 0.0 } for id in open] } }
+/// Whether a panel is open, to work out what is in it only then.
 pub fn Panels.is_open(s: Panels, id: str) -> bool { s.open.any({ o => o.id == id }) }
 priv fn Panels.share(s: Panels, id: str) -> f32 {
     match s.open.find_index({ o => o.id == id }) { .Some(i) => s.open[i].share, .None => 0.0 }
 }
+/// Opens or closes a panel for a command. Its title does it by itself.
 pub fn Panels.toggle(mut s: Panels, id: str) {
     // The title under the hand may go away with it, and then nobody hears the button go up.
     s.held = .None
@@ -60,6 +63,7 @@ pub enum PanelMsg {
     Nudge { hold: Hold, by: f32 }
 }
 
+/// Opens, closes and resizes by itself. Gives an action that was pressed in a title.
 pub fn Panels.on<Msg>(mut s: Panels, move m: PanelMsg, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
     match move m {
         .Toggle(id) => s.toggle(id)

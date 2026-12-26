@@ -93,7 +93,9 @@ pub fn State.slots_to_draw(s: State, now: u64) -> Vec<u64> {
     }
     move out
 }
+/// What the owner set for slot `i`, one of those that `slots_to_draw` gives.
 pub fn State.slot(s: State, i: u64) -> view Slot { s.slots[i] }
+/// Begins slot `i`, one of those that `slots_to_draw` gives. Draw what is in it, then close it.
 pub fn State.open_slot<M>(s: State, mut v: ui.View<M>, i: u64) -> OpenSlot {
     let down = ui.engine.on_pixels(s.held.at(v.now_ns))
     let row = s.rows.find_index({ r => r.kind == .Slot(i.to_u32()) }) ?? 0

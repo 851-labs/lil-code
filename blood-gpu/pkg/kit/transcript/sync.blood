@@ -26,6 +26,7 @@ pub enum Next {
     Row(Row)
 }
 
+/// Every row that is synced needs one. Make it with `RowId.lasting`.
 pub fn Row.with_id(move row: Row, id: RowId) -> Row {
     row.id = id
     move row
@@ -43,6 +44,7 @@ pub struct Memory {
     priv wrapped: Set<u64> = Set.new()
     priv slid: Map<u64, f32> = Map.new()
 }
+/// For a conversation that nobody has opened yet: it begins at its end.
 pub fn Memory.new() -> Memory { Memory {} }
 /// The conversation comes back at its end.
 pub fn Memory.forget_place(mut m: Memory) { m.at = .None }
@@ -55,6 +57,7 @@ pub fn State.clear(mut s: State) {
         assets: old.assets.clone(), speaking: if old.is_speaking() { .Elsewhere } else { .Nothing }
     }
 }
+/// Take it before another conversation comes to the page.
 pub fn State.memory(s: State) -> Memory {
     let at: Option<Hold> = match s.at {
         .Row { row, within } if row < s.rows.len() => .Some(Hold { row: s.rows[row].id, within })

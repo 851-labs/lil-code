@@ -82,6 +82,7 @@ priv fn State.taken(s: State, kind: CopyKind) -> str {
     let (a, b) = chosen.bytes(0) ?? return ""
     s.doc.copied(a.to_u64(), b.to_u64(), kind)
 }
+/// Copies and selects by itself. Says when a link or an image should open.
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
     match move msg {
         .Press { at, clicks, extend, x, y } => {

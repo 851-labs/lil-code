@@ -54,28 +54,34 @@ pub fn Desk.say<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, msg: 
     ui.dispatch(mut d.scene, mut d.page, msg)
     let _ = d.scene.step(d.page, mut d.shell, ui.OutlineText {})
 }
+/// Draws `n` frames, for a test that counts them. To let time go by use `wait`.
 pub fn Desk.frames<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, n: u64) {
     for _ in 0..n { d.tick(d.frame) }
 }
+/// Lets this much time go by, frame by frame, for motion and for what comes after a delay.
 pub fn Desk.wait<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, ms: u64) {
     d.frames((ms * 1_000_000 + d.frame - 1) / d.frame)
 }
 
+/// One key for what has the keyboard, with the modifiers held. For text use `kind`.
 pub fn Desk.key<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
     d.send(.Key { key, mods })
     d.frames(2)
 }
+/// Types a text at once, as an input method does.
 pub fn Desk.kind<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, text: str) {
     d.send(.Commit { text: text.clone() })
     d.frames(2)
 }
 
+/// For a place without a name, such as one in a drawing. Otherwise use `click`.
 pub fn Desk.click_at<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, x: f32, y: f32) {
     d.send(.Move { x, y })
     d.send(.Down { x, y })
     d.send(.Up { x, y })
     d.frames(2)
 }
+/// Asks for the menu at this place.
 pub fn Desk.right_click_at<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, x: f32, y: f32) {
     d.host(ui.engine.HostEvent {
         kind: ui.engine.EV_DOWN, mods: 1u32 << ui.engine.BUTTON_SHIFT, t_ns: d.scene.now_ns

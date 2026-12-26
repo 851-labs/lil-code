@@ -25,6 +25,7 @@ priv fn StatusItem.spoken(i: StatusItem) -> str { if i.name.is_empty() { i.text.
 
 pub struct Status { pub label: view str, pub items: view Vec<StatusItem>, pub w: f32 }
 
+/// Goes under everything else in the window. Items with the least `keep` go when there is no room.
 pub fn status_bar<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, b: Status, p: kit.Palette, send: |move BarMsg| -> Msg
 ) {

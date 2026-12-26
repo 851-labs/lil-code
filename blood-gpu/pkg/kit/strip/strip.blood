@@ -42,6 +42,7 @@ priv const FADE: f32 = 24.0
     /// The strip in the window, from the last press on one of its tabs.
     priv home: ui.Id = ui.NO_KEY
 }
+/// One for each strip. The tabs and the selected one are the owner's.
 pub fn Strip.new() -> Strip { Strip {} }
 
 /// The selected tab, where it starts in the row, and how wide the strip was.
@@ -72,6 +73,7 @@ pub fn Strip.new() -> Strip { Strip {} }
     Place { id: str, to: u64 }
 }
 
+/// Says what the person wants. No tab changes until the owner does it.
 pub fn Strip.on<Msg>(
     mut s: Strip, mut carry: kit.reorder.Carry, move m: TabMsg, mut cmds: ui.Cmds<Msg>
 ) -> Option<Event> {
@@ -136,6 +138,7 @@ priv fn face_id(row: ui.Id, id: str) -> ui.Id { row.child(id).child("face") }
 pub fn tab_id(strip: ui.Id, id: str) -> ui.Id { focus_id(row_id(strip), id) }
 priv fn focus_id(row: ui.Id, id: str) -> ui.Id { kit.touch_id(face_id(row, id)) }
 
+/// Goes over what the tabs open. A few fixed choices are a segmented control instead.
 pub fn draw<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, s: Strip, carry: kit.reorder.Carry, b: Bar, p: kit.Palette,
     send: |move TabMsg| -> Msg

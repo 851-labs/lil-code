@@ -34,8 +34,11 @@ pub struct Stack<Page> {
     /// What had the keyboard when each page but the first was opened.
     priv from: Vec<ui.Id> = []
 }
+/// `first` stays at the bottom and has no way back.
 pub fn Stack.new<Page>(move first: Page) -> Stack<Page> { Stack { pages: [move first] } }
+/// How many pages are open, with the first.
 pub fn Stack.depth<Page>(s: Stack<Page>) -> u64 { s.pages.len() }
+/// The page that shows, for the title of the bar.
 pub fn Stack.top<Page>(s: Stack<Page>) -> view Page from { s } { s.pages[s.pages.len() - 1] }
 /// Page `i` while it is open, or while it slides away.
 pub fn Stack.page<Page>(s: Stack<Page>, i: u64) -> view Page from { s } {
@@ -55,6 +58,7 @@ pub fn Stack.push<Page, Msg>(mut s: Stack<Page>, move page: Page, door: Door, mu
     s.from.push(door.from)
     if door.to != ui.NO_KEY { cmds.focus(door.to) }
 }
+/// Closes the top page. The first one stays.
 pub fn Stack.back<Page, Msg>(mut s: Stack<Page>, mut cmds: ui.Cmds<Msg>) {
     if s.pages.len() < 2 { return }
     let page = s.pages.pop() catch { std.NotFound { .. } => return }

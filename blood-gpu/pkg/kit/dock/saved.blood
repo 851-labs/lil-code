@@ -102,6 +102,7 @@ priv fn node_of(s: SavedNode, mut next: u64) -> Node {
 }
 @derive(std.Json) struct SavedDocks { panes: SavedTree, groups: Vec<SavedGroup> }
 
+/// Panes, tabs and sizes as a text, to keep until the app starts again.
 pub fn Docks.save(d: Docks) -> str {
     std.json.encode(SavedDocks {
         panes: d.panes.tree.saved()

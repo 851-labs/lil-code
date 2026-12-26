@@ -51,6 +51,7 @@ pub struct Keymap {
 /// The keys that a person gave a command. None of them takes the usual ones away.
 priv struct Choice { command: str, keys: Vec<kit.Keys> }
 
+/// With the usual keys. Then give it those that the person chose, with `set`.
 pub fn Keymap.new(all: [Command]) -> Keymap {
     let map = Keymap {}
     for c in all {
@@ -108,10 +109,12 @@ fn Keymap.reset(mut m: Keymap, command: str) {
     m.chosen.retain({ c => c.command != command })
     m.build()
 }
+/// Gives every command its usual keys back, for a button in the settings.
 pub fn Keymap.reset_all(mut m: Keymap) {
     m.chosen.clear()
     m.build()
 }
+/// Whether a person chose its keys. Only these need to be saved, and can be reset.
 pub fn Keymap.is_changed(m: Keymap, command: str) -> bool { m.chosen.any({ c => c.command == command }) }
 
 /// All its keys.

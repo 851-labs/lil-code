@@ -44,6 +44,7 @@ priv fn Tool.divides(t: Tool) -> bool { t.kind is .Line | .Space }
 
 pub struct Tools { pub label: view str, pub tools: view Vec<Tool>, pub w: f32 }
 
+/// Goes over the content it acts on. Give what is used most the highest `keep`, so that it stays out of the menu.
 pub fn tool_row<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, b: Tools, p: kit.Palette, send: |move BarMsg| -> Msg
 ) {

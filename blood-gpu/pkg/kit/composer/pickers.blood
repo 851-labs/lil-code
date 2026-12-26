@@ -8,6 +8,7 @@ fn face_w<Msg>(mut v: ui.View<Msg>, title: str, symbol: kit.Symbol, m: kit.Metri
     kit.QuietLabel { trail: 12.5, ..label_of(symbol, m) }.width(mut v, title)
 }
 
+/// The key of its button in the panel, for what has to find it there.
 pub fn Picker.key(p: Picker) -> str { match p { .Access => "access", .Harness => "harness", .Model => "model" } }
 fn Picker.name(p: Picker) -> str { match p { .Access => "Access", .Harness => "Choose Harness", .Model => "Model" } }
 fn State.box(s: State, p: Picker) -> view kit.ComboBox from { s } {
@@ -47,6 +48,7 @@ fn State.choose(mut s: State, setup: Setup, which: Picker, move m: kit.ComboMsg,
 pub fn State.dismiss(mut s: State, mut cmds: ui.Cmds<Msg>) {
     for p in Picker.values() { s.dismiss_one(p, mut cmds) }
 }
+/// Closes one menu, as after a choice that leaves nothing else to choose in it.
 pub fn State.dismiss_one(mut s: State, p: Picker, mut cmds: ui.Cmds<Msg>) {
     match p {
         .Access => if s.access.is_open() { s.access.dismiss(mut cmds) }

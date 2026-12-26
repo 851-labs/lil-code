@@ -66,6 +66,7 @@ pub struct State {
     priv model: kit.ComboBox = kit.ComboBox.new()
     priv tips: kit.Tips = kit.Tips.new()
 }
+/// An empty one. `State.of` starts with a draft.
 pub fn State.new() -> State { State {} }
 /// One with `text` in it.
 pub fn State.of(text: str) -> State { State { editor: ui.TextArea.of(text) } }

@@ -32,6 +32,7 @@ pub enum Msg {
 /// The lines from the top to the bottom of the box when a page is scrolled.
 priv const KEPT: f32 = 2.0 * LINE
 
+/// Says what is left to the owner, such as an action that was pressed on a line.
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     let now = cmds.now_ns
     match move msg {

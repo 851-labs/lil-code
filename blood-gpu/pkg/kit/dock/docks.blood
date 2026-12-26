@@ -71,6 +71,7 @@ pub fn Docks.new(move tree: Tree) -> Docks {
 
 /// The tab that has the keyboard, or "" in a pane without.
 pub fn Docks.selected(d: Docks) -> str { d.selected_in(d.panes.focused()) }
+/// The tab that shows in this pane, or "" in one without tabs.
 pub fn Docks.selected_in(d: Docks, pane: PaneId) -> str {
     match d.groups.of(pane) { .Some(one) => one.selected.clone(), .None => "" }
 }
@@ -111,6 +112,7 @@ fn Docks.strip_of(d: Docks, pane: PaneId) -> Option<view kit.strip.Strip> from {
     .None
 }
 
+/// For all messages of the dock. Tabs that move in it have moved already when this says so.
 pub fn Docks.on<Msg2>(
     mut d: Docks, mut carry: kit.reorder.Carry, move m: DocksMsg, mut cmds: ui.Cmds<Msg2>
 ) -> Option<DocksOut> {

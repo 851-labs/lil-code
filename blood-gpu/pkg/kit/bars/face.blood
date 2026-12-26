@@ -26,6 +26,7 @@ namespace kit.bars
     Menu(str)
 }
 
+/// For `on`: gives what was picked, and moves the keyboard itself when that is all there is to do.
 pub fn answer<Msg>(move m: BarMsg, mut cmds: ui.Cmds<Msg>) -> Option<Pick> {
     match move m {
         .Pick(what) => .Some(move what)

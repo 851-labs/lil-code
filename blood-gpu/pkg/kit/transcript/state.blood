@@ -83,8 +83,10 @@ priv const NEAR: u64 = 14
 /// How often a drag past an edge moves the page.
 priv const DRAG_STEP: std.time.Duration = std.time.millis(16)
 
+/// An empty one that stands at its end.
 pub fn State.new() -> State { State {} }
 
+/// Adds a row at the end, for a page that isn't synced with a model. Otherwise use `sync`.
 pub fn State.push(mut s: State, move row: Row) {
     row.id = RowId { raw: s.next_id }
     s.next_id += 1
@@ -137,6 +139,7 @@ pub fn State.follow(mut s: State, now: u64) {
     s.over = 0.0
 }
 
+/// Whether it stays at the end while more is written. It stops when the reader scrolls up.
 pub fn State.following(s: State) -> bool { s.at is .End }
 
 /// Writes more of the reply in row `index`. New words appear one after another.
@@ -154,6 +157,7 @@ fn State.prepare_near(mut s: State) {
     for i in from..std.num.min(n, middle + NEAR + NEAR) { s.rows[i].prepare(s.assets) }
 }
 
+/// Folds, scrolls, selects and copies by itself. Says what the owner has to do, such as open a link.
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
     let now = cmds.now()
     match move msg {
@@ -415,4 +419,5 @@ priv fn State.code_text(s: State, id: RowId, block: u64) -> Option<str> {
 pub fn State.hush(mut s: State) { s.speaking = .Nothing }
 /// Fades in what is on the page now.
 pub fn State.fade_in(mut s: State, now: u64) { s.came = now }
+/// Whether an answer is read aloud, to stop it when something else begins.
 pub fn State.is_speaking(s: State) -> bool { !(s.speaking is .Nothing) }

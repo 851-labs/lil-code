@@ -22,10 +22,12 @@ pub struct Strokes {
     priv turn: u64 = 0
     priv wait_ms: i64 = WAIT_MS
 }
+/// One for each window, since each hears its own keys.
 pub fn Strokes.new() -> Strokes { Strokes {} }
 /// With another limit. Keys that also begin a sequence run only when it is over, so an app with many of them wants
 /// a short one.
 fn Strokes.waiting(ms: i64) -> Strokes { Strokes { wait_ms: ms } }
+/// Whether a sequence has begun, for a line that shows its keys so far.
 pub fn Strokes.is_waiting(s: Strokes) -> bool { !s.typed.is_empty() }
 /// Forgets the keys so far, for a window that loses the keyboard.
 pub fn Strokes.cancel(mut s: Strokes) {

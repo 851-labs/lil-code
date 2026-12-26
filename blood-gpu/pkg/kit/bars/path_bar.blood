@@ -22,6 +22,7 @@ pub struct Path {
 /// The box of a step in the bar `bar`, for `kit.reorder.Carry.over`. One behind the "…" has none.
 pub fn step_box(bar: ui.Id, id: str) -> ui.Id { bar.child(item_key(id)) }
 
+/// For where something is, such as a file in its folders. What doesn't fit folds into a "…" in the middle.
 pub fn path_bar<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, b: Path, p: kit.Palette, send: |move BarMsg| -> Msg
 ) {

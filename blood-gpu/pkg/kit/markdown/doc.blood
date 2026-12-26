@@ -51,6 +51,7 @@ struct Doc {
 
 /// Where UTF-16 units, which the Markdown parser counts in, fall in the bytes. Plain ASCII needs no table.
 pub struct Units { priv at: Vec<u32> = [] }
+/// For the text `b`. Make it once for a text and ask it for each place.
 pub fn Units.of(b: [u8]) -> Units {
     if !has_byte(b, 0x80) { return Units {} }
     let u = Units { at: Vec.with_capacity<u32>(b.len() + 1) }
