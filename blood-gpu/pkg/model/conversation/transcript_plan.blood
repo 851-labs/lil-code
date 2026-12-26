@@ -135,7 +135,7 @@ priv fn answer_text(entries: [Entry]) -> str {
         match entry.block {
             .Reply(text) => parts.push(text.clone())
             .Code { file, source } => parts.push("```$file\n$source\n```")
-            _ => {}
+            .Prompt(_) | .Activity { .. } | .Status(_) | .Work(_) => {}
         }
     }
     std.text.join(parts, "\n\n")
@@ -177,7 +177,9 @@ priv fn Entry.node(entry: Entry, turn: str) -> Option<TranscriptNode> {
             id, body: .Line(TranscriptLine { title: summary.clone(), kind: .Tool })
             children: detail_node(turn, entry.id, detail, false)
         })
-        _ => .Some(TranscriptNode { id, body: .Message(entry.block.clone()) })
+        .Work(.Call(_)) | .Prompt(_) | .Reply(_) | .Code { .. } | .Status(_) => .Some(TranscriptNode {
+            id, body: .Message(entry.block.clone())
+        })
     }
 }
 

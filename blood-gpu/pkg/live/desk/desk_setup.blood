@@ -116,7 +116,8 @@ fn Desk.arranged_setup(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnsw
             let signed_out = failure == live.service.setup(.SignInRequired(p))
             d.windows[i].trouble = .Some(if signed_out { .SignedOut(p) } else { .Broken(p) })
         }
-        _ => ()
+        // Only the panel asks for these.
+        .Survey { .. } | .Found { .. } | .Keys(_) | .KeyName(_) | .Stopped | .Remembered => ()
     }
     [.Everyone]
 }

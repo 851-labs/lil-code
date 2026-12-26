@@ -33,7 +33,8 @@ priv fn row_of(
             r.speaks = !(turn is .Stopped)
             move r
         }
-        _ => kit.transcript.Row.work_with(step_of(node, assets), assets)
+        .Message(.Activity { .. } | .Work(_)) | .Line(_) | .Detail { .. }
+        | .Images(_) => kit.transcript.Row.work_with(step_of(node, assets), assets)
     }
     row.with_id(row_id(node.id))
 }
@@ -60,7 +61,8 @@ priv fn step_of(node: model.conversation.TranscriptNode, assets: kit.transcript.
             }
         }
         .Message(.Status(text)) => { step.title = one_line(text) }
-        _ => {}
+        // These are rows of their own, or belong to the step above.
+        .Message(.Prompt(_) | .Code { .. }) | .Detail { .. } | .Images(_) | .Actions(_) => {}
     }
     for child in node.children {
         match child.body {
@@ -71,7 +73,7 @@ priv fn step_of(node: model.conversation.TranscriptNode, assets: kit.transcript.
                     look: assets.look(i.id)
                 } for i in images]
             }
-            _ => step.steps.push(step_of(child, assets))
+            .Message(_) | .Line(_) | .Actions(_) => step.steps.push(step_of(child, assets))
         }
     }
     step

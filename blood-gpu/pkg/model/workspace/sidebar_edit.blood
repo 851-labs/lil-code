@@ -40,7 +40,8 @@ pub fn SidebarEdit.resolving(edit: SidebarEdit, temporary: model.SectionId, id: 
         .Place { thread, destination: .Section { id: key, spot } } => .Place {
             thread: thread.clone(), destination: .Section { id: resolved(key, temporary, id), spot: spot.clone() }
         }
-        _ => edit.clone()
+        .Place { destination: .Ungrouped | .Pinned(_), .. } | .Group(_) | .Create { .. } | .Title { .. } | .Pin { .. }
+        | .Archive { .. } => edit.clone()
     }
 }
 priv fn resolved(key: model.SectionId, temporary: model.SectionId, id: model.SectionId) -> model.SectionId {
