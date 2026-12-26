@@ -1,6 +1,6 @@
 # The engine and Blood upstream
 
-`pkg/ui` and `pkg/abi` are changed copies of the packages of the same name in [Blood](https://github.com/anomalyco/blood). **They hold everything up to v0.0.23**, the version of the compiler in `scripts/toolchain.sh`. Upgrade both together.
+`pkg/ui` and `pkg/abi` are changed copies of the packages of the same name in [Blood](https://github.com/anomalyco/blood). **They hold everything up to v0.0.23**, the version of the compiler in `workspace.blood`. Upgrade both together.
 
 ## Merge a newer release
 
@@ -8,7 +8,7 @@
 2. `python3 scripts/merge-upstream.py CLONE v0.0.23 vNEW` reports which files merge, conflict, are new or are gone. Add `--write` to write them, with diff3 conflict markers, and to renew `scripts/upstream-files.txt`.
 3. Resolve the conflicts. "What we do differently" below says which side wins. For a file that is `gone upstream`, `git log --diff-filter=D -- FILE` in the clone says where its contents went.
 4. Look at each `new upstream` file: take it with its test, or add it to the list of what we left out.
-5. Put the new version and checksum in `scripts/toolchain.sh`, `b` and `workspace.blood`. Generated files come from their scripts: `pkg/ui/mac/build-metallib.sh` for the shaders, and the tests name the others.
+5. Put the new version in `workspace.blood`, where `b` and the scripts read it, and the archive's checksum in `scripts/toolchain.sh`. Generated files come from their scripts: `pkg/ui/mac/build-metallib.sh` for the shaders, and the tests name the others.
 6. Run `./b check`, `./b test pkg/ui pkg/abi`, then the other packages. Compare the Pixelbook's pictures and `--bench` with those from before.
 7. Change the version in this file.
 

@@ -8,6 +8,7 @@ import os, pathlib, shutil, statistics, subprocess, sys, tempfile, time
 root = pathlib.Path(__file__).resolve().parent.parent
 runs = int(sys.argv[1]) if len(sys.argv) > 1 else 3
 toolchain = (root / ".toolchain").resolve()
+compiler = subprocess.check_output(["sh", root / "scripts/toolchain.sh"], text=True).strip()
 env = {**os.environ, "HOME": str(toolchain / "home"), "BLOOD_TOOLCHAIN": "local"}
 release = ["build", "miso_ui.main", "-o", "gallery"]
 dev = [*release[:-1], "gallery-dev", "--dev"]
@@ -16,7 +17,7 @@ image = ["build", "miso_ui.hot_reload", "--dev", "--emit", "dylib", "--state-typ
 
 def blood(folder, *arguments):
     start = time.perf_counter()
-    result = subprocess.run([toolchain / "0.0.23/blood", *arguments], cwd=folder, env=env, capture_output=True, text=True)
+    result = subprocess.run([compiler, *arguments], cwd=folder, env=env, capture_output=True, text=True)
     elapsed = time.perf_counter() - start
     if result.returncode:
         sys.exit(f"{' '.join(arguments)} failed\n{result.stdout[-2000:]}{result.stderr[-2000:]}")

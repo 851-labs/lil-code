@@ -4,9 +4,8 @@
 # line lengths, parameter counts, lint warnings and what each package and folder uses.
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
-sh "$root/scripts/toolchain.sh"
+blood=$(sh "$root/scripts/toolchain.sh")
 . "$root/scripts/compiler-env.sh"
-blood="$root/.toolchain/0.0.23/blood"
 cd "$root"
 # The locked packages have to be in the cache before the first check.
 fetched="$BLOOD_CACHE_DIR/fetched-$(cksum <package.lock | tr ' ' -)"
