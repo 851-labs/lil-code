@@ -18,12 +18,12 @@ priv fn clash(names: [str]) -> kit.testing.Desk<Page, Told> {
 }
 test "what is in the way is asked about once for files and once for folders, and nothing goes away before that" {
     let d = clash(["Lease.pdf", "Letter to Ana.pages", "Travel"])
-    assert d.page.disks[0].blocks[0].questions.is_open() && d.shows("Do the same with the next one")
+    assert d.page.disks[0].blocks[0].questions.is_open() && d.shows("Do the same with the next file")
     assert !d.page.disks[0].blocks[0].can(.SelectAll) && !d.page.disks[0].blocks[1].questions.is_open()
     tell(mut d, .Question(.All(true)))
     tell(mut d, .Question(.Dialog(.Answer(.Confirm))))
     // The folder is asked about by itself.
-    assert d.page.disks[0].blocks[0].questions.is_open() && !d.shows("Do the same with the next one")
+    assert d.page.disks[0].blocks[0].questions.is_open() && !d.shows("Do the same with the next file")
     tell(mut d, .Question(.Dialog(.Answer(.Confirm))))
     let s: view State = d.page.disks[0].blocks[0]
     assert !s.questions.is_open() && s.jobs.is_empty()
@@ -37,12 +37,33 @@ test "replacing one and stopping at the next leaves the rest, and Undo brings ba
     let was = names(d, 0)
     tell(mut d, .Question(.Choose(.Replace)))
     tell(mut d, .Question(.Dialog(.Answer(.Confirm))))
-    assert d.page.disks[0].blocks[0].questions.is_open() && !d.shows("Do the same with the next one")
+    assert d.page.disks[0].blocks[0].questions.is_open() && !d.shows("Do the same with the next file")
     key(mut d, .Escape)
     assert !d.page.disks[0].blocks[0].questions.is_open() && d.page.disks[0].blocks[0].jobs.is_empty()
     assert names(d, 0) == was
     run(mut d, 0, "undo")
     assert names(d, 0) == was
+}
+test "folders are merged all the way down when the person says so, and only then" {
+    for all in [false, true] {
+        let d = opened(.List)
+        for at in ["$DOCS/Trip", "$HOME/Trip"] {
+            d.page.disks[0].world.make_folder(at)
+            d.page.disks[0].world.make_folder("$at/Day")
+            d.page.disks[0].world.write("$at/Day/${if at.starts_with(DOCS) { "new" } else { "old" }}.txt", "x")
+        }
+        run(mut d, 0, "nothing")
+        choose(mut d, 1, "$DOCS/Trip")
+        run(mut d, 1, "copy")
+        run(mut d, 0, "paste")
+        assert d.shows("Skip") && !d.shows("Merge the folders inside too")
+        tell(mut d, .Question(.Choose(.Merge)))
+        assert d.shows("Merge the folders inside too")
+        if all { tell(mut d, .Question(.All(true))) }
+        tell(mut d, .Question(.Dialog(.Answer(.Confirm))))
+        assert d.page.disks[0].blocks[0].questions.is_open() != all
+        assert has(d, "$HOME/Trip/Day/new.txt") == all && has(d, "$HOME/Trip/Day/old.txt")
+    }
 }
 test "a slow job shows how far it is after a moment, and can be stopped" {
     let d = opened(.List)

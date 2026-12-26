@@ -42,7 +42,10 @@ fn State.answer_question(mut s: State, msg: QuestionMsg, mut cmds: ui.Cmds<Msg>)
             let .Some(answer) = s.questions.modal.on(m, mut cmds) else { return }
             let .Some(q) = s.questions.waiting.try_remove(0) else { return }
             if answer is .Confirm {
-                model.browser.Jobs.settle(q.job, s.questions.choice, s.questions.all)
+                let choice = s.questions.choice
+                // A box that went away with another choice says nothing.
+                let all = s.questions.all && !same_words(q.about, choice).is_empty()
+                model.browser.Jobs.settle(q.job, choice, all)
             } else { model.browser.Jobs.settle(q.job, .Stop, false) }
             s.questions.next()
         }
@@ -52,8 +55,22 @@ fn State.answer_question(mut s: State, msg: QuestionMsg, mut cmds: ui.Cmds<Msg>)
 priv fn choices(c: model.browser.Conflict) -> Vec<model.browser.Choice> {
     let out: Vec<model.browser.Choice> = [.KeepBoth, .Replace]
     if c.merges { out.push(.Merge) }
-    if c.more > 0 { out.push(.Skip) }
+    // Others may wait that aren't of its kind, and Stop would leave them too.
+    out.push(.Skip)
     out
+}
+/// What "Do the same" goes for, or nothing if there is nothing else of the kind. Folders inside of folders that become
+/// one aren't known yet, so they are asked about before they are counted.
+priv fn same_words(c: model.browser.Conflict, choice: model.browser.Choice) -> str {
+    let kind = model.browser.Meeting.between(c.coming, c.there)
+    if kind is .Mixed { return "" }
+    let merging = kind is .Folders && choice is .Merge
+    if c.more == 0 { return if merging { "Merge the folders inside too" } else { "" } }
+    let what = match (kind is .Folders, c.more) {
+        (true, 1) => "folder", (true, _) => "${grouped(c.more)} folders", (false, 1) => "file"
+        (false, _) => "${grouped(c.more)} files"
+    }
+    "Do the same with the next $what${if merging { ", and the folders inside" } else { "" }}"
 }
 priv fn choice_words(c: model.browser.Choice) -> (str, str) {
     match c {
@@ -90,11 +107,9 @@ fn State.draw_question(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         let quiet = v.style(ui.Style { font: p.font(.Body), color: .Some(p.secondary) })
         v.spacer("gap", .Fill, .Fixed(kit.SPACE_S))
         v.text_box("means", choice_words(q.choice).1, .Fill, .Hug, quiet)
-        if c.more > 0 {
+        let label = same_words(c, q.choice)
+        if !label.is_empty() {
             v.spacer("more gap", .Fill, .Fixed(kit.SPACE_M))
-            let label = if c.more == 1 { "Do the same with the next one" } else {
-                "Do the same with the next ${grouped(c.more)}"
-            }
             kit.checkbox(
                 mut v, "all", label, if q.all { .On } else { .Off }, kit.Labeled {}, p, .Question(.All(!q.all))
             )
