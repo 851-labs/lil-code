@@ -189,7 +189,7 @@ pub fn draw_hand<M>(
     let sky = v.open_stack(
         "hand", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) },
     )
-    let font = kit.Text.Body.font()
+    let font = p.font(.Body)
     let icon = if symbol.is_none() { 0.0 } else { HAND_ICON }
     let words = kit.shorten(mut v, title, font, HAND_MOST, .Middle)
     let wide = std.f32.ceil(v.measure_text(words, font))

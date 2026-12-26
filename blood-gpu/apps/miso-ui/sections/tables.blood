@@ -86,7 +86,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                     c.column == STATE
                 }
             }
-            miso_ui.say(mut v, "said", s.said, wide, kit.Text.Headline.font(), p.label)
+            miso_ui.say(mut v, "said", s.said, wide, p.font(.Headline), p.label)
         }
     }
     miso_ui.shelf(mut v, "Grid", 26.0, w, p) { mut v =>
@@ -112,10 +112,10 @@ priv fn draw_state(mut v: ui.View<Msg>, c: kit.table.Cell, state: u64, p: kit.Pa
     kit.ornament(mut v, "dot", ui.Rect.new(kit.SPACE_S, c.h / 2.0 - 4.0, 8.0, 8.0), ui.Style {
         bg: .Some(ink), corners: .Circle
     }) { mut _v => }
-    let line = kit.Text.Body.line()
+    let line = p.line(.Body)
     let at = ui.Rect.new(24.0, (c.h - line) / 2.0, std.num.max(c.w - 28.0, 0.0), line)
-    let short = kit.shorten(mut v, STATES[state], kit.Text.Body.font(), at.w, .End)
-    kit.place_named_text(mut v, "words", short, at, kit.Text.Body.font(), c.ink)
+    let short = kit.shorten(mut v, STATES[state], p.font(.Body), at.w, .End)
+    kit.place_named_text(mut v, "words", short, at, p.font(.Body), c.ink)
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {

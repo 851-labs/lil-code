@@ -60,8 +60,12 @@ pub enum Msg {
     Carry(kit.reorder.CarryMsg)
     Land { at: u64, to: u64 }
     Field(kit.FieldEvent)
+    /// The field is there, and wants the keyboard.
+    FieldWaits
     FieldSeen
     FieldLeft
+    /// It scrolled away with the keyboard, or its row or column went.
+    FieldGone
 }
 
 /// What the owner should do or know. Rows are named by their ids.
@@ -98,7 +102,6 @@ pub fn State.show(mut s: State, move ids: Vec<str>) {
     for i in 0..ids.len() { places.insert(ids[i].clone(), i) }
     let old = std.mem.replace(mut s.ids, move ids)
     s.rows.lay(.Same { h: s.o.row, count: s.ids.len() }, { i => places.lookup(old[i]) })
-    if s.edit is .Some(e) && places.lookup(e.row) is .None { s.edit = .None }
 }
 /// Shows by the arrow in the header how the rows are sorted.
 pub fn State.set_sort(mut s: State, move sort: Option<Sort>) { s.sort = move sort }
@@ -107,7 +110,15 @@ pub fn State.set_shown(mut s: State, column: str, shown: bool) {
     let .Some(i) = s.columns.find(column) else { return }
     s.columns.all[i].hidden = !shown
     let places = s.columns.places(s.w)
-    if !shown && s.cell == i && !places.is_empty() { s.cell = places[0].at }
+    if s.here() is .None && !places.is_empty() { s.cell = places[0].at }
+}
+/// The column that the keyboard is in, if one shows.
+fn State.here(s: State) -> Option<u64> {
+    if s.cell < s.columns.all.len() && !s.columns.all[s.cell].hidden { .Some(s.cell) } else { .None }
+}
+/// Whether the cell is still there.
+fn State.has(s: State, e: Edit, places: [Place]) -> bool {
+    places.any({ q => q.at == e.at }) && s.ids.any({ id => id == e.row })
 }
 /// The columns as they stand now, for the next time.
 pub fn State.columns(s: State) -> Vec<Column> { [s.columns.all[i].clone() for i in s.columns.order] }
@@ -121,8 +132,8 @@ pub fn State.choose(mut s: State, id: str, now: u64) {
 /// The row and the column that the keyboard is in.
 pub fn State.cell(s: State) -> Option<(str, str)> {
     let row = s.rows.picks.at()?
-    if s.columns.all.is_empty() { return .None }
-    .Some((s.ids[row].clone(), s.columns.all[s.cell].id.clone()))
+    let at = s.here()?
+    .Some((s.ids[row].clone(), s.columns.all[at].id.clone()))
 }
 pub fn State.focus_id(s: State) -> ui.Id { s.rows.focus_id() }
 
@@ -200,6 +211,11 @@ pub fn State.on<M>(
             cmds.focus(s.rows.focus_id())
             return s.end_edit(false)
         }
+        .FieldWaits => if s.edit is .Some(e) { cmds.focus(s.field_id(e)) }
+        .FieldGone => {
+            cmds.focus(s.rows.focus_id())
+            return s.end_edit(true)
+        }
         .FieldSeen => if s.edit is .Some(e) {
             s.edit = .Some(Edit { row: e.row.clone(), at: e.at, field: e.field.clone(), seen: true })
         }
@@ -220,10 +236,18 @@ priv fn State.on_rows<M>(
             if place_at(places, inside + s.slide.at(cmds.now())) is .Some(i) { s.cell = places[i].at }
         }
         .Type(letters) => if cells && s.rows.picks.at() is .Some(row) {
+            // The field for the letters before hasn't got the keyboard yet.
+            if s.edit is .Some(e) && !e.seen {
+                let field = e.field.clone()
+                field.set("${field.value}$letters")
+                field.select(field.value.len(), field.value.len())
+                s.edit = .Some(Edit { row: e.row.clone(), at: e.at, field: move field })
+                return .None
+            }
             s.begin_edit(row, letters.clone(), .End, mut cmds)
             return .None
         }
-        .Key { key, .. } => if cells && s.rows.picks.at() is .Some(row) && row < s.ids.len() {
+        .Key { key, .. } => if cells && s.rows.picks.at() is .Some(row) && s.here() is .Some(_) {
             match key {
                 .Left | .Right => return s.step(key is .Right, cmds.now())
                 .Enter | .F { .. } => {
@@ -251,7 +275,7 @@ priv fn State.on_rows<M>(
         .Picked(_) => .Some(.Chose)
         .Clicked { late, .. } => if late { .Some(.Chose) } else { .None }
         .Opened { row, how } => {
-            if cells && how is .Pointer && s.columns.all[s.cell].edits {
+            if cells && how is .Pointer && s.here() is .Some(at) && s.columns.all[at].edits {
                 s.begin_edit(row, text(row, s.cell), .All, mut cmds)
                 return .None
             }
@@ -279,17 +303,22 @@ priv fn State.step(mut s: State, right: bool, now: u64) -> Option<Out> {
 priv fn State.begin_edit<M>(
     mut s: State, row: u64, words: str, caret: Caret, mut cmds: ui.Cmds<M>,
 ) {
-    if !s.columns.all[s.cell].edits { return }
+    let .Some(at) = s.here() else { return }
+    if !s.columns.all[at].edits { return }
     let field = ui.TextField {}
     field.set(words)
     match caret { .All => field.select_all(), .End => field.select(words.len(), words.len()) }
-    s.edit = .Some(Edit { row: s.ids[row].clone(), at: s.cell, field: move field })
+    let e = Edit { row: s.ids[row].clone(), at, field: move field }
     s.rows.reveal(row, cmds.now())
-    let cell = s.rows.row_id(s.ids[row].hash()).child(s.columns.all[s.cell].id).child("cell").child("whole")
-    cmds.focus(kit.field_id(cell.child("words")))
+    cmds.focus(s.field_id(e))
+    s.edit = .Some(move e)
+}
+priv fn State.field_id(s: State, e: Edit) -> ui.Id {
+    let cell = s.rows.row_id(e.row.hash()).child(s.columns.all[e.at].id).child("cell").child("whole")
+    kit.field_id(cell.child("words"))
 }
 priv fn State.end_edit(mut s: State, keep: bool) -> Option<Out> {
     let .Some(e) = std.mem.replace(mut s.edit, .None) else { return .None }
-    if !keep { return .None }
+    if !keep || !s.ids.any({ id => id == e.row }) { return .None }
     .Some(.Edited { row: e.row.clone(), column: s.columns.all[e.at].id.clone(), text: e.field.value.clone() })
 }

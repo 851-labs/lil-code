@@ -147,6 +147,7 @@ pub fn State.fill(mut s: State, parent: Option<str>, move nodes: Vec<Node>) {
 pub fn State.add(mut s: State, parent: Option<str>, move node: Node) {
     let .Some(i) = s.place(parent) else { return }
     s.nodes.insert(i, move node)
+    s.settle_edit()
     s.relay(.None)
 }
 /// Takes nodes away, with all that is in them.
@@ -159,6 +160,7 @@ pub fn State.remove(mut s: State, ids: [str]) {
 pub fn State.put(mut s: State, ids: [str], to: Option<str>) {
     let .Some(folder) = s.place(to) else { return }
     for id in ids { if s.nodes.find(id) is .Some(i) { s.nodes.put(i, folder) } }
+    s.settle_edit()
     s.relay(.Some(folder))
 }
 pub fn State.set_mark(mut s: State, id: str, mark: Mark) {
@@ -285,6 +287,7 @@ priv fn State.settle_edit(mut s: State) {
     s.judge()
 }
 priv fn State.end_edit(mut s: State, keep: bool) -> Option<Out> {
+    s.judge()
     let fine = s.problem().is_empty()
     let .Some(e) = std.mem.replace(mut s.edit, .None) else { return .None }
     let folder = s.nodes.draft ?? ROOT

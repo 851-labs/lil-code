@@ -166,3 +166,43 @@ test "in a grid the keyboard goes from cell to cell, and a cell is edited in pla
     d.key(.Enter)
     assert d.page.said[2] == "open 0" && d.page.table.edit is .None
 }
+
+test "editing ends, and the table has the keyboard, when its cell scrolls away, is hidden or goes" {
+    for how in 0..3 {
+        let d = page(columns(), Options { picks: .Cells }, 1000)
+        d.click_at(100.0, HEAD + 10.0)
+        d.kind("New")
+        match how {
+            0 => {
+                d.send(.Wheel { x: 50.0, y: 90.0, dy: 2400.0, precise: true })
+                d.frames(4)
+            }
+            1 => {
+                d.page.table.set_shown("name", false)
+                d.redraw()
+                d.frames(3)
+            }
+            _ => {
+                d.page.table.show(["7", "8"])
+                d.redraw()
+                d.frames(3)
+            }
+        }
+        assert d.page.table.edit is .None && d.scene.focused() == d.page.table.focus_id()
+        // What was typed isn't lost, unless its row is.
+        assert d.page.said == if how == 2 { [] } else { ["name of 0 is New"] }
+    }
+}
+
+test "a grid without columns takes keys and letters and does nothing" {
+    let none: Vec<Column> = []
+    let hidden = columns()
+    for i in 0..hidden.len() { hidden[i].hidden = true }
+    for all in [none, hidden] {
+        let d = page(all.clone(), Options { picks: .Cells }, 3)
+        d.click_at(300.0, HEAD + 10.0)
+        d.kind("a")
+        for k in [ui.KeyIn.Enter, .Left, .Right, .Down] { d.key(k) }
+        assert d.page.table.cell() is .None && d.page.table.edit is .None
+    }
+}

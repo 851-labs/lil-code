@@ -293,3 +293,19 @@ test "what is chosen stays chosen while folders above it open, and a folder take
     s.remove(s.dragged())
     assert s.chosen() == [] && s.count() == 1 && s.rows.picks.at() == .Some(0)
 }
+
+test "a name being typed is judged again when a file with that name arrives" {
+    let d = project(Options {})
+    d.say(.NewIn("src/"))
+    d.frames(2)
+    d.kind("new.ts")
+    d.page.tree.add(.Some("src/"), Node.file("other", "new.ts"))
+    d.redraw()
+    assert d.shows("“new.ts” is already here.")
+    d.key(.Enter)
+    assert d.page.said == []
+    // Moving it away frees the name.
+    d.page.tree.put(["other"], .None)
+    d.key(.Enter)
+    assert d.page.said == ["make new.ts in src/"]
+}
