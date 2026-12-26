@@ -46,7 +46,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
 }
 priv fn State.hear(
     mut s: State, news: Vec<git.repository.Heard>, mut cmds: ui.Cmds<Msg>
-) needs { git.repository.Look } {
+) needs { git.repository.Look, git.repository.Stage } {
     for h in news {
         cmds.scope(|move m: git.repository.screens.Msg| -> Msg { .In(move m) }) { mut c => s.block.hear(h, mut c) }
     }

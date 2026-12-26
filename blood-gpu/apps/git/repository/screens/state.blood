@@ -106,6 +106,9 @@ pub struct State {
     /// The words of the filter of this tab are being typed.
     priv filtering: Option<Tab> = .None
     priv asked: Vec<Asked> = []
+    /// Staging that the list doesn't show yet, and what was pressed since.
+    priv moving: Vec<Moving> = []
+    priv later: Vec<Later> = []
     /// What can be brought back, the last at the end.
     priv kept: Vec<Lost> = []
     priv sheet: Sheet = Sheet.new()

@@ -91,12 +91,16 @@ fn State.read_on(mut s: State, t: Tab) needs { git.repository.Look } {
 }
 
 /// Give it every answer and all news.
-pub fn State.hear(mut s: State, h: git.repository.Heard, mut cmds: ui.Cmds<Msg>) needs { git.repository.Look } {
+pub fn State.hear(mut s: State, h: git.repository.Heard, mut cmds: ui.Cmds<Msg>)
+    needs { git.repository.Look, git.repository.Stage } {
     let .Some(ticket) = h.ticket else { return s.hear_news(h.event, cmds.now()) }
     let .Some(i) = s.asked.find_index({ a => a.ticket == ticket }) else { return }
     let .Some(asked) = s.asked.try_remove(i) else { return }
     match h.event {
-        .Failed(f) => return s.failed(asked.want, f, mut cmds)
+        .Failed(f) => {
+            s.moved_nothing(if asked.want is .Status { .None } else { .Some(ticket) })
+            return s.failed(asked.want, f, mut cmds)
+        }
         .Opened(repo) => {
             s.repo = .Some(repo.clone())
             s.trouble = ""
@@ -105,6 +109,7 @@ pub fn State.hear(mut s: State, h: git.repository.Heard, mut cmds: ui.Cmds<Msg>)
         .Status(status) => {
             s.status = status.clone()
             s.lay(.Files)
+            s.press_later(mut cmds)
         }
         .Refs(refs) => {
             s.refs = refs.clone()
@@ -139,7 +144,10 @@ pub fn State.hear(mut s: State, h: git.repository.Heard, mut cmds: ui.Cmds<Msg>)
             s.main.diff.set_files(move files)
         }
         .Alone { branch, count } => s.ask_loss(.Branch { branch: branch.clone(), alone: count }, mut cmds)
-        .Done { kept } => s.done(asked.want, kept, mut cmds)
+        .Done { kept } => {
+            s.moved_files(ticket)
+            s.done(asked.want, kept, mut cmds)
+        }
         .Moved(_) | .Ran(_) => {}
     }
     s.follow()

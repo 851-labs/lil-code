@@ -22,6 +22,8 @@ pub enum Msg {
     BringBack
     /// Stage everything, and then write the commit.
     StageThenCommit
+    /// Stage these too, although they are in conflict.
+    StageAnyway(Vec<str>)
     Toast(kit.ToastMsg)
 }
 
@@ -83,6 +85,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
             let ticket = git.repository.Stage.stage(r, [f.path.clone() for f in s.status.files])
             s.expect(ticket, .ThenCommit)
         }
+        .StageAnyway(paths) => s.stage_these(paths)
         .Toast(m) => if s.toasts.on(m, mut cmds, |m: kit.ToastMsg| -> Msg { .Toast(m) }) is .Some(id) && id == "lost" {
             s.ask_undo(mut cmds)
         }
@@ -155,9 +158,9 @@ pub fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
         .Undo => s.ask_undo(mut cmds)
         .Log => s.log_on = !s.log_on
         .StashAll => s.sheet.open_name(.Stash, "")
-        .Stage => s.stage(s.files())
-        .StageAll => s.stage(s.status.files.clone())
-        .Commit => if s.status.staged() > 0 { s.open_commit(false) } else { s.ask_stage_all(mut cmds) }
+        .Stage => s.stage(s.files(), mut cmds)
+        .StageAll => s.stage(s.status.files.clone(), mut cmds)
+        .Commit => s.commit(mut cmds)
         .Amend => s.open_commit(true)
         .Discard => s.ask_loss(s.files_to_lose(), mut cmds)
         .CheckOut => s.check_out()
@@ -234,19 +237,6 @@ priv fn State.back(mut s: State) {
     }
 }
 
-/// Stages these. When all of them are staged already it takes them out again, as Lazygit does.
-priv fn State.stage(mut s: State, files: Vec<git.repository.Change>) needs { git.repository.Stage } {
-    let .Some(r) = s.repo else { return }
-    let waiting = [f.path.clone() for f in files if f.has_unstaged()]
-    if !waiting.is_empty() { return s.expect(git.repository.Stage.stage(r, waiting), .Did("Staged")) }
-    let paths: Vec<str> = []
-    for f in files {
-        paths.push(f.path.clone())
-        // The old name is staged as gone, and comes back too.
-        if f.staged is .Renamed { paths.push(f.was.clone()) }
-    }
-    if !paths.is_empty() { s.expect(git.repository.Stage.unstage(r, paths), .Did("Unstaged")) }
-}
 priv fn State.check_out(mut s: State) needs { git.repository.Names } {
     let .Some(r) = s.repo else { return }
     if s.tab() is .Some(.Local) && s.branch() is .Some(b) {

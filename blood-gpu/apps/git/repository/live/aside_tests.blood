@@ -43,6 +43,24 @@ test "every kind of change is discarded, and comes back as it was" {
         assert shop.does(.Restore(kept)) == "" && c.sh(c.repo, WHOLE) == before
     }
 }
+test "staged versions come back after git cleaned up" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, CHANGED) == ""
+        // With bytes that are no text, and none at all. Git would write the first with other line ends.
+        assert c.sh(c.repo, "printf '\\377\\0\\r\\n' > odd; : > none; git -c core.autocrlf=false add odd none") == ""
+        let before = c.sh(c.repo, WHOLE)
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        let kept = shop.discard(shop.status({ => true })?.files, .All)?
+        let gone = c.sh(c.repo, "git reflog expire --expire=now --all; git gc -q --prune=now; git count-objects")
+        assert gone == "0 objects, 0 kilobytes"
+        assert shop.does(.Restore(kept)) == "" && c.sh(c.repo, WHOLE) == before
+        assert c.sh(c.repo, "git fsck --full 2>&1; git diff --cached | grep -c '^+'") != ""
+    }
+}
 test "nothing goes when a file isn't what the person saw, or when another program is at work" {
     provide { std.sys.Host, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-git")?

@@ -43,6 +43,31 @@ pub fn raw_changes(d: [u8]) -> Option<Vec<IndexEntry>> {
     }
     .Some(move out)
 }
+/// `git cat-file --batch-check`: "ID blob 12" for each. Nothing if one of them isn't there.
+pub fn object_sizes(d: [u8]) -> Option<Vec<u64>> {
+    let out: Vec<u64> = []
+    for line in std.text.from_utf8_lossy(d).lines() {
+        let about = line.split(" ")
+        if about.len() != 3 { return .None }
+        out.push(count(about[2])?)
+    }
+    .Some(out)
+}
+/// `git cat-file --batch`: the same line before the bytes of each, and a line feed after them.
+pub fn objects(d: [u8]) -> Option<Vec<Vec<u8>>> {
+    let out: Vec<Vec<u8>> = []
+    let at: u64 = 0
+    while at < d.len() {
+        let line = std.bytes.find_byte(d, at, d.len(), '\n')
+        let sizes = object_sizes(d[at..line])?
+        if line >= d.len() || sizes.len() != 1 { return .None }
+        let from = line + 1
+        if sizes[0] >= d.len() - from { return .None }
+        out.push(d[from..from + sizes[0]].to_vec())
+        at = from + sizes[0] + 1
+    }
+    .Some(move out)
+}
 /// Paths with a zero after each.
 pub fn paths_in(d: [u8]) -> Vec<str> {
     let out: Vec<str> = []
@@ -63,4 +88,12 @@ test "the index and what a commit has instead" {
         assert index_entries(std.bytes.of_str(wrong)) is .None && raw_changes(std.bytes.of_str(wrong)) is .None
     }
     assert paths_in(path_list(["a", "", "ü"])) == ["a", "", "ü"]
+}
+test "versions of files, with any bytes in them" {
+    let all = objects(std.bytes.of_str("aa blob 3\nx\ny\nbb blob 0\n\n")) ?? []
+    assert all == [std.bytes.of_str("x\ny"), std.bytes.of_str("")]
+    assert object_sizes(std.bytes.of_str("aa blob 3\nbb blob 0\n")) == .Some([3, 0])
+    for wrong in ["aa missing\n", "aa blob 3\nx\n", "aa blob 3", "aa blob 18446744073709551615\nx\n"] {
+        assert objects(std.bytes.of_str(wrong)) is .None
+    }
 }

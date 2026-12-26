@@ -39,10 +39,22 @@ fn State.ask_undo(s: State, mut cmds: ui.Cmds<Msg>) {
     ask.cancel("Cancel")
     cmds.alert(move ask)
 }
+/// Staging a file tells git that its conflict is over.
+fn ask_stage_conflicts(files: Vec<git.repository.Change>, mut cmds: ui.Cmds<Msg>) {
+    let names = [f.path.clone() for f in files if f.conflict is .Some(_)]
+    let what = if names.len() == 1 { "“${name_of(names[0])}” is" } else { "${names.len()} files are" }
+    let text = "They are staged just as they are now, and git takes their conflicts for solved."
+    let ask = ui.Alert.new<Msg>("$what in conflict. Do you want to stage all the same?", text)
+    ask.button("Stage", .Normal, .StageAnyway(paths_of(files)))
+    ask.cancel("Cancel")
+    cmds.alert(move ask)
+}
 fn State.ask_stage_all(s: State, mut cmds: ui.Cmds<Msg>) {
     let n = s.status.files.len()
     let (what, them) = if n == 1 { ("1 file has", "it is") } else { ("$n files have", "they are") }
-    let text = "$what changes. You can still write the message before $them committed."
+    let n = s.status.conflicts()
+    let also = if n == 0 { "" } else { " $n of them ${if n == 1 { "is" } else { "are" }} in conflict, and git takes that for solved." }
+    let text = "$what changes. You can still write the message before $them committed.$also"
     let ask = ui.Alert.new<Msg>("Nothing is staged. Do you want to stage all changes?", text)
     ask.button("Stage All", .Normal, .StageThenCommit)
     ask.cancel("Cancel")

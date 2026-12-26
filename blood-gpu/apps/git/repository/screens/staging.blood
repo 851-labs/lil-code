@@ -1,0 +1,93 @@
+/// Staging files and taking them out again. One key does both, and which of them depends on the list. A second press
+/// that comes before the list is fresh waits for it: the person means what the first press made of the files.
+namespace git.repository.screens
+
+/// Files that git stages or takes out, and that the list doesn't show so yet.
+struct Moving {
+    ticket: core.Ticket
+    stages: bool
+    paths: Set<str>
+    /// Git is done, and the next list is fresh.
+    is_done: bool = false
+}
+/// A press that waits for a fresh list.
+enum Later { Stage(Vec<str>), Commit }
+/// More presses than this say nothing any more.
+priv const LATER_MOST: u64 = 8
+
+/// The paths of files, with the old names of those that have another one now.
+fn paths_of(files: Vec<git.repository.Change>) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in files {
+        out.push(f.path.clone())
+        if f.staged is .Renamed { out.push(f.was.clone()) }
+    }
+    out
+}
+priv fn State.waits_for(s: State, paths: Vec<str>) -> bool {
+    s.moving.any({ m => paths.any({ p => m.paths.contains(p) }) }) || !s.later.is_empty()
+}
+priv fn State.put_off(mut s: State, move what: Later) { if s.later.len() < LATER_MOST { s.later.push(move what) } }
+
+/// Stages these. When all of them are staged already it takes them out again, as Lazygit does.
+fn State.stage(mut s: State, files: Vec<git.repository.Change>, mut cmds: ui.Cmds<Msg>)
+    needs { git.repository.Stage } {
+    let paths = paths_of(files)
+    if s.waits_for(paths) { return s.put_off(.Stage(move paths)) }
+    if files.any({ f => f.conflict is .Some(_) }) { return ask_stage_conflicts(files, mut cmds) }
+    s.move_files(files)
+}
+/// The person knows what is in conflict by now.
+fn State.stage_these(mut s: State, paths: Vec<str>) needs { git.repository.Stage } {
+    s.move_files(s.still_there(paths))
+}
+priv fn State.move_files(mut s: State, files: Vec<git.repository.Change>) needs { git.repository.Stage } {
+    let .Some(r) = s.repo else { return }
+    if files.is_empty() { return }
+    let waiting = [f.path.clone() for f in files if f.has_unstaged()]
+    let stages = !waiting.is_empty()
+    // The old name is staged as gone, and comes back too.
+    let paths = if stages { waiting } else { paths_of(files) }
+    let ticket = if stages { git.repository.Stage.stage(r, paths) } else { git.repository.Stage.unstage(r, paths) }
+    s.expect(ticket, .Did(if stages { "Staged" } else { "Unstaged" }))
+    let all: Set<str> = Set.new()
+    for p in paths { let _ = all.insert(p.clone()) }
+    s.moving.push(Moving { ticket, stages, paths: move all })
+}
+/// Those of the paths that the list has now.
+priv fn State.still_there(s: State, paths: Vec<str>) -> Vec<git.repository.Change> {
+    let wanted: Set<str> = Set.new()
+    for p in paths { let _ = wanted.insert(p.clone()) }
+    [f.clone() for f in s.status.files if wanted.contains(f.path) || wanted.contains(f.was)]
+}
+/// Opens the sheet when something is staged, or is about to be.
+fn State.commit(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let sure = s.moving.is_empty() && s.later.is_empty()
+    let comes = !s.moving.is_empty() && s.later.is_empty() && s.moving.all({ m => m.stages })
+    if !sure && !comes { return s.put_off(.Commit) }
+    if comes || s.status.staged() > 0 { s.open_commit(false) } else { s.ask_stage_all(mut cmds) }
+}
+
+/// Git is done with a ticket. The next list has it.
+fn State.moved_files(mut s: State, ticket: core.Ticket) {
+    for m in mut s.moving { if m.ticket == ticket { m.is_done = true } }
+}
+/// It didn't work, or there is no fresh list. What was pressed after that counted on it.
+fn State.moved_nothing(mut s: State, ticket: Option<core.Ticket>) {
+    let before = s.moving.len()
+    s.moving.retain { m => match ticket { .Some(t) => m.ticket != t, .None => !m.is_done } }
+    if s.moving.len() < before { s.later.clear() }
+}
+/// The list is fresh, so the presses that waited have their meaning.
+fn State.press_later(mut s: State, mut cmds: ui.Cmds<Msg>) needs { git.repository.Stage } {
+    s.moving.retain { m => !m.is_done }
+    for one in move std.mem.take(mut s.later) {
+        match move one {
+            .Stage(paths) => {
+                let files = s.still_there(paths)
+                if !files.is_empty() { s.stage(files, mut cmds) }
+            }
+            .Commit => s.commit(mut cmds)
+        }
+    }
+}

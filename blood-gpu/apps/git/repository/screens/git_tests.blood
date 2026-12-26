@@ -4,7 +4,13 @@ namespace git.repository.screens
 priv const W: f32 = 1100.0
 priv const H: f32 = 760.0
 
-struct Page { inner: State, world: git.repository.samples.GitWorld, asks: Vec<block.Ask> = [] }
+struct Page {
+    inner: State
+    world: git.repository.samples.GitWorld
+    asks: Vec<block.Ask> = []
+    /// Said right before the next message, with no answer in between.
+    before: Vec<Msg> = []
+}
 impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) {
         let p = kit.palette_of(v.look())
@@ -25,6 +31,7 @@ priv fn Page.with(mut s: Page, msg: Option<Msg>, mut cmds: ui.Cmds<Msg>) {
         git.repository.samples.MockLose(held)
         git.repository.samples.MockNews(held)
     } {
+        for m in std.mem.take(mut s.before) { let _ = s.inner.on(m.clone(), mut cmds) }
         match msg {
             .Some(m) => for a in s.inner.on(m.clone(), mut cmds) { s.asks.push(a.clone()) }
             .None => s.inner.start()
@@ -84,6 +91,40 @@ test "Space stages a file and takes it out again, and so does a click on its box
     d.click_at(150.0, at.y + at.h / 2.0)
     d.frames(6)
     assert change(d, "src/boat.rs").has_staged()
+}
+test "a second press before the list is fresh means what the first one made of it" {
+    let d = opened()
+    let all = d.page.inner.status.files.len()
+    let press = Msg.Run(Act.StageAll.id())
+    // The first press stages everything, and the second takes everything out.
+    d.page.before = [press.clone()]
+    d.say(press.clone())
+    d.frames(6)
+    assert d.page.inner.status.staged() == 0 && d.page.inner.moving.is_empty() && d.page.inner.later.is_empty()
+    // A third stages it all again, and the sheet for the commit has something to take.
+    d.page.before = [press.clone(), press.clone(), press]
+    d.say(.Run(Act.Commit.id()))
+    d.frames(6)
+    let staged = d.page.inner.status.staged()
+    assert staged > 0 && staged <= all && !d.page.inner.status.files.any({ f => f.has_unstaged() })
+    assert d.page.inner.sheet.is_open()
+}
+test "a press for another file doesn't wait, and none counts on what didn't work" {
+    let d = opened()
+    choose(mut d, "src/boat.rs")
+    let press = Msg.Run(Act.Stage.id())
+    d.page.before = [press.clone(), .Run(Act.Down.id())]
+    let next = d.page.inner.status.files.find_index({ f => f.path == "src/boat.rs" }) ?? 0
+    let other = d.page.inner.status.files[next + 1].clone()
+    d.say(press.clone())
+    d.frames(6)
+    assert change(d, "src/boat.rs").has_staged() && change(d, other.path) != other
+    d.page.world.holds = .Some(git.repository.Fault { kind: .Locked })
+    let before = d.page.inner.status.files.clone()
+    d.page.before = [press.clone()]
+    d.say(press)
+    d.frames(6)
+    assert d.page.inner.status.files == before && d.page.inner.later.is_empty() && d.page.inner.moving.is_empty()
 }
 test "a renamed file leaves the index with both of its names" {
     let d = opened()

@@ -1,0 +1,64 @@
+/// The staged versions of discarded files. Git has them too, but only until it cleans up: once they leave the index no
+/// name leads to them. So they are put aside as plain files, byte for byte: `staged/0`, `staged/1` and so on.
+namespace git.repository.live
+
+/// The versions in one answer of git. A larger one is asked for alone.
+priv const AT_ONCE: u64 = 67_108_864
+/// The largest one that fits in memory without a thought.
+priv const LARGEST: u64 = 1_073_741_824
+/// Another repository in this one has a commit there and no version.
+priv const COMMIT_MODE: str = "160000"
+
+priv fn Item.loses_version(i: Item) -> bool {
+    i.before != i.after && !i.before.id.is_empty() && i.before.mode != COMMIT_MODE
+}
+/// Writes them to the folder. Nothing was touched by then.
+fn Shop.keep_versions(mut s: Shop, place: str, items: Vec<Item>)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    let lost = [n for n in 0..items.len() if items[n].loses_version()]
+    if lost.is_empty() { return }
+    let ids = [items[n].before.id.clone() for n in lost]
+    let sizes = git.repository.reading.object_sizes(s.objects("--batch-check", ids, MOST)?) ?? fail fault(.Git, NO_SENSE)
+    if sizes.len() != lost.len() { fail fault(.Git, NO_SENSE) }
+    let from: u64 = 0
+    while from < lost.len() {
+        let (to, sum) = (from, sizes[from])
+        if sum > LARGEST { fail fault(.Git, "“${items[lost[from]].path}” is too large to keep. ${STAYS}") }
+        to += 1
+        while to < lost.len() && sum + sizes[to] <= AT_ONCE {
+            sum += sizes[to]
+            to += 1
+        }
+        // Each has a line about it, and a line feed after it.
+        let answer = s.objects("--batch", ids.slice(from, to), sum + (to - from) * 256)?
+        let all = git.repository.reading.objects(answer) ?? fail fault(.Git, NO_SENSE)
+        if all.len() != to - from { fail fault(.Git, NO_SENSE) }
+        for n in from..to { written(try std.sys.Fs.write("$place/staged/${lost[n]}", all[n - from].clone()))? }
+        from = to
+    }
+}
+priv fn Shop.objects(mut s: Shop, how: str, ids: Vec<str>, most: u64) -> Vec<u8>
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    let .Some(o) = s.open else { fail fault(.NoRepository) }
+    let order = Order {
+        words: ["cat-file", how.clone()], folder: o.places.root.clone(), env: o.env.clone(), most
+        input: std.bytes.of_str("${std.text.join(ids, "\n")}\n")
+    }
+    let a = s.run(move order, { => true })?
+    if a.code != 0 || a.cut { fail said(a) }
+    a.out
+}
+/// Gives them to git again, which may have cleaned up since.
+fn Shop.know_versions(mut s: Shop, place: str, items: Vec<Item>)
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    let lost = [n for n in 0..items.len() if items[n].loses_version()]
+    if lost.is_empty() { return }
+    let paths = std.text.join(["$place/staged/$n" for n in lost], "\n")
+    let a = s.change(
+        ["hash-object", "-w", "--no-filters", "--stdin-paths"], std.bytes.of_str("$paths\n")
+        ["hash-object", "-w", "…"]
+    )?
+    if a.code != 0 { fail why(a) }
+    let ids = std.text.from_utf8_lossy(a.out).lines()
+    if ids != [items[n].before.id.clone() for n in lost] { fail fault(.Git, "What is in “$place” isn’t what was put there.") }
+}

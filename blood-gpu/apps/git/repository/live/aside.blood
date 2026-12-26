@@ -1,8 +1,9 @@
 /// Discards changes, and brings them back. The files themselves are put aside, by another path on the same disk, so
 /// nothing of them can be lost on the way, and nothing that a program writes in the meantime is taken for them.
 ///
-/// Each time gets a folder in git's own one: `miso-kept/NAME`, with the files as `files/0`, `files/1` and so on, and a
-/// `note` that says where they belong and what the index had. The note is written before anything happens.
+/// Each time gets a folder in git's own one: `miso-kept/NAME`, with the files as `files/0`, `files/1` and so on, their
+/// staged versions in `staged`, and a `note` that says where they belong and what the index had. The note is written
+/// before anything happens.
 namespace git.repository.live
 
 priv const KEPT: str = "miso-kept"
@@ -49,6 +50,14 @@ fn Shop.discard(mut s: Shop, files: Vec<git.repository.Change>, what: Part) -> g
     for i in mut items { i.has_file = is_file(root, i.path)? }
     written(try std.sys.Fs.write("$place/note", note_of(items)))?
     let name = std.path.file_name(place) ?? fail fault(.Git)
+    try { s.keep_versions(place, items)? } catch {
+        git.repository.Fault { kind, text } => {
+            // It holds copies and nothing else, and without them nothing is discarded.
+            let _ = try std.sys.Fs.remove_tree(place)
+            fail fault(kind, text)
+        }
+        Stopped {} => fail Stopped {}
+    }
     let kept = git.repository.Kept.Work { place: name.clone(), paths: [f.path.clone() for f in files] }
     try { s.put_aside(root, place, items)? } catch {
         git.repository.Fault { kind, text } => {
@@ -67,7 +76,7 @@ fn Shop.discard(mut s: Shop, files: Vec<git.repository.Change>, what: Part) -> g
     /// Back to what is staged.
     Unstaged
 }
-priv const STAYS: str = "Nothing was discarded."
+const STAYS: str = "Nothing was discarded."
 
 /// The paths that this is about, each with what the index has and what it is to have.
 priv fn Shop.items(mut s: Shop, files: Vec<git.repository.Change>, what: Part) -> Vec<Item>
@@ -139,11 +148,11 @@ priv fn Shop.new_place(s: Shop) -> str needs { std.sys.Fs, std.sys.Clock } fails
     if made != top { fail fault(.Git, NO_PLACE) }
     let place = "$top/${std.sys.Clock.now()}"
     written(try std.sys.Fs.create_dir_mode(place, PRIVATE))?
-    for name in ["files", "since"] { written(try std.sys.Fs.create_dir_mode("$place/$name", PRIVATE))? }
+    for name in ["files", "since", "staged"] { written(try std.sys.Fs.create_dir_mode("$place/$name", PRIVATE))? }
     place
 }
 priv const NO_PLACE: str = "There is no place to put the changes aside. Nothing was discarded."
-priv fn written(r: Result<(), std.sys.IoError>) fails { git.repository.Fault } {
+fn written(r: Result<(), std.sys.IoError>) fails { git.repository.Fault } {
     if r is .Err(_) { fail fault(.Git, NO_PLACE) }
 }
 
@@ -248,6 +257,7 @@ fn Shop.bring_back(mut s: Shop, name: str)
         if !is_clean || s.unsure.contains(it.path) { fail fault(.InTheWay) }
         if it.has_file && !has_way(root, it.path)? { fail fault(.InTheWay) }
     }
+    s.know_versions(place, items)?
     for i in 0..items.len() {
         if still[i] || !there[i] { continue }
         let code = disk.rename("$root/${items[i].path}", "$place/since/$i")
