@@ -19,15 +19,19 @@ namespace model.browser
 
 pub fn Order.arrange(o: Order, items: Vec<Item>, clock: Clock) -> Rows {
     let order: Vec<u64> = [i for i in 0..items.len() if o.hidden || !items[i].flags.hidden]
+    let low = [o.lowered(i) for i in items]
     let .Some(by) = o.group else {
-        order.sort_by { a, b => o.compare(items[a], items[b]) }
+        order.sort_by { a, b => o.compare(items[a], items[b], low[a], low[b]) }
         return Rows { order: move order }
     }
     let keys = [heading(i, by, clock) for i in items]
+    let titles = [std.text.lower(k.1) for k in keys]
     order.sort_by { a, b =>
         let first = std.Ord.cmp(keys[a].0, keys[b].0)
-        let names = if first == .Equal { model.words.compare_names(keys[a].1, keys[b].1) } else { first }
-        if names == .Equal { o.compare(items[a], items[b]) } else { names }
+        let names = if first == .Equal {
+            model.words.compare_lowered(keys[a].1, keys[b].1, titles[a], titles[b])
+        } else { first }
+        if names == .Equal { o.compare(items[a], items[b], low[a], low[b]) } else { names }
     }
     let groups: Vec<Group> = []
     for i in 0..order.len() {
@@ -97,20 +101,33 @@ priv fn month_of(day: i64) -> (i64, i64) {
     let month = if m < 10 { m + 3 } else { m - 9 }
     (year + era * 400 + (if month <= 2 { 1 } else { 0 }), month)
 }
-pub fn Order.compare(o: Order, a: Item, b: Item) -> std.Ordering {
+/// The words that a comparison looks at, in small letters. Sorting compares each item many times.
+priv struct Lowered { title: str, first: str }
+priv fn Order.lowered(o: Order, i: Item) -> Lowered {
+    Lowered { title: std.text.lower(i.title), first: std.text.lower(o.words_of(i)) }
+}
+/// What goes before the title when the order is by words.
+priv fn Order.words_of(o: Order, i: Item) -> str {
+    match o.by {
+        .Kind => i.class.words.clone()
+        .Tags => if i.tags.is_empty() { "" } else { i.tags[0].name.clone() }
+        .Name | .Opened | .Added | .Modified | .Created | .Size => ""
+    }
+}
+priv fn Order.compare(o: Order, a: Item, b: Item, low_a: Lowered, low_b: Lowered) -> std.Ordering {
     if o.folders_first && a.kind.opens() != b.kind.opens() { return if a.kind.opens() { .Less } else { .Greater } }
     let first: std.Ordering = match o.by {
         .Name => .Equal
-        .Kind => model.words.compare_names(a.class.words, b.class.words)
+        .Kind => model.words.compare_lowered(a.class.words, b.class.words, low_a.first, low_b.first)
         .Opened => down(a.times.opened, b.times.opened)
         .Added => down(a.times.added, b.times.added)
         .Modified => down(a.times.modified, b.times.modified)
         .Created => down(a.times.created, b.times.created)
         // Folders without a size are after the files.
         .Size => std.Ord.cmp(weight(b), weight(a))
-        .Tags => tags(a, b)
+        .Tags => tags(a, b, low_a, low_b)
     }
-    let names = model.words.compare_names(a.title, b.title)
+    let names = model.words.compare_lowered(a.title, b.title, low_a.title, low_b.title)
     let both = if first == .Equal { names } else { first }
     // The same title twice, in a search or with hidden endings.
     if both == .Equal { return std.Ord.cmp(a.path, b.path) }
@@ -120,12 +137,12 @@ priv fn back(o: std.Ordering) -> std.Ordering { match o { .Less => .Greater, .Eq
 priv fn weight(i: Item) -> u64 { match i.size { .Some(n) => n + 1, .None => 0 } }
 priv fn down(a: Time, b: Time) -> std.Ordering { std.Ord.cmp(b.seconds, a.seconds) }
 /// Those with tags first, by the name of the first one.
-priv fn tags(a: Item, b: Item) -> std.Ordering {
+priv fn tags(a: Item, b: Item, low_a: Lowered, low_b: Lowered) -> std.Ordering {
     if a.tags.is_empty() || b.tags.is_empty() {
         let (x, y): (u8, u8) = (if a.tags.is_empty() { 1 } else { 0 }, if b.tags.is_empty() { 1 } else { 0 })
         return std.Ord.cmp(x, y)
     }
-    model.words.compare_names(a.tags[0].name, b.tags[0].name)
+    model.words.compare_lowered(a.tags[0].name, b.tags[0].name, low_a.first, low_b.first)
 }
 
 priv fn sorted(all: Vec<Item>, o: Order) -> str {
@@ -154,4 +171,17 @@ test "dates are under headings by the person's own days" {
     let r = o.arrange([item("x", .Some(1), now - 13 * 3600)], Clock { now: Time.at(now), ahead: 0 })
     let s = o.arrange([item("x", .Some(1), now - 13 * 3600)], Clock { now: Time.at(now), ahead: 7200 })
     assert r.groups[0].title == "Yesterday" && s.groups[0].title == "Today"
+}
+test "sorting lowers each name once, however many there are" {
+    for n in [100u64, 3000] {
+        let all: Vec<Item> = [item("A long name of a file, number ${i * 7919 % n}.txt", .Some(1), 1) for i in 0..n]
+        for o in [Order {}, Order { by: .Kind }, Order { group: .Some(.Size) }] {
+            let before = std.perf.heap_allocs()
+            let rows = o.arrange(all, Clock { now: Time.at(0) })
+            let cost = std.perf.heap_allocs() - before
+            assert rows.order.len() == n
+            // One for each name, and the lists.
+            if cost > n + 100 { std.test.fail_msg("$n names: $cost") }
+        }
+    }
 }
