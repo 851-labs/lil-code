@@ -8,7 +8,7 @@ impl ui.App<Msg> for Page {
         let app = s.data.work.app
         v.stack("window", ui.Box { h: .Fill }) { mut v =>
             v.stack("side", ui.Box { w: .Fixed(WIDTH), h: .Fill }) { mut v => s.s.draw(app, p, WIDTH, v.vh, mut v) }
-            s.s.draw_over(app, p, v.vh, mut v)
+            s.s.draw_over(app, p, ui.Size { w: v.vw, h: v.vh }, mut v)
             s.s.draw_carried(p, mut v)
         }
     }
@@ -155,10 +155,12 @@ test "a new section takes the conversation it was made for" {
     assert d.page.s.name is .None && d.page.data.work.app.sections.len() == 1
 }
 
-test "renaming starts with the old name selected" {
+test "renaming starts with the old name selected, in a field with a focus ring" {
     let d = desk(client.samples.mock())
     d.say(.NameThread(.new("composer")))
     d.frames(3)
+    assert d.scene.a11y.speak(d.scene.focused()).starts_with("Thread name")
+    assert kit.testing.ring_fault(d.scene) is .None
     d.key(.Enter)
     assert d.page.s.name is .Some(_)
     d.kind("A better name")

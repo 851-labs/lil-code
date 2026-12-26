@@ -43,10 +43,10 @@ pub fn text_field<Msg>(
         key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id }) }
     ) { mut v =>
         field_face(mut v, f, o.w, o.h, p)
-        let ink = if !o.use.enabled { p.shade(DIM) } else if value.is_empty() { p.secondary } else { p.label }
+        let ink = p.shade(DIM)
         let words = if value.is_empty() { o.prompt } else { value }
         if o.use.enabled {
-            let st = bare_field(mut v, ink, ui.Insets { bottom: o.h - FIELD_TEXT.top - 16.0, ..FIELD_TEXT }, p)
+            let st = field_words(mut v, value.is_empty(), o.h, p)
             v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
             v.describe_name(field_name(label, o.prompt))
         } else {
@@ -61,6 +61,35 @@ pub fn text_field<Msg>(
             }
         }
     }
+}
+
+/// What happened in an `owned_field`.
+pub enum FieldEvent { Edit(ui.FieldChange), Enter, Escape }
+
+/// The same for an owner that keeps the field itself, to choose what is selected in it, and that wants to know
+/// of Enter and Escape. It can't be off.
+pub fn owned_field<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, field: ui.TextField, o: Field, p: Palette,
+    send: |move FieldEvent| -> Msg
+) {
+    let id = field_id(v.scope_id().child(key))
+    let f = feel(mut v, id, o.use, p)
+    let box = v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id })
+    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: box }) { mut v =>
+        field_face(mut v, f, o.w, o.h, p)
+        let st = field_words(mut v, field.value.is_empty(), o.h, p)
+        v.text_field("field", o.prompt, field, ui.FieldSpec { w: .Fill, h: .Fill, style: st }) { move c =>
+            send(.Edit(move c))
+        }
+        v.on_key(.Enter, ui.Mods {}, send(.Enter))
+        v.on_key(.Escape, ui.Mods {}, send(.Escape))
+        v.describe_name(field_name(label, o.prompt))
+    }
+}
+
+priv fn field_words<Msg>(mut v: ui.View<Msg>, empty: bool, h: f32, p: Palette) -> ui.StyleId {
+    let pad = ui.Insets { bottom: h - FIELD_TEXT.top - 16.0, ..FIELD_TEXT }
+    bare_field(mut v, if empty { p.secondary } else { p.label }, pad, p)
 }
 
 /// The name of a field with its placeholder, unless that says the same.

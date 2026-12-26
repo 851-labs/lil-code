@@ -60,8 +60,8 @@ priv fn new_thread(enabled: bool, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
 
 /// What reaches past the sidebar: the panel that asks for a name. Draw it over everything else of the
 /// window, in the scope of `draw`'s messages and from the same corner.
-pub fn Sidebar.draw_over(s: Sidebar, app: model.window.App, p: kit.Palette, h: f32, mut v: ui.View<Msg>) {
-    s.draw_name(app, p, h, mut v)
+pub fn Sidebar.draw_over(s: Sidebar, app: model.window.App, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    s.draw_name(app, p, area, mut v)
 }
 
 /// The row under the hand. It belongs at the end of the root of the Mac's window.

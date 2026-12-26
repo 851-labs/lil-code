@@ -23,8 +23,7 @@ pub enum Msg {
     Organize { change: model.window.ThreadOrganization, reveal: Option<model.ThreadId> }
     Fold(str)
     Group(model.workspace.SidebarGrouping), Show(model.window.SidebarProperty)
-    /// Asks for the name of a new section, which `moving` goes to, or of the section `rename`.
-    /// Names a new section, for a conversation if there is one.
+    /// Asks for the name of a new section, for a conversation if there is one, or for a new name.
     NameSection(Option<model.ThreadId>)
     RenameSection(model.SectionId)
     NameThread(model.ThreadId)
