@@ -122,9 +122,8 @@ priv fn Project.draw_side(pr: Project, w: f32, h: f32, p: kit.Palette, mut v: ui
     let top = kit.TOOLBAR_HEIGHT
     kit.place_text(
         mut v, "name", pr.name, ui.Rect.new(14.0, top, std.num.max(1.0, w - 24.0), 18.0)
-        p.weight(.Subheadline, ui.FACE_SEMIBOLD), p.secondary
+        p.weight(.Subheadline, ui.FACE_SEMIBOLD), p.secondary, 1
     )
-    v.describe_heading(1)
     let room = std.num.max(1.0, h - top - HEADER)
     kit.place(mut v, "tree", ui.Rect.new(0.0, top + HEADER, w, room)) { mut v =>
         v.scope("files", |move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut v =>

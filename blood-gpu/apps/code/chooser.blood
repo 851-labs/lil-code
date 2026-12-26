@@ -63,9 +63,8 @@ fn State.draw_chooser(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<M
     v.stack("chooser", ui.Box { w: .Fixed(w), h: .Fixed(h), style: ground }) { mut v =>
         kit.place_text(
             mut v, "title", "Miso Code", ui.Rect.new(left, top, wide, 32.0), p.weight(.Title, ui.FACE_SEMIBOLD)
-            p.label
+            p.label, 1
         )
-        v.describe_heading(1)
         kit.place(mut v, "open", ui.Rect.new(left, top + 48.0, wide, 32.0)) { mut v =>
             kit.button(
                 mut v, "button", "Open Folder…", kit.Button { role: .Primary, size: .Large, symbol: .FolderBadgePlus }, p
@@ -93,9 +92,8 @@ fn State.draw_chooser(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<M
         }
         kit.place_text(
             mut v, "recent", "Recent", ui.Rect.new(left, y + 10.0, wide, 18.0), p.weight(.Subheadline, ui.FACE_SEMIBOLD)
-            p.secondary
+            p.secondary, 2
         )
-        v.describe_heading(2)
         let room = std.num.max(40.0, std.num.min(list, h - y - 34.0))
         kit.place(mut v, "recents", ui.Rect.new(left - 8.0, y + 32.0, wide + 16.0, room)) { mut v =>
             v.scope("list", |move m: kit.list.Msg| -> Msg { .Recents(move m) }) { mut v =>
