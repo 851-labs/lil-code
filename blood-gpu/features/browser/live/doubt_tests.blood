@@ -71,7 +71,7 @@ test "a Trash that is a link isn't emptied" {
     }
 }
 /// Does works in turn, all with one answer. `between` is a script for each question.
-priv fn tries(
+fn tries(
     camp: Camp, works: Vec<model.browser.Work>, choice: model.browser.Choice, between: str
 ) -> Vec<model.browser.Outcome> needs {
     std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, connection.link.Wake, connection.link.Bell, Mac, Hands

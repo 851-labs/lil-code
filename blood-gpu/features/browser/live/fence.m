@@ -88,15 +88,32 @@ NSArray<NSString *> *fence_folders(MisoFiles *f) {
 
 // For now nobody can work on a person's own files: the home of whoever runs this is refused, with all in it and around
 // it.
-static bool is_private(const char *folder) {
+static bool is_home(const char *folder) {
     char room[4096], home[PATH_MAX];
     struct passwd entry, *found = NULL;
     if (getpwuid_r(getuid(), &entry, room, sizeof room, &found) != 0 || !found || !realpath(found->pw_dir, home)) return true;
     return is_in(folder, home) || is_in(home, folder);
 }
+// In a folder for temporary files, and not that folder itself. The rest of the disk belongs to the system or to people.
+static bool is_throwaway(const char *folder) {
+    char own[PATH_MAX], real[PATH_MAX];
+    size_t size = confstr(_CS_DARWIN_USER_TEMP_DIR, own, sizeof own);
+    bool in_own = size > 0 && size <= sizeof own && realpath(own, real) && is_in(folder, real) && strcmp(folder, real) != 0;
+    return in_own || strncmp(folder, "/private/tmp/", strlen("/private/tmp/")) == 0;
+}
+// What else may be named: a folder in the home, or a disk of its own where disks are, which the system's never are.
+static bool is_other_disk(int file, const char *folder, NSString *home) {
+    static const char *const DISKS = "/Volumes/";
+    struct statfs disk;
+    if (home && is_in(folder, home.UTF8String)) return true;
+    if (strncmp(folder, DISKS, strlen(DISKS)) != 0 || strchr(folder + strlen(DISKS), '/')) return false;
+    return fstatfs(file, &disk) == 0 && !(disk.f_flags & MNT_ROOTFS) && strcmp(disk.f_mntonname, folder) == 0;
+}
+// The home and the app's own folder come first.
 NSMutableData *fence_make(NSString *folders) {
     NSMutableData *all = [NSMutableData new];
     bool good = true;
+    NSString *home = nil;
     for (NSString *path in [folders componentsSeparatedByString:@"\0"]) {
         if (!path.length) continue;
         Post one = {.folder = open(path.UTF8String, O_EVTONLY | O_DIRECTORY | O_CLOEXEC)};
@@ -106,7 +123,10 @@ NSMutableData *fence_make(NSString *folders) {
             good = false;
             continue;
         }
-        if (fstat(one.folder, &it) != 0 || fcntl(one.folder, F_GETPATH, real) != 0 || is_private(real)) good = false;
+        if (fstat(one.folder, &it) != 0 || fcntl(one.folder, F_GETPATH, real) != 0 || is_home(real)) good = false;
+        else if (all.length < 2 * sizeof one) good = good && is_throwaway(real);
+        else good = good && is_other_disk(one.folder, real, home);
+        if (good && !home) home = @(real);
         one.disk = it.st_dev;
         [all appendBytes:&one length:sizeof one];
     }

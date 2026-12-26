@@ -227,9 +227,9 @@ fn Shop.copied(s: Shop, m: std.sync.Mutex<Memory>, n: News) -> Option<model.brow
         .Some(heard(n.ticket, .Progress(a.works.tallies[i].1.progress())))
     }
 }
-priv fn Shop.save_origins(s: Shop, m: std.sync.Mutex<Memory>) needs { std.sys.Fs } {
+priv fn Shop.save_origins(s: Shop, m: std.sync.Mutex<Memory>) needs { std.sys.Fs, Mac } {
     m.with { mut a =>
-        if a.looks.new_origins.is_empty() { return }
+        if a.looks.new_origins.is_empty() || !s.allows(s.data) { return }
         if save_origins(s.data, a.looks.new_origins) { a.looks.new_origins = [] }
     }
 }
@@ -244,12 +244,12 @@ priv fn Batch.is_over(b: Batch) -> bool needs { std.sys.Fs } {
         .Err(_) => false
     }
 }
-priv fn Shop.save(s: Shop, w: Works) -> bool needs { std.sys.Fs } {
-    save_unfinished(s.data, unfinished_name(s.process, s.turn), w.unfinished)
+priv fn Shop.save(s: Shop, w: Works) -> bool needs { std.sys.Fs, Mac } {
+    s.allows(s.data) && save_unfinished(s.data, unfinished_name(s.process, s.turn), w.unfinished)
 }
 /// A name in `folder` for something of ours that isn't whole yet. It is written down first, so that it goes after a
 /// crash too.
-fn Shop.part(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, folder: str) -> str needs { std.sys.Fs } {
+fn Shop.part(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, folder: str) -> str needs { std.sys.Fs, Mac } {
     let start = s.part_start(j.ticket)
     let is_new = !j.batches.contains(folder)
     if is_new { j.batches.push(folder.clone()) }
@@ -296,7 +296,7 @@ priv const ASIDE: str = ".miso-aside-"
 fn Shop.step_back(s: Shop, m: std.sync.Mutex<Memory>, asides: Vec<Aside>) needs { std.sys.Fs, Mac, disk.Calls } {
     s.forget_asides(m, [a.clone() for a in asides if s.put_back(a)])
 }
-fn Shop.forget_asides(s: Shop, m: std.sync.Mutex<Memory>, over: Vec<Aside>) needs { std.sys.Fs } {
+fn Shop.forget_asides(s: Shop, m: std.sync.Mutex<Memory>, over: Vec<Aside>) needs { std.sys.Fs, Mac } {
     m.with { mut a =>
         a.works.unfinished.asides.retain({ one => !over.contains(one) })
         let _ = s.save(a.works)

@@ -209,3 +209,109 @@ test "there is no worker without a fence" {
         assert !is_there("${camp.data}/new")
     }
 }
+
+test "a Trash that is a link leads nothing out" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let link = "rmdir '${camp.data}/trash'; ln -s '${camp.home}/../outside' '${camp.data}/trash'"
+        assert sh(camp.home, "mkdir ../outside; echo a > a; $link") == ""
+        let out = tries(camp, [.Trash(["${camp.home}/a"])], .Stop, "")
+        let left = sh(camp.home, "ls; ls ../outside")
+        assert left == "a\n" && out[0].troubles.len() == 1
+    }
+}
+test "a link in the place of the app's own folder gets no Trash and no notes" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        assert sh(camp.home, "mkdir ../outside to; echo a > a; echo b > b") == ""
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        let troubles = scope {
+            let work = fork { serve_unseen(way, camp.fence()) }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacJobs(held), MacNews(held) } {
+                let before = does(.Trash(["${camp.home}/a"]), .Stop).troubles.len()
+                let _ = sh(camp.home, "mv ../data ../data2; ln -s outside ../data")
+                let after = does(.Trash(["${camp.home}/b"]), .Stop).troubles.len()
+                let copied = does(.Copy { items: ["${camp.home}/b"], into: "${camp.home}/to" }, .Stop).troubles.len()
+                (before, after, copied)
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert troubles == (0, 1, 1) && sh(camp.home, "ls . to ../outside") == ".:\nb\nto\n\n../outside:\n\nto:\n"
+    }
+}
+test "undo and put back don't lead out" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir ../outside to from; echo a > from/a; echo b > from/b") == ""
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        let seen = scope {
+            let work = fork { serve_unseen(way, camp.fence()) }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacJobs(held), MacNews(held) } {
+                let moved = model.browser.Jobs.begin(.Move { items: ["$home/from/a"], into: "$home/to" })
+                let _ = until_asked(moved)
+                let gone = does(.Trash(["$home/from/b"]), .Stop)
+                let _ = sh(home, "mv to from ../outside; ln -s ../outside/to to; ln -s ../outside/from from")
+                let undone = does(.Undo(moved), .Replace)
+                let back = does(.PutBack([gone.changes[0].to.clone()]), .Replace)
+                (undone.troubles.len(), back.troubles.len())
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert seen == (1, 1) && sh(home, "cd ../outside; find . | sort") == ".\n./from\n./to\n./to/a\n"
+    }
+}
+test "a home that a link replaced, and an alias to what went out, tell nothing" {
+    provide { std.sys.Host, Mac, Hands } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir ../outside in; echo a > in/a; echo s > ../outside/a") == ""
+        let files = camp.fence().files()
+        let made = Hands.alias(files, "$home/in/a", "$home/alias")
+        let _ = sh(home, "mv in/a ../outside/went")
+        Mac.resolve(files, 1, "$home/alias")
+        let (kind, why) = answer(files)
+        let _ = sh(home, "cd ..; mv home home2; ln -s outside home")
+        let swapped = Mac.allows(files, "$home/a")
+        Mac.stop(files)
+        Mac.free(files)
+        assert made == 0 && kind is .Failed && why == 1 && swapped == 1
+    }
+}
+test "a fence can't be wide" {
+    provide { std.sys.Host, Mac } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let wide: Vec<str> = []
+        for place in [
+            "/System/Volumes/Data", "/System/Volumes", "/Volumes", "/Applications", "/Library", "/private", "/private/var"
+            "/private/tmp", "/usr", "/opt"
+        ] {
+            let files = Fence.around(camp.home, camp.data, [place.clone()]).files()
+            let as_home = Fence.around(place, camp.data, []).files()
+            if files == 0 && as_home == 0 { continue }
+            wide.push(place.clone())
+            for one in [files, as_home] {
+                if one == 0 { continue }
+                Mac.stop(one)
+                Mac.free(one)
+            }
+        }
+        assert std.text.join(wide, " ") == ""
+    }
+}

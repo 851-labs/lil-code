@@ -46,12 +46,14 @@ pub layer MacTrash: Trash needs { Calls } {
 pub layer BoxTrash(place: str): Trash needs { std.sys.Fs, Calls } {
     fn put(real: str, only: Only) -> Result<str, i32> {
         if place.is_empty() { return .Err(NO_TRASH) }
-        // The rename takes no path with a link in it, and the folder for temporary files has one.
+        // The rename takes no path with a link in it, and the folder for temporary files has one. A Trash that is a
+        // link itself would lead to files that nobody put there, so that one is refused.
         let folder = try {
             std.sys.Fs.make_dir_all(place)?
-            std.sys.Fs.resolve(place)?
+            let (around, name) = parted(place)
+            "${std.sys.Fs.resolve(around)?}/$name"
         } catch { std.sys.IoError { kind, .. } => return .Err(code_of(kind)) }
-        let name = match try real.rfind("/") { .Ok(at) => real[at + 1..real.len()].clone(), .Err(_) => real.clone() }
+        let (_, name) = parted(real)
         for n in 0..1000 {
             let to = "$folder/$n $name"
             let code = rename_only(only, real, to)
@@ -61,6 +63,13 @@ pub layer BoxTrash(place: str): Trash needs { std.sys.Fs, Calls } {
             if code != TAKEN { return .Err(code) }
         }
         .Err(TAKEN)
+    }
+}
+/// The folder and the name of a whole path.
+priv fn parted(path: str) -> (str, str) {
+    match try path.rfind("/") {
+        .Ok(at) => (if at == 0 { "/" } else { path[0..at].clone() }, path[at + 1..path.len()].clone())
+        .Err(_) => (".", path.clone())
     }
 }
 /// The system's number for a failure of `std.sys.Fs`.
@@ -93,6 +102,8 @@ test "a rename never takes a place, and a deleted thing says where it is" {
             let other = Only { volume: 1, number: 1 }
             assert Trash.put("$top/b", other) == .Err(REPLACED)
         }
+        std.sys.Fs.symlink("$top/trash", "$top/door")?
+        provide { BoxTrash("$top/door") } { assert Trash.put("$top/b", Only {}) is .Err(_) }
         provide { BoxTrash("") } { assert Trash.put("$top/b", Only {}) == .Err(NO_TRASH) }
         assert std.sys.Fs.read_text("$top/b")? == "b" && std.sys.Fs.read_text("$top/trash/0 A")? == "a"
     }

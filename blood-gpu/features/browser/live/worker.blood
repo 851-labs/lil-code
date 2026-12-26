@@ -46,7 +46,8 @@ fn serve_with(way: std.sync.Channel<connection.link.Far<Asked, model.browser.Hea
     // Before anything is read or written.
     let files = fence.files()
     if files == 0 { return connection.link.Far.hang_up<Asked, model.browser.Heard>(move far) }
-    let data = fence.data.clone()
+    // From now on a link in its place is somebody else's.
+    let data = std.sys.Fs.resolve(fence.data) ?? fence.data.clone()
     // A look at it needs a folder.
     let _ = try std.sys.Fs.make_dir_all("$data/trash")
     let home = Person.home()
@@ -132,7 +133,7 @@ priv fn Shop.ask(
             }
         }
         .Favor(folders) => {
-            save_favorites(s.data, folders)
+            if s.allows(s.data) { save_favorites(s.data, folders) }
             return m.with { mut a =>
                 a.looks.favorites = folders.clone()
                 if a.looks.wants_places { [a.looks.places(s.files)] } else { [] }

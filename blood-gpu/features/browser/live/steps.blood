@@ -211,6 +211,8 @@ priv fn disk_of(path: str) -> u64 needs { std.sys.Fs } {
 fn Shop.step(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, step: Step) needs {
     std.sys.Fs, Mac, Hands, Shovel, Person, disk.Calls, disk.Trash
 } fails { model.browser.Fault } {
+    // Without its own folder there is no Trash and no note.
+    if !s.allows(s.data) { fail model.browser.Fault.NoPermission }
     for path in step.paths() { if !s.allows(path) { fail model.browser.Fault.NoPermission } }
     // A copy counts what it did itself.
     match step {
