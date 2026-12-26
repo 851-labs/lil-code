@@ -39,7 +39,7 @@ pub fn live.link.Snapshot.show(w: live.link.Snapshot, scope: WindowScope, now: u
         accounts: [w.connected(a) for a in w.accounts], harnesses: w.harnesses(), directory: .Some(w.directory())
         selected: scope.selected.clone(), branches: w.branch_choices(project)
         initial_model: if saved is .Some(i) { w.known.accounts[i].model.clone() } else { "" }
-        can_request_approval: project is .Some(_) && w.offers(live.sync.APPROVE), authorization_id: w.client_id.clone()
+        can_request_approval: project is .Some(_) && w.offers(.Approve), authorization_id: w.client_id.clone()
     }
     if project is .Some(id) && w.project(id) is .Some(p) {
         s.project_path = p.path.clone() ?? ""
@@ -214,7 +214,7 @@ priv fn live.link.Snapshot.permit(
         .Ready => {
             if !s.project_available { ("Project unavailable · Review setup", .Some(.Setup)) }
             else if scope.selected is .Some(id) { w.permit_open(mut s, id, now) } else {
-                if s.account_id is .Some(_) && w.offers("thread.start") { s.mode = .Open(.Send) }
+                if s.account_id is .Some(_) && w.offers(.StartThread) { s.mode = .Open(.Send) }
                 if s.account_id is .None {
                     ("Add an account to start a conversation", .Some(.Setup))
                 } else {
@@ -254,23 +254,23 @@ priv fn live.link.Snapshot.permit_open(
         return ("Loading messages…", .Some(.Refresh))
     }
     match t.state() {
-        .Running => { s.mode = .Open(.Turn { stop: w.offers("turn.cancel"), decide: false }) }
+        .Running => { s.mode = .Open(.Turn { stop: w.offers(.Stop), decide: false }) }
         .Stopping => return ("Stopping…", .None)
         .Unknown => return ("Unrecognized server state", .Some(.Refresh))
         .Waiting => {
-            let stop = w.offers("turn.cancel")
+            let stop = w.offers(.Stop)
             s.mode = .Open(.Turn { stop, decide: false })
             if w.questions.get_view(id) is .Some(q) {
                 let refusal = q.refusal(page.thread, now)
                 if !refusal.is_empty() { return (refusal, .Some(.Refresh)) }
-                s.mode = .Open(.Turn { stop, decide: w.offers(live.sync.ANSWER) && w.offers(live.sync.SKIP) })
+                s.mode = .Open(.Turn { stop, decide: w.offers(.Answer) && w.offers(.Skip) })
                 return ("", .None)
             }
             let shown = page.review(s.subscription, now)
             if !shown.refusal.is_empty() { return (shown.refusal.clone(), .Some(.Refresh)) }
             s.mode = .Open(.Turn { stop, decide: s.can_request_approval })
         }
-        .Completed | .Failed | .Cancelled | .Interrupted => { if w.offers("turn.start") { s.mode = .Open(.Send) } }
+        .Completed | .Failed | .Cancelled | .Interrupted => { if w.offers(.StartTurn) { s.mode = .Open(.Send) } }
     }
     ("", .None)
 }

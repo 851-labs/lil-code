@@ -330,7 +330,7 @@ priv fn connection(
     let a = live.sync.Api.connect(p, e, config.generation, config.files.clone())?
     r.view.device_id = a.hello.device_id.clone()
     r.view.client_id = a.current()?.client_id
-    r.view.commands = [m.name.clone() for m in a.commands()]
+    r.view.commands = a.commands()
     session(a, mut r, notes, jobs, inbox)
 }
 

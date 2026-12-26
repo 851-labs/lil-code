@@ -107,7 +107,7 @@ priv fn methods() -> Vec<live.sync.Method> {
     let reads = ["project.list", "account.list", "agent.list", "thread.list", "sidebar.read", "thread.read"]
     let all = [live.sync.read(name) for name in reads]
     all.push(live.sync.Method { name: "client.current", grant: "discover", mutation: false })
-    all.push(live.sync.organize("section.create"))
+    all.push(live.sync.Command.CreateSection.method())
     all
 }
 priv fn World.page(w: World) -> live.sync.Transcript fails { std.json.Bad } {

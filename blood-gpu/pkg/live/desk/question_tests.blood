@@ -9,7 +9,7 @@ priv fn asking() -> live.link.Snapshot fails { std.json.Bad } {
     p.thread.turn_id = model.TurnId.new("u2")
     p.turns[1].status = "waiting"
     let w = live.link.Snapshot {
-        phase: .Ready, device_id: "d", commands: ["turn.cancel", live.sync.ANSWER, live.sync.SKIP]
+        phase: .Ready, device_id: "d", commands: offering([.Stop, .Answer, .Skip])
         threads: [p.thread.clone()]
     }
     w.transcripts.insert(model.ThreadId.new("t"), move p)

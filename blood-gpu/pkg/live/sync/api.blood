@@ -91,13 +91,10 @@ fn decode<T: std.Json>(text: str) -> T fails { live.service.Failure } { std.json
 fn Api.permits(a: Api, m: Method) -> bool { a.methods.contains(m) }
 
 /// The commands of this client that the server offers.
-fn Api.commands(a: Api) -> Vec<Method> {
-    let approve = Method { grant: "approve", ..run_turns(APPROVE) }
-    let known = [
-        run_turns("thread.start"), run_turns("turn.start"), run_turns("turn.steer"), run_turns("turn.cancel")
-        run_turns(ANSWER), run_turns(SKIP), approve
-    ]
-    [m.clone() for m in known if a.permits(m)]
+fn Api.commands(a: Api) -> Set<Command> {
+    let offered: Set<Command> = Set.new()
+    for c in Command.all() { if a.permits(c.method()) { let _ = offered.insert(c) } }
+    offered
 }
 
 /// Reads with the narrowest authority. A read changes nothing, so a lost reply is only a lost

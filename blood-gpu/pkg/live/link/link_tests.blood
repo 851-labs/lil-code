@@ -83,7 +83,7 @@ fn Link.answer(l: Link) -> Answer needs { Bell } fails { live.service.Failure } 
 priv fn use_link(l: Link) needs { Bell } fails { live.service.Failure } {
     l.connect()
     let first = l.until() { w => w.phase is .Ready }?
-    assert first.threads.is_empty() && first.offers("thread.start")
+    assert first.threads.is_empty() && first.offers(.StartThread)
     l.send(.Start {
         ticket: .new(1), id: model.RequestId.new("blood-1"), start: live.sync.ThreadStart { agent: "fake" }
         access: .None

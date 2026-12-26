@@ -117,7 +117,7 @@ fn Api.start_thread(
         account_id: start.account.clone(), model: start.model.clone(), access: access_name(access)
         prompt: prompt.clone()
     }
-    a.prepare(run_turns("thread.start"), id, std.json.encode(body), "Start conversation")?
+    a.prepare(Command.StartThread.method(), id, std.json.encode(body), "Start conversation")?
 }
 /// Continues after `head`, the last turn the person saw. The server refuses it as `stale_turn`
 /// once another turn has started.
@@ -133,18 +133,18 @@ fn Api.reply(
         request_id: id.clone(), thread_id: thread.clone(), access: access_name(access)
         expected_head_turn_id: head.clone(), prompt: prompt.clone()
     }
-    a.prepare(run_turns("turn.start"), id, std.json.encode(body), "Send message")?
+    a.prepare(Command.StartTurn.method(), id, std.json.encode(body), "Send message")?
 }
 /// Adds to the turn that is running.
 fn Api.steer(a: Api, id: model.RequestId, turn: Receipt, prompt: str) -> Prepared fails { live.service.Failure } {
     let body = SteerBody {
         request_id: id.clone(), thread_id: turn.thread_id.clone(), turn_id: turn.turn_id.clone(), prompt: prompt.clone()
     }
-    a.prepare(run_turns("turn.steer"), id, std.json.encode(body), "Steer")?
+    a.prepare(Command.Steer.method(), id, std.json.encode(body), "Steer")?
 }
 fn Api.stop_turn(a: Api, id: model.RequestId, turn: Receipt) -> Prepared fails { live.service.Failure } {
     let body = StopBody { request_id: id.clone(), thread_id: turn.thread_id.clone(), turn_id: turn.turn_id.clone() }
-    a.prepare(run_turns("turn.cancel"), id, std.json.encode(body), "Stop")?
+    a.prepare(Command.Stop.method(), id, std.json.encode(body), "Stop")?
 }
 /// Whether the server offers this answer for this one action. Any wider scope is refused.
 fn ApprovalRecord.offers(a: ApprovalRecord, allow: bool) -> bool {
@@ -162,8 +162,7 @@ fn Api.decide(
         request_id: id.clone(), thread_id: shown.thread_id.clone(), turn_id: shown.turn_id.clone()
         approval_id: shown.approval_id.clone(), decision: if allow { "allowOnce" } else { "deny" }
     }
-    let method = Method { grant: "approve", ..run_turns("approval.respond") }
-    a.prepare(method, id, std.json.encode(body), if allow { "Allow once" } else { "Decline" })?
+    a.prepare(Command.Approve.method(), id, std.json.encode(body), if allow { "Allow once" } else { "Decline" })?
 }
 
 @derive(std.Json)
@@ -194,7 +193,8 @@ fn Api.respond(
     let (thread_id, turn_id, question_id) = (asked.thread_id.clone(), asked.turn_id.clone(), asked.question_id.clone())
     if answers.is_empty() {
         return a.prepare(
-            run_turns(SKIP), id, std.json.encode(SkipBody { request_id: id.clone(), thread_id, turn_id, question_id })
+            Command.Skip.method(), id
+            std.json.encode(SkipBody { request_id: id.clone(), thread_id, turn_id, question_id })
             "Skip question"
         )?
     }
@@ -204,7 +204,7 @@ fn Api.respond(
         given.push(FieldAnswer { field_id: asked.fields[i].field_id.clone(), value: answers[i].clone() })
     }
     a.prepare(
-        run_turns(ANSWER), id
+        Command.Answer.method(), id
         std.json.encode(AnswerBody { request_id: id.clone(), thread_id, turn_id, question_id, answers: move given })
         "Answer question"
     )?
@@ -219,32 +219,32 @@ fn Api.arrange(
     a: Api, id: model.RequestId, edit: model.workspace.SidebarEdit
 ) -> Prepared fails { live.service.Failure } {
     let request_id = id.clone()
-    let (method, body) = match edit {
+    let (command, body): (Command, str) = match edit {
         .Group(by) => {
             let group_by = match by { .None => "none", .Project => "project", .Host => "host" }
-            ("sidebar.group", std.json.encode(GroupBody { request_id, group_by }))
+            (.GroupSidebar, std.json.encode(GroupBody { request_id, group_by }))
         }
-        .Create { name, .. } => ("section.create", std.json.encode(CreateBody { request_id, name: name.clone() }))
+        .Create { name, .. } => (.CreateSection, std.json.encode(CreateBody { request_id, name: name.clone() }))
         .Rename { id: section, name } => (
-            "section.rename",
+            .RenameSection,
             std.json.encode(RenameBody { request_id, section_id: section.clone(), name: name.clone() })
         )
         .Reorder { id: section, before } => (
-            "section.move",
+            .MoveSection,
             std.json.encode(MoveBody { request_id, section_id: section.clone(), before_section_id: before.clone() })
         )
         .Remove(section) => (
-            "section.delete", std.json.encode(RemoveBody { request_id, section_id: section.clone() })
+            .DeleteSection, std.json.encode(RemoveBody { request_id, section_id: section.clone() })
         )
         .Title { thread, title } => (
-            "thread.update",
+            .UpdateThread,
             std.json.encode(TitleBody { request_id, thread_id: thread.clone(), title: title.clone() })
         )
         .Pin { thread, pinned } => (
-            "thread.update", std.json.encode(PinBody { request_id, thread_id: thread.clone(), pinned })
+            .UpdateThread, std.json.encode(PinBody { request_id, thread_id: thread.clone(), pinned })
         )
         .Archive { thread, archived } => (
-            "thread.update", std.json.encode(ArchiveBody { request_id, thread_id: thread.clone(), archived })
+            .UpdateThread, std.json.encode(ArchiveBody { request_id, thread_id: thread.clone(), archived })
         )
         .Place { thread, destination } => {
             let placement = match destination {
@@ -254,8 +254,8 @@ fn Api.arrange(
                 }
                 .Ungrouped => Placement { kind: "default" }
             }
-            ("thread.update", std.json.encode(PlaceBody { request_id, thread_id: thread.clone(), placement }))
+            (.UpdateThread, std.json.encode(PlaceBody { request_id, thread_id: thread.clone(), placement }))
         }
     }
-    a.prepare(organize(method), id, body, "Arrange the sidebar")?
+    a.prepare(command.method(), id, body, "Arrange the sidebar")?
 }

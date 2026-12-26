@@ -83,8 +83,7 @@ layer live.sync.Transport.Fixed(move text: str): live.sync.Transport {
 priv fn allow(details: str) -> Vec<str> needs { live.sync.Host, live.accounts.Stage } fails { live.service.Failure } {
     let a = live.sync.connected("/app")?
     a.hello.max_request_bytes = 1000
-    let approve = live.sync.Method { grant: "approve", ..live.sync.run_turns("approval.respond") }
-    a.methods = [live.sync.read("thread.read"), approve]
+    a.methods = [live.sync.read("thread.read"), live.sync.Command.Approve.method()]
     let _ = a.perform(.Decide {
         ticket: .new(1), thread: model.ThreadId.new("t"), details: details.clone(), allow: true, subscription: true
     })

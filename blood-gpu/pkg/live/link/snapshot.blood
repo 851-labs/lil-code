@@ -21,7 +21,7 @@ pub struct Snapshot {
     pub device_id: str = ""
     pub client_id: str = ""
     /// Commands the running server offers as this build knows them.
-    pub commands: Vec<str> = []
+    pub commands: Set<live.sync.Command> = Set.new()
     pub projects: Vec<live.sync.ProjectRecord> = []
     /// What this app set up itself.
     pub known: live.service.Known = live.service.Known {}
@@ -68,7 +68,7 @@ fn Snapshot.binding(w: Snapshot, project: Option<model.ProjectId>) -> str {
     if project is .Some(id) && w.folder(id) is .Some(f) { f.binding.clone() } else { "" }
 }
 
-pub fn Snapshot.offers(w: Snapshot, command: str) -> bool { w.commands.contains(command) }
+pub fn Snapshot.offers(w: Snapshot, command: live.sync.Command) -> bool { w.commands.contains(command) }
 
 /// What the next read has to cover.
 struct Need {

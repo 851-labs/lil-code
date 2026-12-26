@@ -185,7 +185,7 @@ priv fn Floor.read_again(mut f: Floor) fails { std.json.Bad } {
     for t in f.threads { w.threads.push(t.clone()) }
     w.generation = f.next() + 1
     // Another version of the server may not offer approvals.
-    if f.rng.below(3) == 0 { w.commands.retain { c => c != live.sync.APPROVE } }
+    if f.rng.below(3) == 0 { let _ = w.commands.remove(.Approve) }
     let _ = f.desk.hear(.Snapshot(move w))
 }
 

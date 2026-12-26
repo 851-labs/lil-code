@@ -9,10 +9,7 @@ priv fn offering() -> Api needs {
     defer std.r#test.TempDir.close_quiet(move folder)
     let a = connected(folder.path())?
     a.hello.max_request_bytes = 1000
-    a.methods = [run_turns(name) for name in ["thread.start", "turn.start", "turn.steer", "turn.cancel"]]
-    a.methods.push(Method { grant: "approve", ..run_turns("approval.respond") })
-    let edits = ["sidebar.group", "section.create", "section.rename", "section.move", "section.delete", "thread.update"]
-    for name in edits { a.methods.push(organize(name)) }
+    a.methods = [c.method() for c in Command.all()]
     a
 }
 

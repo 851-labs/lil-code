@@ -18,7 +18,7 @@ fn snapshot() -> live.link.Snapshot fails { std.json.Bad } {
     p.turns[1].status = "completed"
     let w = live.link.Snapshot {
         generation: 1, phase: .Ready, device_id: "d", client_id: "c"
-        commands: ["thread.start", "turn.start", "turn.cancel", live.sync.APPROVE], threads: [p.thread.clone()]
+        commands: offering([.StartThread, .StartTurn, .Stop, .Approve]), threads: [p.thread.clone()]
         accounts: [account("work"), account("home")]
     }
     w.transcripts.insert(model.ThreadId.new("t"), move p)
@@ -405,7 +405,7 @@ test "an answer goes to the server only for the exact request that was shown" {
     page.thread.account_id = .Some(model.AccountId.new("work"))
     page.thread.project_id = .Some(model.ProjectId.new("p"))
     let w = live.link.Snapshot {
-        phase: .Ready, device_id: "d", client_id: "c", commands: [live.sync.APPROVE], threads: [page.thread.clone()]
+        phase: .Ready, device_id: "d", client_id: "c", commands: offering([.Approve]), threads: [page.thread.clone()]
         accounts: [account("work")]
         projects: [live.sync.ProjectRecord {
             project_id: model.ProjectId.new("p"), name: "code", path: .Some("/code"), trusted: true

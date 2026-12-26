@@ -1,6 +1,11 @@
 namespace live.desk
 
-priv fn commands() -> Vec<str> { ["thread.start", "turn.start", "turn.cancel", live.sync.APPROVE] }
+/// What a server offers, for a snapshot.
+fn offering(commands: Vec<live.sync.Command>) -> Set<live.sync.Command> {
+    let offered: Set<live.sync.Command> = Set.new()
+    for c in commands { let _ = offered.insert(c) }
+    offered
+}
 
 /// A ready workspace with one conversation, `t`, open on a page.
 priv fn in_state(status: str) -> live.link.Snapshot fails { std.json.Bad } {
@@ -9,7 +14,8 @@ priv fn in_state(status: str) -> live.link.Snapshot fails { std.json.Bad } {
     p.thread.turn_id = model.TurnId.new("u2")
     p.turns[1].status = status.clone()
     let w = live.link.Snapshot {
-        phase: .Ready, device_id: "d", client_id: "c", commands: commands(), threads: [p.thread.clone()]
+        phase: .Ready, device_id: "d", client_id: "c", commands: offering([.StartThread, .StartTurn, .Stop, .Approve])
+        threads: [p.thread.clone()]
     }
     w.transcripts.insert(model.ThreadId.new("t"), move p)
     w

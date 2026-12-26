@@ -71,7 +71,7 @@ test "real server: a conversation is started, listed and read" {
             assert a.current()?.scopes == ["organize", "read"]
             assert a.projects()?.is_empty() && a.accounts()?.is_empty() && a.sidebar()?.group_by == "none"
             let body = "{\"requestId\":\"r1\",\"location\":{\"kind\":\"local\"},\"agent\":\"fake\",\"access\":\"none\",\"prompt\":\"hello\"}"
-            let _ = a.send(a.prepare(live.sync.run_turns("thread.start"), model.RequestId.new("r1"), body, "Start")?)?
+            let _ = a.send(a.prepare(live.sync.Command.StartThread.method(), model.RequestId.new("r1"), body, "Start")?)?
             let threads = a.threads()?
             assert threads.len() == 1 && threads[0].title == "hello"
             let page = a.transcript(threads[0].thread_id, .None)?
@@ -100,7 +100,7 @@ test "real server: the stream says when to read again and when the server is gon
                 let feed = fork { a.follow() { pulse => { let _ = heard.try_send(pulse.clone()) } } }
                 defer std.tasks.Task.cancel(move feed)
                 assert heard.recv()? == .Ready
-                let _ = a.send(a.prepare(live.sync.organize("section.create"), model.RequestId.new("s1"), "{\"requestId\":\"s1\",\"name\":\"Work\"}", "")?)?
+                let _ = a.send(a.prepare(live.sync.Command.CreateSection.method(), model.RequestId.new("s1"), "{\"requestId\":\"s1\",\"name\":\"Work\"}", "")?)?
                 assert heard.recv()? == .Changed(.None)
                 p.stop(e)?
                 assert heard.recv()? == .Lost(.Offline)
