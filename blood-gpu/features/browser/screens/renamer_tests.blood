@@ -41,6 +41,25 @@ test "numbers follow the order of the files" {
     r.settle()
     assert new_names(r) == ["Trip00009.png", "Trip00010.png"]
 }
+test "dates keep the endings, and files of the same minute get numbers" {
+    let clock = model.browser.Clock { now: model.browser.Time.at(1_798_286_400) }
+    let r = renamer(["b.png", "a.PNG", "Trips"])
+    for f in mut r.files { f.made = name_date(clock.now, clock) }
+    r.how = .Format
+    r.numbered = .Date
+    r.base = "Trip"
+    r.settle()
+    let day = r.files[0].made.clone()
+    assert day.starts_with("2026-12-26 at ")
+    assert r.is_ready() && new_names(r) == ["Trip $day.png", "Trip $day 2.PNG", "Trip $day"]
+    r.before = true
+    let _ = r.taken.insert("/a/${std.text.lower(day)} trip")
+    r.settle()
+    assert new_names(r) == ["$day Trip.png", "$day Trip 2.PNG", "$day Trip 2"]
+    r.base = ":"
+    r.settle()
+    assert !r.is_ready() && !r.problem.is_empty()
+}
 test "names that are the same, taken or impossible are found before anything happens" {
     let r = renamer(["cat 1.png", "cat 2.png"])
     r.find = " 1"

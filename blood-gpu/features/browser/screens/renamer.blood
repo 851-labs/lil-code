@@ -5,8 +5,8 @@ namespace client.browser
 fn RenameHow.title(h: RenameHow) -> str {
     match h { .Replace => "Replace Text", .Add => "Add Text", .Format => "Format" }
 }
-/// "Photo 1" or "Photo 00001".
-@derive(Copy, Eq, std.Variants) enum Numbering { Index, Counter }
+/// "Photo 1", "Photo 00001" or "Photo 2026-12-24 at 9.05".
+@derive(Copy, Eq, std.Variants) enum Numbering { Index, Counter, Date }
 priv const COUNTER_DIGITS: u64 = 5
 
 pub enum RenamerMsg {
@@ -18,7 +18,7 @@ pub enum RenamerMsg {
 }
 
 /// One of the files, with its name as a person reads it.
-struct Renamed { path: str, name: str, is_folder: bool }
+struct Renamed { path: str, name: str, is_folder: bool, made: str = "" }
 
 /// What was typed stays for the next time.
 pub struct Renamer {
@@ -70,7 +70,9 @@ fn Renamer.settle(mut r: Renamer) {
     r.example = ""
     for i in 0..r.files.len() {
         let f: view Renamed = r.files[i]
-        let name = work.name(f.name, i, f.is_folder)
+        let name = if r.how is .Format && r.numbered is .Date { r.dated(f, used) } else {
+            work.name(f.name, i, f.is_folder)
+        }
         if i == 0 { r.example = name.clone() }
         let disk = match try model.browser.disk_name(name) {
             .Ok(disk) => disk
@@ -88,6 +90,25 @@ fn Renamer.settle(mut r: Renamer) {
     }
     r.plan = move plan
 }
+/// The name with the day and the time when the file was made. Files of the same minute get numbers.
+priv fn Renamer.dated(r: Renamer, f: Renamed, used: std.Set<str>) -> str {
+    let (_, ending) = if f.is_folder { (f.name.clone(), "") } else { model.browser.split_name(f.name) }
+    let stem = if r.base.is_empty() { f.made.clone() } else if r.before { "${f.made} ${r.base}" } else {
+        "${r.base} ${f.made}"
+    }
+    let folder = model.browser.folder_of(f.path)
+    let name = "$stem$ending"
+    let n: u64 = 2
+    while true {
+        // A name that isn't possible is said to be so where all names are looked at.
+        let .Ok(disk) = (try model.browser.disk_name(name)) else { return name }
+        let place = std.text.lower(model.browser.join(folder, disk))
+        if !used.contains(place) && !r.taken.contains(place) { return name }
+        name = "$stem $n$ending"
+        n += 1
+    }
+    name
+}
 fn Renamer.is_ready(r: Renamer) -> bool { r.problem.is_empty() && !r.plan.is_empty() }
 
 /// Opens the form for these files, in the order in which they are shown. Numbers follow it.
@@ -96,19 +117,24 @@ fn State.rename_many(mut s: State, chosen: Vec<str>) {
     for path in chosen { let _ = picked.insert(path.clone()) }
     s.renamer.files = []
     s.renamer.taken = std.Set.new<str>()
-    if s.listing is .Some(l) { s.renamer.gather(l, picked) }
-    for d in s.deep { s.renamer.gather(d.listing, picked) }
+    if s.listing is .Some(l) { s.renamer.gather(l, picked, s.clock) }
+    for d in s.deep { s.renamer.gather(d.listing, picked, s.clock) }
     s.renamer.settle()
     s.renamer.modal.open()
 }
 
-priv fn Renamer.gather(mut r: Renamer, l: model.browser.Listing, picked: std.Set<str>) {
+priv fn Renamer.gather(
+    mut r: Renamer, l: model.browser.Listing, picked: std.Set<str>, clock: model.browser.Clock
+) {
     for i in l.items { if !picked.contains(i.path) { let _ = r.taken.insert(std.text.lower(i.path)) } }
     for at in l.rows.order {
         let i: view model.browser.Item = l.items[at]
         if !picked.contains(i.path) { continue }
         let name = model.browser.typed(model.browser.name_of(i.path))
-        r.files.push(Renamed { path: i.path.clone(), name, is_folder: i.kind.opens() })
+        let made = if i.times.created.is_known() { i.times.created } else { i.times.modified }
+        r.files.push(Renamed {
+            path: i.path.clone(), name, is_folder: i.kind.opens(), made: name_date(made, clock)
+        })
     }
 }
 
@@ -174,15 +200,17 @@ fn Renamer.draw(r: Renamer, p: kit.Palette, mut v: ui.View<Msg>) {
                     text(mut v, "Name", r.base, w, p) { move t => .Renamer(.Base(move t)) }
                 }
                 line(mut v, "numbered", "Number", p) { mut v =>
-                    let titles = kit.titled(["Index", "Counter"])
+                    let titles = kit.titled(["Index", "Counter", "Date"])
                     let at = chosen_of(Numbering.values(), r.numbered)
                     kit.segmented(mut v, "value", "Number", titles, [at], kit.Segmented {}, p) { i =>
                         .Renamer(.Numbered(Numbering.values()[i]))
                     }
                 }
-                line(mut v, "from", "Start at", p) { mut v =>
-                    kit.number_field(mut v, "value", "Start at", r.from, numbers(), p) { move m =>
-                        .Renamer(.From(move m))
+                if !(r.numbered is .Date) {
+                    line(mut v, "from", "Start at", p) { mut v =>
+                        kit.number_field(mut v, "value", "Start at", r.from, numbers(), p) { move m =>
+                            .Renamer(.From(move m))
+                        }
                     }
                 }
                 r.draw_side(["After Name", "Before Name"], p, mut v)

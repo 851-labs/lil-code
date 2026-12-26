@@ -49,6 +49,15 @@ fn date_words(t: model.browser.Time, clock: model.browser.Clock) -> str {
     let (year, month, date) = civil(day)
     "$date ${MONTHS[(month - 1).to_u64()]} $year at $time"
 }
+/// "2026-12-24 at 9.05", which sorts by itself and has nothing that a name can't have.
+fn name_date(t: model.browser.Time, clock: model.browser.Clock) -> str {
+    let local = t.seconds + clock.ahead
+    let day = floor_div(local, DAY)
+    let minute = (local - day * DAY) / 60
+    let (year, month, date) = civil(day)
+    "$year-${two(month)}-${two(date)} at ${minute / 60}.${two(minute % 60)}"
+}
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
 priv fn floor_div(a: i64, b: i64) -> i64 { if a >= 0 { a / b } else { (a - b + 1) / b } }
 /// The year, the month and the day of a day since 1970. Years begin in March here, so the leap day is their last.
 priv fn civil(day: i64) -> (i64, i64, i64) {
