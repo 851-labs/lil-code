@@ -165,6 +165,11 @@ pub fn Rows.stands(r: Rows, row: u64, now: u64) -> bool {
     let top = r.top(row, now)
     !r.held.busy(now) && top >= 0.0 && top + r.heights.height(row) <= r.held.view
 }
+/// Whether nothing outside the list has the keyboard, so that a field in it may take it.
+pub fn Rows.may_take<M>(r: Rows, mut v: ui.View<M>) -> bool {
+    let at = v.focused_id()
+    at.is_none() || at == r.focus_id()
+}
 /// How tall the list was when it was last drawn.
 pub fn Rows.view(r: Rows) -> f32 { r.held.view }
 /// Where a row is in the list's box.

@@ -123,3 +123,19 @@ test "words typed in a cell out of sight all arrive once it has scrolled back" {
         assert d.page.said == ["name of 0 is hello"]
     }
 }
+
+test "Tab saves words typed out of sight, also where no cell is next" {
+    for back in [true, false] {
+        let d = page(columns(), Options { picks: .Cells }, 40)
+        d.click_at(if back { 100.0 } else { 300.0 }, HEAD + 10.0)
+        if !back { d.key(.End) }
+        d.wait(500)
+        d.send(.Wheel { x: 50.0, y: 90.0, dy: if back { 700.0 } else { -700.0 }, precise: true })
+        d.frames(2)
+        d.send(.Commit { text: "hey" })
+        d.send(.Key { key: .Tab, mods: ui.Mods { shift: back } })
+        d.wait(1000)
+        assert d.page.said == [if back { "name of 0 is hey" } else { "size of 39 is hey" }]
+        assert d.scene.focused() == d.page.table.focus_id()
+    }
+}

@@ -195,7 +195,8 @@ priv fn State.draw_field(s: State, mut v: ui.View<Msg>, p: kit.Palette, x: f32, 
         let here = v.is_focused(id)
         // Until it stands still in sight the tree keeps the keyboard and hands on what is typed.
         if !here && !e.seen && s.nodes.row_of(e.node()) is .Some(row) && s.rows.stands(row, v.now_ns) {
-            v.tell(.NameWaits)
+            // Somebody may have gone elsewhere in the meantime.
+            v.tell(if s.rows.may_take(mut v) { .NameWaits } else { .NameLeft })
         }
         if here && !e.seen { v.tell(.NameSeen) }
         if !here && e.seen { v.tell(.NameLeft) }

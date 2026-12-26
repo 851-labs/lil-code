@@ -203,7 +203,10 @@ priv fn State.draw_field<M>(
     v.end(move box)
     let here = v.is_focused(id)
     // Until it stands still in sight the grid keeps the keyboard and hands on what is typed.
-    if !here && !e.seen && s.rows.stands(c.row, v.now_ns) && !s.slide.busy(v.now_ns) { v.tell(send(.FieldWaits)) }
+    if !here && !e.seen && s.rows.stands(c.row, v.now_ns) && !s.slide.busy(v.now_ns) {
+        // Somebody may have gone elsewhere in the meantime.
+        v.tell(send(if s.rows.may_take(mut v) { .FieldWaits } else { .FieldLeft }))
+    }
     if here && !e.seen { v.tell(send(.FieldSeen)) }
     if !here && e.seen { v.tell(send(.FieldLeft)) }
 }

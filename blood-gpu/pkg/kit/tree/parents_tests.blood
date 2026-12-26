@@ -84,3 +84,13 @@ test "a name typed while its row still scrolls into sight arrives whole" {
     d.key(.Enter)
     assert d.page.said == ["make new in src/"]
 }
+
+test "a name keeps what was typed and leaves the keyboard alone when somebody goes elsewhere first" {
+    let d = long()
+    wheel(mut d, 1500.0)
+    d.say(.NewIn("src/"))
+    d.send(.Commit { text: "new" })
+    d.key(.Tab)
+    d.wait(1000)
+    assert d.focus().contains("Beside") && d.page.said == ["make new in src/"]
+}

@@ -291,6 +291,8 @@ priv fn Rows.reply(r: Rows, move e: ui.InputEvent, at: Space, now: u64) -> ui.Re
     }
 }
 priv fn Rows.takes(r: Rows, key: ui.KeyIn, mods: ui.Mods, at: Space) -> bool {
+    // The field takes Tab too, also in the last cell.
+    if at.typing && at.cells is .Some(_) && key is .Tab { return !mods.cmd && !mods.ctrl && !mods.opt }
     if at.cells is .Some(c) && c.takes(key, mods) { return true }
     if at.typing && key is .Backspace | .Delete | .Escape { return !mods.cmd && !mods.ctrl && !mods.opt }
     let sides = at.keys && key is .Left | .Right
