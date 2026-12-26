@@ -274,3 +274,17 @@ test "the columns fit together whatever is pressed, typed, dragged and opened" {
         true
     }
 }
+
+test "counting what is chosen copies no id, however many there are" {
+    for n in [10u64, 1000] {
+        let s = State.new("Files", Options { many: true })
+        assert s.count_chosen() == 0
+        let ids = inside("", n)
+        s.start("", ids.clone())
+        s.choose_all(ids, 0)
+        let before = std.perf.heap_allocs()
+        let count = s.count_chosen()
+        assert std.perf.heap_allocs() == before
+        assert count == n && s.chosen().len() == n
+    }
+}

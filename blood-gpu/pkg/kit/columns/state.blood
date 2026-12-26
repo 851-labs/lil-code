@@ -244,6 +244,9 @@ pub fn State.chosen(s: State) -> Vec<str> {
     let c: view Column = s.columns[s.active]
     [c.ids[i].clone() for i in c.rows.picks.rows()]
 }
+pub fn State.count_chosen(s: State) -> u64 {
+    if s.active < s.columns.len() { s.columns[s.active].rows.picks.count() } else { 0 }
+}
 /// What was dragged from here last.
 pub fn State.dragged(s: State) -> [str] { s.hand.ids.view_of() }
 /// Chooses these in the last column that has one of them, and shows the first. The columns behind it stay only if

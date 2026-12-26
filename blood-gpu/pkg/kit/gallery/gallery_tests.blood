@@ -237,3 +237,14 @@ test "the gallery fits together whatever is pressed, typed, dragged and shown" {
         true
     }
 }
+
+test "counting what is chosen copies no id, however many there are" {
+    for n in [10u64, 1000] {
+        let d = page(n, Options { many: true })
+        d.page.gallery.choose_all(d.page.gallery.ids.clone(), 0)
+        let before = std.perf.heap_allocs()
+        let count = d.page.gallery.count_chosen()
+        assert std.perf.heap_allocs() == before
+        assert count == n && d.page.gallery.chosen().len() == n
+    }
+}
