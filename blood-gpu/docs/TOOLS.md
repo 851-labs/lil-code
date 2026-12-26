@@ -30,6 +30,9 @@ A story or a section can follow without `--page`.
 | `--slow`, `--calm` | slow motion, and Reduce Motion for this window |
 | `--bench` | replay a script, print a report, then quit |
 | `--review [story ...]` | Pixelbook: capture stories, in `build/pixelbook-review/` without `--out` |
+| `--wide N` | Miso UI: how wide the window opens, 820 at least and 1240 without it |
+| `--benchmarks FOLDER` | Pixelbook: where the Benchmarks page keeps its reports |
+| `--transcript MODE` | Pixelbook: measure the frames of a transcript without the page. `MODE` is `quick`, `baseline`, `memory`, `verify` or `limits`. `--case`, `--repeat`, `--output`, `--revision` and `--against` can follow |
 | `--probe` | Miso UI: glass between marks, for `scripts/pane-motion.swift` |
 | `-AppleShowScrollBars Always` | scrollers that always show, as with a mouse |
 

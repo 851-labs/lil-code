@@ -7,7 +7,8 @@ scripts/style-allowance.json lets it have:
   params   a function with more than 8 parameters
   lint     a warning of `blood lint`. Its advice doesn't count.
   uses     a package that uses another one without naming it in package.blood, or names one it doesn't
-           use, or a folder that uses one above it. The order is in docs/STRUCTURE.md, and tests don't count.
+           use, or a folder that uses one above it or that
+           isn't there. The order is in docs/STRUCTURE.md, and tests don't count.
   cases    a place that hides a new case of an enum: `!(x is .A | .B)`, and in the model, the live part and the
            client a `_ =>` after cases
   bare     a function or constant with neither `pub` nor `priv` that no other file mentions, so it should be
@@ -231,6 +232,10 @@ def uses():
             wrong[where].append(f"{where}: docs/STRUCTURE.md has no place for `{missing[0]}`")
         elif order[where].index(folders[0]) > order[where].index(folders[1]):
             wrong[where].append(f"{source} uses {target}, which is above it")
+    for where, folders in order.items():
+        for folder in folders:
+            if not list((ROOT / where).glob("*.blood" if folder == "files" else f"{folder}/**/*.blood")):
+                wrong[where].append(f"{where}: docs/STRUCTURE.md lists `{folder}`, which isn't there")
     listed = table("Uses")
     for manifest in sorted(ROOT.glob("*/*/package.blood")):
         where = package(manifest.relative_to(ROOT).as_posix())
