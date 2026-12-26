@@ -59,6 +59,21 @@ test "the renderer is told about dark, Reduce Transparency and Increase Contrast
     assert tone == (ui.engine.LIQUID_DARK | ui.engine.LIQUID_SOLID | ui.engine.LIQUID_CONTRAST).to_f32()
 }
 
+test "a lens and a ripple are told to the renderer, and solid glass keeps its color instead of a ripple" {
+    let ripple: Option<ui.Ripple> = .Some(ui.Ripple { x: 8.0, y: -4.0, age: 0.5 })
+    let at = ui.Rect.new(0.0, 0.0, 40.0, 40.0)
+    let blue = ui.Color.from_rgb(0x0000FF, 1.0)
+    for tone in [0u32, ui.engine.LIQUID_SOLID] {
+        let g = ui.Liquid { lens: true, ripple }
+        let q = ui.engine.liquid_quad(at, ui.Rect.zero(), 0u32, 20.0, g, ui.Color.clear(), blue, tone, 1.0)
+        let (kinds, lane) = (std.simd.f16x4.to_array(q.shadow)[1].to_f32().to_u32(), std.simd.f16x4.to_array(q.second_ink))
+        assert (kinds & ui.engine.LIQUID_LENS) != 0u32
+        assert ((kinds & ui.engine.LIQUID_RIPPLE) != 0u32) == (tone == 0u32)
+        if tone == 0u32 { assert lane[0].to_f32() == 8.0 && lane[1].to_f32() == -4.0 && lane[2].to_f32() == 0.5 }
+        else { assert lane[2].to_f32() == 1.0 && lane[3].to_f32() == 1.0 }
+    }
+}
+
 test "a material is opaque, and with Reduce Transparency it is the system's color" {
     for dark in [false, true] {
         let look = ui.Look.standard(dark)

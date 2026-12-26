@@ -1099,6 +1099,7 @@ struct GlassAt {
     // a wider rim and blurs more. A button is neither.
     float half_min, card, bar;
     float clip;
+    float2 slope;
 };
 
 static inline GlassAt glass_piece(float2 pt, device const QuadInst &q, device const ClipRect *clips, float aa) {
@@ -1113,7 +1114,7 @@ static inline GlassAt glass_piece(float2 pt, device const QuadInst &q, device co
     if (oval_len > 1e-4f) e.out = mix(e.out, oval / oval_len, 0.5f * float(q.border.x) * max(card, bar * 0.25f));
     return GlassAt {
         e.d, e.out, float4(q.border), to_target(float4(q.fill)), to_target(float4(q.second_ink)), half_min, card, bar,
-        glass_clip(q, clips, pt, aa)
+        glass_clip(q, clips, pt, aa), float2(0.0f)
     };
 }
 
@@ -1135,6 +1136,22 @@ static inline GlassAt glass_at(float2 pt, device const QuadInst *quads, constant
     }
     a.out /= max(length(a.out), 1e-3f);
     return a;
+}
+
+// The slope of the waves of a ripple. It turns which way the edge faces, so the light at the rim sways as they
+// pass. ZeroKit stops there; here the waves also bend and light what is under the whole piece (glass_draw).
+static inline float2 glass_ripples(float2 pt, device const QuadInst *quads, constant uint *ix, uint n) {
+    float2 turn = float2(0.0f);
+    for (uint i = 0u; i < n; i++) {
+        device const QuadInst &q = quads[ix[i]];
+        if ((uint(q.shadow.y) & 16u) == 0u) continue;
+        float age = q.second_ink.z;
+        float2 away = pt - (q.rect.xy + q.rect.zw * 0.5f) - float2(q.second_ink.xy);
+        float far = length(away);
+        float height = sin(far * 0.24f - age * 17.0f) * exp(-age * 2.8f - abs(far - age * 210.0f) * 0.024f);
+        turn += away / max(far, 2.0f) * height * 0.24f;
+    }
+    return turn;
 }
 
 static inline float glass_luma(float3 c) { return dot(c, float3(0.2126f, 0.7152f, 0.0722f)); }
@@ -1254,7 +1271,8 @@ static inline QuadFOut glass_draw(
 
     float3 face = a.solid.rgb;
     if (!solid && cov > 0.0f) {
-        face = glass_body(pt, a, frost, dark, under, max(u.viewport_pt, float2(1.0f)), blur);
+        face = glass_body(pt + a.slope * 40.0f, a, frost, dark, under, max(u.viewport_pt, float2(1.0f)), blur);
+        face = saturate(face - a.slope.y * 0.5f);
         // A faint shadow of the upper rim on the inside.
         float ring = shadows.y / 5.0f;
         face *= 1.0f - 0.06f * saturate(glass_fall(ring * 0.7071f) - glass_fall((ring + 0.8f) * 0.7071f));
@@ -1375,6 +1393,8 @@ static inline QuadFOut glass_pixel(
     float aa = 0.5f / max(u.scale, 1.0f);
     GlassAt a = glass_at(pt, quads, ix, count, clips, aa);
     if (a.clip * a.look.w <= 0.0005f) discard_fragment();
+    a.slope = glass_ripples(pt, quads, ix, count);
+    a.out = normalize(a.out + a.slope + float2(1e-5f, 0.0f));
     float2 shadows = float2(1e3f);
     if (a.d > -1.0f && a.look.z > 0.0f) shadows.x = glass_at(pt - float2(0.0f, 8.0f * a.look.z), quads, ix, count, clips, aa).d;
     float4 lanes = float4(quads[ix[0]].shadow);

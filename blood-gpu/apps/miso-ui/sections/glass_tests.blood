@@ -72,7 +72,7 @@ test "a hand that leaves the stage leaves the panel on it" {
 test "a panel caught on its way back stays where it was caught" {
     let r = rig()
     let a = r.place()
-    r.say(.Grab(0.0, 0.0))
+    r.say(.Grab(miso_ui.glass.Away { x: 0.0, y: 0.0 }, miso_ui.glass.Away {}))
     r.say(.Drag(40.0, -250.0))
     r.run(40)
     r.say(.Drop)

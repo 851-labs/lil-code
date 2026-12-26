@@ -44,8 +44,12 @@ static void glass_flatten(QuadInst *q) {
     q->flags &= ~QUAD_FROST;
     if (q->kind != QUAD_LIQUID) return;
     q->kind = 0u;
-    // A lens lies over words, which a plain one would hide.
-    q->fill = (uint32_t)(float)q->shadow[1] & 8u ? (blood_f16x4){ 0 } : q->second_ink;
+    uint32_t tone = (uint32_t)(float)q->shadow[1];
+    float gray = tone & 1u ? 0.03f : 0.9f;
+    q->fill = q->second_ink;
+    // Where a ripple is, there is no color. A lens lies over words, which a plain one would hide.
+    if (tone & 16u) q->fill = (blood_f16x4){ (_Float16)gray, (_Float16)gray, (_Float16)gray, 1 };
+    if (tone & 8u) q->fill = (blood_f16x4){ 0 };
     q->border = q->shadow = (blood_f16x4){ 0 };
 }
 

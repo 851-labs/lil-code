@@ -298,6 +298,17 @@ pub struct Liquid {
     group: u32 = 0u32
     /// A lens instead of a pane: clear, and it pulls what is under it towards its edge.
     lens: bool = false
+    ripple: Option<ui.Ripple> = .None
+}
+
+/// A wave that runs out from a point of the glass and sways the light at its rim.
+@derive(Eq, Show, Hash, Copy)
+pub struct Ripple {
+    /// From the middle of the piece, in points.
+    x: f32
+    y: f32
+    /// How long it has been running, in seconds. It is gone after 1.8.
+    age: f32
 }
 
 /// How a box's corners are shaped when encoded to GPU quads.
@@ -952,11 +963,15 @@ pub const LIQUID_SOLID: u32 = 2u32
 /// Increase Contrast: glass has a line around it.
 pub const LIQUID_CONTRAST: u32 = 4u32
 pub const LIQUID_LENS: u32 = 8u32
+pub const LIQUID_RIPPLE: u32 = 16u32
 
 /// Glass over what was drawn before it (`QUAD_LIQUID`). `tint` is straight, `solid` is what shows with
 /// `LIQUID_SOLID`, and `tone` holds the `LIQUID_*` bits.
 @budget(max_heap_allocs: 0)
 pub fn liquid_quad(rect: ui.Rect, clip: ui.Rect, flags: u32, radius: f32, g: ui.Liquid, tint: ui.Color, solid: ui.Color, tone: u32, alpha_mul: f32) -> ui.engine.QuadInst {
+    // Solid glass has no ripple, so the ripple can lie where its color would be.
+    let waves = if (tone & ui.engine.LIQUID_SOLID) == 0u32 { g.ripple } else { Option<ui.Ripple>.None }
+    let kinds = (if g.lens { ui.engine.LIQUID_LENS } else { 0u32 }) | (if waves is .Some(_) { ui.engine.LIQUID_RIPPLE } else { 0u32 })
     ui.engine.QuadInst {
         rect: rect4(rect)
         clip: rect4(clip)
@@ -965,8 +980,8 @@ pub fn liquid_quad(rect: ui.Rect, clip: ui.Rect, flags: u32, radius: f32, g: ui.
         radii: half4(radius, radius, radius, radius)
         border: half4(ui.clamp01(g.frost), ui.clamp01(g.press), ui.clamp01(g.lift), ui.clamp01(alpha_mul))
         fill: premul(tint, 1.0)
-        second_ink: premul(solid, 1.0)
-        shadow: half4((g.group & 0xFFu32).to_f32(), (tone | (if g.lens { ui.engine.LIQUID_LENS } else { 0u32 })).to_f32(), ui.nonneg_f32(g.shadow), ui.nonneg_f32(g.rim))
+        second_ink: if waves is .Some(r) { half4(r.x, r.y, r.age, 0.0) } else { premul(solid, 1.0) }
+        shadow: half4((g.group & 0xFFu32).to_f32(), (tone | kinds).to_f32(), ui.nonneg_f32(g.shadow), ui.nonneg_f32(g.rim))
     }
 }
 

@@ -10,12 +10,12 @@ namespace miso_ui.glass
 
 pub enum Msg {
     Turn(Shape), Dye(Tint), Make(Kind), Spread(Beads)
-    /// Taken hold of where its springs have it.
-    Grab(f32, f32), Drag(f32, f32), Drop
+    /// Taken hold of where its springs have it, and where on the panel.
+    Grab(Away, Away), Drag(f32, f32), Drop
 }
 
 /// How far the panel is from the place it rests at.
-@derive(Copy, Eq) struct Away { x: f32 = 0.0, y: f32 = 0.0 }
+@derive(Copy, Eq) pub struct Away { x: f32 = 0.0, y: f32 = 0.0 }
 
 pub struct State {
     shape: Shape = .Composer
@@ -25,6 +25,9 @@ pub struct State {
     /// How far the panel is from its place, and how far it was when the hand took it.
     away: Away = Away {}
     from: Option<Away> = .None
+    /// How many ripples there were, and where the last one began, from the panel's middle.
+    ripples: u64 = 0
+    touched: Away = Away {}
 }
 
 const SHAPES: [Shape; 3] = [.Chip, .Composer, .Palette]
@@ -164,7 +167,10 @@ priv fn panel(s: State, size: ui.Size, frost: f32, p: kit.Palette, mut v: ui.Vie
         v.describe_name("Glass panel")
         v.on_drag { e =>
             match e.kind {
-                .Start => .Some(.Grab(away.x, away.y))
+                .Start => {
+                    let hand = Away { x: e.x - e.rect.x - e.rect.w / 2.0, y: e.y - e.rect.y - e.rect.h / 2.0 }
+                    .Some(.Grab(away, hand))
+                }
                 .Move => .Some(.Drag(e.dx, e.dy))
                 _ => .Some(.Drop)
             }
@@ -172,12 +178,23 @@ priv fn panel(s: State, size: ui.Size, frost: f32, p: kit.Palette, mut v: ui.Vie
         v.describe_role(.Group)
         v.describe_name("Glass panel")
         let shape = v.style(ui.Style { clip_children: true, radius: r, squircle: true })
-        v.glass_box(
-            "glass", ui.GlassLook { radius: r, frost, tint: s.tint.color(p) }, ui.Box { h: .Fill, style: shape }
+        let look = ui.GlassLook { radius: r, frost, tint: s.tint.color(p), ripple: ripple(s, p, mut v) }
+        v.glass_box("glass", look, ui.Box { h: .Fill, style: shape }
         ) { mut v =>
             bodies(s, p.on_glass(), mut v)
         }
     }
+}
+
+/// The ripple of the last press. The spring to the number of presses is its clock, and it rests when that does.
+priv fn ripple(s: State, p: kit.Palette, mut v: ui.View<Msg>) -> Option<ui.Ripple> {
+    let to = s.ripples.to_f32()
+    let left = to - v.spring("ripple", to, RIPPLE)
+    if p.reduce_motion || left <= 0.001 || left > 1.0 { return .None }
+    .Some(ui.Ripple { x: s.touched.x, y: s.touched.y, age: (1.0 - left) * 1.8 })
+}
+priv const RIPPLE: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 2.0, bounce: 0.0 }, exit: ui.motion.Spring { duration: 2.0, bounce: 0.0 }
 }
 
 /// What is on the panel. While it turns, one body fades out before the next fades in.
@@ -228,8 +245,10 @@ pub fn on(mut s: State, move msg: Msg) {
         .Dye(tint) => s.tint = tint
         .Make(kind) => s.kind = kind
         .Spread(beads) => s.beads = beads
-        .Grab(x, y) => {
-            s.away = Away { x, y }
+        .Grab(away, hand) => {
+            s.away = away
+            s.ripples += 1
+            s.touched = hand
             s.from = .Some(s.away)
         }
         .Drag(x, y) => if s.from is .Some(at) { s.away = Away { x: at.x + x, y: at.y + y } }
