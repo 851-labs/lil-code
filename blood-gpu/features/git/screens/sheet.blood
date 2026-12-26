@@ -71,7 +71,7 @@ priv fn State.finish_sheet(mut s: State) needs { model.git.Record, model.git.Nam
         .Tag(at) => (model.git.Names.tag(r, name, at), "Made the tag $name")
         .Stash => (model.git.Shelf.put(r, name), "Stashed all changes")
     }
-    s.ask(ticket, .Did(did))
+    s.expect(ticket, .Did(did))
 }
 /// What is wrong with the name, once something is typed.
 priv fn Sheet.problem(s: Sheet) -> str {

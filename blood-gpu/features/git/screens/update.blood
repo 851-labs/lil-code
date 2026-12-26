@@ -71,16 +71,16 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
         .Sheet(m) => s.on_sheet(move m, mut cmds)
         .Lose(doomed) => if s.repo is .Some(r) {
             let ticket = model.git.Lose.lose(r, doomed)
-            s.ask(ticket, .Did(lost_words(doomed.named())))
+            s.expect(ticket, .Did(lost_words(doomed.named())))
         }
         .BringBack => if s.repo is .Some(r) && s.kept.try_pop() is .Some(lost) {
             s.toasts.clear("lost", mut cmds) { m => .Toast(m) }
             let ticket = model.git.Lose.restore(r, lost.kept)
-            s.ask(ticket, .Did(""))
+            s.expect(ticket, .Did(""))
         }
         .StageThenCommit => if s.repo is .Some(r) {
             let ticket = model.git.Stage.stage(r, [f.path.clone() for f in s.status.files])
-            s.ask(ticket, .ThenCommit)
+            s.expect(ticket, .ThenCommit)
         }
         .Toast(m) => if s.toasts.on(m, mut cmds, |m: kit.ToastMsg| -> Msg { .Toast(m) }) is .Some(id) && id == "lost" {
             s.ask_undo(mut cmds)
@@ -173,10 +173,10 @@ pub fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
             .Some(.Files | .Remotes | .Commits | .Reflog | .Stash | .Log | .Ran) | .None => {}
         }
         .Apply => if s.repo is .Some(r) && s.stash() is .Some(one) {
-            s.ask(model.git.Shelf.apply(r, one.id), .Did("Applied “${one.title}”"))
+            s.expect(model.git.Shelf.apply(r, one.id), .Did("Applied “${one.title}”"))
         }
         .Pop => if s.repo is .Some(r) && s.stash() is .Some(one) {
-            s.ask(model.git.Shelf.pop(r, one.id), .Did("Popped “${one.title}”"))
+            s.expect(model.git.Shelf.pop(r, one.id), .Did("Popped “${one.title}”"))
         }
         .Drop => if s.stash() is .Some(one) { s.ask_loss(.Stash(one.clone()), mut cmds) }
         .OtherSide => s.sees_staged = !s.sees_staged
@@ -237,22 +237,22 @@ priv fn State.back(mut s: State) {
 priv fn State.stage(mut s: State, files: Vec<model.git.Change>) needs { model.git.Stage } {
     let .Some(r) = s.repo else { return }
     let waiting = [f.path.clone() for f in files if f.has_unstaged()]
-    if !waiting.is_empty() { return s.ask(model.git.Stage.stage(r, waiting), .Did("Staged")) }
+    if !waiting.is_empty() { return s.expect(model.git.Stage.stage(r, waiting), .Did("Staged")) }
     let paths: Vec<str> = []
     for f in files {
         paths.push(f.path.clone())
         // The old name is staged as gone, and comes back too.
         if f.staged is .Renamed { paths.push(f.was.clone()) }
     }
-    if !paths.is_empty() { s.ask(model.git.Stage.unstage(r, paths), .Did("Unstaged")) }
+    if !paths.is_empty() { s.expect(model.git.Stage.unstage(r, paths), .Did("Unstaged")) }
 }
 priv fn State.check_out(mut s: State) needs { model.git.Names } {
     let .Some(r) = s.repo else { return }
     if s.tab() is .Some(.Local) && s.branch() is .Some(b) {
-        return s.ask(model.git.Names.check_out(r, .Branch(b.name.clone())), .Did("Checked out ${b.name}"))
+        return s.expect(model.git.Names.check_out(r, .Branch(b.name.clone())), .Did("Checked out ${b.name}"))
     }
     if s.commit_here() is .Some(id) {
-        s.ask(model.git.Names.check_out(r, .At(id.clone())), .Did("Checked out ${id.short()}"))
+        s.expect(model.git.Names.check_out(r, .At(id.clone())), .Did("Checked out ${id.short()}"))
     }
 }
 /// The commit that the row with the keyboard leads to.

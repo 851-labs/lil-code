@@ -23,6 +23,8 @@ pub service Look {
     fn alone(at: Repo, branch: Branch) -> core.Ticket
     /// The answer is `Patch`.
     fn patch(at: Repo, of: Sight, how: PatchHow) -> core.Ticket
+    /// Nobody waits for this answer any more, and it doesn't come.
+    fn forget(asked: core.Ticket)
 }
 /// Moves changes between the folder and the index. The files in the folder stay as they are.
 pub service Stage {
@@ -109,6 +111,8 @@ pub const PAGE: u64 = 300
     /// It would write over changes.
     InTheWay
     Exists, BadName, NothingToCommit
+    /// So much was asked before this that it doesn't even begin.
+    Busy
     /// What the text says, in git's own words.
     Git
 }
@@ -119,7 +123,8 @@ pub fn Fault.words(f: Fault) -> str {
         .Locked => "Another program is working in this repository."
         .InTheWay => "Your changes are in the way. Commit or stash them first."
         .Exists => "Something has that name already.", .BadName => "Git doesn’t take that name."
-        .NothingToCommit => "Nothing is staged.", .Git => "Git didn’t say why it failed."
+        .NothingToCommit => "Nothing is staged."
+        .Busy => "Git has too much to do already. Try again in a moment.", .Git => "Git didn’t say why it failed."
     }
 }
 /// A line of the command log.

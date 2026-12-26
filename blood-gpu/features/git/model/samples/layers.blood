@@ -55,6 +55,7 @@ pub layer MockLook(held: view Mutex<GitWorld>): model.git.Look {
             .None => w.fails(.Missing)
         } }
     }
+    fn forget(asked: core.Ticket) { held.with { mut w => w.coming.retain { h => h.ticket != .Some(asked) } } }
 }
 pub layer MockStage(held: view Mutex<GitWorld>): model.git.Stage {
     fn stage(at: model.git.Repo, paths: Vec<str>) -> core.Ticket { held.with { mut w => w.stage(paths) } }

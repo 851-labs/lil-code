@@ -50,6 +50,8 @@ priv fn first_letter(word: str) -> str {
     pub when: i64 = 0
     /// Of the tag itself, or of its commit when it has none.
     pub subject: str = ""
+    /// The tag's own object, when it has words of its own.
+    pub own: Option<Oid> = .None
 }
 @derive(Eq) pub struct Refs { pub branches: Vec<Branch> = [], pub remotes: Vec<Remote> = [], pub tags: Vec<Tag> = [] }
 

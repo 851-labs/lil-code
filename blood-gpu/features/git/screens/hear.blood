@@ -9,8 +9,13 @@ pub fn State.close(mut s: State) needs { model.git.Look } {
     s.asked = []
 }
 /// A newer question of the same kind takes the place of an older one, whose answer nobody needs.
-fn State.ask(mut s: State, ticket: core.Ticket, want: Want) {
-    if !(want is .Did(_)) { s.asked.retain { a => a.want != want } }
+fn State.ask(mut s: State, ticket: core.Ticket, want: Want) needs { model.git.Look } {
+    for a in s.asked { if a.want == want { model.git.Look.forget(a.ticket) } }
+    s.asked.retain { a => a.want != want }
+    s.expect(ticket, want)
+}
+/// What changes something always has its answer.
+fn State.expect(mut s: State, ticket: core.Ticket, want: Want) {
     s.asked.push(Asked { ticket, want: want.clone() })
 }
 
