@@ -1,20 +1,19 @@
-/// Source highlighting: which stretches of code get which color.
+/// Colors for a whole snippet, for what shows code without editing it.
 namespace text
 
-/// What a stretch of code is. The view picks the colors, so this stays independent of the appearance.
-@derive(Copy, Eq, Show) pub enum HighlightRole { Plain, Keyword, String, Number, Type, Call, Comment }
+/// A colored stretch in UTF-16 units. It never crosses a line.
 @derive(Copy, Eq, Show) pub struct Highlight { pub range: Range, pub role: HighlightRole }
 
 const MAXIMUM_SOURCE_BYTES: u64 = 1024 * 1024
 
-/// Colors a whole snippet, also one that is still being written. A language we don't know, or
-/// source over the limit, gets no colors. Plain stretches are left out.
+/// Colors a whole snippet, also one that is still being written. `language` is what a fence says. A language we
+/// don't know, or source over the limit, gets no colors. Plain stretches are left out.
 pub fn highlight(source: str, language: str) -> Vec<Highlight> {
     let out: Vec<Highlight> = []
     let lexer = LineLexer.start(language)
-    if lexer.is_plain() || source.len() > MAXIMUM_SOURCE_BYTES { return move out }
-    let spans: Vec<LineSpan> = []
+    if source.len() > MAXIMUM_SOURCE_BYTES || lexer.is_plain() { return move out }
     let bytes: [u8] = source
+    let spans: Vec<LineSpan> = []
     let start: u64 = 0
     let unit: u64 = 0
     while start < bytes.len() {
@@ -22,166 +21,16 @@ pub fn highlight(source: str, language: str) -> Vec<Highlight> {
         lexer.line(source[start..end], mut spans)
         let at = start
         for s in spans {
-            unit += utf16_length(bytes[at..start + s.start])
-            let length = utf16_length(bytes[start + s.start..start + s.end])
+            let from = start + s.start
+            let to = start + s.end
+            unit += utf16_length(bytes[at..from])
+            let length = utf16_length(bytes[from..to])
             out.push(Highlight { range: Range { start: unit, length }, role: s.role })
             unit += length
-            at = start + s.end
+            at = to
         }
         unit += utf16_length(bytes[at..end]) + 1
         start = end + 1
     }
     move out
-}
-priv fn highlights_language(language: str) -> bool {
-    language == "swift" || !(syntax.lang_from_name(language) is .Plain)
-}
-
-/// The language of a file, from its name. Never guesses from its contents, nor reads a bare name as a language.
-pub fn language_for_filename(path: str) -> Option<str> {
-    let parts = path.split("/")
-    let name = std.text.lower(parts[parts.len() - 1])
-    if name == ".bashrc" || name == ".bash_profile" { return .Some("bash") }
-    if name == ".zshrc" || name == ".zprofile" { return .Some("zsh") }
-    let words = name.split(".")
-    // A leading dot hides a file; it doesn't name a language.
-    if words.len() < 2 || (words.len() == 2 && words[0].is_empty()) { return .None }
-    let tag = words[words.len() - 1].clone()
-    if highlights_language(tag) { .Some(tag) } else { .None }
-}
-priv fn first_word(language: str) -> str {
-    let words = std.text.split_whitespace(language)
-    if !words.is_empty() { std.text.lower(words[0]) } else { "" }
-}
-
-/// A colored stretch of one line, in bytes.
-@derive(Copy, Eq, Show) pub struct LineSpan { pub start: u64, pub end: u64, pub role: HighlightRole }
-
-/// Colors one line after the other. Between two lines it holds what the next one needs to know, such as an open
-/// comment. Equal lexers color the same lines alike, so after an edit the old colors hold from the first line
-/// that starts with the lexer it had.
-@derive(Eq) pub struct LineLexer {
-    priv grammar: Grammar
-    priv swift: SwiftLexer = SwiftLexer {}
-    priv other: syntax.Lexer
-}
-@derive(Copy, Eq) enum Grammar { None, Swift, Other }
-
-/// The lexer for the first line of a file. A language we don't know gets no colors.
-pub fn LineLexer.start(language: str) -> LineLexer {
-    let name = first_word(language)
-    let grammar: Grammar = if name == "swift" { .Swift } else if highlights_language(name) { .Other } else { .None }
-    LineLexer { grammar, other: syntax.start(name) }
-}
-pub fn LineLexer.is_plain(l: LineLexer) -> bool { l.grammar == .None }
-/// Puts the colors of the next line, which has no line break, in `out`. Plain stretches are left out.
-pub fn LineLexer.line(mut l: LineLexer, words: str, mut out: Vec<LineSpan>) {
-    out.clear()
-    let p = Painter { spans: std.mem.replace(mut out, []) }
-    match l.grammar {
-        .None => ()
-        .Swift => paint_swift(mut p, mut l.swift, words)
-        .Other => paint_line(mut p, mut l.other, words)
-    }
-    out = move p.spans
-}
-
-/// Collects the colors of lexed bytes, in order.
-struct Painter { spans: Vec<LineSpan>, at: u64 = 0 }
-priv fn paint(mut p: Painter, bytes: [u8], role: HighlightRole) {
-    let start = p.at
-    p.at += bytes.len()
-    if bytes.len() == 0 || role == .Plain { return }
-    let count = p.spans.len()
-    if count > 0 && p.spans[count - 1].role == role && p.spans[count - 1].end == start {
-        p.spans[count - 1].end = p.at
-    } else {
-        p.spans.push(LineSpan { start, end: p.at, role })
-    }
-}
-priv fn paint_line(mut p: Painter, mut lexer: syntax.Lexer, words: str) {
-    let is_shell = lexer.language is .Shell
-    let is_python = lexer.language is .Python
-    let tokens: Vec<syntax.Span> = []
-    let bytes: [u8] = words
-    syntax.lex_line(mut lexer, words, mut tokens)
-    let commands = CommandFinder {}
-    let formats = false
-    for t in tokens {
-        let word = bytes[t.start..t.end]
-        let role = role_of(t.tone)
-        if is_shell { role = commands.role(word, role, byte_at(bytes, t.end)) }
-        if role == .Plain && is_python {
-            let next = byte_at(bytes, t.end)
-            if is_python_type(word) { role = .Type }
-            // The "f" of f"…" belongs to its string.
-            if (next == '"' || next == '\'') && is_name(byte_at(word, 0)) {
-                role = .String
-                let last = word[word.len() - 1]
-                formats = word[0] == 'f' || word[0] == 'F' || last == 'f' || last == 'F'
-                paint(mut p, word, role)
-                continue
-            }
-        }
-        if formats && role == .String { paint_format(mut p, word) } else { paint(mut p, word, role) }
-        formats = false
-    }
-}
-/// The braces around a value in a Python f-string. Two in a row stand for one that is printed.
-priv fn paint_format(mut p: Painter, word: [u8]) {
-    let from: u64 = 0
-    let at: u64 = 0
-    while at < word.len() {
-        if word[at] != '{' && word[at] != '}' {
-            at += 1
-            continue
-        }
-        if byte_at(word, at + 1) == word[at] {
-            at += 2
-            continue
-        }
-        paint(mut p, word[from..at], .String)
-        paint(mut p, word[at..at + 1], .Comment)
-        at += 1
-        from = at
-    }
-    paint(mut p, word[from..], .String)
-}
-priv fn role_of(tone: syntax.Tone) -> HighlightRole {
-    match tone {
-        .Keyword | .Operator => .Keyword
-        .StringLit => .String
-        .Number | .Constant => .Number
-        .Type => .Type
-        .Function | .Property => .Call
-        .Comment | .Punctuation => .Comment
-        _ => .Plain
-    }
-}
-
-priv fn is_python_type(word: [u8]) -> bool {
-    let names: [str; 9] = ["str", "int", "float", "bool", "bytes", "list", "dict", "set", "tuple"]
-    for n in names { if std.bytes.eq(word, n) { return true } }
-    false
-}
-
-/// The lexer leaves commands plain and calls the dashes of an option operators.
-struct CommandFinder {
-    /// The next word names a command.
-    expected: bool = true
-}
-priv fn CommandFinder.role(mut f: CommandFinder, word: [u8], tone: HighlightRole, next: u8) -> HighlightRole {
-    if word.is_empty() || is_blank(word[0]) { return tone }
-    if word[0] == '-' && tone == .Keyword { return .Plain }
-    // The lexer counts echo as a keyword, unlike every other command.
-    let role = if tone == .Keyword && std.bytes.eq(word, "echo") { HighlightRole.Plain } else { tone }
-    let separates = word[0] == '|' || word[0] == '&' || word[0] == ';' || word[0] == '('
-    if separates || role == .Keyword {
-        // The "=" of an assignment keeps waiting for a command; its value doesn't count.
-        if word[0] != '=' { f.expected = separates || is_name(word[0]) }
-        return role
-    }
-    if role != .Plain || !f.expected || next == '=' { return role }
-    f.expected = false
-    .Call
 }

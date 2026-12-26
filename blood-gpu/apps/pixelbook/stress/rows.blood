@@ -77,7 +77,15 @@ priv const LINK: u32 = 2
 const FIRST_ROLE: u32 = 3
 const STRIKE: u32 = 16
 priv fn role_mark(r: text.HighlightRole) -> u32 {
-    match r { .Plain => LABEL, .Keyword => 3, .String => 4, .Number => 5, .Type => 6, .Call => 7, .Comment => 8 }
+    match r {
+        .Plain | .Variable | .Strong | .Emphasis | .Link | .Added | .Removed => LABEL
+        .Keyword | .Operator | .Tag | .Heading => 3
+        .String | .Escape => 4
+        .Number | .Constant => 5
+        .Type => 6
+        .Call | .Property | .Attribute => 7
+        .Comment | .Punctuation => 8
+    }
 }
 fn ink(mark: u32, p: kit.Palette) -> ui.Color {
     match mark & 15 {

@@ -65,7 +65,7 @@ pub fn LineColors.read(mut c: LineColors, b: Buffer, to: u64, budget: u64) -> bo
             let known = c.sound < c.stops.len() && c.stops[c.sound].line == line
             if known {
                 let same = c.stops[c.sound].lexer == lexer
-                if !same { c.stops[c.sound].lexer = lexer.clone() }
+                if !same { c.stops[c.sound].lexer = lexer }
                 c.sound += 1
                 if same && c.sound > c.chain {
                     c.sound = c.stops.len()
@@ -73,7 +73,7 @@ pub fn LineColors.read(mut c: LineColors, b: Buffer, to: u64, budget: u64) -> bo
                 }
                 if !same { c.chain = std.num.max(c.chain, c.sound) }
             } else if line >= c.stops[c.sound - 1].line + APART {
-                let placed = try c.stops.insert(c.sound, Stop { line, lexer: lexer.clone() })
+                let placed = try c.stops.insert(c.sound, Stop { line, lexer: lexer })
                 if placed.is_err() { return false }
                 if c.chain >= c.sound { c.chain += 1 }
                 c.sound += 1
@@ -97,10 +97,10 @@ pub fn LineColors.each(
     // A stop that wasn't checked yet is still the best guess.
     if c.stops[near].line + 4 * APART < from { near = c.after(from) - 1 }
     let start = c.stops[near].line
-    let lexer = c.stops[near].lexer.clone()
+    let lexer = c.stops[near].lexer
     if start + 4 * APART < from {
         start = from
-        lexer = c.stops[0].lexer.clone()
+        lexer = c.stops[0].lexer
     }
     let spans: Vec<LineSpan> = []
     b.each_line(start) { line, words =>

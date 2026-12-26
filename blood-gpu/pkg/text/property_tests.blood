@@ -9,7 +9,7 @@ priv const PIECES: [str; 60] = [
     "- [ ] ", "- [x] ", "[", "](", ")", "![", "[a][b]", "\n[b]: /to\n", "<", ">", "<div>", "&amp;", "&#x1F680;", "|", "\n|-|:-:|\n",
     "---", "===", "https://example.com/a", "\"", "\"\"\"", "#\"", "\\(", "'", "f\"{", "}", "/*", "//",
 ]
-priv fn jumble(mut t: std.Tape) -> str {
+fn jumble(mut t: std.Tape) -> str {
     let out = ""
     for _ in 0..t.pick(40) {
         if t.pick(12) == 0 { out.push(t.utf8(6)) } else { out.push(PIECES[t.pick(PIECES.len())]) }

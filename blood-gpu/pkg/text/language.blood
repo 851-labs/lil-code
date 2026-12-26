@@ -1,0 +1,77 @@
+/// The languages we color, and how a file or a fence names one.
+namespace text
+
+/// `Plain` is any text we don't color.
+@derive(Copy, Eq, Show, std.Variants) pub enum Language {
+    Plain, Blood, C, Cpp, Diff, JavaScript, Json, Jsx, Kotlin, ObjectiveC, Python, Rust, Shell, Sql, Swift, Toml, Tsx
+    TypeScript, Yaml
+}
+
+/// From what a Markdown fence says, or an extension without its dot. Only the first word counts.
+pub fn Language.named(name: str) -> Language {
+    match first_word(name) {
+        "blood" => .Blood
+        "c" | "h" => .C
+        "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx" | "h++" | "ipp" | "metal" => .Cpp
+        "diff" | "patch" | "udiff" => .Diff
+        "js" | "javascript" | "mjs" | "cjs" | "node" => .JavaScript
+        "json" | "jsonc" | "json5" | "jsonl" | "webmanifest" => .Json
+        "jsx" => .Jsx
+        "kt" | "kts" | "kotlin" => .Kotlin
+        "m" | "mm" | "objc" | "obj-c" | "objectivec" | "objective-c" => .ObjectiveC
+        "py" | "pyi" | "pyw" | "py3" | "python" | "python3" => .Python
+        "rs" | "rust" => .Rust
+        "sh" | "bash" | "zsh" | "ksh" | "fish" | "shell" | "console" | "shellscript" => .Shell
+        "sql" | "mysql" | "sqlite" | "sqlite3" | "postgres" | "postgresql" | "tsql" | "plsql" => .Sql
+        "swift" | "swiftinterface" => .Swift
+        "toml" => .Toml
+        "tsx" => .Tsx
+        "ts" | "typescript" | "mts" | "cts" => .TypeScript
+        "yaml" | "yml" => .Yaml
+        _ => .Plain
+    }
+}
+/// The name that `Language.named` reads back.
+pub fn Language.name(l: Language) -> str {
+    match l {
+        .Plain => "text"
+        .Blood => "blood"
+        .C => "c"
+        .Cpp => "cpp"
+        .Diff => "diff"
+        .JavaScript => "javascript"
+        .Json => "json"
+        .Jsx => "jsx"
+        .Kotlin => "kotlin"
+        .ObjectiveC => "objective-c"
+        .Python => "python"
+        .Rust => "rust"
+        .Shell => "shell"
+        .Sql => "sql"
+        .Swift => "swift"
+        .Toml => "toml"
+        .Tsx => "tsx"
+        .TypeScript => "typescript"
+        .Yaml => "yaml"
+    }
+}
+
+/// The language of a file, from its name alone. Never reads a bare name as a language.
+pub fn Language.of_file(path: str) -> Language {
+    let parts = path.split("/")
+    let name = std.text.lower(parts[parts.len() - 1])
+    match name {
+        ".bashrc" | ".bash_profile" | ".bash_aliases" | ".profile" | ".zshrc" | ".zprofile" | ".zshenv" => return .Shell
+        _ => {}
+    }
+    // A leading dot hides a file; it doesn't name a language.
+    let words = name.split(".")
+    if words.len() < 2 || (words.len() == 2 && words[0].is_empty()) { return .Plain }
+    // A name with a space after its extension has none.
+    let last = words[words.len() - 1]
+    if std.text.split_whitespace(last).len() != 1 { .Plain } else { Language.named(last) }
+}
+priv fn first_word(name: str) -> str {
+    let words = std.text.split_whitespace(name)
+    if !words.is_empty() { std.text.lower(words[0]) } else { "" }
+}

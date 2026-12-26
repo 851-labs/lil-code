@@ -14,27 +14,27 @@ priv fn colors(source: str, language: str) -> Vec<str> { painted(source, highlig
 
 test "Swift declarations, strings and comments" {
     assert colors("let greeting = \"Hello 🌊\" // 世界", "  SWIFT file") == [
-        "Keyword let", "Keyword =", "String \"Hello 🌊\"", "Comment // 世界",
+        "Keyword let", "Operator =", "String \"Hello 🌊\"", "Comment // 世界",
     ]
     assert colors("func ordered(_ x: [Thread]) -> Int", "swift") == [
-        "Keyword func", "Call ordered", "Comment (", "Comment :", "Comment [", "Type Thread", "Comment ])", "Keyword ->", "Type Int",
+        "Keyword func", "Call ordered", "Punctuation (", "Punctuation :", "Punctuation [", "Type Thread", "Punctuation ])", "Operator ->", "Type Int",
     ]
     assert colors("a.filter { !$0.pinned }", "swift") == [
-        "Comment .", "Call filter", "Comment {", "Keyword !", "Comment .", "Call pinned", "Comment }",
+        "Punctuation .", "Property filter", "Punctuation {", "Operator !", "Punctuation .", "Property pinned", "Punctuation }",
     ]
 }
 test "Swift interpolation returns to its string" {
     assert colors("\"a \\(f(1)) b\"", "swift") == [
-        "String \"a \\(", "Call f", "Comment (", "Number 1", "Comment )", "String ) b\"",
+        "String \"a \\(", "Call f", "Punctuation (", "Number 1", "Punctuation )", "String ) b\"",
     ]
     assert colors("#\"\\(x) \"y\"#", "swift") == ["String #\"\\(x) \"y\"#"]
     assert colors("\"\"\"\na\n\"\"\" + 1", "swift") == [
-        "String \"\"\"", "String a", "String \"\"\"", "Keyword +", "Number 1",
+        "String \"\"\"", "String a", "String \"\"\"", "Operator +", "Number 1",
     ]
 }
 test "nested comments and ranges of lines" {
     assert colors("/* a /* b */\n c */ x", "swift") == ["Comment /* a /* b */", "Comment  c */"]
-    assert colors("0..<4", "swift") == ["Number 0", "Keyword ..<", "Number 4"]
+    assert colors("0..<4", "swift") == ["Number 0", "Operator ..<", "Number 4"]
 }
 test "every cut of a snippet stays within its lines" {
     for language in ["swift", "ts", "rs", "py", "sh", "json", "c", "sql"] {
@@ -53,17 +53,17 @@ test "every cut of a snippet stays within its lines" {
 }
 test "shell commands and Python types" {
     assert colors("swift build --product a\nFOO=1 ls | grep x", "sh") == [
-        "Call swift", "Keyword =", "Number 1", "Call ls", "Keyword |", "Call grep",
+        "Call swift", "Operator =", "Number 1", "Call ls", "Operator |", "Call grep",
     ]
     assert colors("if echo \"a\"; then ls; fi", "sh") == [
-        "Keyword if", "Call echo", "String \"a\"", "Comment ;", "Keyword then", "Call ls", "Comment ;", "Keyword fi",
+        "Keyword if", "Call echo", "String \"a\"", "Punctuation ;", "Keyword then", "Call ls", "Punctuation ;", "Keyword fi",
     ]
-    assert colors("def f(a: str)", "py") == ["Keyword def", "Call f", "Comment (", "Comment :", "Type str", "Comment )"]
-    assert colors("f\"Hi {name}!\"", "py") == ["String f\"Hi ", "Comment {", "String name", "Comment }", "String !\""]
-    assert colors("f\"{{a}}\" + \"{b}\"", "py") == ["String f\"{{a}}\"", "Keyword +", "String \"{b}\""]
+    assert colors("def f(a: str)", "py") == ["Keyword def", "Call f", "Punctuation (", "Punctuation :", "Type str", "Punctuation )"]
+    assert colors("f\"Hi {name}!\"", "py") == ["String f\"Hi ", "Punctuation {", "String name", "Punctuation }", "String !\""]
+    assert colors("f\"{{a}}\" + \"{b}\"", "py") == ["String f\"{{a}}\"", "Operator +", "String \"{b}\""]
 }
 test "Swift's availability check is plain, and other directives are keywords" {
-    assert colors("if #available(macOS 26, *)", "swift")[0..2].to_vec() == ["Keyword if", "Comment ("]
+    assert colors("if #available(macOS 26, *)", "swift")[0..2].to_vec() == ["Keyword if", "Punctuation ("]
     assert colors("#if DEBUG", "swift")[0] == "Keyword #if"
 }
 test "unknown languages and long sources stay plain" {
@@ -72,9 +72,17 @@ test "unknown languages and long sources stay plain" {
 }
 test "languages from file names" {
     for pair in [("Sources/UI/Document.SWIFT", "swift"), ("lib.rs", "rs"), ("src/⛵️.d.ts", "ts"), ("démo.py", "py"), ("build.sh", "sh"), (".zshrc", "zsh")] {
-        assert language_for_filename(pair.0) == .Some(pair.1.clone())
+        assert Language.of_file(pair.0) == Language.named(pair.1)
     }
     for file in ["", "/", "swift", "a.swift/", "dir.rs/LICENSE", ".gitignore", ".swift", "build.", "foo.txt", "file.swift extra", "test.rs.log.txt"] {
-        assert language_for_filename(file).is_none()
+        assert Language.of_file(file) == .Plain
     }
+}
+
+test "brackets in strings and comments don't count" {
+    let lexer = LineLexer.start("swift")
+    let spans: Vec<LineSpan> = []
+    let line = "f(\"(\", [1]) // )"
+    lexer.line(line, mut spans)
+    assert [b.mark for b in brackets_of(line, spans)] == ['(', '[', ']', ')']
 }

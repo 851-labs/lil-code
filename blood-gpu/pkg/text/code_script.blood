@@ -1,0 +1,104 @@
+/// The languages that Blood's own lexer knows, with what it leaves out.
+namespace text
+
+fn lex_script(mut lexer: syntax.Lexer, language: Language, line: str, mut out: Vec<LineSpan>) {
+    let tokens: Vec<syntax.Span> = []
+    syntax.lex_line(mut lexer, line, mut tokens)
+    let bytes: [u8] = line
+    let commands = CommandFinder {}
+    let formats = false
+    for t in tokens {
+        let word = bytes[t.start..t.end]
+        let next = byte_at(bytes, t.end)
+        let role = role_of(t.tone)
+        match language {
+            .Shell => { role = commands.role(word, role, next) }
+            .Python if role == .Plain => {
+                if is_python_type(word) { role = .Type }
+                // The "f" of f"…" belongs to its string.
+                if (next == '"' || next == '\'') && is_name(byte_at(word, 0)) {
+                    let last = word[word.len() - 1]
+                    formats = word[0] == 'f' || word[0] == 'F' || last == 'f' || last == 'F'
+                    paint(mut out, t.start, t.end, .String)
+                    continue
+                }
+            }
+            _ => {}
+        }
+        if formats && role == .String {
+            paint_format(mut out, bytes, t.start, t.end)
+        } else {
+            paint(mut out, t.start, t.end, role)
+        }
+        formats = false
+    }
+}
+/// The braces around a value in a Python f-string. Two in a row stand for one that is printed.
+priv fn paint_format(mut out: Vec<LineSpan>, bytes: [u8], start: u64, end: u64) {
+    let from = start
+    let at = start
+    while at < end {
+        if bytes[at] != '{' && bytes[at] != '}' {
+            at += 1
+            continue
+        }
+        if at + 1 < end && bytes[at + 1] == bytes[at] {
+            at += 2
+            continue
+        }
+        paint(mut out, from, at, .String)
+        paint(mut out, at, at + 1, .Punctuation)
+        at += 1
+        from = at
+    }
+    paint(mut out, from, end, .String)
+}
+priv fn role_of(tone: syntax.Tone) -> HighlightRole {
+    match tone {
+        .Keyword => .Keyword
+        .Operator => .Operator
+        .StringLit => .String
+        .Number => .Number
+        .Constant => .Constant
+        .Type => .Type
+        .Function => .Call
+        .Property => .Property
+        .Comment => .Comment
+        .Punctuation => .Punctuation
+        .Addition => .Added
+        .Deletion => .Removed
+        .Info => .Heading
+        // Every name that is nothing else.
+        .Variable => .Plain
+        .Plain | .Space | .Parameter => .Plain
+    }
+}
+
+priv fn is_python_type(word: [u8]) -> bool {
+    in_words(["bool", "bytes", "dict", "float", "int", "list", "set", "str", "tuple"], word)
+}
+
+/// The lexer leaves commands plain and calls the dashes of an option operators.
+priv struct CommandFinder {
+    /// The next word names a command.
+    expected: bool = true
+}
+priv fn CommandFinder.role(mut f: CommandFinder, word: [u8], tone: HighlightRole, next: u8) -> HighlightRole {
+    if word.is_empty() || is_blank(word[0]) { return tone }
+    if word[0] == '-' && tone == .Operator { return .Plain }
+    // The lexer counts echo as a keyword, unlike every other command.
+    let role = if tone == .Keyword && std.bytes.eq(word, "echo") { HighlightRole.Plain } else { tone }
+    let separates = word[0] == '|' || word[0] == '&' || word[0] == ';' || word[0] == '('
+    if separates || role is .Keyword | .Operator {
+        // The "=" of an assignment keeps waiting for a command; its value doesn't count.
+        if word[0] != '=' { f.expected = separates || is_name(word[0]) }
+        return role
+    }
+    if role == .Plain && word[0] == '$' {
+        f.expected = false
+        return .Variable
+    }
+    if role != .Plain || !f.expected || next == '=' { return role }
+    f.expected = false
+    .Call
+}

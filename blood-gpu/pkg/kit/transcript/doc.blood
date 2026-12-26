@@ -311,13 +311,15 @@ fn code_spans(source: str, language: str) -> Vec<ui.RichSpan> {
 
 priv fn role_ink(role: text.HighlightRole) -> Ink {
     match role {
-        .Plain => .Label
-        .Keyword => .Keyword
-        .String => .String
-        .Number => .Number
+        .Plain | .Variable | .Strong | .Emphasis => .Label
+        .Keyword | .Operator | .Tag | .Heading => .Keyword
+        .String | .Escape | .Removed => .String
+        .Number | .Constant => .Number
         .Type => .Type
-        .Call => .Call
-        .Comment => .Secondary
+        .Call | .Property | .Attribute => .Call
+        .Comment | .Punctuation => .Secondary
+        .Link => .Link
+        .Added => .Added
     }
 }
 
@@ -337,4 +339,4 @@ priv fn code_title(language: str) -> str {
 /// What to color code as, from what its fence says: a language, or the name of a file.
 fn code_language(name: str) -> str { if name.contains(".") { file_language(name) } else { name.clone() } }
 /// A file whose name says nothing gets no colors.
-fn file_language(path: str) -> str { text.language_for_filename(path) ?? "" }
+fn file_language(path: str) -> str { text.Language.of_file(path).name() }
