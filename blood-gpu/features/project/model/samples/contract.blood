@@ -52,6 +52,13 @@ pub fn project_story(root: str, rest: || -> () from { rest }) -> Vec<str> needs 
     }
     if why(ask(model.project.Service.list("README.md"), rest)) != .Some(.WrongKind) { wrong.push("list a file") }
     if why(ask(model.project.Service.list("none"), rest)) != .Some(.Missing) { wrong.push("list nothing") }
+    let all: Vec<str> = [
+        ".env", "README.md", "file 10.txt", "file 9.txt", "old.txt", "photo.png", "src/deep/a.txt", "src/main.swift"
+        "tool.bin"
+    ]
+    if ask(model.project.Service.names(), rest) != .Some(.Names { files: move all, more: false }) {
+        wrong.push("names")
+    }
     wrong.append_move(saving(rest))
     model.project.Service.close()
     if why(ask(model.project.Service.list(""), rest)) != .Some(.Missing) { wrong.push("list after close") }

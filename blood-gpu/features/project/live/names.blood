@@ -1,0 +1,72 @@
+/// All files of a project.
+namespace live.project
+
+/// Where git can be. `/usr/bin/git` isn't here, because it asks to install something when there is none.
+const GIT: [str; 3] = [
+    "/Library/Developer/CommandLineTools/usr/bin/git", "/Applications/Xcode.app/Contents/Developer/usr/bin/git"
+    "/opt/homebrew/bin/git"
+]
+/// Git gets this long, in nanoseconds. A save can be waiting.
+priv const PATIENCE: u64 = 3_000_000_000
+
+/// The files that git knows or would add, or every file where git has no answer. True when there are more.
+fn names(root: str, programs: [str]) -> (Vec<str>, bool) needs { std.sys.Fs, std.sys.Process } {
+    let (files, more) = from_git(root, programs) ?? from_folders(root)
+    files.sort()
+    (files, more)
+}
+priv fn from_git(root: str, programs: [str]) -> Option<(Vec<str>, bool)> needs { std.sys.Fs, std.sys.Process } {
+    for program in programs {
+        if !(std.sys.Fs.exists(program) ?? false) { continue }
+        let c = std.sys.command(program)
+        // The settings of a repository can name a program for `fsmonitor`. Looking at a project must not run it.
+        for a in ["-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard"] {
+            std.sys.arg(mut c, a)
+        }
+        c.cwd = root.clone()
+        c.timeout_ns = PATIENCE
+        let out = std.sys.Process.run(c) ?? return .None
+        if !(out.status is .Code { code: 0 }) { return .None }
+        // A project in a folder that git ignores has nothing to say either.
+        return if out.stdout.is_empty() { .None } else { .Some(only_files(root, out.stdout)) }
+    }
+    .None
+}
+/// Git also names files that were deleted, links and other repositories, and one with a conflict three times.
+priv fn only_files(root: str, listed: str) -> (Vec<str>, bool) needs { std.sys.Fs } {
+    let files: Vec<str> = []
+    let last = ""
+    for path in listed.split("\0") {
+        if path.is_empty() || path == last || model.project.is_left_out(model.project.name_of(path)) { continue }
+        last = path.clone()
+        let found = std.sys.Fs.stat(std.path.join(root, path)) ?? continue
+        if !(found.kind is .File) { continue }
+        if files.len() == model.project.NAMES { return (files, true) }
+        files.push(path.clone())
+    }
+    (files, false)
+}
+/// The folders that are near come first, so that those are there when it is too many.
+priv fn from_folders(root: str) -> (Vec<str>, bool) needs { std.sys.Fs } {
+    let files: Vec<str> = []
+    let folders: Vec<str> = [""]
+    let next: u64 = 0
+    while next < folders.len() {
+        let folder = folders[next].clone()
+        next += 1
+        let found = std.sys.Fs.list_lossless(std.path.join(root, folder)) ?? continue
+        for entry in found.entries {
+            if model.project.is_left_out(entry.name) { continue }
+            let path = model.project.join(folder, entry.name)
+            match entry.kind {
+                .Dir => folders.push(path)
+                .File => {
+                    if files.len() == model.project.NAMES { return (files, true) }
+                    files.push(path)
+                }
+                .Symlink | .Other => ()
+            }
+        }
+    }
+    (files, false)
+}

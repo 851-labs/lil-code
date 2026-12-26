@@ -12,7 +12,7 @@ enum Job {
     Open(str), Close, List(str), Read(str), LetGo(str)
     Save { path: str, contents: model.project.Contents, stamp: model.project.Stamp }
     Create { path: str, contents: model.project.Contents }
-    Recents, Forget(str)
+    Names, Recents, Forget(str)
     /// The app quits: says when everything before this is done.
     Settle { round: u64 }
 }
@@ -50,6 +50,7 @@ pub layer Files(held: view Mutex<ProjectLink>): model.project.Service {
     fn create(path: str, contents: model.project.Contents) -> core.Ticket {
         held.with { mut a => a.ask(.Create { path: path.clone(), contents: contents.clone() }) }
     }
+    fn names() -> core.Ticket { held.with { mut a => a.ask(.Names) } }
     fn recents() -> core.Ticket { held.with { mut a => a.ask(.Recents) } }
     fn forget(root: str) -> core.Ticket { held.with { mut a => a.ask(.Forget(root.clone())) } }
     fn take() -> Vec<model.project.Heard> { held.with { mut a => a.line.take() } }

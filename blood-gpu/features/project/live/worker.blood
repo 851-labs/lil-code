@@ -6,7 +6,7 @@ namespace live.project
 pub fn serve(
     way: std.sync.Channel<connection.link.Far<Asked, model.project.Heard>>
     folder: str
-) needs { std.sys.Fs, std.tasks.Tasks, connection.link.Wake, Disk } {
+) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, connection.link.Wake, Disk } {
     let far = way.recv() ?? return
     let watch = Disk.watch_new()
     let project: std.sync.Mutex<Known> = std.sync.Mutex.new(Known {})
@@ -47,7 +47,7 @@ priv fn tell_changes(
 priv fn do_job(
     job: Job, watch: u64, folder: str, project: std.sync.Mutex<Known>
     far: connection.link.Far<Asked, model.project.Heard>
-) -> Option<model.project.Event> needs { std.sys.Fs, Disk } {
+) -> Option<model.project.Event> needs { std.sys.Fs, std.sys.Process, Disk } {
     match job {
         .Open(root) => .Some(open(root, watch, folder, project))
         .Close => {
@@ -62,6 +62,15 @@ priv fn do_job(
         .Settle { round } => {
             far.settle(round)
             .None
+        }
+        .Names => {
+            match project.with({ mut p => p.open.clone() }) {
+                .Some(root) => {
+                    let (files, more) = names(root, GIT)
+                    .Some(.Names { files, more })
+                }
+                .None => .Some(.Failed { path: "", why: .Missing })
+            }
         }
         .Recents => .Some(.Recents(recents(folder)))
         .Forget(root) => {
@@ -126,6 +135,8 @@ priv fn in_project(
             o.hold(path, saved)
             .Saved { path: path.clone(), stamp: saved }
         }
-        .Open(_) | .Close | .LetGo(_) | .Recents | .Forget(_) | .Settle { .. } => fail model.project.Fault.Other
+        .Open(_) | .Close | .LetGo(_) | .Names | .Recents | .Forget(_) | .Settle { .. } => {
+            fail model.project.Fault.Other
+        }
     }
 }

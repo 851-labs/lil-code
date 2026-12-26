@@ -208,6 +208,17 @@ pub layer ProjectMock(held: view Mutex<ProjectWorld>): model.project.Service {
             w.answer(.Saved { path: path.clone(), stamp: stamp_of(contents.text) })
         }
     }
+    fn names() -> core.Ticket {
+        held.with { mut w =>
+            if w.project is .None { return w.answer(.Failed { path: "", why: .Missing }) }
+            let files = [
+                path.clone() for (path, item) in w.items
+                if !(item is .Link(_)) && !path.split("/").any({ part => model.project.is_left_out(part) })
+            ]
+            files.sort()
+            w.answer(.Names { files: move files, more: false })
+        }
+    }
     fn recents() -> core.Ticket { held.with { mut w => w.answer(w.recent()) } }
     fn forget(root: str) -> core.Ticket {
         held.with { mut w =>
@@ -223,7 +234,7 @@ pub layer ProjectMock(held: view Mutex<ProjectWorld>): model.project.Service {
     Open(str), Close, List(str), Read(str), LetGo(str)
     Save { path: str, text: str, stamp: model.project.Stamp }
     Create { path: str, text: str }
-    Recents, Forget(str)
+    Names, Recents, Forget(str)
 }
 pub struct ProjectNotes {
     pub calls: Vec<Call> = []
@@ -250,6 +261,7 @@ pub layer ProjectTest(held: view Mutex<ProjectNotes>): model.project.Service {
     fn create(path: str, contents: model.project.Contents) -> core.Ticket {
         held.with { mut n => n.note(.Create { path: path.clone(), text: contents.text.clone() }) }
     }
+    fn names() -> core.Ticket { held.with { mut n => n.note(.Names) } }
     fn recents() -> core.Ticket { held.with { mut n => n.note(.Recents) } }
     fn forget(root: str) -> core.Ticket { held.with { mut n => n.note(.Forget(root.clone())) } }
     fn take() -> Vec<model.project.Heard> { held.with { mut n => std.mem.replace(mut n.coming, []) } }

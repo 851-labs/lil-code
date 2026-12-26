@@ -12,7 +12,7 @@ priv struct Held {
 }
 struct Known {
     /// Nothing while no project is open.
-    priv open: Option<str> = .None
+    open: Option<str> = .None
     priv listed: Vec<Listed> = []
     priv held: Vec<Held> = []
 }

@@ -23,6 +23,9 @@ pub service Service {
     /// Writes a file that isn't there, for a text whose file another program deleted. The answer is `Saved`, and
     /// changes are told as after `read`. With anything at `path` it is `Changed`, and nothing is written.
     fn create(path: str, contents: Contents) -> core.Ticket
+    /// Every file of the project, for finding one by its name. Leaves out links and what git ignores. Nobody tells when
+    /// it changes, so ask again each time.
+    fn names() -> core.Ticket
     /// The folders that were opened last, the newest first.
     fn recents() -> core.Ticket
     /// Takes a folder off that list. The answer is the new list.
@@ -32,6 +35,8 @@ pub service Service {
 }
 /// How many folders `recents` keeps.
 pub const RECENTS: u64 = 10
+/// How many files `names` gives.
+pub const NAMES: u64 = 20_000
 /// A larger file isn't read, in bytes.
 pub const LARGEST: u64 = 20 * 1024 * 1024
 
@@ -43,6 +48,8 @@ pub const LARGEST: u64 = 20 * 1024 * 1024
     Listed { folder: str, entries: Vec<Entry> }
     Read { path: str, contents: Contents, stamp: Stamp }
     Saved { path: str, stamp: Stamp }
+    /// Paths, in the order of their bytes. `more` when there are others.
+    Names { files: Vec<str>, more: bool }
     Recents(Vec<Recent>)
     /// Why `path` couldn't be opened, listed, read or saved.
     Failed { path: str, why: Fault }
