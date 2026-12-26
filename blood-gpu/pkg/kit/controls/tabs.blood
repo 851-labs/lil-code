@@ -77,7 +77,7 @@ pub fn tabs<Msg>(
         let left = v.spring("left", to.x, LEFT_EDGE)
         let right = v.spring("right", to.right(), RIGHT_EDGE)
         let held = v.spring("held", flag(f.held || f.press), PRESS)
-        if !s.on_glass { plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p.ink(CONTROL)) }
+        if !s.on_glass { plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p.shade(CONTROL)) }
         let lit = ui.clamp01(v.spring("lens", flag(grip is .Some(_)), LENS))
         // On glass the thumb stays and grows. On a track it becomes a lens.
         let grow = if s.on_glass { held } else { 0.0 }
@@ -148,7 +148,7 @@ priv fn tabs_lens<Msg>(
     let (w, h) = (rects[rects.len() - 1].right() + EDGE, s.size.height())
     let lead = tab_lead(items)
     lens(mut v, w, h, r, shown, p) { mut v =>
-        plate(mut v, ui.Rect.new(LENS_ROOM, LENS_ROOM, w, h).inset(LENS_INSET), h, p.ink(CONTROL))
+        plate(mut v, ui.Rect.new(LENS_ROOM, LENS_ROOM, w, h).inset(LENS_INSET), h, p.shade(CONTROL))
         let font = ui.Font.sized(BODY * LENS_ZOOM, ui.FACE_REGULAR)
         // Every title grows from its own middle.
         for i in 0..rects.len() {

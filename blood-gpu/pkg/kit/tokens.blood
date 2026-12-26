@@ -32,8 +32,6 @@ pub struct Palette {
     press: ui.Color
     /// The face of a standard control (controlColor).
     control: ui.Color
-    /// An edge around controls that only shows with Increase Contrast. Clear otherwise.
-    outline: ui.Color
     accent: ui.Color
     on_accent: ui.Color
     /// A selected row in the list that has the keyboard, and in one that doesn't. See `Palette.selection`.
@@ -80,7 +78,7 @@ pub fn palette_of(look: ui.Look) -> Palette {
         fill: c.tertiary_system_fill, fill_strong: c.system_fill, fill_weak: c.quaternary_system_fill
         hover: ink.with_alpha(if look.dark { 0.10 } else { 0.07 }),
         press: ink.with_alpha(if look.dark { 0.14 } else { 0.10 })
-        control: c.control, outline: if look.contrast { c.secondary_label } else { ui.Color.clear() }
+        control: c.control
         accent: c.accent, on_accent: c.alternate_selected_control_text
         selected: c.selected_content_background, on_selected: c.alternate_selected_control_text
         selected_quiet: c.unemphasized_selected_content_background

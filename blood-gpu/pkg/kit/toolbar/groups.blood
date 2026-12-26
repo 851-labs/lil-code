@@ -54,7 +54,7 @@ pub fn toolbar_group<Msg>(
                 let swell = glass_swell(g.w, TOOLBAR_CONTROL) * glow
                 plate(mut v, whole.inset(-swell), TOOLBAR_CONTROL, p.glass_glow(glow))
             }
-            if g.divider && !busy { plate(mut v, ui.Rect.new(g.w / 2.0 - 0.5, 8.0, 1.0, 20.0), 0.0, p.ink(DIVIDER)) }
+            if g.divider && !busy { plate(mut v, ui.Rect.new(g.w / 2.0 - 0.5, 8.0, 1.0, 20.0), 0.0, p.shade(DIVIDER)) }
             v.row("actions", ui.Box { h: .Fill }) { mut v =>
                 for i in 0..n {
                     let look = v.style(ui.Style { corners: .Capsule, focus_for: ids[i] })

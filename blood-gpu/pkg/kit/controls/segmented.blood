@@ -36,10 +36,12 @@ pub fn titled(titles: [str]) -> Vec<Segment> {
 }
 
 /// What a press adds to the fill.
-priv const SEGMENT_PRESSED: f32 = 0.165
-const DIVIDER: f32 = 0.24
+priv const SEGMENT_PRESSED: Shade = Shade { usual: 0.165, light: 0.348, dark: 0.297 }
+const DIVIDER: Shade = Shade { usual: 0.24, light: 1.0, dark: 1.0 }
 /// The line between two chosen segments.
-priv const JOINT: f32 = 0.2
+priv const JOINT: Shade = Shade { usual: 0.2, light: 0.8, dark: 0.8 }
+/// What a chosen segment adds to the control in a window behind others.
+priv const SEGMENT_BEHIND: Shade = Shade { usual: 0.141, light: 0.367, dark: 0.319 }
 
 fn Segment.label(g: Segment) -> str { if g.name != "" { g.name.clone() } else { g.title.clone() } }
 priv fn is_in(list: [u64], i: u64) -> bool { for x in list { if x == i { return true } }; false }
@@ -117,6 +119,8 @@ pub fn segmented<Msg>(
     let feels = track(mut v, ids, live, slides, s.use, p)
     let stop = track_stop(mut v, ids, live, if chosen.len() > 0 { .Some(chosen[0]) } else { .None })
     let front = feels[0].front
+    // With Increase Contrast the fill is dark enough for white words in a window behind others too.
+    let white_on = front || p.contrast
     let all = Track { group: id, stop, xs, live, size: ui.Size { w, h }, slides }
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         v.describe_name(label)
@@ -127,24 +131,24 @@ pub fn segmented<Msg>(
                 if chosen.len() > 0 && chosen[0] < n { items[chosen[0]].label() } else { "" }
             )
         }
-        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p.ink(CONTROL))
+        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p.shade(CONTROL))
         chosen_plates(mut v, xs, ui.Size { w, h }, round, chosen, front, s.use.enabled, p)
         for i in 0..n {
             let on = is_in(chosen, i)
             let r = ui.Rect.new(xs[i], 0.0, (if i + 1 < n { xs[i + 1] } else { w }) - xs[i], h)
             let press = ui.clamp01(v.spring("press-${i}", flag(feels[i].press), PRESS))
-            if press > 0.0 { plate(mut v, r, round, p.ink(SEGMENT_PRESSED * press)) }
+            if press > 0.0 { plate(mut v, r, round, p.shade(SEGMENT_PRESSED).scale_alpha(press)) }
             // The line at a chosen or a pressed segment goes, except between two that are chosen.
             if i + 1 < n && !on && !is_in(chosen, i + 1) && !feels[i].press && !feels[i + 1].press {
                 let inset: f32 = match s.size { .Mini => 3.0, .Small => 4.0, .ExtraLarge => 8.0, _ => 5.0 }
-                plate(mut v, ui.Rect.new(r.right(), inset, 1.0, h - inset * 2.0), 0.5, p.ink(DIVIDER))
+                plate(mut v, ui.Rect.new(r.right(), inset, 1.0, h - inset * 2.0), 0.5, p.shade(DIVIDER))
             }
-            segment_title(mut v, items[i], r, segment_color(on && front, live[i], p))
+            segment_title(mut v, items[i], r, segment_color(on && white_on, live[i], p))
             if i == stop { pinned_ring(mut v, feels[i], r, round, p) }
         }
         for i in 0..n {
             let r = ui.Rect.new(xs[i], 0.0, (if i + 1 < n { xs[i + 1] } else { w }) - xs[i], h)
-            segment_symbol(mut v, i, items[i], r, segment_color(is_in(chosen, i) && front, live[i], p))
+            segment_symbol(mut v, i, items[i], r, segment_color(is_in(chosen, i) && white_on, live[i], p))
             let hold = v.style(ui.Style { pad: ui.Insets { left: r.x, top: 0.0, right: 0.0, bottom: 0.0 } })
             v.col("segment-${i}", ui.Box { h: .Fill, style: hold }) { mut v =>
                 v.stack(
@@ -175,14 +179,14 @@ priv fn chosen_plates<Msg>(
     mut v: ui.View<Msg>, xs: [f32], size: ui.Size, round: f32, chosen: [u64], front: bool, enabled: bool, p: Palette
 ) {
     let n = xs.len()
-    let fill = if !front { p.ink(WELL_BEHIND) } else { p.tinted(if enabled { p.accent } else { faded(p.accent) }) }
+    let fill = if !front { p.shade(SEGMENT_BEHIND) } else { p.tinted(if enabled { p.accent } else { faded(p.accent) }) }
     let i: u64 = 0
     while i < n {
         if !is_in(chosen, i) { i += 1; continue }
         let from = i
         while i < n && is_in(chosen, i) { i += 1 }
         plate(mut v, ui.Rect.new(xs[from], 0.0, (if i < n { xs[i] } else { size.w }) - xs[from], size.h), round, fill)
-        for k in from + 1..i { plate(mut v, ui.Rect.new(xs[k], 0.0, 1.0, size.h), 0.0, p.ink(JOINT)) }
+        for k in from + 1..i { plate(mut v, ui.Rect.new(xs[k], 0.0, 1.0, size.h), 0.0, p.shade(JOINT)) }
     }
 }
 

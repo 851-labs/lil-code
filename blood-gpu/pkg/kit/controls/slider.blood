@@ -39,7 +39,7 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, s: Sli
         let held = v.spring("held", flag(f.held), PRESS)
         let x = pos * (w - SLIDER_KNOB)
         let y = (SLIDER_H - RAIL_H) / 2.0
-        plate(mut v, ui.Rect.new(0.0, y, w, RAIL_H), RAIL_H, p.ink(if u.enabled { WELL } else { WELL_OFF }))
+        plate(mut v, ui.Rect.new(0.0, y, w, RAIL_H), RAIL_H, p.shade(if u.enabled { WELL } else { WELL_OFF }))
         let fill = if !u.enabled { p.ink(0.145) } else if !f.front { p.ink(0.227) } else { p.accent }
         if now > 0.0 || x > 0.01 { plate(mut v, ui.Rect.new(0.0, y, x + SLIDER_KNOB / 2.0, RAIL_H), RAIL_H, fill) }
         // Only the arrows and a drag change it. A press by key or by VoiceOver must not.

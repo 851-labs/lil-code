@@ -104,8 +104,8 @@ fn Tones.quiet(t: Tones, on: bool) -> kit.Quiet {
 /// The same on a page, where the round button is one like any other.
 priv fn page_tones(p: kit.Palette) -> Tones {
     Tones {
-        full: p.words(true), off: p.words(false), plate: p.ink(kit.CONTROL), plate_off: p.ink(kit.CONTROL_OFF)
-        down: p.ink(kit.CONTROL_PRESSED), ..tones(p)
+        full: p.words(true), off: p.words(false), plate: p.shade(kit.CONTROL), plate_off: p.shade(kit.CONTROL_OFF)
+        down: p.shade(kit.CONTROL_PRESSED), ..tones(p)
     }
 }
 

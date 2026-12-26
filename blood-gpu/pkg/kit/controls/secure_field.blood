@@ -134,7 +134,7 @@ pub fn secure_field(mut v: ui.View<SecretMsg>, key: str, label: str, s: Secret, 
         if n == 0 {
             line_at(
                 mut v, o.prompt, FIELD_TEXT.left, FIELD_TEXT.top, room,
-                if o.use.enabled { p.secondary } else { p.ink(DIM) }
+                if o.use.enabled { p.secondary } else { p.shade(DIM) }
             )
         }
         let hold = v.style(ui.Style { pad: ui.Insets { bottom: 0.0, top: 0.0, ..FIELD_TEXT } })

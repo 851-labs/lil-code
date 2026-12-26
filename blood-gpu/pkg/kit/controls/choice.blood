@@ -27,9 +27,9 @@ pub fn switch<Msg>(
         let press = ui.clamp01(v.spring("press", flag(f.held || f.press), PRESS))
         let lit = ui.clamp01(v.spring("lens", flag(f.held), LENS))
         let t = ui.clamp01(pos)
-        let off = p.ink((if u.enabled { lerp(WELL, WELL_PRESSED, press) } else { WELL_OFF }) * (1.0 - t))
+        let off = well(u, press, p).scale_alpha(1.0 - t)
         let full = if !f.front {
-            p.ink(WELL_BEHIND * t)
+            p.shade(WELL_BEHIND).scale_alpha(t)
         } else {
             p.pushed(p.tinted(if u.enabled { p.accent } else { faded(p.accent) }), press).scale_alpha(t)
         }
@@ -102,11 +102,26 @@ priv fn choice_title<Msg>(mut v: ui.View<Msg>, label: str, c: Labeled, p: Palett
     v.decorative()
 }
 
+/// What the thumb of a switch runs in, and the box of a mark that isn't chosen.
+priv fn well(u: Use, press: f32, p: Palette) -> ui.Color {
+    if u.enabled { p.between(WELL, WELL_PRESSED, press) } else { p.shade(WELL_OFF) }
+}
+/// The box of a mark that is chosen and off.
+priv const CHOSEN_OFF: Shade = Shade { usual: 0.075, light: 0.239, dark: 0.213 }
+/// A check or a dot in a window behind others, and in a box that is off.
+priv const MARK: Shade = Shade { usual: 0.85, light: 1.0, dark: 1.0 }
+priv const MARK_OFF: Shade = Shade { usual: 0.31, light: 0.557, dark: 0.497 }
+
 priv fn mark_fills<Msg>(mut v: ui.View<Msg>, t: f32, press: f32, f: Feel, u: Use, radius: f32, p: Palette) {
     let r = ui.Rect.new(0.0, 0.0, BOX, BOX)
-    let off = if u.enabled { lerp(WELL, WELL_PRESSED, press) } else { WELL_OFF }
-    plate(mut v, r, radius, p.ink(off * (1.0 - t)))
-    let on = if !u.enabled { p.ink(0.075) } else if !f.front { p.ink(WELL_BEHIND) } else { p.pushed(p.accent, press) }
+    plate(mut v, r, radius, well(u, press, p).scale_alpha(1.0 - t))
+    let on = if !u.enabled {
+        p.shade(CHOSEN_OFF)
+    } else if !f.front {
+        p.shade(WELL_BEHIND)
+    } else {
+        p.pushed(p.accent, press)
+    }
     plate(mut v, r, radius, on.scale_alpha(t))
     pinned_ring(mut v, f, r, radius, p)
 }
@@ -115,8 +130,8 @@ priv fn mark_fills<Msg>(mut v: ui.View<Msg>, t: f32, press: f32, f: Feel, u: Use
 priv fn mark_ink(f: Feel, u: Use, p: Palette) -> ui.Color {
     if u.enabled && f.front { return white(1.0) }
     let ink = p.ink(1.0)
-    let box = ui.Color.over_srgb(p.content, ink, if u.enabled { WELL_BEHIND } else { 0.075 })
-    ui.Color.over_srgb(box, ink, if u.enabled { 0.85 } else { 0.31 })
+    let box = ui.Color.over_srgb(p.content, ink, p.amount(if u.enabled { WELL_BEHIND } else { CHOSEN_OFF }))
+    ui.Color.over_srgb(box, ink, p.amount(if u.enabled { MARK } else { MARK_OFF }))
 }
 
 /// A square that draws its check on, stroke by stroke, with its title beside it.

@@ -27,7 +27,7 @@ pub struct Button {
 }
 
 priv fn button_fill(role: Role, f: Feel, press: f32, enabled: bool, p: Palette) -> ui.Color {
-    let quiet = p.ink(if enabled { lerp(CONTROL, CONTROL_PRESSED, press) } else { CONTROL_OFF })
+    let quiet = if enabled { p.between(CONTROL, CONTROL_PRESSED, press) } else { p.shade(CONTROL_OFF) }
     if role is .Ghost { return if f.hover || press > 0.01 { quiet } else { ui.Color.clear() } }
     if role is .Plain || !f.front { return quiet }
     let c = if role is .Primary { p.accent } else { p.red }
@@ -125,7 +125,7 @@ pub fn icon_button<Msg: std.Clone>(
         let on = v.spring("on", flag(b.on), ui.motion.SNAP)
         let r = ui.Rect.new(0.0, 0.0, side, side)
         if !b.bare { plate(mut v, r, round, button_fill(b.role, f, press, b.use.enabled, p)) }
-        if on > 0.0 { plate(mut v, r, round, p.ink(CONTROL * on)) }
+        if on > 0.0 { plate(mut v, r, round, p.shade(CONTROL).scale_alpha(on)) }
         pinned_ring(mut v, f, r, round, p)
         let asks = msg.clone()
         touch(mut v, label, b.use, move msg)
@@ -149,7 +149,7 @@ pub fn link<Msg>(mut v: ui.View<Msg>, key: str, label: str, u: Use, p: Palette, 
     ) { mut v =>
         let under = ui.clamp01(v.spring("under", flag(f.hover), ui.motion.SNAP))
         let press = ui.clamp01(v.spring("press", flag(f.press), PRESS))
-        let ink = if !u.enabled { p.ink(DIM) } else { p.link.with_alpha(1.0 - 0.4 * press) }
+        let ink = if !u.enabled { p.shade(DIM) } else { p.link.with_alpha(1.0 - 0.4 * press) }
         if under > 0.0 { plate(mut v, ui.Rect.new(w * (1.0 - under) / 2.0, 14.5, w * under, 1.0), 0.5, ink) }
         pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, 16.0), 3.0, p)
         line(mut v, label, 0.0, w + 4.0, font, ink)

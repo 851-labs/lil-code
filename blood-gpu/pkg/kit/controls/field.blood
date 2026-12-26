@@ -44,7 +44,7 @@ pub fn popup<Msg: std.Clone>(
         let press = ui.clamp01(v.spring("press", flag(f.press || v.menu_open(id)), PRESS))
         plate(
             mut v, ui.Rect.new(0.0, 0.0, w, h), round,
-            p.ink(if u.enabled { lerp(CONTROL, CONTROL_PRESSED, press) } else { CONTROL_OFF })
+            if u.enabled { p.between(CONTROL, CONTROL_PRESSED, press) } else { p.shade(CONTROL_OFF) }
         )
         pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), round, p)
         let ink = p.words(u.enabled)
@@ -116,7 +116,7 @@ pub fn search<Msg: std.Clone>(
         key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }
     ) { mut v =>
         let r = ui.Rect.new(0.0, 0.0, w, h)
-        stroke(mut v, r.inset(-1.0), h, 1.0, p.ink(if p.dark { 0.09 } else { 0.078 }))
+        stroke(mut v, r.inset(-1.0), h, 1.0, p.field_edge(if p.dark { 0.09 } else { 0.078 }))
         plate(mut v, r, h, ui.Color.from_rgb(if p.dark { 0x171717 } else { 0xFFFFFF }, 0.976))
         pinned_ring(mut v, f, r, h, p)
         let lead: f32 = if o.size is .Large { 28.0 } else { 24.0 }
@@ -131,7 +131,7 @@ pub fn search<Msg: std.Clone>(
             v.stack("field", ui.Box { h: .Fill }) { mut v =>
                 line(
                     mut v, if value == "" { o.prompt } else { value }, lead, w - lead - 8.0, Text.Body.font(),
-                    p.ink(DIM)
+                    p.shade(DIM)
                 )
                 v.describe_role(.SearchField)
                 v.describe_name(if o.name == "" { o.prompt } else { o.name })
@@ -141,7 +141,7 @@ pub fn search<Msg: std.Clone>(
         ornament(mut v, "glass", ui.Rect.new(lead - 18.0, (h - 16.0) / 2.0, 16.0, 16.0), ui.Style {}) { mut v =>
             v.system_symbol(
                 "image", Symbol.Magnifyingglass.name(), 16.0, 13.0, 0u8,
-                .Color { color: if u.enabled { p.secondary } else { p.ink(DIM) } }
+                .Color { color: if u.enabled { p.secondary } else { p.shade(DIM) } }
             )
         }
         let shown = v.spring("clear", flag(value != "" && u.enabled), ui.motion.POP)

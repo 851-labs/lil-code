@@ -11,7 +11,7 @@
 - Keep Page Up, Page Down, Home, End and the arrows from scrolling the page behind an open sheet in the Metal prototype.
 - Match how scrolling settles on a direction and lets go of a stretched page to macOS in the Metal prototype.
 - Let VoiceOver move between headings, and name every control, in the Metal prototype.
-- Follow Reduce Transparency and Differentiate Without Color in the Metal prototype.
+- Follow Reduce Transparency, Differentiate Without Color and Increase Contrast in the Metal prototype, and show which button has the keyboard.
 - Let VoiceOver read finished answers, pin and archive from a row, and step through messages in the Metal prototype.
 - Tell VoiceOver what kind of item a row is as well as its place in the list in the Metal prototype.
 - Give headings their level on macOS 15 too, for VoiceOver in the Metal prototype.

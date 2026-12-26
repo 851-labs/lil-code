@@ -77,7 +77,7 @@ pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, tone: Tone, u: Use, 
         v.text_box(
             "text", text, .Fill, .Fill,
             v.style(ui.Style {
-                font, color: .Some(if loud { white(1.0) } else if u.enabled { p.secondary } else { p.ink(DIM) }),
+                font, color: .Some(if loud { white(1.0) } else if u.enabled { p.secondary } else { p.shade(DIM) }),
                 pad: ui.Insets { left: 0.0, top: 1.0, right: 0.0, bottom: 1.0 }
             })
         )

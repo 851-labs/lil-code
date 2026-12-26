@@ -32,32 +32,44 @@ fn Size.is_round(s: Size) -> bool { s is .Large | .ExtraLarge }
 /// AppKit rounds the width of a title up to half a point.
 fn half_up(w: f32) -> f32 { std.f32.ceil(w * 2.0) / 2.0 }
 
+/// How much ink a control has: usually, and with Increase Contrast on light and on dark. AppKit draws no
+/// outlines then. It makes the fills themselves stronger.
+@derive(Copy) struct Shade { usual: f32, light: f32, dark: f32 }
+
+fn Palette.amount(p: Palette, s: Shade) -> f32 { if !p.contrast { s.usual } else if p.dark { s.dark } else { s.light } }
+fn Palette.shade(p: Palette, s: Shade) -> ui.Color { p.ink(p.amount(s)) }
+/// On the way from one shade to another.
+fn Palette.between(p: Palette, a: Shade, b: Shade, t: f32) -> ui.Color { p.ink(lerp(p.amount(a), p.amount(b), t)) }
+
 // Measured from AppKit on macOS 27.
-const CONTROL: f32 = 0.078
-const CONTROL_PRESSED: f32 = 0.169
-const CONTROL_OFF: f32 = 0.039
-const WELL: f32 = 0.098
-const WELL_PRESSED: f32 = 0.188
-const WELL_OFF: f32 = 0.051
+const CONTROL: Shade = Shade { usual: 0.078, light: 0.176, dark: 0.178 }
+const CONTROL_PRESSED: Shade = Shade { usual: 0.169, light: 0.463, dark: 0.422 }
+const CONTROL_OFF: Shade = Shade { usual: 0.039, light: 0.09, dark: 0.089 }
+const WELL: Shade = Shade { usual: 0.098, light: 0.349, dark: 0.298 }
+const WELL_PRESSED: Shade = Shade { usual: 0.188, light: 0.576, dark: 0.507 }
+const WELL_OFF: Shade = Shade { usual: 0.051, light: 0.176, dark: 0.151 }
 /// Selected, in a window behind others.
-const WELL_BEHIND: f32 = 0.141
-const DIM: f32 = 0.25
+const WELL_BEHIND: Shade = Shade { usual: 0.141, light: 0.447, dark: 0.404 }
+/// The words of a control that is off.
+const DIM: Shade = Shade { usual: 0.25, light: 0.556, dark: 0.498 }
 /// An accent fill that is disabled.
 priv const FADED: f32 = 0.68
 /// How much darker, or lighter in dark mode, an accent fill is on a track.
-priv const TINT: f32 = 0.024
+priv const TINT: Shade = Shade { usual: 0.024, light: 0.086, dark: 0.073 }
+/// And under a press.
+priv const PUSHED: Shade = Shade { usual: 0.1, light: 0.35, dark: 0.3 }
 /// The accent, or red, of a control that is off. AppKit fades it in the screen's own colors, which
 /// leaves more red in the blue than sRGB can say.
 fn faded(c: ui.Color) -> ui.Color { ui.Color { r: std.num.max<f32>(c.r, 0.01), ..c }.with_alpha(c.a * FADED) }
 /// The accent of a chosen segment or a switch that is on.
 fn Palette.tinted(p: Palette, c: ui.Color) -> ui.Color {
-    ui.Color { a: c.a, ..ui.Color.over_srgb(c, p.ink(1.0), TINT) }
+    ui.Color { a: c.a, ..ui.Color.over_srgb(c, p.ink(1.0), p.amount(TINT)) }
 }
 
-fn Palette.words(p: Palette, enabled: bool) -> ui.Color { if enabled { p.label } else { p.ink(DIM) } }
-/// A colored fill under the pointer: a tenth darker on light, a tenth lighter on dark.
+fn Palette.words(p: Palette, enabled: bool) -> ui.Color { if enabled { p.label } else { p.shade(DIM) } }
+/// A colored fill under the pointer: darker on light, lighter on dark.
 fn Palette.pushed(p: Palette, c: ui.Color, press: f32) -> ui.Color {
-    let to = ui.Color.over_srgb(c, p.ink(1.0), 0.1)
+    let to = ui.Color.over_srgb(c, p.ink(1.0), p.amount(PUSHED))
     ui.Color.mix_srgb(c, ui.Color { a: c.a, ..to }, press)
 }
 

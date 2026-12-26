@@ -12,11 +12,14 @@ pub struct Field {
 /// AppKit keeps the text at the top of a taller field.
 const FIELD_TEXT: ui.Insets = ui.Insets { left: 6.0, top: SPACE_XS, right: 6.0, bottom: 0.0 }
 
+/// The edge of a field, `usual` strong. Increase Contrast makes it about twice as strong.
+fn Palette.field_edge(p: Palette, usual: f32) -> ui.Color { p.ink(if p.contrast { usual * 1.9 } else { usual }) }
+
 fn field_face<Msg>(mut v: ui.View<Msg>, f: Feel, w: f32, h: f32, p: Palette) {
     let r = ui.Rect.new(0.0, 0.0, w, h)
-    plate(mut v, r.inset(-1.0), RADIUS_FIELD + 1.0, p.ink(if p.dark { 0.05 } else { 0.078 }))
-    plate(mut v, r, RADIUS_FIELD, ui.Color.from_rgb(if p.dark { 0x171717 } else { 0xFFFFFF }, 1.0))
-    if p.contrast { stroke(mut v, r, RADIUS_FIELD, 1.0, p.outline) }
+    let ground = if !p.dark { 0xFFFFFF } else if p.contrast { 0x0D0D0D } else { 0x171717 }
+    plate(mut v, r.inset(-1.0), RADIUS_FIELD + 1.0, p.field_edge(if p.dark { 0.05 } else { 0.078 }))
+    plate(mut v, r, RADIUS_FIELD, ui.Color.from_rgb(ground, 1.0))
     pinned_ring(mut v, f, r, RADIUS_FIELD, p)
 }
 
@@ -40,7 +43,7 @@ pub fn text_field<Msg>(
         key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id }) }
     ) { mut v =>
         field_face(mut v, f, o.w, o.h, p)
-        let ink = if !o.use.enabled { p.ink(DIM) } else if value == "" { p.secondary } else { p.label }
+        let ink = if !o.use.enabled { p.shade(DIM) } else if value == "" { p.secondary } else { p.label }
         let words = if value == "" { o.prompt } else { value }
         if o.use.enabled {
             let st = bare_field(mut v, ink, ui.Insets { bottom: o.h - FIELD_TEXT.top - 16.0, ..FIELD_TEXT }, p)
