@@ -1,4 +1,5 @@
-/// Every section under any use. Nothing may stop the app, whatever is pressed and typed.
+/// Every section under any use. Nothing may stop the app, whatever is pressed and typed, and a section that rested
+/// rests again.
 namespace miso_ui
 
 /// One section in a window of its own. The window with all of them draws too much for many turns.
@@ -19,6 +20,8 @@ priv fn stands(mut t: std.Tape, group: str) -> bool {
     let at = places[t.pick(places.len())]
     t.show("section", all[at].id)
     let d = kit.testing.Desk.open(COLUMN, 700.0, Single { at })
+    d.wait(4000)
+    let rests = !d.scene.wants_frame()
     // Most sections are shorter than the window.
     let tall = 80 + t.pick(620)
     for _ in 0..1 + t.pick(25) {
@@ -59,7 +62,9 @@ priv fn stands(mut t: std.Tape, group: str) -> bool {
             _ => d.frames(t.pick(40))
         }
     }
-    true
+    d.key(.Escape)
+    d.wait(6000)
+    !rests || !d.scene.wants_frame()
 }
 test "nothing pressed or typed in a section stops the app: Controls" {
     verify.property(seed: 981, trials: 40) { mut t => stands(mut t, "Controls") }
