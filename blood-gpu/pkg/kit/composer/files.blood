@@ -125,7 +125,7 @@ priv fn draw_name(mut v: ui.View<Msg>, file: ui.Parcel, w: f32, p: kit.Palette) 
     let room = w - from - CROSS - 6.0
     // What is painted on a container comes before its children.
     let name = kit.shorten(mut v, file.name, font, room, .Middle)
-    let at = ui.Rect.new(from, 0.0, room, LINE)
+    let at = ui.Rect.new(from, 0.0, room, p.line(.Body))
     let _ = v.paint_text(name, ui.PaintText { at, color: p.label, font, pin_y: .Center })
     kit.place(mut v, "mark", ui.Rect.new(8.0, 12.0, 20.0, 20.0)) { mut v =>
         v.system_symbol("s", kit.Symbol.DocText.name(), 20.0, 14.0, 0u8, .Color { color: p.secondary })

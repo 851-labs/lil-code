@@ -46,19 +46,19 @@ fn full() -> kit.composer.Setup {
 
 test "the panel grows a line at a time, then stops" {
     let set = kit.composer.Setup {}
-    assert kit.composer.height(1u64, set) == 104.0
-    assert kit.composer.height(2u64, set) == 104.0
-    assert kit.composer.height(3u64, set) == 114.0
-    assert kit.composer.height(4u64, set) == 130.0
-    assert kit.composer.height(40u64, set) == 212.0
+    assert kit.composer.height(1u64, set, kit.Metrics {}) == 104.0
+    assert kit.composer.height(2u64, set, kit.Metrics {}) == 104.0
+    assert kit.composer.height(3u64, set, kit.Metrics {}) == 114.0
+    assert kit.composer.height(4u64, set, kit.Metrics {}) == 130.0
+    assert kit.composer.height(40u64, set, kit.Metrics {}) == 212.0
 }
 
 test "a notice makes room for itself unless it fits" {
     let short = kit.composer.Setup { notice: .Some(kit.composer.Notice { title: "n", inline: true }) }
     let long = kit.composer.Setup { notice: .Some(kit.composer.Notice { title: "n" }) }
-    assert kit.composer.height(1u64, short) == 104.0
-    assert kit.composer.height(1u64, long) == 132.0
-    assert kit.composer.height(40u64, long) == 240.0
+    assert kit.composer.height(1u64, short, kit.Metrics {}) == 104.0
+    assert kit.composer.height(1u64, long, kit.Metrics {}) == 132.0
+    assert kit.composer.height(40u64, long, kit.Metrics {}) == 240.0
 }
 
 test "Return sends once there is something to send" {
@@ -244,4 +244,12 @@ test "a read-only composer keeps its message, and lets it be copied but not sent
     r.send(.Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } })
     r.send(.Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } })
     assert r.scene.clipboard == "hello"
+}
+
+test "the panel grows by the theme's own lines" {
+    let set = kit.composer.Setup {}
+    for t in kit.THEMES {
+        let step = kit.composer.height(6, set, t.metrics) - kit.composer.height(5, set, t.metrics)
+        assert step == kit.line_of(t.metrics.type.body)
+    }
 }

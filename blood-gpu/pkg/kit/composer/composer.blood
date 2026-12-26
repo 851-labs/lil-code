@@ -6,7 +6,6 @@ namespace kit.composer
 /// The panel at rest, and the most it grows to.
 pub const REST: f32 = 104.0
 pub const MOST: f32 = 212.0
-pub const LINE: f32 = 16.0
 /// Where the text starts in the panel.
 priv const TEXT_X: f32 = 16.0
 priv const TEXT_Y: f32 = 14.0
@@ -167,16 +166,19 @@ priv fn notice_h(setup: Setup) -> f32 {
     match setup.notice { .Some(n) => if n.inline { 20.0 } else { 28.0 }, .None => 0.0 }
 }
 
-/// The height the panel settles at for `lines` lines of text.
-pub fn height(lines: u64, setup: Setup) -> f32 {
+/// The height of a line of what is typed.
+fn line_h(m: kit.Metrics) -> f32 { kit.line_of(m.type.body) }
+
+/// The height the panel settles at for `lines` lines of text in the theme's type, `p.m`.
+pub fn height(lines: u64, setup: Setup, m: kit.Metrics) -> f32 {
     let extra = notice_h(setup)
     let least = if extra > 20.0 { REST + extra } else { REST }
-    std.num.max(least, std.num.min(MOST, lines.to_f32() * LINE + 66.0) + extra) + files_h(setup)
+    std.num.max(least, std.num.min(MOST, lines.to_f32() * line_h(m) + 66.0) + extra) + files_h(setup)
 }
 
 priv fn area_look(setup: Setup, p: kit.Palette) -> ui.AreaLook {
     ui.AreaLook {
-        font: kit.Text.Body.font(), line_h: LINE, color: p.ink(1.0),
+        font: p.font(.Body), line_h: line_h(p.m), color: p.ink(1.0),
         caret: p.accent, bar: p.ink(0.4)
         selection: p.text_selection, behind: p.text_selection_quiet, front: p.key
         label: "Message", hint: setup.prompt.clone(), read_only: setup.read_only
@@ -186,16 +188,16 @@ priv fn area_look(setup: Setup, p: kit.Palette) -> ui.AreaLook {
 /// and how far its text is scrolled there.
 pub fn settled<M>(mut v: ui.View<M>, s: State, setup: Setup, w: f32, p: kit.Palette) -> (f32, f32) {
     let flow = s.editor.flow(area_look(setup, p), w - TEXT_X * 2.0, mut v)
-    let to = height(flow.lines.len(), setup)
+    let to = height(flow.lines.len(), setup, p.m)
     (to, s.editor.offset(flow, to - AROUND - notice_h(setup) - files_h(setup)))
 }
 
 /// Where the text is in a panel at `at`, scrolled by `scroll`, for the message to fly from. `at` counts from the
 /// transcript's top and the left edge of its column.
-pub fn launch_from(setup: Setup, at: ui.Rect, scroll: f32) -> kit.transcript.Launch {
+pub fn launch_from(setup: Setup, at: ui.Rect, scroll: f32, m: kit.Metrics) -> kit.transcript.Launch {
     let files = files_h(setup)
     kit.transcript.Launch {
-        x: at.x + TEXT_X, y: at.y + TEXT_Y + files, w: at.w - TEXT_X * 2.0, line_h: LINE, scroll
+        x: at.x + TEXT_X, y: at.y + TEXT_Y + files, w: at.w - TEXT_X * 2.0, line_h: line_h(m), scroll
         room: at.h - AROUND - notice_h(setup) - files
     }
 }
@@ -214,7 +216,7 @@ pub fn draw(mut v: ui.View<Msg>, key: str, s: State, setup: Setup, o: Panel, p: 
     let w = o.w
     let look = area_look(setup, p)
     let flow = s.editor.flow(look, w - TEXT_X * 2.0, mut v)
-    let to = height(flow.lines.len(), setup)
+    let to = height(flow.lines.len(), setup, p.m)
     let extra = notice_h(setup)
     let files = files_h(setup)
     let h = match o.h { .Some(h) => h, .None => v.spring("${key} height", to, p.moves(kit.GROW)) }
@@ -231,7 +233,7 @@ pub fn draw(mut v: ui.View<Msg>, key: str, s: State, setup: Setup, o: Panel, p: 
             // The hint goes at once, as text takes its place, and fades back in.
             if empty {
                 let _ = v.paint_text(setup.prompt, ui.PaintText {
-                    at: ui.Rect.new(TEXT_X, TEXT_Y + above, text_w, LINE), font: look.font
+                    at: ui.Rect.new(TEXT_X, TEXT_Y + above, text_w, look.line_h), font: look.font
                     color: p.on_glass().secondary.scale_alpha(hint)
                 })
             }

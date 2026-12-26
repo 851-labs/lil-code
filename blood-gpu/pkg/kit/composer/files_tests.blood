@@ -29,8 +29,8 @@ fn paste(mut r: kit.testing.Desk<Page, kit.composer.Msg>, items: Vec<ui.Parcel>)
 test "files make room above the text, whose own room stays" {
     let bare = full()
     let set = with_files().set
-    assert kit.composer.height(1, set) == kit.composer.height(1, bare) + 54.0
-    assert kit.composer.height(40, set) == kit.composer.height(40, bare) + 54.0
+    assert kit.composer.height(1, set, kit.Metrics {}) == kit.composer.height(1, bare, kit.Metrics {}) + 54.0
+    assert kit.composer.height(40, set, kit.Metrics {}) == kit.composer.height(40, bare, kit.Metrics {}) + 54.0
 }
 
 test "the keyboard walks the files, removes them and comes back to the text" {

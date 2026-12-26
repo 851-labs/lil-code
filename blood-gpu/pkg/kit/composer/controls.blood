@@ -92,11 +92,14 @@ fn fit(mut v: ui.View<Msg>, setup: Setup, w: f32, m: kit.Metrics) -> Fit {
     m: kit.Metrics
 }
 
+priv fn plate(p: kit.Palette, dark: f32, light: f32) -> ui.Color {
+    p.ink(ui.clamp01(p.m.fill * if p.dark { dark } else { light }))
+}
 fn tones(p: kit.Palette) -> Tones {
+    let plate_off = plate(p, 0.065, 0.034)
     Tones {
-        rest: p.on_glass().secondary, full: p.ink(1.0), off: p.ink(0.25)
-        plate: p.ink(if p.dark { 0.13 } else { 0.071 }), plate_off: p.ink(if p.dark { 0.065 } else { 0.034 })
-        down: p.ink(if p.dark { 0.23 } else { 0.154 }), m: p.m
+        rest: p.on_glass().secondary, full: p.ink(1.0), off: p.off_words(p.ink(1.0), plate_off, 0.25)
+        plate: plate(p, 0.13, 0.071), plate_off, down: plate(p, 0.23, 0.154), m: p.m
     }
 }
 
@@ -156,7 +159,8 @@ fn Desk.access(d: Desk, mut v: ui.View<Msg>) {
     }
     let line = ui.Box { w: .Fixed(d.fit.row.access), h: .Hug, gap: kit.SPACE_XS, pad: ui.Insets { left: kit.SPACE_XS } }
     v.row("no access", line) { mut v =>
-        v.system_symbol("lock", kit.Symbol.Lock.name(), 16.0, kit.BODY, 0u8, .Color { color: d.p.on_glass().secondary })
+        let ink = d.p.on_glass().secondary
+        v.system_symbol("lock", kit.Symbol.Lock.name(), 16.0, d.p.size(.Body), 0u8, .Color { color: ink })
         d.note(mut v, d.fit.access, "Choose a project below the New Thread composer to set file access.")
     }
 }
@@ -181,7 +185,7 @@ fn Desk.harness(d: Desk, mut v: ui.View<Msg>) {
 /// A few quiet words in place of a picker, with a tip.
 fn Desk.note(d: Desk, mut v: ui.View<Msg>, text: str, tip: str) {
     let look = v.style(ui.Style { color: .Some(d.p.on_glass().secondary), font: d.p.weight(NOTE, ui.FACE_MEDIUM) })
-    v.text_box("words", text, .Fill, .Fixed(LINE), look)
+    v.text_box("words", text, .Fill, .Fixed(line_h(d.p.m)), look)
     v.describe_help(text, tip)
     let me = v.scope_id().child("words")
     kit.tip_for(mut v, me, d.s.tips, tip) { move m => .Tip(move m) }

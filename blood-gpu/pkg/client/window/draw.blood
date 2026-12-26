@@ -70,7 +70,7 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
     let fade = 0.3 + 0.7 * way(s.turned, FADE_NS, p, mut v)
     let a = Spots { w, h, left, right, main, x: std.f32.floor((main - column) / 2.0), y, column, tall, fade }
     // The transcript has the same column, so the message leaves from its left edge.
-    let from = kit.composer.launch_from(setup, ui.Rect.new(0.0, a.y, a.column, a.tall), scroll)
+    let from = kit.composer.launch_from(setup, ui.Rect.new(0.0, a.y, a.column, a.tall), scroll, p.m)
     if s.typed != .Some(from) { v.tell(.Typed(from)) }
     s.bind_keys(mut v)
     let clip = v.style(ui.Style { clip_children: true })
