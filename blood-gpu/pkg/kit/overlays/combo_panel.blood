@@ -203,7 +203,7 @@ pub fn combo_panel<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, s: ComboState, menu: ComboMenu, o: ComboPanel, size: ui.Size, p: Palette,
     send: |move ComboPanelMsg| -> Msg
 ) {
-    v.glass_panel(key, o.glass, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }, MENU_RADIUS) { mut v =>
+    v.glass_panel(key, o.glass, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }, p.menu_radius()) { mut v =>
         combo_contents(mut v, s, menu, o, size.w, size.h, p, send)
     }
 }

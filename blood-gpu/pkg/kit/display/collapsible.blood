@@ -37,7 +37,7 @@ priv fn fold_head<Msg: std.Clone>(mut v: ui.View<Msg>, title: str, c: Collapsibl
     let id = touch_id(v.scope_id().child("head"))
     let f = feel(mut v, id, c.use, p)
     let look = ui.Style {
-        radius: RADIUS_CONTROL, squircle: true, focus_for: id
+        radius: p.m.radii.control, squircle: true, focus_for: id
         bg: .Some(if f.press { p.press } else if f.hover { p.hover } else { ui.Color.clear() })
     }
     v.stack("head", ui.Box { h: .Fixed(FOLD_HEAD), style: v.style(look) }) { mut v =>
@@ -58,12 +58,12 @@ priv fn fold_head<Msg: std.Clone>(mut v: ui.View<Msg>, title: str, c: Collapsibl
                     symbol_at(mut v, "s", c.symbol, 10.0, BODY, ui.SYMBOL_REGULAR, p.secondary)
                 }
             }
-            let font = Text.Body.weight(ui.FACE_MEDIUM)
+            let font = p.weight(.Body, ui.FACE_MEDIUM)
             let words = v.style(ui.Style { font, color: .Some(p.words(c.use.enabled)) })
-            v.text_box("title", title, .Fill, .Fixed(Text.Body.line()), words)
+            v.text_box("title", title, .Fill, .Fixed(p.line(.Body)), words)
             if !c.detail.is_empty() {
-                let quiet = v.style(ui.Style { font: Text.Body.font(), color: .Some(p.secondary) })
-                v.text_box("detail", c.detail, .Hug, .Fixed(Text.Body.line()), quiet)
+                let quiet = v.style(ui.Style { font: p.font(.Body), color: .Some(p.secondary) })
+                v.text_box("detail", c.detail, .Hug, .Fixed(p.line(.Body)), quiet)
             }
         }
         v.decorative()

@@ -35,7 +35,7 @@ pub fn callout<Msg: std.Clone>(
     let tone = c.kind.tone()
     let edge = tone.color(p).with_alpha(if p.contrast { 1.0 } else { 0.3 })
     let look = v.style(ui.Style {
-        radius: RADIUS_GROUP, squircle: true, bg: .Some(tone.wash(p)), border: .Some(edge), border_w: 1.0
+        radius: p.m.radii.group, squircle: true, bg: .Some(tone.wash(p)), border: .Some(edge), border_w: 1.0
     })
     let pad = ui.Insets.xy(SPACE_M, SPACE_S)
     v.row(key, ui.Box { gap: SPACE_S, pad, style: look }) { mut v =>
@@ -46,14 +46,14 @@ pub fn callout<Msg: std.Clone>(
             symbol_at(mut v, "s", symbol, 9.0, CALLOUT_SYMBOL, ui.SYMBOL_REGULAR, tone.color(p))
         }
         v.decorative()
-        v.col("words", ui.Box { gap: SPACE_XXS, pad: ui.Insets.xy(0.0, (CALLOUT_LINE - Text.Body.line()) / 2.0) }) { mut v =>
+        v.col("words", ui.Box { gap: SPACE_XXS, pad: ui.Insets.xy(0.0, (CALLOUT_LINE - p.line(.Body)) / 2.0) }) { mut v =>
             if !c.title.is_empty() {
-                let ink = ui.Style { font: Text.Body.weight(ui.FACE_SEMIBOLD), color: .Some(p.label) }
+                let ink = ui.Style { font: p.weight(.Body, ui.FACE_SEMIBOLD), color: .Some(p.label) }
                 v.text_box("title", c.title, .Fill, .Hug, v.style(ink))
             }
             if !c.text.is_empty() {
                 let quiet = !c.title.is_empty()
-                let ink = ui.Style { font: Text.Body.font(), color: .Some(if quiet { p.secondary } else { p.label }) }
+                let ink = ui.Style { font: p.font(.Body), color: .Some(if quiet { p.secondary } else { p.label }) }
                 v.text_box("text", c.text, .Fill, .Hug, v.style(ink))
             }
             if c.below && act is .Some(msg) {

@@ -136,10 +136,10 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
         { i => about(items, i) },
     ) { mut v, move r => draw_item(mut v, p, items[r.row], r) }
     if s.items.is_empty() {
-        let line = kit.Text.Body.line()
+        let line = p.line(.Body)
         kit.place(mut v, "empty", ui.Rect.new(0.0, (h - line) / 2.0, w, line)) { mut v =>
             v.text_box("words", s.empty, .Fill, .Hug, v.style(ui.Style {
-                font: kit.Text.Body.centered(), color: .Some(p.secondary)
+                font: p.centered(.Body), color: .Some(p.secondary)
             }))
         }
     }
@@ -184,30 +184,30 @@ priv fn State.draw_pinned(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32)
         }
     )
     // The words sit at the bottom, so they leave through the top.
-    let title = kit.shorten(mut v, s.items[i].title, header_font(), w - (INSET + PAD) * 2.0, .End)
+    let title = kit.shorten(mut v, s.items[i].title, header_font(p), w - (INSET + PAD) * 2.0, .End)
     let _ = v.paint_text(title, ui.PaintText {
-        at: ui.Rect.new(INSET + PAD, y, w, HEADER), color: p.secondary, font: header_font(), pin_y: .Center
+        at: ui.Rect.new(INSET + PAD, y, w, HEADER), color: p.secondary, font: header_font(p), pin_y: .Center
     })
     v.end(move room)
     v.decorative()
 }
-priv fn header_font() -> ui.Font { kit.Text.Subheadline.weight(ui.FACE_SEMIBOLD) }
+priv fn header_font(p: kit.Palette) -> ui.Font { p.weight(.Subheadline, ui.FACE_SEMIBOLD) }
 
 priv fn draw_item<M>(mut v: ui.View<M>, p: kit.Palette, item: Item, r: Shown) {
     let left = INSET + PAD
     if item.kind is .Header {
         v.describe_name(item.title)
         v.describe_heading(2)
-        let title = kit.shorten(mut v, item.title, header_font(), r.w - left * 2.0, .End)
-        kit.line(mut v, title, left, r.w - left, header_font(), p.secondary)
+        let title = kit.shorten(mut v, item.title, header_font(p), r.w - left * 2.0, .End)
+        kit.line(mut v, title, left, r.w - left, header_font(p), p.secondary)
         return
     }
     let off = item.kind is .Off
     let words = if item.detail.is_empty() { item.title.clone() } else { "${item.title}, ${item.detail}" }
     r.say(mut v, words, if off { ui.DISABLED } else { 0u8 }, item.note)
     r.fill(mut v, p, INSET)
-    let font = kit.Text.Body.font()
-    let small = kit.Text.Subheadline.font()
+    let font = p.font(.Body)
+    let small = p.font(.Subheadline)
     let x = left
     let end = r.w - left
     let middle = r.h / 2.0
@@ -219,19 +219,19 @@ priv fn draw_item<M>(mut v: ui.View<M>, p: kit.Palette, item: Item, r: Shown) {
     if !item.detail.is_empty() {
         let wide = std.f32.ceil(v.measure_text(item.detail, small)) + 1.0
         end -= wide
-        let line = kit.Text.Subheadline.line()
+        let line = p.line(.Subheadline)
         kit.place_named_text(
             mut v, "detail", item.detail, ui.Rect.new(end, middle - line / 2.0, wide, line), small, r.ink(p, faint)
         )
         end -= kit.SPACE_S
     }
-    let line = kit.Text.Body.line()
+    let line = p.line(.Body)
     let top = if item.note.is_empty() { middle - line / 2.0 } else { 4.0 }
     let ink = r.ink(p, if off { p.disabled } else { p.label })
     let title = kit.shorten(mut v, item.title, font, end - x, .End)
     kit.place_named_text(mut v, "title", title, ui.Rect.new(x, top, end - x, line), font, ink)
     if item.note.is_empty() { return }
     let note = kit.shorten(mut v, item.note, small, end - x, .End)
-    let at = ui.Rect.new(x, top + line, end - x, kit.Text.Subheadline.line())
+    let at = ui.Rect.new(x, top + line, end - x, p.line(.Subheadline))
     kit.place_named_text(mut v, "note", note, at, small, r.ink(p, faint))
 }

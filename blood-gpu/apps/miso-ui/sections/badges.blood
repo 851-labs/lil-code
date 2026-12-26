@@ -43,7 +43,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 priv fn show(mut f: miso_ui.Flow, words: str, b: kit.Badge, p: kit.Palette, mut v: ui.View<Msg>) {
-    f.slot(mut v, kit.badge_width(mut v, words, b)) { mut v => kit.badge(mut v, "badge", words, b, p) }
+    f.slot(mut v, kit.badge_width(mut v, words, b, p.m)) { mut v => kit.badge(mut v, "badge", words, b, p) }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {

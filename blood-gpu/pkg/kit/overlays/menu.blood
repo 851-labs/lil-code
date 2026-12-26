@@ -6,17 +6,21 @@ const MENU_INSET: f32 = 6.0
 priv const MENU_FIELD: f32 = 28.0
 /// The field's part of the panel. The glass is round enough that both share a center in the corners.
 const MENU_HEADER: f32 = MENU_FIELD + 2.0 * MENU_INSET
-const MENU_RADIUS: f32 = MENU_HEADER / 2.0
+priv const MENU_RADIUS: f32 = MENU_HEADER / 2.0
+/// The corner of a menu: around its search field, or that of the theme's panels.
+fn Palette.menu_radius(p: Palette) -> f32 {
+    if p.pill(MENU_FIELD) < MENU_FIELD / 2.0 { p.m.radii.panel } else { MENU_RADIUS }
+}
 
 /// Draws the search field `w` wide and says how to declare it: `v.field("field", …)`, then `menu_keys`.
 /// As AppKit does on glass, the field is a piece of glass itself. Its id comes from the panel's, `glass`.
 fn menu_field<Msg>(mut v: ui.View<Msg>, query: str, w: f32, glass: u32, p: Palette) -> ui.FieldSpec {
     let r = ui.Rect.new(MENU_INSET, MENU_INSET, w - 2.0 * MENU_INSET, MENU_FIELD)
     let hold = v.open_col("well", ui.Box { h: .Fill, pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
-    v.glass("glass", ui.GlassLook { id: glass + 0x8000, radius: MENU_FIELD / 2.0 }, .Fixed(r.w), .Fixed(r.h))
+    v.glass("glass", p.glass(glass + 0x8000, p.pill(MENU_FIELD)), .Fixed(r.w), .Fixed(r.h))
     v.end(move hold)
     ornament(
-        mut v, "fill", r, ui.Style { corners: .Capsule, bg: .Some(p.ink(if p.dark { 0.112 } else { 0.031 })) }
+        mut v, "fill", r, ui.Style { radius: p.pill(MENU_FIELD), bg: .Some(p.ink(if p.dark { 0.112 } else { 0.031 })) }
     ) { mut _v => }
     ornament(mut v, "glass", ui.Rect.new(MENU_INSET + 7.0, MENU_INSET + 5.0, 18.0, 18.0), ui.Style {}) { mut v =>
         v.system_symbol("image", Symbol.Magnifyingglass.name(), 18.0, 13.5, 0u8, .Color { color: p.secondary })

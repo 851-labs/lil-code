@@ -142,7 +142,7 @@ fn face<Msg: std.Clone>(
     if f.count > 0 {
         let words = kit.count_text(f.count)
         let look = kit.Badge { tone: .Accent }
-        let w = kit.badge_width(mut v, words, look)
+        let w = kit.badge_width(mut v, words, look, p.m)
         kit.place(mut v, "count", ui.Rect.new(f.w - w + 4.0, f.h - 13.0, w, 16.0)) { mut v =>
             kit.badge(mut v, "badge", words, look, p)
         }

@@ -46,7 +46,7 @@ pub fn Shown.say<M>(s: Shown, mut v: ui.View<M>, name: str, flags: u8 = 0, value
 /// round corners, and with 0 it goes from edge to edge.
 pub fn Shown.fill<M>(s: Shown, mut v: ui.View<M>, p: kit.Palette, inset: f32) {
     if !s.chosen && !s.hovered && !s.ringed { return }
-    let round = if inset > 0.0 { kit.RADIUS_CONTROL } else { 0.0 }
+    let round = if inset > 0.0 { p.m.radii.control } else { 0.0 }
     let top = if s.above { 0.0 } else { round }
     let bottom = if s.below { 0.0 } else { round }
     let fill = if s.chosen { p.selection(s.front).fill } else if s.hovered { p.fill_weak } else { ui.Color.clear() }
@@ -157,7 +157,7 @@ pub fn draw_hand<M>(
     let sky = v.open_stack(
         "hand", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) },
     )
-    let font = kit.Text.Body.font()
+    let font = p.font(.Body)
     let icon = if symbol.is_none() { 0.0 } else { HAND_ICON }
     let words = kit.shorten(mut v, title, font, HAND_MOST, .Middle)
     let wide = std.f32.ceil(v.measure_text(words, font))
@@ -165,8 +165,8 @@ pub fn draw_hand<M>(
     let badge = if count > 1 { std.f32.ceil(v.measure_text(many, font)) + kit.SPACE_M } else { 0.0 }
     let w = kit.SPACE_S * 2.0 + icon + wide + if count > 1 { badge + kit.SPACE_S } else { 0.0 }
     let look = ui.Style {
-        bg: .Some(p.content), radius: kit.RADIUS_CONTROL, border_w: 1.0, border: .Some(p.separator)
-        shadow_blur: 12.0, shadow_dy: 3.0, shadow_alpha: 0.25
+        bg: .Some(p.content), radius: p.m.radii.control, border_w: 1.0, border: .Some(p.separator)
+        shadow_blur: 12.0, shadow_dy: 3.0, shadow_alpha: p.shadow(0.25)
     }
     // Below the pointer and to its right, so that the target stays in sight.
     kit.ornament(mut v, "card", ui.Rect.new(h.x + 10.0, h.y + 8.0, w, HAND_HEIGHT), look) { mut v =>

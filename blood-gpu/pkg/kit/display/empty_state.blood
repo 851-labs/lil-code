@@ -31,11 +31,11 @@ pub fn empty_state<Msg: std.Clone>(
                 v.system_symbol("symbol", e.symbol.name(), EMPTY_SYMBOL_ROOM, EMPTY_SYMBOL, ui.SYMBOL_REGULAR, ink)
                 v.decorative()
             }
-            let title = ui.Style { font: Text.Title3.centered(ui.FACE_SEMIBOLD), color: .Some(p.label) }
+            let title = ui.Style { font: p.centered(.Title3, ui.FACE_SEMIBOLD), color: .Some(p.label) }
             v.text("title", e.title, v.style(title))
             v.describe_heading(2)
             if !e.text.is_empty() {
-                let quiet = ui.Style { font: Text.Body.centered(), color: .Some(p.secondary) }
+                let quiet = ui.Style { font: p.centered(.Body), color: .Some(p.secondary) }
                 v.text("text", e.text, v.style(quiet))
             }
             if act is .Some(_) || other is .Some(_) {
@@ -54,7 +54,7 @@ pub fn empty_state<Msg: std.Clone>(
 fn nothing_found<Msg>(mut v: ui.View<Msg>, words: str, sides: f32, below: f32, p: Palette) {
     let pad = ui.Insets { left: sides, right: sides, bottom: below }
     v.col("none", ui.Box { h: .Fill, justify: .Center, pad }) { mut v =>
-        let look = v.style(ui.Style { font: Text.Body.centered(), color: .Some(p.on_glass().secondary) })
-        v.text_box("text", words, .Fill, .Fixed(Text.Body.line()), look)
+        let look = v.style(ui.Style { font: p.centered(.Body), color: .Some(p.on_glass().secondary) })
+        v.text_box("text", words, .Fill, .Fixed(p.line(.Body)), look)
     }
 }

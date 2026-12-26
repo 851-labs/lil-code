@@ -28,7 +28,7 @@ pub fn descriptions<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, facts: Vec<Fact>, w: f32, d: Descriptions, p: Palette
 ) {
     let widest: f32 = 0.0
-    for one in facts { widest = std.num.max(widest, v.measure_text(one.term, Text.Body.font())) }
+    for one in facts { widest = std.num.max(widest, v.measure_text(one.term, p.font(.Body))) }
     let column = terms_width(widest, w, d.most)
     v.col(key, ui.Box { w: .Fixed(w), gap: if d.lines { 0.0 } else { SPACE_S } }) { mut v =>
         v.describe_role(.List)
@@ -44,10 +44,10 @@ priv fn fact<Msg>(mut v: ui.View<Msg>, i: u64, facts: Vec<Fact>, column: f32, d:
     let one = facts[i]
     let value = if one.value.is_empty() { NO_VALUE.clone() } else { one.value.clone() }
     let pad = ui.Insets.xy(0.0, if d.lines { SPACE_S } else { 0.0 })
-    let term = ui.Font.aligned(Text.Body.size(), ui.FACE_REGULAR, if column > 0.0 { .Right } else { .Left })
+    let term = ui.Font.aligned(p.size(.Body), ui.FACE_REGULAR, if column > 0.0 { .Right } else { .Left })
     let quiet = v.style(ui.Style { font: term, color: .Some(p.secondary) })
     let face = if one.mono { ui.FACE_MONO } else { ui.FACE_REGULAR }
-    let ink = v.style(ui.Style { font: Text.Body.weight(face), color: .Some(p.label) })
+    let ink = v.style(ui.Style { font: p.weight(.Body, face), color: .Some(p.label) })
     v.col("fact $i", ui.Box { pad }) { mut v =>
         v.describe_role(.ListItem)
         v.describe_name("${one.term}: $value")

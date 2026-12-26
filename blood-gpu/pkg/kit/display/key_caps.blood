@@ -93,7 +93,8 @@ pub fn key_caps<Msg>(mut v: ui.View<Msg>, key: str, shortcut: str, k: KeyCaps, p
     let h = k.size.height() - 2.0
     let words = v.style(ui.Style { font: k.font(), color: .Some(p.secondary) })
     let face = v.style(ui.Style {
-        radius: RADIUS_SMALL, squircle: true, border_w: 1.0, border: .Some(p.ink(if p.contrast { 0.5 } else { 0.14 }))
+        radius: p.m.radii.small, squircle: true, border_w: 1.0
+        border: .Some(p.ink(if p.contrast { 0.5 } else { 0.14 }))
         bg: .Some(if k.clear { ui.Color.clear() } else { p.ink(0.04) })
     })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(h), gap: CAP_GAP }) { mut v =>

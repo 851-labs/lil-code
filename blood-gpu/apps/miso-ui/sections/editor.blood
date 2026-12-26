@@ -64,7 +64,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 12.0 }
         let files = [kit.Segment { title: name.clone() } for name in FILES]
         let look = kit.Segmented {}
-        f.slot(mut v, kit.segmented_width(mut v, files, look)) { mut v =>
+        f.slot(mut v, kit.segmented_width(mut v, files, look, p.m)) { mut v =>
             kit.segmented(mut v, "files", "File", files, [s.open], look, p) { i => .Open(i) }
         }
     }

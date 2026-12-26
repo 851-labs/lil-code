@@ -121,7 +121,7 @@ priv fn draw_flight(mut v: ui.View<Msg>, g: Ground, shown: Shown, f: Flight) {
     let bubble = ui.Style {
         radius: std.num.min(kit.RADIUS_BUBBLE, r.h / 2.0), bg: .Some(g.p.tone(kit.markdown.FILL))
         opacity: ui.clamp01(y * 3.0)
-        shadow_blur: 24.0 * air, shadow_dy: 8.0 * air, shadow_alpha: 0.22 * air
+        shadow_blur: 24.0 * air, shadow_dy: 8.0 * air, shadow_alpha: g.p.shadow(0.22 * air)
     }
     kit.place_at(mut v, "bubble at", r.x, r.y) { mut v =>
         v.rect("bubble", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: v.style(bubble) })

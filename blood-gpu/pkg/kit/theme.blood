@@ -94,6 +94,8 @@ pub struct Metrics {
     /// How strong the fills of controls and the shadows are, as a part of the Mac's.
     pub fill: f32 = 1.0
     pub shadow: f32 = 1.0
+    /// The light along the edge of glass, 1 as on the Mac.
+    pub rim: f32 = 1.0
     /// How long motion takes and how much it bounces, as a part of the Mac's.
     pub pace: f32 = 1.0
     pub bounce: f32 = 1.0
@@ -184,6 +186,11 @@ pub fn Palette.pill(p: Palette, h: f32) -> f32 { std.num.min(p.m.radii.pill, h /
 
 /// A shadow's strength in this theme: `shadow_alpha: p.shadow(0.2)`.
 pub fn Palette.shadow(p: Palette, alpha: f32) -> f32 { ui.clamp01(alpha * p.m.shadow) }
+
+/// Glass as this theme has it: `ui.GlassLook { lift: 1.0, ..p.glass(id, radius) }`.
+pub fn Palette.glass(p: Palette, id: u32, radius: f32) -> ui.GlassLook {
+    ui.GlassLook { id, radius, tint: p.glass_tint, shadow: p.m.shadow, rim: p.m.rim }
+}
 
 /// What the engine draws by itself in this theme: the focus ring, selected text and words without a color. Give it
 /// to the scene when the window opens and when its theme changes: `w.set_dress(theme.dress())`.

@@ -47,17 +47,17 @@ pub fn toolbar_group<Msg>(
     let busy = held || feels.any({ f => f.hover })
     v.stack(key, ui.Box { w: .Fixed(g.w), h: .Fixed(TOOLBAR_CONTROL) }) { mut v =>
         v.describe_name(label)
-        glass_capsule(mut v, g.id, g.w, TOOLBAR_CONTROL, held) { mut v =>
+        glass_capsule(mut v, g.id, g.w, TOOLBAR_CONTROL, held, p) { mut v =>
             let glow = ui.clamp01(v.spring("glow", flag(held), p.moves(PRESS)))
             if glow > 0.0 {
                 let whole = ui.Rect.new(0.0, 0.0, g.w, TOOLBAR_CONTROL)
                 let swell = glass_swell(g.w, TOOLBAR_CONTROL) * glow
-                plate(mut v, whole.inset(-swell), TOOLBAR_CONTROL, p.glass_glow(glow))
+                plate(mut v, whole.inset(-swell), glass_round(TOOLBAR_CONTROL, p), p.glass_glow(glow))
             }
             if g.divider && !busy { plate(mut v, ui.Rect.new(g.w / 2.0 - 0.5, 8.0, 1.0, 20.0), 0.0, p.shade(DIVIDER)) }
             v.row("actions", ui.Box { h: .Fill }) { mut v =>
                 for i in 0..n {
-                    let look = v.style(ui.Style { corners: .Capsule, focus_for: ids[i] })
+                    let look = v.style(ui.Style { radius: p.pill(TOOLBAR_CONTROL), focus_for: ids[i] })
                     let cell = ui.Box { w: .Fixed(each), h: .Fixed(TOOLBAR_CONTROL), style: look }
                     v.stack("action-$i", cell) { mut v =>
                         let light = shine_rect(i, n, g.w)

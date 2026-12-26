@@ -76,11 +76,11 @@ pub fn Composer.draw_context(
 ) {
     let .Some(shown) = context_choices(app, c.hidden) else { return }
     let all = faces(shown)
-    for i in 0..all.len() { all[i].w = all[i].label().width(mut v, all[i].title) }
+    for i in 0..all.len() { all[i].w = all[i].label(p).width(mut v, all[i].title) }
     let gap: f32 = if w < 500.0 { kit.SPACE_XXS } else { kit.SPACE_XS }
     let spare = kit.SPACE_XXS * 2.0 + gap * (all.len() - 1).to_f32()
     fit(mut all, std.num.max(0.0, std.f32.floor(w) - spare))
-    let look = ui.Style { corners: .Capsule, bg: .Some(p.fill_strong), border_w: 0.5, border: .Some(p.separator) }
+    let look = ui.Style { radius: p.pill(h), bg: .Some(p.fill_strong), border_w: 0.5, border: .Some(p.separator) }
     let bar = ui.Box {
         w: .Hug, h: .Fixed(h), max_w: w, align: .Center, pad: ui.Insets.xy(kit.SPACE_XXS, 0.0), style: v.style(look)
     }
@@ -98,7 +98,9 @@ pub fn Composer.draw_context(
     }
 }
 
-priv fn Face.label(f: Face) -> kit.QuietLabel { kit.QuietLabel { icon: icon_w(f.symbol), trail: END } }
+priv fn Face.label(f: Face, p: kit.Palette) -> kit.QuietLabel {
+    kit.QuietLabel { icon: icon_w(f.symbol), trail: END, m: p.m }
+}
 
 priv fn picker(bar: Bar, f: Face, p: kit.Palette, mut v: ui.View<Msg>) {
     let place = f.place
@@ -110,12 +112,12 @@ priv fn picker(bar: Bar, f: Face, p: kit.Palette, mut v: ui.View<Msg>) {
             }
             kit.combo_opens(mut v, bar.box(place), says) { move m => .Place(place, move m) }
             kit.tip_for(mut v, me, bar.tips, f.tip) { move m => .Tip(move m) }
-            let label = f.label()
+            let label = f.label(p)
             let title = f.title.clone()
             // Folders are told apart by both ends of their name.
             if place is .Project {
                 let room = std.num.max(1.0, label.room(f.w) + 2.0)
-                title = kit.shorten(mut v, title, kit.Text.Body.font(), room, .Middle)
+                title = kit.shorten(mut v, title, p.font(.Body), room, .Middle)
             }
             label.draw(mut v, f.symbol, title, f.w, 26.0, words)
         }

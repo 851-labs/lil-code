@@ -17,12 +17,15 @@ fn glass_swell(w: f32, h: f32) -> f32 { std.num.min(w, h * 2.0) * GLASS_LIFT / 2
 /// A capsule of glass, `id` unique in the window, that swells about its middle while `held`.
 /// `body` draws on it, in a box of `w` by `h`.
 @inline
-fn glass_capsule<Msg>(mut v: ui.View<Msg>, id: u32, w: f32, h: f32, held: bool, body: |mut ui.View<Msg>| -> ()) {
-    let lift = v.spring("lift", flag(held), PRESS)
+fn glass_capsule<Msg>(
+    mut v: ui.View<Msg>, id: u32, w: f32, h: f32, held: bool, p: Palette, body: |mut ui.View<Msg>| -> ()
+) {
+    let lift = v.spring("lift", flag(held), p.moves(PRESS))
     let by = glass_swell(w, h) * lift
     // What is wider than its room and centered sticks out on both sides.
     let room = v.open_col("glass room", ui.Box { h: .Fill, align: .Center, justify: .Center })
-    let look = ui.GlassLook { id, radius: h / 2.0 + by, press: ui.clamp01(lift) }
+    let round = p.pill(h) + if p.pill(h) < h / 2.0 { 0.0 } else { by }
+    let look = ui.GlassLook { press: ui.clamp01(lift), ..p.glass(id, round) }
     v.glass("glass", look, .Fixed(w + by * 2.0), .Fixed(h + by * 2.0))
     v.end(move room)
     let on = v.open_stack("on", ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
@@ -43,13 +46,13 @@ pub fn glass_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: GlassButt
     let id = glass_id(v.scope_id().child(key))
     let f = feel(mut v, id, b.use, p)
     v.stack(
-        key, ui.Box { w: .Fixed(b.w), h: .Fixed(b.h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }
+        key, ui.Box { w: .Fixed(b.w), h: .Fixed(b.h), style: v.style(ui.Style { radius: p.pill(b.h), focus_for: id }) }
     ) { mut v =>
-        glass_capsule(mut v, b.id, b.w, b.h, f.press) { mut v =>
+        glass_capsule(mut v, b.id, b.w, b.h, f.press, p) { mut v =>
             let r = ui.Rect.new(0.0, 0.0, b.w, b.h)
             glass_shine(mut v, r, true, f, p)
-            pinned_ring(mut v, f, r, r.h, p)
-            let font = Text.Body.font()
+            pinned_ring(mut v, f, r, p.pill(r.h), p)
+            let font = p.font(.Body)
             let text = v.measure_text(label, font)
             // AppKit puts a centered title on the nearest pixel.
             line(mut v, label, std.f32.round(b.w - text) / 2.0, text + 4.0, font, p.glass_ink(b.use.enabled))
@@ -61,19 +64,23 @@ pub fn glass_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: GlassButt
 /// How much light a pressed piece of glass takes in: on a white page nearly all of it.
 fn Palette.glass_glow(p: Palette, press: f32) -> ui.Color { white(press * if p.dark { 0.13 } else { 0.9 }) }
 
+/// The corner of what lies on swelling glass: that of a capsule however far it swells, or the theme's.
+fn glass_round(h: f32, p: Palette) -> f32 { if p.pill(h) < h / 2.0 { p.m.radii.pill } else { h } }
+
 /// The light on glass under the pointer: `whole` when that is all of it, which then swells with the glass.
 /// Otherwise the owner draws the glow of the whole piece.
 fn glass_shine<Msg>(mut v: ui.View<Msg>, r: ui.Rect, whole: bool, f: Feel, p: Palette) {
-    let a = ui.clamp01(v.spring("shine", flag(f.hover || f.press), HIGHLIGHT))
-    let press = ui.clamp01(v.spring("press", flag(f.press), PRESS))
+    let a = ui.clamp01(v.spring("shine", flag(f.hover || f.press), p.moves(HIGHLIGHT)))
+    let press = ui.clamp01(v.spring("press", flag(f.press), p.moves(PRESS)))
     let by = if whole { glass_swell(r.w, r.h) * press } else { 0.0 }
     if a <= 0.0 { return }
+    let round = glass_round(r.h, p)
     if p.dark {
         let rest: f32 = if whole { 0.1 } else { 0.085 }
-        plate(mut v, r.inset(-by), r.h, white(lerp(rest, if whole { 0.22 } else { 0.2 }, press) * a))
+        plate(mut v, r.inset(-by), round, white(lerp(rest, if whole { 0.22 } else { 0.2 }, press) * a))
     } else {
-        plate(mut v, r.inset(-by), r.h, black(lerp(if whole { 0.04 } else { 0.06 }, 0.01, press) * a))
-        if whole { plate(mut v, r.inset(-by), r.h, p.glass_glow(press)) }
+        plate(mut v, r.inset(-by), round, black(lerp(if whole { 0.04 } else { 0.06 }, 0.01, press) * a))
+        if whole { plate(mut v, r.inset(-by), round, p.glass_glow(press)) }
     }
 }
 
@@ -94,12 +101,14 @@ pub fn glass_icon_button<Msg>(
     let f = feel(mut v, id, b.use, p)
     v.stack(
         key,
-        ui.Box { w: .Fixed(b.side), h: .Fixed(b.side), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }
+        ui.Box {
+            w: .Fixed(b.side), h: .Fixed(b.side), style: v.style(ui.Style { radius: p.pill(b.side), focus_for: id })
+        }
     ) { mut v =>
-        glass_capsule(mut v, b.id, b.side, b.side, f.press) { mut v =>
+        glass_capsule(mut v, b.id, b.side, b.side, f.press, p) { mut v =>
             let r = ui.Rect.new(0.0, 0.0, b.side, b.side)
             glass_shine(mut v, r, true, f, p)
-            pinned_ring(mut v, f, r, r.h, p)
+            pinned_ring(mut v, f, r, p.pill(r.h), p)
             touch(mut v, label, b.use, move msg)
             symbol_at(mut v, "symbol", symbol, b.side / 2.0, b.size, b.weight, p.glass_ink(b.use.enabled))
         }

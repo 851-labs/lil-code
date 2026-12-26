@@ -139,7 +139,7 @@ pub fn toast_layer<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: Toasts, p: 
     let id = v.scope_id()
     for i in 0..shown { toast_card(mut v, s.all[i], p, send) }
     if s.all.len() > shown {
-        let look = v.style(ui.Style { font: Text.Subheadline.font(), color: .Some(p.secondary) })
+        let look = v.style(ui.Style { font: p.font(.Subheadline), color: .Some(p.secondary) })
         v.text_box("more", "${s.all.len() - shown} more", .Hug, .Hug, look)
     }
     v.end(move stack)
@@ -159,8 +159,8 @@ priv fn toast_card<Msg: std.Clone>(mut v: ui.View<Msg>, o: Posted, p: Palette, s
     let t = o.toast
     let m = Motion { calm: p.reduce_motion }
     let look = v.style(m.glide(ui.Style {
-        overlay: true, bg: .Some(raised(p, p.window)), radius: RADIUS_PANEL, squircle: true, border_w: 0.5
-        border: .Some(p.separator), shadow_blur: 20.0, shadow_dy: 6.0, shadow_alpha: 0.22, fade_enter: true
+        overlay: true, bg: .Some(raised(p, p.window)), radius: p.m.radii.panel, squircle: true, border_w: 0.5
+        border: .Some(p.separator), shadow_blur: 20.0, shadow_dy: 6.0, shadow_alpha: p.shadow(0.22), fade_enter: true
         fade_exit: true, enter_after: 0.001, enter_dy: if p.reduce_motion { 0.0 } else { 16.0 }
     }))
     let w = std.num.min(TOAST_W, v.vp().w - SPACE_L * 2.0)
@@ -172,10 +172,10 @@ priv fn toast_card<Msg: std.Clone>(mut v: ui.View<Msg>, o: Posted, p: Palette, s
         v.system_symbol("symbol", symbol.name(), TOAST_SYMBOL, 14.0, 0u8, .Color { color: ink })
         v.decorative()
         v.col("words", ui.Box { w: .Fill, h: .Hug, gap: SPACE_XXS, pad: ui.Insets { top: 1.0 } }) { mut v =>
-            let title = v.style(ui.Style { font: Text.Body.weight(ui.FACE_MEDIUM), color: .Some(p.label) })
+            let title = v.style(ui.Style { font: p.weight(.Body, ui.FACE_MEDIUM), color: .Some(p.label) })
             v.text_box("text", t.text, .Fill, .Hug, title)
             if !t.detail.is_empty() {
-                let quiet = v.style(ui.Style { font: Text.Callout.font(), color: .Some(p.secondary) })
+                let quiet = v.style(ui.Style { font: p.font(.Callout), color: .Some(p.secondary) })
                 v.text_box("detail", t.detail, .Fill, .Hug, quiet)
             }
             if !t.action.is_empty() {

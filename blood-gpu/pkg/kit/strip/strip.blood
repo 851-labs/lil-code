@@ -141,7 +141,7 @@ pub fn draw<Msg: std.Clone>(
     let id = v.scope_id().child(key)
     let tabs = b.tabs.view_of()
     let row = row_id(id)
-    let wants = [want(mut v, t) for t in tabs]
+    let wants = [want(mut v, t, p.m) for t in tabs]
     let wide = widths(tabs, wants, b.w)
     let slots = slots(wide)
     let all = if slots.is_empty() { 0.0 } else { slots[slots.len() - 1].end() }
@@ -214,9 +214,9 @@ priv fn in_sight<Msg>(mut v: ui.View<Msg>, strip: ui.Id) -> bool {
     at.rect.right() > view.rect.x && at.rect.x < view.rect.right()
 }
 
-priv fn want<Msg>(mut v: ui.View<Msg>, t: Tab) -> f32 {
+priv fn want<Msg>(mut v: ui.View<Msg>, t: Tab, m: kit.Metrics) -> f32 {
     let icon = if t.symbol.is_none() { 0.0 } else { ICON + 4.0 }
-    std.f32.ceil(PAD + icon + v.measure_text(t.title, kit.Text.Body.font()) + 6.0 + CLOSE + CLOSE_PAD)
+    std.f32.ceil(PAD + icon + v.measure_text(t.title, m.font(.Body)) + 6.0 + CLOSE + CLOSE_PAD)
 }
 
 /// Where what is held over this strip would land, how much room it takes, and where it is in the row now.
@@ -271,15 +271,15 @@ priv fn tab<Msg: std.Clone>(
     let over = v.hover_within(face) && carry.held() is .None
     let hold = kit.open_at(mut v, t.id, s.x, TOP)
     let look = v.style(ui.Style {
-        radius: kit.RADIUS_CONTROL, focus_for: kit.touch_id(face), opacity: if s.away { 0.0 } else { 1.0 }
+        radius: p.m.radii.control, focus_for: kit.touch_id(face), opacity: if s.away { 0.0 } else { 1.0 }
     })
     let box = v.open_stack("face", ui.Box { w: .Fixed(s.w), h: .Fixed(TAB_H), style: look })
     let r = ui.Rect.new(0.0, 0.0, s.w, TAB_H)
-    if s.lifted { kit.plate(mut v, r, kit.RADIUS_CONTROL, kit.raised(p, p.content)) }
+    if s.lifted { kit.plate(mut v, r, p.m.radii.control, kit.raised(p, p.content)) }
     if s.selected || s.lifted {
-        kit.plate(mut v, r, kit.RADIUS_CONTROL, p.fill_strong)
+        kit.plate(mut v, r, p.m.radii.control, p.fill_strong)
     } else if over {
-        kit.plate(mut v, r, kit.RADIUS_CONTROL, p.hover)
+        kit.plate(mut v, r, p.m.radii.control, p.hover)
     }
     paint(mut v, t, s, p, over)
     kit.touch(mut v, t.spoken(), kit.Use { tab: s.stop }, send(.Press { id: t.id.clone(), strip }))
@@ -293,7 +293,7 @@ priv fn tab<Msg: std.Clone>(
         kit.place(mut v, "close", ui.Rect.new(s.w - CLOSE_PAD - CLOSE, (TAB_H - CLOSE) / 2.0, CLOSE, CLOSE)) { mut v =>
             kit.icon_button(
                 mut v, "button", "Close ${t.title}", .Xmark,
-                kit.IconButton { role: .Ghost, side: CLOSE, size: 9.0, corner: kit.RADIUS_SMALL, tab: false }, p,
+                kit.IconButton { role: .Ghost, side: CLOSE, size: 9.0, corner: p.m.radii.small, tab: false }, p,
                 send(.Close { id: t.id.clone(), next: ui.NO_KEY })
             )
         }
@@ -364,7 +364,7 @@ priv fn paint<Msg>(mut v: ui.View<Msg>, t: Tab, s: Spot, p: kit.Palette, over: b
     // Without a button or a mark the title has all the room.
     let slot = t.closes && (over || s.selected) || !(t.mark is .None)
     let room = s.w - x - if slot { CLOSE + CLOSE_PAD + 4.0 } else { PAD }
-    let font = kit.Text.Body.font()
+    let font = p.font(.Body)
     let title = kit.shorten(mut v, t.title, font, room, .Middle)
     kit.line(mut v, title, x, room + 2.0, font, s.ink(p))
 }
@@ -394,8 +394,8 @@ pub fn Strip.draw_carried<Msg>(
         "carried ${h.id}", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }
     )
     let look = ui.Style {
-        bg: .Some(kit.raised(p, p.content)), radius: kit.RADIUS_CONTROL, opacity: 0.92, shadow_blur: 12.0
-        shadow_dy: 4.0, shadow_alpha: kit.LIFT_SHADOW, border: .Some(p.separator), border_w: 0.5
+        bg: .Some(kit.raised(p, p.content)), radius: p.m.radii.control, opacity: 0.92, shadow_blur: 12.0
+        shadow_dy: 4.0, shadow_alpha: p.shadow(kit.LIFT_SHADOW), border: .Some(p.separator), border_w: 0.5
     }
     kit.ornament(mut v, "tab", ui.Rect.new(r.x, r.y, r.w, TAB_H), look) { mut v =>
         let spot = Spot { i, n: tabs.len(), x: 0.0, w: r.w, selected: true, stop: false, away: false, lifted: true }
