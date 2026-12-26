@@ -350,6 +350,40 @@ test "names put aside come back on every disk, after it was away, on ExFAT" {
 test "names put aside come back on every disk, after it was away, on FAT32" {
     provide { std.sys.Host, Mac, Hands, Shovel, disk.Calls } { assert after_away("FAT32")? == "FAT32: a b c " }
 }
+test "folders that merge from a disk without attributes keep those of their files" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        let _ = plug(home, "FAT32", true)
+        let make = "mkdir d far/d; echo a > d/a; echo b > far/d/a; echo c > far/d/c; xattr -w t 1 far/d/a far/d/c"
+        let ready = sh(home, make)
+        // The two files with one name can't merge, so theirs stays.
+        let out = tries(camp, [.Move { items: ["$home/far/d"], into: home.clone() }], .Merge, "")
+        let left = sh(home, "xattr -p t far/d/a d/c; ls -A d")
+        let _ = sh(home, "hdiutil detach -quiet -force far")
+        assert ready == "" && out[0].troubles.len() == 1 && left == "far/d/a: 1\nd/c: 1\na\nc\n"
+    }
+}
+// A name that was held for a rename when the app ended.
+test "an empty place goes at the next start, and nothing else does" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "for n in 1 2 3 5; do echo a > a$$n; done; : > b1; echo own > b2; mkdir b3; : > b4; mkdir a6 b6") == ""
+        for n in 1..7 {
+            let hold = Hold { from: "$home/a$n", to: "$home/b$n" }
+            assert save_hold(camp.data, hold_name(99_999_999, 0, n), hold)
+        }
+        std.sys.Fs.write("${camp.data}/Copies-99999999-0.json.part", b"{".to_vec())?
+        let _ = tries(camp, [], .Stop, "")
+        assert sh(home, "ls . | tr '\\n' ' '") == "a1 a2 a3 a5 a6 b2 b3 b4 "
+        assert left_holds(camp.data).is_empty() && !is_there("${camp.data}/Copies-99999999-0.json.part")
+    }
+}
 test "an empty file on other disks can be renamed back" {
     provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-files")?

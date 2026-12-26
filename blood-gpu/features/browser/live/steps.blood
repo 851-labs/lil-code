@@ -13,9 +13,19 @@ priv fn resolve(path: str) -> str needs { std.sys.Fs } fails { model.browser.Fau
 fn Shop.allows(s: Shop, path: str) -> bool needs { Mac } { Mac.allows(s.files, path) != OUTSIDE }
 priv const OUTSIDE: i32 = 1
 /// Gives something another path, both inside.
-fn Shop.move_to(s: Shop, which: disk.Only, from: str, to: str) -> i32 needs { Mac, disk.Calls } {
+fn Shop.move_to(
+    s: Shop, which: disk.Only, from: str, to: str
+) -> i32 needs { std.sys.Fs, Mac, Hands, disk.Calls } {
     if !s.allows(from) || !s.allows(to) { return OUTSIDE }
-    disk.rename_only(which, from, to)
+    if Hands.excludes(s.files, to) { return disk.rename_only(which, from, to) }
+    // Something empty is at `to` for a moment, which has to go if the app ends just then.
+    let times: [u64; 2] = [0u64; 2]
+    Mac.began(0, mut times)
+    let note = hold_name(s.process, s.turn, times[1])
+    if !s.allows(s.data) || !save_hold(s.data, note, Hold { from: from.clone(), to: to.clone() }) { return NO_ROOM }
+    let code = disk.rename_only(which, from, to)
+    forget_hold(s.data, note)
+    code
 }
 /// The real path of something itself: links on the way are followed, and one at the end isn't.
 priv fn Shop.itself(s: Shop, path: str) -> str needs { std.sys.Fs, Mac } fails { model.browser.Fault } {
@@ -414,7 +424,10 @@ priv fn Shop.choose(
                 std.sys.IoError { kind, .. } => fail fault_of(disk.code_of(kind))
             }
             if !b.copies { j.steps.push(.Clear { path: b.from.clone(), id: coming.id }) }
+            let doubles = Hands.doubles(s.files, b.from)
             for e in all {
+                // It goes with the first one.
+                if doubles && e.name.starts_with("._") && all.any({ o => "._${o.name}" == e.name }) { continue }
                 let to = model.browser.join(b.to, e.name)
                 if e.name == STORE && is_there(to) { continue }
                 let from = model.browser.join(b.from, e.name)
@@ -526,7 +539,7 @@ priv fn Shop.trash(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, path: str, id
     }
 }
 /// What was replaced gets its place back, because nothing came there.
-priv fn Shop.untrash(s: Shop, mut j: Job, path: str) needs { std.sys.Fs, Mac, disk.Calls } {
+priv fn Shop.untrash(s: Shop, mut j: Job, path: str) needs { std.sys.Fs, Mac, Hands, disk.Calls } {
     let last = j.backs.pop() catch { std.NotFound {} => return }
     // The last thing that can be taken back is something else if nobody could say where this went.
     if last is .Moved { from, to, id } && from == path
@@ -592,7 +605,7 @@ priv fn Shop.clear(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, path: str, id
 
 /// All of them get their names or none. So that two can change places, all of them step aside first.
 priv fn Shop.rename(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, names: Vec<Name>) needs {
-    std.sys.Fs, Mac, disk.Calls
+    std.sys.Fs, Mac, Hands, disk.Calls
 } {
     let ways: Vec<Name> = []
     let steps_aside = false
@@ -640,7 +653,7 @@ priv fn Shop.rename(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, names: Vec<N
     j.backs.push(.Names(backs))
 }
 priv fn Shop.change_places(s: Shop, m: std.sync.Mutex<Memory>, ways: Vec<Name>) needs {
-    std.sys.Fs, Mac, disk.Calls
+    std.sys.Fs, Mac, Hands, disk.Calls
 } fails { model.browser.Fault } {
     let files: Vec<(str, model.browser.Id)> = []
     for w in ways { files.push((w.from.clone(), w.id ?? continue)) }

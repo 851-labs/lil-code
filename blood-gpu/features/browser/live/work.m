@@ -62,8 +62,8 @@ static void strip_rules(int file) {
     acl_set_fd_np(file, none, ACL_TYPE_EXTENDED);
     acl_free(none);
 }
-// Whether files there have attributes of their own. Elsewhere the system keeps them in a second file, "._name".
-static bool has_attributes(int folder) {
+// Whether the disk of a folder can do something. One that doesn't say is taken for one that can.
+static bool has_interface(int folder, uint32_t which) {
     struct statfs disk;
     struct attrlist what = {.bitmapcount = ATTR_BIT_MAP_COUNT, .volattr = ATTR_VOL_INFO | ATTR_VOL_CAPABILITIES};
     struct {
@@ -71,8 +71,10 @@ static bool has_attributes(int folder) {
         vol_capabilities_attr_t can;
     } __attribute__((aligned(4), packed)) has;
     if (fstatfs(folder, &disk) != 0 || getattrlist(disk.f_mntonname, &what, &has, sizeof has, 0) != 0) return true;
-    return has.can.capabilities[VOL_CAPABILITIES_INTERFACES] & VOL_CAP_INT_EXTENDED_ATTR;
+    return has.can.capabilities[VOL_CAPABILITIES_INTERFACES] & which;
 }
+// Whether files there have attributes of their own. Elsewhere the system keeps them in a second file, "._name".
+static bool has_attributes(int folder) { return has_interface(folder, VOL_CAP_INT_EXTENDED_ATTR); }
 // Whether this is such a second file. It is copied and goes with the first one.
 static bool is_second(int folder, const char *name) {
     struct stat it;
@@ -521,6 +523,48 @@ int32_t files_clear(uint64_t handle, const uint8_t *path, size_t length) {
         if (why) return why;
         if (unlinkat(h.folder, h.name, AT_REMOVEDIR) != 0) why = errno;
         let_go(&h);
+        return why;
+    }
+}
+
+// Whether a name on this disk can be taken without a look at it first. Elsewhere `disk_rename` puts something empty
+// there before.
+bool files_excludes(uint64_t handle, const uint8_t *path, size_t length) {
+    @autoreleasepool {
+        Held h;
+        if (hold_free(files_of(handle), text_of(path, length).UTF8String, &h) != 0) return true;
+        bool can = has_interface(h.folder, VOL_CAP_INT_RENAME_EXCL);
+        let_go(&h);
+        return can;
+    }
+}
+// Whether files in this folder keep what belongs to them in a second file, "._name", which goes with them by itself.
+bool files_doubles(uint64_t handle, const uint8_t *path, size_t length) {
+    @autoreleasepool {
+        Held h;
+        NSString *at = [text_of(path, length) stringByAppendingString:@"/."];
+        if (hold_through(files_of(handle), at.UTF8String, &h) != 0) return false;
+        bool doubles = !has_attributes(h.folder);
+        let_go(&h);
+        return doubles;
+    }
+}
+// Removes the empty thing that held the place `to` for `from`, if both are still there. 0 if there is none any more.
+int32_t files_unhold(uint64_t handle, const uint8_t *from, size_t from_length, const uint8_t *to, size_t to_length) {
+    @autoreleasepool {
+        NSString *a = text_of(from, from_length), *b = text_of(to, to_length);
+        Held x, y;
+        int why = hold_both(files_of(handle), a.UTF8String, &x, b.UTF8String, &y, true);
+        // One of them is gone, so the place wasn't taken or has what it was for.
+        if (why) return why == ENOENT ? 0 : why;
+        bool is_folder = S_ISDIR(y.it.st_mode);
+        bool is_one = x.it.st_dev == y.it.st_dev && x.it.st_ino == y.it.st_ino;
+        bool is_empty = is_folder || (S_ISREG(y.it.st_mode) && y.it.st_size == 0 && y.it.st_nlink == 1);
+        // A folder with anything in it refuses by itself.
+        if (is_empty && !is_one && S_ISDIR(x.it.st_mode) == is_folder &&
+            unlinkat(y.folder, y.name, is_folder ? AT_REMOVEDIR : 0) != 0 && errno != ENOTEMPTY) why = errno;
+        let_go(&x);
+        let_go(&y);
         return why;
     }
 }

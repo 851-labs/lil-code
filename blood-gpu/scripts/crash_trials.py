@@ -112,7 +112,7 @@ class Place:
                     elif name not in ITS_OWN:
                         out += self.fault_of(path, short, known, found)
         out += [f"lost {text[:40]!r}" for text in known - found]
-        out += [f"note {e.name}" for e in self.data.glob("Copies-*")]
+        out += [f"note {e.name}" for e in self.data.iterdir() if e.name.startswith(("Copies-", "Moves-", "Alias-"))]
         out += [f"shell {e.name}" for e in self.data.glob("cleared/*")]
         return out
 

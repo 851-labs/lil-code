@@ -7,6 +7,8 @@ priv const PLACES: str = "Places.json"
 priv const ORIGINS: str = "Trash.json"
 /// Every worker has its own: "Copies-123-4.json", with its process in front.
 priv const UNFINISHED: str = "Copies-"
+/// One for each rename on a disk like FAT, while it lasts.
+priv const HOLDS: str = "Moves-"
 /// Older ones are forgotten.
 priv const MOST_ORIGINS: u64 = 5000
 
@@ -18,6 +20,9 @@ priv const MOST_ORIGINS: u64 = 5000
 @derive(Eq, std.Json) struct Batch { folder: str, start: str }
 /// Something of the person's that has another name for a moment, while names change places.
 @derive(Eq, std.Json) struct Aside { from: str, at: str }
+
+/// Something empty can be at `to`, which keeps the place for `from`.
+@derive(std.Json) struct Hold { from: str, to: str }
 
 priv fn read<T: std.Json>(data: str, name: str) -> Option<T> needs { std.sys.Fs } {
     let found = connection.service.read_private(std.path.join(data, name), LIMIT) ?? return .None
@@ -70,12 +75,33 @@ fn save_unfinished(data: str, name: str, u: Unfinished) -> bool needs { std.sys.
 /// What apps that don't run any more left, and the names of their files.
 fn left_unfinished(data: str) -> Vec<(str, Unfinished)> needs { std.sys.Fs, Mac } {
     let out: Vec<(str, Unfinished)> = []
-    for e in std.sys.Fs.list(data) ?? [] {
-        if !e.name.starts_with(UNFINISHED) || !e.name.ends_with(".json") { continue }
-        if is_running(e.name[UNFINISHED.len()..e.name.len()]) { continue }
-        if read<Unfinished>(data, e.name) is .Some(u) { out.push((e.name.clone(), u.clone())) }
+    for name in left(data, UNFINISHED, ".json") {
+        if read<Unfinished>(data, name) is .Some(u) { out.push((name.clone(), u.clone())) }
     }
     out
+}
+fn left_holds(data: str) -> Vec<(str, Hold)> needs { std.sys.Fs, Mac } {
+    let out: Vec<(str, Hold)> = []
+    for name in left(data, HOLDS, ".json") {
+        if read<Hold>(data, name) is .Some(h) { out.push((name.clone(), h.clone())) }
+    }
+    out
+}
+fn save_hold(data: str, name: str, h: Hold) -> bool needs { std.sys.Fs } { keep(data, name, std.json.encode(h)) }
+fn hold_name(process: u32, turn: u64, now: u64) -> str { "$HOLDS$process-$turn-$now.json" }
+fn forget_hold(data: str, name: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(std.path.join(data, name)) }
+/// Notes that weren't written to their end. What they were about was never begun: that comes after the note.
+fn forget_drafts(data: str) needs { std.sys.Fs, Mac } {
+    for start in [UNFINISHED, HOLDS] {
+        for name in left(data, start, ".json.part") { let _ = try std.sys.Fs.remove(std.path.join(data, name)) }
+    }
+}
+/// The files of apps that don't run any more.
+priv fn left(data: str, start: str, end: str) -> Vec<str> needs { std.sys.Fs, Mac } {
+    [
+        e.name.clone() for e in std.sys.Fs.list(data) ?? []
+        if e.name.starts_with(start) && e.name.ends_with(end) && !is_running(e.name[start.len()..e.name.len()])
+    ]
 }
 /// Whether the app still runs that made something with this name. Its process comes first, and then when it began to
 /// work. Another process can have the number by now, but that one is younger.
