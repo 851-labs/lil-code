@@ -37,7 +37,7 @@ priv fn button_fill(role: Role, f: Feel, press: f32, enabled: bool, p: Palette) 
 priv fn button_ink(role: Role, f: Feel, enabled: bool, p: Palette) -> ui.Color {
     if role is .Primary | .Destructive && f.front {
         let on = if role is .Primary { p.on_accent } else { p.on_red }
-        return on.scale_alpha(if enabled { 1.0 } else { 0.15 })
+        return if enabled { on } else { p.off_words(on, button_fill(role, f, 0.0, false, p), 0.15) }
     }
     if role is .Ghost && enabled && !f.hover && !f.press { return p.secondary }
     p.words(enabled)

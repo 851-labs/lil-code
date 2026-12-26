@@ -96,6 +96,9 @@ pub struct Metrics {
     pub shadow: f32 = 1.0
     /// The light along the edge of glass, 1 as on the Mac.
     pub rim: f32 = 1.0
+    /// The least contrast of words on a colored control that is off, 3 for one that can still be read. The Mac asks
+    /// for none, and there they nearly vanish.
+    pub off_contrast: f32 = 0.0
     /// How long motion takes and how much it bounces, as a part of the Mac's.
     pub pace: f32 = 1.0
     pub bounce: f32 = 1.0
@@ -186,6 +189,18 @@ pub fn Palette.pill(p: Palette, h: f32) -> f32 { p.corner(h / 2.0) }
 /// A corner of its own size, `r` on the Mac: no rounder than the theme lets a capsule be.
 pub fn Palette.corner(p: Palette, r: f32) -> f32 { std.num.min(r, p.m.radii.pill) }
 
+/// The words `on` a colored control that is off, with the `fill` it has then. `usual` is their strength on the Mac.
+/// Where the theme asks for more contrast, they are the color that reads best, no stronger than it takes.
+fn Palette.off_words(p: Palette, on: ui.Color, fill: ui.Color, usual: f32) -> ui.Color {
+    if p.m.off_contrast <= 0.0 { return on.scale_alpha(usual) }
+    let ground = ui.Color.over_srgb(p.content, fill, fill.a)
+    let best = on
+    for c in [p.full, p.content] { if contrast(c, ground) > contrast(best, ground) { best = c } }
+    let a = usual
+    while a < 1.0 && contrast(ui.Color.over_srgb(ground, best, a), ground) < p.m.off_contrast { a += 0.05 }
+    best.scale_alpha(std.num.min(a, 1.0))
+}
+
 /// A shadow's strength in this theme: `shadow_alpha: p.shadow(0.2)`.
 pub fn Palette.shadow(p: Palette, alpha: f32) -> f32 { ui.clamp01(alpha * p.m.shadow) }
 
@@ -259,6 +274,11 @@ priv fn grayed(base: Option<(ui.Color, ui.Color)>, system: ui.Color, ink: f32) -
 priv fn readable_on(c: ui.Color, other: ui.Color) -> ui.Color {
     let (light, dark) = (luminance(c) + 0.05, luminance(other) + 0.05)
     if light / dark > 1.05 / light { other } else { ui.Color.from_rgb(0xFFFFFF, 1.0) }
+}
+/// WCAG's contrast of two opaque colors, from 1 to 21.
+fn contrast(a: ui.Color, b: ui.Color) -> f32 {
+    let (x, y) = (luminance(a) + 0.05, luminance(b) + 0.05)
+    std.num.max(x, y) / std.num.min(x, y)
 }
 /// How light an opaque color is, from 0 to 1, as WCAG counts it.
 fn luminance(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }

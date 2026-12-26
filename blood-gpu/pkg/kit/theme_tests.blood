@@ -1,13 +1,8 @@
 /// That every theme can be read, in both appearances and with Increase Contrast, and that the Mac's changes nothing.
 namespace kit.theme_tests
 
-/// WCAG's contrast of two opaque colors.
-priv fn contrast(a: ui.Color, b: ui.Color) -> f32 {
-    let (x, y) = (kit.luminance(a) + 0.05, kit.luminance(b) + 0.05)
-    std.num.max(x, y) / std.num.min(x, y)
-}
 /// `ink` as it looks on `ground`.
-priv fn on(ink: ui.Color, ground: ui.Color) -> f32 { contrast(ui.Color.over_srgb(ground, ink, ink.a), ground) }
+priv fn on(ink: ui.Color, ground: ui.Color) -> f32 { kit.contrast(ui.Color.over_srgb(ground, ink, ink.a), ground) }
 
 /// Nothing, or what can't be read.
 priv fn unreadable(name: str, ink: ui.Color, ground: ui.Color, least: f32) -> str {
@@ -44,6 +39,19 @@ priv fn problems(name: str, p: kit.Palette, mac: bool) -> Vec<str> {
     found.push(unreadable("label on a quiet selection", p.label, p.selected_quiet, 4.5))
     found.push(unreadable("words on a selection", p.on_selected, p.selected, 4.5))
     found.push(unreadable("words on red", p.on_red, p.red, if mac { 3.0 } else { 4.5 }))
+    if !mac {
+        // The system's accent is the person's choice. One that the theme sets has words that can be read, and its
+        // shapes, such as a check box, stand out from the page.
+        if p.accent != kit.palette(p.dark).accent {
+            found.push(unreadable("words on the accent", p.on_accent, p.accent, 4.5))
+            found.push(unreadable("the accent", p.accent, p.content, 3.0))
+        }
+        for (what, on, c) in [("accent", p.on_accent, p.accent), ("red", p.on_red, p.red)] {
+            let fill = kit.faded(c)
+            let ground = ui.Color.over_srgb(p.content, fill, fill.a)
+            found.push(unreadable("words on $what that is off", p.off_words(on, fill, 0.15), ground, 3.0))
+        }
+    }
     found.push(unreadable("link", p.link, p.content, 4.5))
     for (what, ink) in [("red", p.red), ("orange", p.orange), ("yellow", p.yellow), ("green", p.green)] {
         found.push(unreadable(what, ink, p.content, std.num.min(hue, 4.0)))
@@ -90,7 +98,8 @@ test "Increase Contrast and the person's accent reach every theme" {
             assert strong.shade(kit.CONTROL).a > usual.shade(kit.CONTROL).a * 1.8
             let green = ui.Color.from_rgb(0x34C759, 1.0)
             let other = t.palette(ui.Look { colors: ui.SystemColors { accent: green, ..look.colors }, ..look })
-            assert other.accent == green
+            let own = if dark { t.dark.accent } else { t.light.accent }
+            assert other.accent == if own is .Some(c) { ui.Color.from_rgb(c, 1.0) } else { green }
             let solid = t.palette(ui.Look { reduce_transparency: true, ..look })
             assert solid.on_pane().secondary == solid.secondary
         }

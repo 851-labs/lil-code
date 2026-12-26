@@ -195,7 +195,8 @@ priv fn chosen_plates<Msg>(
 }
 
 priv fn segment_color(lit: bool, live: bool, p: Palette) -> ui.Color {
-    if lit { p.on_accent.scale_alpha(if live { 1.0 } else { 0.45 }) } else { p.words(live) }
+    if !lit { return p.words(live) }
+    if live { p.on_accent } else { p.off_words(p.on_accent, p.tinted(faded(p.accent)), 0.45) }
 }
 
 priv fn segment_title<Msg>(mut v: ui.View<Msg>, g: Segment, r: ui.Rect, ink: ui.Color, m: Metrics) {

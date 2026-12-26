@@ -41,16 +41,17 @@ pub const GRID: Theme = Theme {
         }
         heights: Steps { mini: 14.0, small: 18.0, regular: 21.0, large: 24.0, extra_large: 30.0 }
         pads: Steps { mini: 6.0, small: 7.0, regular: 9.0, large: 10.0, extra_large: 14.0 }
-        form_row: 30.0, menu_row: 23.0, outline: 1.0, ring: 2.0, shadow: 0.6, pace: 0.6, bounce: 0.0
+        form_row: 30.0, menu_row: 23.0, outline: 1.0, ring: 2.0, shadow: 0.6, off_contrast: 3.0, pace: 0.6, bounce: 0.0
     }
 }
 
-/// Warm, large and round.
+/// Warm, large and round, with an accent of its own.
 pub const CLAY: Theme = Theme {
     name: "Clay"
     light: Colors {
         ink: .Some(0x3A2618), secondary: 0.72, content: .Some(0xFBF4E9), window: .Some(0xF5EBDC)
         under_page: .Some(0xEFE2CF), field: .Some(0xFFFCF6), tip: .Some(0xFFF9EE), link: .Some(0x9A4A1C)
+        accent: .Some(0x1F6E6A), on_accent: .Some(0xFFFFFF)
         red: .Some(0xB5382A), orange: .Some(0xB35A14), yellow: .Some(0x916800), green: .Some(0x4F7328)
         blue: .Some(0x2F6690), pink: .Some(0xB03A5B), cyan: .Some(0x1F7470), purple: .Some(0x7D4A8C)
         code: .Some(Syntax {
@@ -64,6 +65,7 @@ pub const CLAY: Theme = Theme {
     dark: Colors {
         ink: .Some(0xF6E9D8), secondary: 0.68, content: .Some(0x261C15), window: .Some(0x2E2219)
         under_page: .Some(0x1D150F), field: .Some(0x1C140E), tip: .Some(0x43332A), link: .Some(0xF2A66E)
+        accent: .Some(0x2B7F78), on_accent: .Some(0xFFFFFF), focus: .Some(0x5FBDB2)
         red: .Some(0xF0806E), orange: .Some(0xF0A35E), yellow: .Some(0xE8C266), green: .Some(0xA3C46C)
         blue: .Some(0x86B6DC), pink: .Some(0xF08FA8), cyan: .Some(0x7CC7BE), purple: .Some(0xCF9FDC)
         code: .Some(Syntax {
@@ -84,7 +86,7 @@ pub const CLAY: Theme = Theme {
         }
         heights: Steps { mini: 18.0, small: 24.0, regular: 30.0, large: 34.0, extra_large: 42.0 }
         pads: Steps { mini: 9.0, small: 12.0, regular: 16.0, large: 18.0, extra_large: 22.0 }
-        form_row: 46.0, menu_row: 32.0, fill: 1.15, shadow: 1.4, pace: 1.2, bounce: 1.5
+        form_row: 46.0, menu_row: 32.0, fill: 1.15, shadow: 1.4, off_contrast: 3.0, pace: 1.2, bounce: 1.5
     }
 }
 
