@@ -225,7 +225,7 @@ fn menu_in_field<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
     w.menus.trigger = .Some(id)
     w.menus.pressed_at = .Some((x, y))
     let asks = ui.Cmds.new<Msg>()
-    asks.context_menu(ui.text_menu<Msg>())
+    asks.context_menu(ui.text_menu<Msg>(false))
     take_asks(mut w, mut asks)
     true
 }

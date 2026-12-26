@@ -229,3 +229,19 @@ test "Control-Tab leaves the editor, and Tab types a tab" {
     r.send(.Key { key: .Tab, mods: ui.Mods { ctrl: true } })
     assert !r.page.c.editor.focused
 }
+
+test "a read-only composer keeps its message, and lets it be copied but not sent" {
+    let r = rig(Page { set: full() })
+    r.send(.Commit { text: "hello" })
+    r.page.outs.clear()
+    r.page.set.read_only = true
+    r.redraw()
+    r.send(.Commit { text: "x" })
+    r.key(.Backspace)
+    r.send(.Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } })
+    r.key(.Enter)
+    assert r.page.c.editor.text == "hello" && r.page.outs.is_empty()
+    r.send(.Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } })
+    r.send(.Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } })
+    assert r.scene.clipboard == "hello"
+}

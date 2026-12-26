@@ -218,6 +218,7 @@ static void push_button(uint64_t host, NSView *view, NSEvent *e, uint32_t kind) 
     if (item.action == @selector(redo:)) return (active & UI_IME_CAN_REDO) != 0u;
     // Text outside an editor can be selected too, and only the app knows whether it is.
     if (item.action == @selector(copy:)) return !editing || selected;
+    if (active & UI_IME_READ_ONLY) return NO;
     return editing && (selected || item.action != @selector(cut:));
 }
 @end

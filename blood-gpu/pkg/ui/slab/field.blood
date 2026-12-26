@@ -832,6 +832,7 @@ pub fn sync_field_clipboard_in<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: ui.engi
     if ui.bound_key_slot(w, key, mods) is .Some { return }
     let single = focused_single_field(w)
     if single is .None && focused_text_input(w) is .None { return }
+    if edit is .Cut && text_input_locked(w) { w.host_clip = .Rejected; return }
     match edit {
         .Paste => {
             w.clipboard_dirty = false

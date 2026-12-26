@@ -51,11 +51,11 @@ fn scroll_step(past: f32) -> f32 {
     if past < 0.0 { 0.0 - step } else if past > 0.0 { step } else { 0.0 }
 }
 
-/// The context menu of a text.
-fn text_menu<Msg>() -> ui.Menu<Msg> {
+/// The context menu of a text. One that is `read_only` can only be copied.
+fn text_menu<Msg>(read_only: bool) -> ui.Menu<Msg> {
     let menu = ui.Menu.new<Msg>()
-    menu.standard(.Cut)
+    if !read_only { menu.standard(.Cut) }
     menu.standard(.Copy)
-    menu.standard(.Paste)
+    if !read_only { menu.standard(.Paste) }
     menu
 }

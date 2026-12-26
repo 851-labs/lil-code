@@ -2,7 +2,7 @@
 /// font is 7.8 points a letter, so a line of 80 points holds ten.
 namespace ui.area_tests
 
-struct S { a: ui.TextArea, sent: u64 = 0u64, h: f32 = 64.0 }
+struct S { a: ui.TextArea, sent: u64 = 0u64, h: f32 = 64.0, read_only: bool = false }
 
 fn look() -> ui.AreaLook {
     let c = ui.Color.srgb(0u8, 0u8, 0u8, 1.0)
@@ -11,7 +11,7 @@ fn look() -> ui.AreaLook {
 
 fn draw(s: S, mut v: ui.View<ui.AreaMsg>) {
     let flow = s.a.flow(look(), 80.0, mut v)
-    s.a.draw("t", flow, look(), s.h, s.h, mut v)
+    s.a.draw("t", flow, ui.AreaLook { read_only: s.read_only, ..look() }, s.h, s.h, mut v)
 }
 
 fn on(mut s: S, move m: ui.AreaMsg, move c: ui.Cmds<ui.AreaMsg>) -> ui.Cmds<ui.AreaMsg> {
@@ -999,4 +999,80 @@ test "text that is let go on itself stays, and a slow click places the caret" {
     r.input(.Tick { now_ns: 900_000_000 })
     r.put_down("hello", 16, 8, 0)
     assert r.s.a.text == TEXT && r.now() == (2, 2)
+}
+
+/// An editor with something to undo that can't be changed any more.
+fn locked() -> Rig {
+    let r = rig("hello big")
+    r.at(9, 9)
+    r.kind(" world")
+    r.s.read_only = true
+    r.w.invalidate()
+    r.frame()
+    move r
+}
+
+test "a read-only editor refuses every edit and keeps its selection and history" {
+    let r = locked()
+    r.at(0, 5)
+    r.w.clipboard = "pasted"
+    r.kind("x")
+    let keys: [(ui.KeyIn, ui.Mods); 9] = [
+        (.Backspace, NO), (.Delete, OPT), (.Space, NO), (.Tab, NO), (.Enter, SHIFT)
+        (.Char { ch: 'z' }, CMD), (.Char { ch: 'v' }, CMD), (.Char { ch: 'k' }, CTRL), (.Char { ch: 'y' }, CTRL)
+    ]
+    for (key, mods) in keys { r.key(key, mods) }
+    r.key(.Command { does: .Uppercase }, NO)
+    assert !r.drag(ui.engine.DROP_OVER, "x", 20, 8)
+    let _ = r.drag(ui.engine.DROP_LAND, "x", 20, 8)
+    assert r.s.a.text == "hello big world" && r.now() == (0, 5)
+    assert r.w.slab.shown.ime_cursor.active == ui.IME_ON | ui.IME_READ_ONLY
+    r.s.read_only = false
+    r.w.invalidate()
+    r.frame()
+    r.ch('z', CMD)
+    assert r.s.a.text == "hello big"
+}
+
+test "a read-only editor still selects, copies, drags out and hears Return" {
+    let r = locked()
+    r.w.clipboard = "before"
+    r.ch('a', CMD)
+    assert r.now() == (0, 15)
+    r.ch('x', CMD)
+    assert r.w.clipboard == "before"
+    r.ch('c', CMD)
+    assert r.w.clipboard == "hello big world"
+    r.click(17.0, 8.0)
+    r.key(.Right, SHIFT)
+    assert r.now() == (2, 3)
+    r.at(0, 5)
+    // Too late for a double-click.
+    r.w.now_ns += 1_000_000_000
+    r.press(17.0, 8.0)
+    r.input(.Move { x: 23.0, y: 8.0 })
+    assert r.lifted()
+    r.key(.Enter, NO)
+    assert r.s.sent == 1
+}
+
+test "the context menu of a read-only editor only copies" {
+    let r = locked()
+    r.right(17, 8)
+    let (nodes, _) = menu_of(r)
+    assert nodes == [ui.MenuNode.Standard { command: .Copy }] && r.now() == (0, 5)
+}
+
+test "text of an input method stays as it was when its editor stops taking edits" {
+    let r = rig("ab")
+    r.input(.Preedit { text: "に", cursor_start: 3, cursor_end: 3 })
+    assert r.s.a.composing()
+    let epoch = r.s.a.epoch
+    r.s.read_only = true
+    r.w.invalidate()
+    r.frame()
+    r.input(.Preedit { text: "にほ", cursor_start: 6, cursor_end: 6 })
+    assert r.s.a.text == "abに" && !r.s.a.composing() && r.s.a.epoch == epoch + 1
+    r.input(.Preedit { text: "", cursor_start: 0, cursor_end: 0 })
+    assert r.s.a.epoch == epoch + 1
 }

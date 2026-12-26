@@ -71,7 +71,7 @@ pub struct AreaLook {
     pub hint: str = ""
     /// One of the fields of a form, where Tab goes on to the next one.
     pub tabs_on: bool = false
-    /// Nothing can be dropped into it.
+    /// The text can be selected, copied and dragged out, and nothing changes it.
     pub read_only: bool = false
 }
 
@@ -108,7 +108,9 @@ pub enum AreaAct {
     /// Text was dropped at byte `at` of the editor `id`. It `moves` there if it is the selection.
     Drop { text: str, at: u64, id: ui.Id, moves: bool, x: f32, y: f32 }
     /// Opens the context menu on this selection.
-    Menu { anchor: u64, head: u64 }
+    Menu { anchor: u64, head: u64, read_only: bool }
+    /// Ends the input method's text, in an editor that can't be changed any more.
+    LetGo
 }
 
 /// Whether a held press goes on through `act`. Anything but the pointer and the clock ends it, for its
@@ -120,7 +122,19 @@ priv fn AreaAct.keeps_press(act: AreaAct) -> bool {
         .Scroll | .HideBar { .. } | .Focus => true
         .Press { .. } | .Hold { .. } | .Menu { .. } | .Drop { .. } | .Caret { .. } | .Blur | .Submit => false
         .Insert { .. } | .Paste { .. } | .Items { .. } | .Compose { .. } | .Erase { .. } | .Recase { .. } => false
-        .Undo | .Redo | .Yank | .Transpose | .OpenLine => false
+        .Undo | .Redo | .Yank | .Transpose | .OpenLine | .LetGo => false
+    }
+}
+
+/// Whether `act` changes the text, which an editor that is `read_only` refuses. Pasted files are for the owner.
+@budget(max_heap_allocs: 0)
+priv fn AreaAct.edits(act: AreaAct) -> bool {
+    match act {
+        .Insert { .. } | .Paste { .. } | .Compose { .. } | .Erase { .. } | .Recase { .. } | .Drop { .. } => true
+        .Undo | .Redo | .Yank | .Transpose | .OpenLine => true
+        .Items { .. } | .Caret { .. } | .Press { .. } | .Drag { .. } | .Hold { .. } | .Lift { .. } | .Settle { .. } => false
+        .Scroll | .Submit | .Focus | .Blur | .HideBar { .. } | .AutoScroll | .DropOver { .. } | .DropAway => false
+        .Menu { .. } | .LetGo => false
     }
 }
 
@@ -390,7 +404,13 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             a.wake()
             return .Nothing
         }
-        .Menu { anchor, head } => {
+        .LetGo => {
+            let had = a.composing()
+            a.take_marked()
+            if !had { a.epoch += 1u32 }
+            return if had { .Edited } else { .Nothing }
+        }
+        .Menu { anchor, head, read_only } => {
             let had = a.composing()
             a.take_marked()
             a.focused = true
@@ -401,7 +421,7 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             a.run = .None
             a.reveal = false
             a.wake()
-            cmds.context_menu(ui.text_menu<AreaMsg>())
+            cmds.context_menu(ui.text_menu<AreaMsg>(read_only))
             return if had { .Edited } else { .Nothing }
         }
         .Caret { anchor, head, up, goal } => {
@@ -615,8 +635,17 @@ priv fn scalar_back(b: [u8], at: u64) -> u64 {
     p
 }
 
-/// Adds what a press that is still held had selected.
-priv fn holding(a: TextArea, sel: AreaSel, move r: ui.Reply<AreaMsg>) -> ui.Reply<AreaMsg> {
+/// What an editor that can't be changed answers instead of an edit. The input method has to forget its text,
+/// except that an empty one says that it already has.
+priv fn refuse(a: TextArea, act: AreaAct) -> ui.Reply<AreaMsg> {
+    let ends = match act { .Compose { text, .. } => text.len > 0u64, _ => a.composing() }
+    if ends { .Send(AreaMsg { act: .LetGo }) } else { .Take }
+}
+
+/// The answer to the keyboard. It takes no edit if the text is `read_only`, and adds what a press that is
+/// still held had selected.
+priv fn typed(a: TextArea, sel: AreaSel, read_only: bool, move r: ui.Reply<AreaMsg>) -> ui.Reply<AreaMsg> {
+    if read_only && r is .Send(m) && m.act.edits() { return refuse(a, m.act) }
     if a.press is .None { return move r }
     match move r { .Send(m) => .Send(AreaMsg { held: .Some(sel), ..m }), other => other }
 }
@@ -874,9 +903,9 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
             // A press outside the selection selects what it is on first, as the Mac's does.
             let keeps = ev.kind is .Key { .. } || pressed_in(flow, ev.x, ev.y + scroll, lo, hi)
             let (from, to) = if keeps { (anchor, head) } else { word_at(b, flow.under(ev.x, ev.y + scroll)) }
-            return .Menu(AreaMsg { scroll: .Some(scroll), act: .Menu { anchor: from, head: to } })
+            return .Menu(AreaMsg { scroll: .Some(scroll), act: .Menu { anchor: from, head: to, read_only: look.read_only } })
         }
-        if look.tabs_on && ev.kind is .Key { key: .Tab, .. } { return .Pass }
+        if (look.tabs_on || look.read_only) && ev.kind is .Key { key: .Tab, .. } { return .Pass }
         match move ev.kind {
             .Down { button, clicks } => {
                 if !(button is .Left) { return .Pass }
@@ -911,16 +940,16 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
                 let to = std.num.min<f32>(std.num.max<f32>(scroll + dy, 0.0), most)
                 if to == scroll { .Take } else { .Send(AreaMsg { scroll: .Some(to), act: .Scroll }) }
             }
-            .Key { key: k, .. } => holding(a, sel, area_answer_key(a, sel, flow, view_h, scroll, most, k, ev.mods))
-            .Text { text } => holding(a, sel, say(scroll, .Insert { text: move text }))
+            .Key { key: k, .. } => typed(a, sel, look.read_only, area_answer_key(a, sel, flow, view_h, scroll, most, k, ev.mods))
+            .Text { text } => typed(a, sel, look.read_only, say(scroll, .Insert { text: move text }))
             .PasteItems { items } => {
-                if a.composing() { .Take } else { holding(a, sel, say(scroll, .Items { items: move items })) }
+                if a.composing() { .Take } else { typed(a, sel, look.read_only, say(scroll, .Items { items: move items })) }
             }
-            .Paste { text } => if a.composing() { .Take } else { holding(a, sel, say(scroll, .Paste { text: move text })) }
-            .Composing { text, caret, from } => holding(a, sel, say(scroll, .Compose { text: move text, from, caret }))
+            .Paste { text } => if a.composing() { .Take } else { typed(a, sel, look.read_only, say(scroll, .Paste { text: move text })) }
+            .Composing { text, caret, from } => typed(a, sel, look.read_only, say(scroll, .Compose { text: move text, from, caret }))
             .Select { lo: from, hi: to } => if a.composing() { .Take } else { say(scroll, .Caret { anchor: byte_of(b, from), head: byte_of(b, to), up: false }) }
             .Focus => say(scroll, .Focus)
-            .Blur => holding(a, sel, say(scroll, .Blur))
+            .Blur => typed(a, sel, look.read_only, say(scroll, .Blur))
             _ => .Pass
         }
     })
@@ -942,7 +971,7 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
     // The candidates line up with the start of the clause.
     let (ix, iy) = if a.composing() { flow.caret(FlowSpot { at: a.head + std.num.min<u64>(a.mark_lo, a.mark_hi) }) } else { (cx, cy) }
     v.text_input(ui.Rect.new(ix, iy - scroll, 1.0, flow.line_h), u_lo, u_hi, chosen, a.epoch)
-    v.text_history(!a.past.is_empty(), !a.ahead.is_empty())
+    if look.read_only { v.text_read_only() } else { v.text_history(!a.past.is_empty(), !a.ahead.is_empty()) }
     if a.focused && !a.composing() {
         let first = std.num.min<u64>((scroll / flow.line_h).to_u64(), flow.lines.len() - 1u64)
         let units = ui.edit_utf16(b, 0u64, flow.lines[first].start, flow.lines[first].start)
@@ -960,5 +989,5 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
     }
     v.describe_role(.TextArea)
     if look.label != "" { v.describe_name(if look.hint == "" { look.label.clone() } else { "${look.label}\n${look.hint}" }) }
-    v.describe(0u8, shown)
+    v.describe(if look.read_only { ui.READ_ONLY } else { 0u8 }, shown)
 }

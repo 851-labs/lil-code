@@ -17,6 +17,12 @@ int main(void) {
             CHECK(on(@selector(redo:)) == ((steps & 2u) != 0u), "%u", steps);
             CHECK(!on(@selector(cut:)) && on(@selector(selectAll:)));
         }
+        UiImeCursor chosen = { .w = 1.0f, .h = 16.0f, .sel_end = 2u, .active = 1u };
+        CHECK(blood_ui_set_ime_cursor(g_host, &chosen, 1u) == 1u);
+        CHECK(on(@selector(cut:)) && on(@selector(copy:)));
+        chosen.active = 1u | 8u;  // ui.IME_READ_ONLY
+        CHECK(blood_ui_set_ime_cursor(g_host, &chosen, 1u) == 1u);
+        CHECK(!on(@selector(cut:)) && on(@selector(copy:)) && on(@selector(selectAll:)));
         blood_ui_close(g_host);
         puts("ok");
     }

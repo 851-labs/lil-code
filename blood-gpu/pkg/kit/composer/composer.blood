@@ -124,11 +124,10 @@ pub fn on(mut s: State, setup: Setup, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Ou
     match move m {
         .Edit(m) => {
             if m.act is .Items { items } { return .Files(items.clone()) }
-            let before: Option<ui.TextArea> = if setup.read_only { .Some(s.editor.clone()) } else { .None }
             let out = cmds.scope(|move m: ui.AreaMsg| -> Msg { .Edit(move m) }) { mut c => s.editor.on(move m, mut c) }
             match out {
                 .Nothing => .Nothing
-                .Edited => if before is .Some(was) { s.editor = was.clone(); .Nothing } else { .Edited }
+                .Edited => .Edited
                 // Return sends even while a turn runs: the owner queues or steers with it.
                 .Submit => {
                     let sends = !setup.read_only && !(setup.primary is .Waiting) && has_message(s.editor.text)

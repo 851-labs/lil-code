@@ -72,6 +72,12 @@ fn text_input_selection<Msg>(w: ui.Scene<Msg>) -> Option<str> {
     .Some(std.text.from_utf8_lossy(bytes[lo..lo + t.text_len.to_u64()]))
 }
 
+/// Whether the editor with the keyboard keeps its text as it is.
+@budget(max_heap_allocs: 0)
+fn text_input_locked<Msg>(w: ui.Scene<Msg>) -> bool {
+    focused_text_input(w) is .Some(t) && (t.active & ui.IME_READ_ONLY) != 0u32
+}
+
 /// Tells the input method where the focused editor's caret is.
 @budget(max_heap_allocs: 0)
 fn place_text_input(decl: Decl, mut shown: Shown, eph: Ephemera) {
@@ -112,7 +118,7 @@ fn text_input_key<Msg>(mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods, repea
         let items = std.mem.replace(mut w.drops.pasted, [])
         return if gate is .Local { .None } else { .Some(.PasteItems { items: move items }) }
     }
-    if gate is .Rejected { return .None }
+    if gate is .Rejected || chord == 'x' && text_input_locked(w) { return .None }
     if gate is .Wrote { return .Some(.Key { key, repeat }) }
     let .Some(text) = text_input_selection(w) else { return .None }
     w.clipboard = move text
@@ -144,6 +150,14 @@ pub fn View.text_history<Msg>(mut v: ui.View<Msg>, undo: bool, redo: bool) {
     let n = v.decl.inputs.len()
     if n == 0u64 || v.decl.inputs[n - 1u64].node != v.last_closed { return }
     v.decl.inputs[n - 1u64].active = ui.ime_active(undo, redo)
+}
+
+/// The editor just given to `View.text_input` can be selected and copied from, and not changed. Cut then
+/// leaves the clipboard alone, and the Edit menu offers neither it nor Undo.
+pub fn View.text_read_only<Msg>(mut v: ui.View<Msg>) {
+    let n = v.decl.inputs.len()
+    if n == 0u64 || v.decl.inputs[n - 1u64].node != v.last_closed { return }
+    v.decl.inputs[n - 1u64].active = ui.IME_ON | ui.IME_READ_ONLY
 }
 
 /// Adds a letter that is in sight to the editor just given to `View.text_input`, in the order of
