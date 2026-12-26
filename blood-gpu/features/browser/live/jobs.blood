@@ -281,7 +281,7 @@ fn Shop.step_aside(
     }
     let code: i32 = if is_noted { 0 } else { NO_ROOM }
     for i in 0..asides.len() {
-        if code == 0 { code = disk.rename_only(only(files[i].1), asides[i].from, asides[i].at) }
+        if code == 0 { code = s.move_to(only(files[i].1), asides[i].from, asides[i].at) }
     }
     if code != 0 {
         s.step_back(m, asides)
@@ -306,10 +306,11 @@ fn only(id: model.browser.Id) -> disk.Only { disk.Only { volume: id.disk, number
 /// Whether nothing is left to do for it.
 priv fn Shop.put_back(s: Shop, a: Aside) -> bool needs { std.sys.Fs, Mac, disk.Calls } {
     // It has its new name already, or its disk isn't there. The name was ours alone, so it can't be another file.
+    if !s.allows(a.at) { return false }
     if !is_there(a.at) { return is_there(model.browser.folder_of(a.at)) }
     let to = a.from.clone()
     for _ in 0..1000 {
-        let code = disk.rename(a.at, to)
+        let code = s.move_to(disk.Only {}, a.at, to)
         if code != disk.TAKEN { return code == 0 }
         // Beside whoever has the name now, where the person sees it.
         to = free_path(model.browser.folder_of(a.from), model.browser.name_of(a.from), .Next)
@@ -323,6 +324,11 @@ fn Shop.clean(s: Shop) needs { std.sys.Fs, Mac, Hands, Person, Shovel, disk.Call
         let parts: Vec<Batch> = []
         for b in u.parts {
             if !b.start.starts_with(PART) || b.start.len() < PART.len() + 4 { continue }
+            if !s.allows(b.folder) {
+                // Another fence was around it. The note stays for that one.
+                parts.push(b.clone())
+                continue
+            }
             for e in std.sys.Fs.list(b.folder) ?? [] {
                 if !e.name.starts_with(b.start) { continue }
                 let _ = remove(s.files, .new(0), .Part(model.browser.join(b.folder, e.name)))
@@ -333,7 +339,7 @@ fn Shop.clean(s: Shop) needs { std.sys.Fs, Mac, Hands, Person, Shovel, disk.Call
     }
     let shells = "${s.data}/$SHELLS"
     for e in std.sys.Fs.list(shells) ?? [] {
-        if !is_running(e.name) { let _ = Hands.clear("$shells/${e.name}") }
+        if !is_running(e.name) { let _ = Hands.clear(s.files, "$shells/${e.name}") }
     }
 }
 priv const SHELLS: str = "cleared"

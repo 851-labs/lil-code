@@ -142,7 +142,7 @@ test "taking everything back in turn leaves the home as it was" {
             let (line, way) = line()
             let held = std.sync.Mutex.new(FilesLink.new(line))
             let found = scope {
-                let work = fork { serve_unseen(way, camp.home, camp.data) }
+                let work = fork { serve_unseen(way, camp.fence()) }
                 defer std.tasks.Task.cancel(move work)
                 provide { MacJobs(held), MacNews(held) } { try back_and_forth(mut t, camp) }
             }
@@ -163,7 +163,7 @@ test "no text is ever lost, whatever others do" {
             let (line, way) = line()
             let held = std.sync.Mutex.new(FilesLink.new(line))
             let found = scope {
-                let work = fork { serve_unseen(way, camp.home, camp.data) }
+                let work = fork { serve_unseen(way, camp.fence()) }
                 defer std.tasks.Task.cancel(move work)
                 provide { MacJobs(held), MacNews(held) } { try among_others(mut t, camp) }
             }

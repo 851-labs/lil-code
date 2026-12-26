@@ -45,7 +45,7 @@ fn Looks.look(
             []
         }
         .Trash => {
-            let folders = Person.trashes()
+            let folders = Person.trashes(files)
             Mac.look(files, ticket.number, "${std.text.join(folders, "\0")}\0")
             []
         }
@@ -92,7 +92,7 @@ fn Looks.hear(mut l: Looks, n: News, files: u64) -> Vec<model.browser.Heard> nee
         .Volumes => {
             l.volumes = .Some(volumes_of(n))
             let out = l.tell_disks()
-            if l.wants_places { out.push(l.places()) }
+            if l.wants_places { out.push(l.places(files)) }
             out
         }
         .Done => {
@@ -217,13 +217,15 @@ fn homes(home: str) -> model.browser.Homes {
         cloud: "$home/Library/Mobile Documents/com~apple~CloudDocs"
     }
 }
-fn Looks.places(l: Looks) -> model.browser.Heard needs { Person } {
+/// Without folders outside, which nobody could open.
+fn Looks.places(l: Looks, files: u64) -> model.browser.Heard needs { Mac, Person } {
     let home = Person.home()
     let all: Vec<model.browser.Place> = [
         model.browser.Place { spot: .Recents, title: "Recents", section: .Top, look: .Recents }
         model.browser.Place { spot: .Shared, title: "Shared", section: .Top, look: .Shared }
     ]
     for path in l.favorites {
+        if Mac.allows(files, path) == 1 { continue }
         let title = model.browser.typed(model.browser.name_of(path))
         all.push(model.browser.Place {
             spot: .Folder(path.clone()), title, section: .Favorites, look: look_of(path, home)

@@ -40,9 +40,9 @@ test "searches and tags find files, with the index and without" {
                     if with_index {
                         // One of them went since the index saw it.
                         provide { BoxIndex(camp.data, "$home/in/other\0$home/in/gone"), MacPerson(home), disk.BoxTrash("") } {
-                            serve_with(way, camp.data)
+                            serve_with(way, camp.fence())
                         }
-                    } else { serve_unseen(way, home, camp.data) }
+                    } else { serve_unseen(way, camp.fence()) }
                 }
                 defer std.tasks.Task.cancel(move work)
                 provide { MacFolders(held), MacJobs(held), MacNews(held) } {
@@ -73,7 +73,7 @@ test "a disk is in the side bar until it is ejected, and one in use stays" {
         let (line, way) = line()
         let held = std.sync.Mutex.new(FilesLink.new(line))
         let seen = scope {
-            let work = fork { serve_unseen(way, home, camp.data) }
+            let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
             provide { MacFolders(held), MacOpener(held), MacNews(held) } {
                 let before = names_at(.Computer)

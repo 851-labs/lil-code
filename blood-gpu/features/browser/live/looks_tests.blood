@@ -55,7 +55,7 @@ test "a big folder is listed whole, and follows what other programs do" {
         let held = std.sync.Mutex.new(FilesLink.new(line))
         let l = model.browser.Listing.new(.new(0))
         let seen = scope {
-            let work = fork { serve_unseen(way, camp.home, camp.data) }
+            let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
             provide { MacFolders(held), MacNews(held) } {
                 l = .new(model.browser.Folders.look(.Folder(folder.clone()), model.browser.Order {}))

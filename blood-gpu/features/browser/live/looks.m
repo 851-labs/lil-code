@@ -22,6 +22,7 @@
 @end
 
 @implementation MisoFiles
+- (void)dealloc { fence_free(fence); }
 - (void)post:(MisoNews *)one {
     [rest lock];
     // Only the last count of a job is worth telling.
@@ -139,6 +140,11 @@ static void follow(MisoFiles *f, MisoLook *l) {
         failed(f, l->ticket, l->own >= 0 ? ENOENT : ENXIO);
         return;
     }
+    if (!fence_holds(f, l->own)) {
+        unwatch(l);
+        failed(f, l->ticket, EPERM);
+        return;
+    }
     if ([l->folders[0] isEqualToString:@(now)]) return;
     l->folders[0] = @(now);
     watch(l);
@@ -207,8 +213,12 @@ static void on_events(ConstFSEventStreamRef stream, void *info, size_t count, vo
     @autoreleasepool { tell_changes(f, l); }
 }
 
-uint64_t files_new(void) {
+// 0 without folders to stay in.
+uint64_t files_new(const uint8_t *folders, size_t length) {
+    NSMutableData *fence = fence_make(text_of(folders, length));
+    if (!fence) return 0;
     MisoFiles *f = [MisoFiles new];
+    f->fence = fence;
     f->rest = [NSCondition new];
     f->news = [NSMutableArray new];
     f->looks = [NSMutableDictionary new];
@@ -235,9 +245,10 @@ void files_look(uint64_t handle, uint64_t ticket, const uint8_t *paths, size_t l
         @autoreleasepool {
             int why = ENOENT;
             for (NSString *path in asked) {
-                NSString *real = real_path(path);
+                int outside = fence_through(f, path.UTF8String);
+                NSString *real = outside ? nil : real_path(path);
                 if (real) [l->folders addObject:real];
-                else if (l->folders.count == 0) why = errno;
+                else if (l->folders.count == 0) why = outside ?: errno;
             }
             if (l->folders.count == 0) {
                 failed(f, ticket, why);

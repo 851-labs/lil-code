@@ -3,7 +3,8 @@
 namespace live.browser
 
 pub shareable extern service Mac {
-    fn make() -> u64 = "files_new"
+    /// 0 unless these folders, with a 0 after each, are there and may be worked in. Nothing leaves them.
+    fn make(folders: [u8]) -> u64 = "files_new"
     fn look(files: u64, ticket: u64, folders: [u8]) = "files_look"
     fn leave(files: u64, ticket: u64) = "files_leave"
     fn forget(files: u64, ticket: u64) = "files_forget"
@@ -20,11 +21,12 @@ pub shareable extern service Mac {
     fn find(files: u64, ticket: u64, folder: [u8], what: u64, words: [u8]) = "files_find"
     fn known(files: u64, ticket: u64, paths: [u8]) = "files_known"
     fn spotlight(files: u64, ticket: u64, query: [u8], within: [u8]) = "files_spotlight"
-    fn trashes(home: [u8], mut text: [u8], mut used: [u64]) -> bool = "files_trashes"
+    fn trashes(files: u64, home: [u8], mut text: [u8], mut used: [u64]) -> bool = "files_trashes"
     fn open(files: u64, ticket: u64, paths: [u8], app: [u8]) = "files_open"
     fn apps(files: u64, ticket: u64, path: [u8]) = "files_apps"
     fn eject(files: u64, ticket: u64, path: [u8]) = "files_eject"
-    fn id(path: [u8], mut id: [u64]) -> i32 = "files_id"
+    fn allows(files: u64, path: [u8]) -> i32 = "files_allows"
+    fn id(files: u64, path: [u8], mut id: [u64]) -> i32 = "files_id"
     fn began(process: u64, mut out: [u64]) = "files_began"
     fn clock(mut out: [i64]) = "files_clock"
     fn item(files: u64, path: [u8], mut numbers: [u64], mut text: [u8], mut used: [u64]) -> i32 = "files_item"
@@ -34,16 +36,16 @@ pub shareable extern service Hands {
     fn copy(files: u64, ticket: u64, from: [u8], to: [u8], mut copied: [u64]) -> i32 = "files_copy"
     fn fits(files: u64, ticket: u64, path: [u8], folder: [u8]) -> i32 = "files_fits"
     fn count(files: u64, ticket: u64, path: [u8], mut out: [u64]) -> i32 = "files_count"
-    fn check(from: [u8], copy: [u8]) -> i32 = "files_check"
-    fn shell(from: [u8], to: [u8]) -> i32 = "files_shell"
-    fn clear(path: [u8]) -> i32 = "files_clear"
-    fn finish(from: [u8], copy: [u8]) -> i32 = "files_finish"
-    fn may_go(path: [u8]) -> i32 = "files_may_go"
-    fn lock(path: [u8], on: bool, id: [u64]) -> i32 = "files_lock"
-    fn tag(path: [u8], tags: [u8], id: [u64]) -> i32 = "files_tag"
-    fn hide_ending(path: [u8], on: bool, id: [u64], mut was: [u64]) -> i32 = "files_hide_ending"
-    fn comment(path: [u8], text: [u8], id: [u64], mut old: [u8], mut used: [u64]) -> i32 = "files_comment"
-    fn alias(target: [u8], at: [u8]) -> i32 = "files_alias"
+    fn check(files: u64, from: [u8], copy: [u8]) -> i32 = "files_check"
+    fn shell(files: u64, from: [u8], to: [u8]) -> i32 = "files_shell"
+    fn clear(files: u64, path: [u8]) -> i32 = "files_clear"
+    fn finish(files: u64, from: [u8], copy: [u8]) -> i32 = "files_finish"
+    fn may_go(files: u64, path: [u8]) -> i32 = "files_may_go"
+    fn lock(files: u64, path: [u8], on: bool, id: [u64]) -> i32 = "files_lock"
+    fn tag(files: u64, path: [u8], tags: [u8], id: [u64]) -> i32 = "files_tag"
+    fn hide_ending(files: u64, path: [u8], on: bool, id: [u64], mut was: [u64]) -> i32 = "files_hide_ending"
+    fn comment(files: u64, path: [u8], text: [u8], id: [u64], mut old: [u8], mut used: [u64]) -> i32 = "files_comment"
+    fn alias(files: u64, target: [u8], at: [u8]) -> i32 = "files_alias"
     fn pack(files: u64, ticket: u64, from: [u8], whole: bool, to: [u8]) -> i32 = "files_pack"
 }
 /// The one call that deletes for good. `graves.blood` alone needs it.
@@ -55,7 +57,7 @@ pub shareable extern service Shovel {
 pub shareable service Person {
     fn home() -> str
     /// The folders that are the Trash together. The first is that of the home.
-    fn trashes() -> Vec<str>
+    fn trashes(files: u64) -> Vec<str>
     /// Only disks in this folder are shown, or all if it is empty.
     fn disks_in() -> str
     /// Looks for files. They come as a folder's do.
@@ -65,8 +67,8 @@ pub shareable service Person {
 /// A home in a folder, without anything of the person who runs it. Nothing is opened.
 pub layer BoxPerson(place: str, trash: str): Person needs { Mac } {
     fn home() -> str { place.clone() }
-    fn trashes() -> Vec<str> { [trash.clone()] }
-    fn disks_in() -> str { model.browser.folder_of(place) }
+    fn trashes(_files: u64) -> Vec<str> { [trash.clone()] }
+    fn disks_in() -> str { place.clone() }
     fn find(files: u64, ticket: u64, at: model.browser.Spot) {
         match at {
             .Tag(name) => Mac.find(files, ticket, place, FIND_TAG, name)

@@ -9,6 +9,11 @@ fn pitch(dir: str) -> Camp needs { std.sys.Fs } fails { std.sys.IoError } {
     for folder in [c.home.clone(), "${c.data}/trash"] { std.sys.Fs.make_dir_all(folder)? }
     c
 }
+/// With the disks that are mounted in its home by now.
+fn Camp.fence(c: Camp) -> Fence needs { std.sys.Fs } {
+    let disks = ["${c.home}/$name" for name in ["far", "case"] if is_there("${c.home}/$name")]
+    Fence.around(c.home, c.data, disks)
+}
 fn furnish(home: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     for (path, words) in model.browser.samples.contract_files() {
         let at = "$home/$path"
@@ -66,7 +71,7 @@ test "the live layers of the browser keep the contract" {
         let (line, way) = line()
         let held = std.sync.Mutex.new(FilesLink.new(line))
         let wrong = scope {
-            let work = fork { serve_unseen(way, camp.home, camp.data) }
+            let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
             provide { MacFolders(held), MacJobs(held), MacErase(held), MacNews(held) } {
                 model.browser.samples.browser_story(camp.home) { => connection.link.Bell.wait() }

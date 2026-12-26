@@ -19,7 +19,7 @@ const PART: str = ".miso-copy-"
 fn remove(files: u64, ticket: core.Ticket, g: Grave) -> i32 needs { Hands, Person, Shovel } {
     match g {
         .InTrash(path) => {
-            if !Person.trashes().contains(model.browser.folder_of(path)) { return NOT_OURS }
+            if !Person.trashes(files).contains(model.browser.folder_of(path)) { return NOT_OURS }
             Shovel.remove(files, ticket.number, IN_TRASH, path, "", [0, 0])
         }
         .Named { path, id } => Shovel.remove(files, ticket.number, NAMED, path, "", [id.disk, id.file])
@@ -28,7 +28,7 @@ fn remove(files: u64, ticket: core.Ticket, g: Grave) -> i32 needs { Hands, Perso
             Shovel.remove(files, ticket.number, PARTS, path, "", [0, 0])
         }
         .Moved { from, to, id } => {
-            let code = Hands.check(from, to)
+            let code = Hands.check(files, from, to)
             if code != 0 { return code }
             Shovel.remove(files, ticket.number, MOVED, from, to, [id.disk, id.file])
         }

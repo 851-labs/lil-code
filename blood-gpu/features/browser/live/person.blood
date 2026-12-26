@@ -12,10 +12,10 @@ pub layer MacIndex: Index needs { Mac } {
 
 pub layer MacPerson(place: str): Person needs { Mac, Index } {
     fn home() -> str { place.clone() }
-    fn trashes() -> Vec<str> {
+    fn trashes(files: u64) -> Vec<str> {
         let text: Vec<u8> = Vec.filled(65_536, 0)
         let used: [u64; 1] = [0u64]
-        if !Mac.trashes(place, mut text, mut used) { return ["$place/.Trash"] }
+        if !Mac.trashes(files, place, mut text, mut used) { return ["$place/.Trash"] }
         [t.clone() for t in std.text.from_utf8_lossy(text[0..used[0]]).split("\0") if !t.is_empty()]
     }
     fn disks_in() -> str { "" }
@@ -69,7 +69,7 @@ test "Spotlight understands the questions" {
         let dir = std.r#test.TempDir.with_prefix("miso-files")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let folder = std.sys.Fs.resolve(dir.path())?
-        let files = Mac.make()
+        let files = Mac.make("$folder\0")
         let kinds: Vec<Kind> = []
         provide { MacIndex } {
             for at in [

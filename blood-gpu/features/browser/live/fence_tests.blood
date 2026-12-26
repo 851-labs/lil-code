@@ -1,0 +1,211 @@
+/// Nothing gets out of the fence. What lies outside is here only a folder beside the home, in the test's own place.
+namespace live.browser
+
+/// The kind of the next news, and the number of what went wrong. A look tells of its new path and its room first.
+priv fn answer(files: u64) -> (Kind, u64) needs { Mac } {
+    loop {
+        let n = next_news(files) ?? return (Kind.Failed, 0)
+        if n.kind is .Listed && n.extra & 1 == 0 || n.kind is .Went | .Room { continue }
+        return (n.kind, n.extra)
+    }
+}
+/// Every question about this path, and what came back.
+priv fn questions(files: u64, path: str) -> Vec<(str, Kind, u64)> needs { Mac } {
+    let out: Vec<(str, Kind, u64)> = []
+    for name in ["look", "resolve", "details", "measure", "find", "spotlight", "apps", "open", "eject", "known"] {
+        let ticket = out.len() + 1
+        match name {
+            "look" => Mac.look(files, ticket, "$path\0")
+            "resolve" => Mac.resolve(files, ticket, path)
+            "details" => Mac.details(files, ticket, path)
+            "measure" => Mac.measure(files, ticket, path)
+            "find" => Mac.find(files, ticket, path, 0, "a")
+            "spotlight" => Mac.spotlight(files, ticket, "kMDItemFSName == \"a\"", path)
+            "apps" => Mac.apps(files, ticket, path)
+            // No such app, so that a hole in the fence opens nothing.
+            "open" => Mac.open(files, ticket, "$path\0", "$path/none.app")
+            "eject" => Mac.eject(files, ticket, path)
+            _ => Mac.known(files, ticket, "$path\0")
+        }
+        let (kind, extra) = answer(files)
+        out.push((name.clone(), kind, extra))
+        Mac.leave(files, ticket)
+        Mac.forget(files, ticket)
+    }
+    out
+}
+/// A home with a link out of it, and a disk that nobody named. `outside` is beside it.
+priv fn yard(camp: Camp) -> str needs { std.sys.Process } {
+    let make = "mkdir -p ../outside/sub in/sub loose; echo secret > ../outside/a; echo b > ../outside/sub/b"
+    let links = "echo mine > in/a; ln -s ../outside door; ln -s ../outside/a window; ln -s in way"
+    let said = sh(camp.home, "$make; $links")
+    let image = "hdiutil create -quiet -size 20m -fs APFS -volname L loose.dmg"
+    let mounts = "hdiutil attach -quiet -nobrowse -noautoopen -mountpoint ../home/loose loose.dmg"
+    said.push(sh(camp.data, "$image && $mounts"))
+    said.push(sh(camp.home, "echo far > loose/a"))
+    said
+}
+/// Paths that lead out, each in another way.
+priv fn ways_out(camp: Camp) -> Vec<str> needs { std.sys.Process } {
+    let (home, outside) = (camp.home.clone(), "${model.browser.folder_of(camp.home)}/outside")
+    let by_number = sh(home, "stat -f '/.vol/%d/%i' ../outside").trim().clone()
+    [
+        outside.clone(), "$home/../outside", "$home/in/../../outside", "$home/door/sub", "$home/door/.", "$home/loose"
+        "/System/Volumes/Data$outside", by_number, "$home/.."
+    ]
+}
+
+test "no question gets an answer about a place outside" {
+    provide { std.sys.Host, Mac } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let ready = yard(camp)
+        let files = camp.fence().files()
+        let wrong: Vec<str> = []
+        for path in ways_out(camp) {
+            for (name, kind, why) in questions(files, path) {
+                // What the index knew of is left out without a word.
+                let good = if name == "known" { kind is .Listed } else { kind is .Failed && why == 1 }
+                if !good { wrong.push("$name $path $why") }
+            }
+            if Mac.allows(files, path) != 1 { wrong.push("allows $path") }
+            if (try item_at(files, path)) is .Ok(_) { wrong.push("item $path") }
+        }
+        // The last part is a link: it is inside, and what it leads to isn't.
+        for path in ["${camp.home}/door", "${camp.home}/window"] {
+            for (name, kind, why) in questions(files, path) {
+                let about_link = name == "details" || name == "known" || name == "find"
+                if !about_link && !(kind is .Failed && why == 1) { wrong.push("$name $path $why") }
+            }
+            let it = try item_at(files, path)
+            if !(it is .Ok(i) && i.kind is .Link(.Nothing)) { wrong.push("link $path") }
+        }
+        // Only this is asked of the whole disk: through a hole, the others would read it.
+        if Mac.allows(files, "/") != 1 { wrong.push("allows /") }
+        // A missing one outside looks like any other.
+        if Mac.allows(files, "${camp.home}/door/none/deep") != 1 { wrong.push("missing outside") }
+        // Other names for places inside are fine.
+        let short = camp.home["/private".len()..camp.home.len()].clone()
+        let inside: Vec<str> = [
+            camp.home.clone(), "${camp.home}/in/../in/sub", "${camp.home}/way/a", "${camp.home}/IN/a", "$short/in"
+            "/System/Volumes/Data${camp.home}/in", camp.data.clone(), "${camp.home}/in/none"
+        ]
+        for path in inside { if Mac.allows(files, path) != 0 { wrong.push("refused $path") } }
+        Mac.stop(files)
+        Mac.free(files)
+        unmount(camp, "loose")
+        assert ready == ""
+        assert std.text.join(wrong, "; ") == ""
+    }
+}
+
+test "no call that changes files does it outside" {
+    provide { std.sys.Host, Mac, Hands, Shovel } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let ready = yard(camp)
+        let files = camp.fence().files()
+        let (home, wrong): (str, Vec<str>) = (camp.home.clone(), [])
+        let list = "ls -lRaO@ ../outside loose; cat ../outside/a loose/a"
+        let before = sh(home, list)
+        let any: [u64; 2] = [0u64, 0]
+        for folder in ways_out(camp) {
+            let (at, new, own) = ("$folder/a", "$folder/new", "$home/in/a")
+            let much: [u64; 2] = [0u64; 2]
+            let one: [u64; 1] = [0u64]
+            let text: Vec<u8> = Vec.filled(1000, 0)
+            let codes: Vec<i32> = [
+                Hands.copy(files, 1, at, "$home/in/new", mut much), Hands.copy(files, 1, own, new, mut much)
+                Hands.fits(files, 1, at, home), Hands.fits(files, 1, own, folder), Hands.count(files, 1, at, mut much)
+                Hands.check(files, at, own), Hands.check(files, own, at), Hands.shell(files, folder, "$home/in/new")
+                Hands.shell(files, "$home/in", new), Hands.clear(files, "$folder/sub"), Hands.finish(files, at, own)
+                Hands.finish(files, own, at), Hands.may_go(files, at), Hands.lock(files, at, true, any)
+                Hands.tag(files, at, "Red\n6\0", any), Hands.hide_ending(files, at, true, any, mut one)
+                Hands.comment(files, at, "x", any, mut text, mut one), Hands.alias(files, at, "$home/in/new")
+                Hands.alias(files, own, new), Hands.pack(files, 1, folder, false, "$home/in/new")
+                Hands.pack(files, 1, "$home/in", false, new), Shovel.remove(files, 1, 0, at, "", any)
+            ]
+            for i in 0..codes.len() { if codes[i] == 0 { wrong.push("$i $folder") } }
+        }
+        let after = sh(home, list)
+        let made = is_there("$home/in/new")
+        // A disk in a folder that is copied, counted or packed isn't a part of it.
+        let much: [u64; 2] = [0u64; 2]
+        assert Hands.copy(files, 1, home, "${camp.data}/all", mut much) == 1
+        assert !is_there("${camp.data}/all/loose/a")
+        Mac.stop(files)
+        Mac.free(files)
+        unmount(camp, "loose")
+        assert ready == "" && wrong == [] && before == after && !made && before.contains("secret")
+    }
+}
+
+test "no job takes or changes something outside, also not one that was dropped from there" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let ready = yard(camp)
+        let home = camp.home.clone()
+        let list = "ls -lRaO@ ../outside loose; cat ../outside/a loose/a; find in | sort"
+        let before = sh(home, list)
+        let (own, red) = ("$home/in/a", model.browser.Tag { name: "Red", color: .Red })
+        let works: Vec<model.browser.Work> = []
+        for folder in ways_out(camp) {
+            let (at, into) = ("$folder/a", "$home/in/sub")
+            works.append_move([
+                .Copy { items: [at.clone()], into: into.clone() }, .Copy { items: [own.clone()], into: folder.clone() }
+                .Move { items: [at.clone()], into: into.clone() }, .Move { items: [own.clone()], into: folder.clone() }
+                .Duplicate([at.clone()]), .Alias { items: [at.clone()], into: into.clone() }
+                .Alias { items: [own.clone()], into: folder.clone() }, .Compress([at.clone()])
+                .NewFolder { into: folder.clone(), name: "new", holding: [] }
+                .NewFolder { into, name: "new", holding: [at.clone()] }, .Rename([(at.clone(), "new")])
+                .Trash([at.clone()]), .PutBack([at.clone()]), .Tag([(at.clone(), [red.clone()])])
+                .Lock { items: [at.clone()], on: true }, .HideEnding { items: [at.clone()], on: true }
+                .Comment([(at.clone(), "x")])
+            ])
+        }
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        let wrong: Vec<str> = []
+        scope {
+            let work = fork { serve_unseen(way, camp.fence()) }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacJobs(held), MacErase(held), MacNews(held) } {
+                for i in 0..works.len() {
+                    let o = does(works[i], .Replace)
+                    if !o.troubles.any({ t => t.why == .NoPermission }) || !o.changes.is_empty() {
+                        wrong.push("$i ${why(o)}")
+                    }
+                }
+                let it = model.browser.Item { path: "$home/door/a", title: "a", kind: .File }
+                let erased = until_asked(model.browser.Erase.erase(model.browser.Doomed.of([it])))
+                if !(erased is .Some(o) && o.troubles.len() == 1) { wrong.push("erase") }
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        let after = sh(home, list)
+        unmount(camp, "loose")
+        assert ready == "" && wrong == [] && before == after
+    }
+}
+
+test "there is no worker without a fence" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        assert Mac.make("") == 0 && Mac.make("\0\0") == 0
+        // The whole disk has the home of whoever runs this in it.
+        assert Fence.around("/", camp.data, []).files() == 0 && Fence.around(camp.home, "/", []).files() == 0
+        assert Fence.around("", camp.data, []).files() == 0 && Fence.around(camp.home, "", []).files() == 0
+        assert Fence.around(camp.home, camp.data, ["${camp.home}/none"]).files() == 0
+        let (line, way) = line()
+        serve_unseen(way, .around("/", "${camp.data}/new", []))
+        line.close(move way)
+        assert !is_there("${camp.data}/new")
+    }
+}

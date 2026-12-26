@@ -46,6 +46,12 @@ void files_resolve(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t
     NSString *asked = text_of(path, length);
     later(^{
         NSString *at = asked;
+        // Nobody learns whether something is there from a question about a place outside.
+        int outside = fence_at(f, at.UTF8String);
+        if (outside) {
+            failed(f, ticket, outside);
+            return;
+        }
         // An alias can lead to another one. A circle ends too.
         for (int i = 0; i < 16; i++) {
             char *real = realpath(at.UTF8String, NULL);
@@ -55,6 +61,11 @@ void files_resolve(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t
             }
             at = @(real);
             free(real);
+            outside = fence_at(f, at.UTF8String);
+            if (outside) {
+                failed(f, ticket, outside);
+                return;
+            }
             if (!is_alias(at.UTF8String)) break;
             at = target_of(at);
             if (!at) {
@@ -91,7 +102,8 @@ void files_details(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t
         const char *at = asked.UTF8String;
         MisoNews *n = [MisoNews kind:NEWS_DETAILS ticket:ticket];
         struct stat it;
-        int why = lstat(at, &it) == 0 ? item_read(f, n, at, false) : errno;
+        int why = fence_at(f, at);
+        if (!why) why = lstat(at, &it) == 0 ? item_read(f, n, at, false) : errno;
         if (why) {
             failed(f, ticket, why);
             return;
@@ -161,6 +173,11 @@ void files_measure(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t
     NSString *asked = text_of(path, length);
     later(^{
         struct stat top;
+        int outside = fence_through(f, asked.UTF8String);
+        if (outside) {
+            failed(f, ticket, outside);
+            return;
+        }
         if (stat(asked.UTF8String, &top) != 0) {
             failed(f, ticket, errno);
             return;
@@ -214,6 +231,7 @@ static void tell_volumes(MisoFiles *f, NSString *within) {
         bool root = [path isEqualToString:@"/"];
         if (within.length ? ![path hasPrefix:[within stringByAppendingString:@"/"]]
                           : !root && (all[i].f_flags & MNT_DONTBROWSE)) continue;
+        if (fence_at(f, path.UTF8String) != 0) continue;
         NSURL *url = [NSURL fileURLWithPath:path isDirectory:YES];
         bool local = all[i].f_flags & MNT_LOCAL;
         uint64_t what = root ? DISK_OWN : DISK_EXTERNAL;
@@ -236,6 +254,10 @@ void files_volumes(uint64_t handle, const uint8_t *within, size_t length) {
     NSString *only = text_of(within, length);
     if (!f->volumes) {
         int folder = open(only.length ? only.UTF8String : "/Volumes", O_EVTONLY | O_CLOEXEC);
+        if (folder >= 0 && !fence_holds(f, folder)) {
+            close(folder);
+            folder = -1;
+        }
         if (folder >= 0) {
             dispatch_queue_t queue = dispatch_queue_create("miso.files.volumes", DISPATCH_QUEUE_SERIAL);
             f->volumes = dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, (uintptr_t)folder,
@@ -261,6 +283,11 @@ void files_find(uint64_t handle, uint64_t ticket, const uint8_t *folder, size_t 
     NSString *top = text_of(folder, length), *text = text_of(words, words_length);
     later(^{
         NSArray<NSString *> *all = [text componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        int outside = fence_at(f, top.UTF8String);
+        if (outside) {
+            failed(f, ticket, outside);
+            return;
+        }
         char *roots[] = {(char *)top.UTF8String, NULL};
         FTS *walk = fts_open(roots, FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV, NULL);
         if (!walk) {
@@ -337,13 +364,18 @@ void files_spotlight(uint64_t handle, uint64_t ticket, const uint8_t *query, siz
     MisoFiles *f = files_of(handle);
     NSString *what = text_of(query, length), *folder = text_of(within, within_length);
     later(^{
+        int outside = folder.length ? fence_through(f, folder.UTF8String) : 0;
+        if (outside) {
+            failed(f, ticket, outside);
+            return;
+        }
         MDQueryRef q = MDQueryCreate(NULL, (__bridge CFStringRef)what, NULL, NULL);
         if (!q) {
             failed(f, ticket, EINVAL);
             return;
         }
-        id scope = folder.length ? folder : (__bridge NSString *)kMDQueryScopeComputer;
-        MDQuerySetSearchScope(q, (__bridge CFArrayRef)@[ scope ], 0);
+        NSArray<NSString *> *scope = folder.length ? @[ folder ] : fence_folders(f);
+        MDQuerySetSearchScope(q, (__bridge CFArrayRef)scope, 0);
         MDQuerySetMaxCount(q, FIND_LIMIT);
         if (!MDQueryExecute(q, kMDQuerySynchronous)) {
             CFRelease(q);
@@ -363,7 +395,7 @@ void files_spotlight(uint64_t handle, uint64_t ticket, const uint8_t *query, siz
 
 // The folders that are the Trash of a person: that of the home, and one on each other disk. Servers have none, and one
 // that is away would hold up everybody. A 0 after each. False if there is no room for them.
-bool files_trashes(const uint8_t *home, size_t length, uint8_t *text, size_t room, uint64_t *used, size_t one) {
+bool files_trashes(uint64_t handle, const uint8_t *home, size_t length, uint8_t *text, size_t room, uint64_t *used, size_t one) {
     @autoreleasepool {
         if (one != 1) return false;
         NSMutableData *out = [NSMutableData new];
@@ -372,6 +404,7 @@ bool files_trashes(const uint8_t *home, size_t length, uint8_t *text, size_t roo
         int count = getmntinfo_r_np(&disks, MNT_NOWAIT);
         for (int i = 0; i < count; i++) {
             if (!(disks[i].f_flags & MNT_LOCAL) || disks[i].f_flags & MNT_DONTBROWSE) continue;
+            if (fence_at(files_of(handle), disks[i].f_mntonname) != 0) continue;
             NSString *trash = [NSString stringWithFormat:@"%s/.Trashes/%u", disks[i].f_mntonname, getuid()];
             if (![trash hasPrefix:@"//"]) [all addObject:trash];
         }
@@ -380,7 +413,7 @@ bool files_trashes(const uint8_t *home, size_t length, uint8_t *text, size_t roo
             // A disk can bring a link in its place, which leads to files that nobody put there.
             int real = open(path.UTF8String, O_EVTONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY);
             struct stat it;
-            bool own = real >= 0 && fstat(real, &it) == 0 && it.st_uid == getuid();
+            bool own = real >= 0 && fence_holds(files_of(handle), real) && fstat(real, &it) == 0 && it.st_uid == getuid();
             if (real >= 0) close(real);
             if (own) [out appendBytes:path.UTF8String length:strlen(path.UTF8String) + 1];
         }
@@ -399,6 +432,12 @@ void files_open(uint64_t handle, uint64_t ticket, const uint8_t *paths, size_t l
         if (path.length) [urls addObject:[NSURL fileURLWithPath:path]];
     NSString *with = text_of(app, app_length);
     later(^{
+        int outside = with.length ? fence_through(f, with.UTF8String) : 0;
+        for (NSURL *url in urls) outside = outside ?: fence_through(f, url.fileSystemRepresentation);
+        if (outside) {
+            failed(f, ticket, outside);
+            return;
+        }
         NSWorkspaceOpenConfiguration *how = [NSWorkspaceOpenConfiguration configuration];
         void (^done)(NSError *) = ^(NSError *error) {
             error ? failed(f, ticket, EIO) : [f post:[MisoNews kind:NEWS_DONE ticket:ticket]];
@@ -441,8 +480,10 @@ void files_apps(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t le
     MisoFiles *f = files_of(handle);
     NSURL *url = [NSURL fileURLWithPath:text_of(path, length)];
     later(^{
-        if (access(url.path.UTF8String, F_OK) != 0) {
-            failed(f, ticket, errno);
+        int why = fence_through(f, url.fileSystemRepresentation);
+        if (!why && access(url.path.UTF8String, F_OK) != 0) why = errno;
+        if (why) {
+            failed(f, ticket, why);
             return;
         }
         NSURL *usual = [NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:url];
@@ -453,7 +494,10 @@ void files_apps(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t le
         n->extra = usual ? 1 : 0;
         for (NSURL *app in all) {
             add_text(n, app.path);
-            add_text(n, [NSFileManager.defaultManager displayNameAtPath:app.path].stringByDeletingPathExtension);
+            // An app outside is only named.
+            bool inside = fence_at(f, app.fileSystemRepresentation) == 0;
+            NSString *name = inside ? [NSFileManager.defaultManager displayNameAtPath:app.path] : app.lastPathComponent;
+            add_text(n, name.stringByDeletingPathExtension);
         }
         [f post:n];
     });
@@ -462,6 +506,17 @@ void files_eject(uint64_t handle, uint64_t ticket, const uint8_t *path, size_t l
     MisoFiles *f = files_of(handle);
     NSURL *url = [NSURL fileURLWithPath:text_of(path, length) isDirectory:YES];
     later(^{
+        const char *at = url.fileSystemRepresentation;
+        struct statfs disk;
+        int why = fence_through(f, at);
+        // The disk that a folder is on is not the one to eject.
+        if (!why && statfs(at, &disk) != 0) why = errno;
+        char real[PATH_MAX];
+        if (!why && (!realpath(at, real) || strcmp(real, disk.f_mntonname) != 0)) why = EINVAL;
+        if (why) {
+            failed(f, ticket, why);
+            return;
+        }
         [NSFileManager.defaultManager
             unmountVolumeAtURL:url
                        options:NSFileManagerUnmountAllPartitionsAndEjectDisk | NSFileManagerUnmountWithoutUI

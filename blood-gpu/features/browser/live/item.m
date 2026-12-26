@@ -142,7 +142,8 @@ static void add_item(MisoFiles *f, MisoNews *into, const char *path, const char 
     else if (is_dir) kind = [class[2] boolValue] || finder & 0x2000 ? KIND_PACKAGE : KIND_FOLDER;
     else if (is_link) {
         struct stat target;
-        kind = stat(path, &target) != 0 ? KIND_LINK_NOTHING : S_ISDIR(target.st_mode) ? KIND_LINK_FOLDER : KIND_LINK_FILE;
+        // One that leads out leads nowhere.
+        kind = fence_through(f, path) != 0 || stat(path, &target) != 0 ? KIND_LINK_NOTHING : S_ISDIR(target.st_mode) ? KIND_LINK_FOLDER : KIND_LINK_FILE;
     } else if (finder & 0x8000) kind = KIND_ALIAS;
 
     uint64_t flags = 0;
@@ -224,6 +225,8 @@ int item_read(MisoFiles *f, MisoNews *into, const char *path, bool gone) {
         add_gone(into, path);
         return 0;
     }
+    int outside = fence_at(f, path);
+    if (outside) return outside;
     char room[4096] __attribute__((aligned(8)));
     struct attrlist list = wanted(false);
     if (getattrlistat(AT_FDCWD, path, &list, room, sizeof room, FSOPT_NOFOLLOW | FSOPT_ATTR_CMN_EXTENDED) != 0) return errno;
@@ -261,11 +264,13 @@ int32_t files_item(uint64_t handle, const uint8_t *path, size_t length, uint64_t
 }
 
 // The volume and number of what is at a path, and nothing else of it. 0, or why not.
-int32_t files_id(const uint8_t *path, size_t length, uint64_t *id, size_t count) {
+int32_t files_id(uint64_t handle, const uint8_t *path, size_t length, uint64_t *id, size_t count) {
     @autoreleasepool {
         const char *at = text_of(path, length).UTF8String;
         struct stat it;
         if (count != 2) return EINVAL;
+        int outside = fence_at(files_of(handle), at);
+        if (outside) return outside;
         if (lstat(at, &it) != 0) return errno;
         id[0] = (uint64_t)(uint32_t)it.st_dev;
         id[1] = number_of(&it, makes_up(at, S_ISLNK(it.st_mode)));
@@ -274,8 +279,9 @@ int32_t files_id(const uint8_t *path, size_t length, uint64_t *id, size_t count)
 }
 
 int items_read(MisoFiles *f, uint64_t ticket, const char *folder, bool (^piece)(MisoNews *)) {
-    int dir = open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (dir < 0) return errno;
+    int dir;
+    int outside = fence_open(f, folder, &dir);
+    if (outside) return outside;
     struct statfs volume;
     bool made_up = fstatfs(dir, &volume) == 0 && disk_makes_up(&volume);
     struct attrlist list = wanted(true);

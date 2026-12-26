@@ -50,7 +50,7 @@ test "a copy keeps everything that belongs to a file, here and on another disk" 
         let (line, way) = line()
         let held = std.sync.Mutex.new(FilesLink.new(line))
         let seen = scope {
-            let work = fork { serve_unseen(way, home, camp.data) }
+            let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
             provide { MacJobs(held), MacNews(held) } {
                 let rich: Vec<str> = ["$home/rich"]
@@ -84,7 +84,7 @@ test "a move to another disk leaves nothing behind, and comes back" {
         let (line, way) = line()
         let held = std.sync.Mutex.new(FilesLink.new(line))
         let seen = scope {
-            let work = fork { serve_unseen(way, home, camp.data) }
+            let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
             provide { MacJobs(held), MacNews(held) } {
                 let job = model.browser.Jobs.begin(.Move { items: ["$home/rich"], into: "$home/far" })
@@ -132,7 +132,7 @@ test "a stopped job is whole or not there, and parts of a crash go" {
         let (line, way) = line()
         let held = std.sync.Mutex.new(FilesLink.new(line))
         let seen = scope {
-            let work = fork { serve_unseen(way, home, camp.data) }
+            let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
             provide { MacJobs(held), MacNews(held) } {
                 let job = model.browser.Jobs.begin(.Move { items: ["$home/many"], into: "$home/far" })
@@ -168,7 +168,7 @@ test "only what lies in a Trash or was named is deleted for good, and links are 
         let (home, trash) = (camp.home.clone(), "${camp.data}/trash")
         let setup = "mkdir -p safe out/deep; echo a > safe/a; echo b > out/deep/b; ln -s ../../safe out/deep/link; "
         assert sh(home, "$setup ln -s ../home/safe ../data/trash/link; echo c > ../data/trash/c; ln -s safe door") == ""
-        let files = Mac.make()
+        let files = camp.fence().files()
         let any = model.browser.Id {}
         let codes: Vec<i32> = provide { BoxPerson(home, trash) } {
             let graves: Vec<Grave> = [
@@ -224,7 +224,7 @@ test "what Get Info changes leaves the rest of the file as it was, and a disk sa
         let path = "$home/a.txt"
         let list = "xattr -lsx a.txt; stat -f '%m %B %Sf' a.txt"
         let seen = scope {
-            let work = fork { serve_unseen(way, home, camp.data) }
+            let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
             provide { MacFolders(held), MacJobs(held), MacNews(held) } {
                 let red = model.browser.Tag { name: "Red", color: .Red }

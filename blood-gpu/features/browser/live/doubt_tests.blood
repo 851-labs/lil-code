@@ -8,7 +8,7 @@ test "names that change places survive a crash" {
         let camp = pitch(dir.path())?
         let home = camp.home.clone()
         assert sh(home, "printf one > a; printf two > b") == ""
-        let files = Mac.make()
+        let files = camp.fence().files()
         let files_of = [("$home/$name", item_at(files, "$home/$name")?.id) for name in ["a", "b"]]
         let m = std.sync.Mutex.new(Memory { looks: Looks {}, works: Works {} })
         // What a rename does until the power goes, just before anything has its new name.
@@ -34,7 +34,7 @@ test "an original that changed after its copy stays" {
         let camp = pitch(dir.path())?
         let home = camp.home.clone()
         assert sh(home, "mkdir f g; printf old! > f/db; printf x > g/note") == ""
-        let files = Mac.make()
+        let files = camp.fence().files()
         let copied: [u64; 2] = [0u64; 2]
         assert Hands.copy(files, 1, "$home/f", "$home/f2", mut copied) == 0
         assert Hands.copy(files, 1, "$home/g", "$home/g2", mut copied) == 0
@@ -61,7 +61,7 @@ test "a Trash that is a link isn't emptied" {
         let (line, way) = line()
         let held = std.sync.Mutex.new(FilesLink.new(line))
         scope {
-            let work = fork { serve_unseen(way, camp.home, camp.data) }
+            let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
             provide { MacErase(held), MacNews(held) } { let _ = until_asked(model.browser.Erase.empty_trash()) }
         }
@@ -80,7 +80,7 @@ priv fn tries(
     let (line, way) = line()
     let held = std.sync.Mutex.new(FilesLink.new(line))
     let out: Vec<model.browser.Outcome> = scope {
-        let work = fork { serve_unseen(way, camp.home, camp.data) }
+        let work = fork { serve_unseen(way, camp.fence()) }
         defer std.tasks.Task.cancel(move work)
         provide { MacJobs(held), MacNews(held) } {
             let all: Vec<model.browser.Outcome> = []
@@ -152,7 +152,7 @@ test "undo leaves alone what somebody put in the place" {
         let (line, way) = line()
         let held = std.sync.Mutex.new(FilesLink.new(line))
         scope {
-            let work = fork { serve_unseen(way, camp.home, camp.data) }
+            let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
             provide { MacJobs(held), MacNews(held) } {
                 let named = model.browser.Jobs.begin(.Rename([("$home/a", "b")]))
@@ -179,7 +179,7 @@ test "quitting in the middle of a copy leaves no part for good" {
         let (line, way) = line()
         let held = std.sync.Mutex.new(FilesLink.new(line))
         scope {
-            let work = fork { serve_unseen(way, camp.home, camp.data) }
+            let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
             provide { MacJobs(held), MacNews(held) } {
                 let _ = model.browser.Jobs.begin(.Copy { items: ["$home/many"], into: "$home/to" })
@@ -218,7 +218,7 @@ test "other disks keep what is copied to them" {
     }
 }
 
-priv fn why(o: model.browser.Outcome) -> str {
+fn why(o: model.browser.Outcome) -> str {
     let out = ""
     for t in o.troubles { out.push("${model.browser.name_of(t.path)} ${t.why} ") }
     out
@@ -283,7 +283,7 @@ test "what couldn't be taken back can be another time, and a lock is only taken 
         let (line, way) = line()
         let held = std.sync.Mutex.new(FilesLink.new(line))
         let seen = scope {
-            let work = fork { serve_unseen(way, camp.home, camp.data) }
+            let work = fork { serve_unseen(way, camp.fence()) }
             defer std.tasks.Task.cancel(move work)
             provide { MacJobs(held), MacNews(held) } {
                 let moved = model.browser.Jobs.begin(.Move { items: ["$home/in/a"], into: "$home/to" })
@@ -316,10 +316,10 @@ test "names put aside come back on every disk, after it was away" {
         defer std.r#test.TempDir.close_quiet(move dir)
         let camp = pitch(dir.path())?
         let home = camp.home.clone()
-        let files = Mac.make()
         let said = ""
         for fs in ["ExFAT", "FAT32"] {
             let _ = plug(home, fs, true)
+            let files = camp.fence().files()
             let _ = sh(home, "printf one > far/a; : > far/b; : > far/c")
             let files_of = [("$home/far/$name", item_at(files, "$home/far/$name")?.id) for name in ["a", "b", "c"]]
             let m = std.sync.Mutex.new(Memory { looks: Looks {}, works: Works {} })
@@ -327,7 +327,10 @@ test "names put aside come back on every disk, after it was away" {
             let asides = try dead.step_aside(m, files_of)
             if asides is .Err(_) { said.push("$fs: no aside ") }
             let _ = sh(home, "hdiutil detach -quiet -force far")
+            Mac.stop(files)
+            Mac.free(files)
             let _ = plug(home, fs, false)
+            files = camp.fence().files()
             provide { BoxPerson(home, "${camp.data}/trash") } {
                 let next = Shop { files, data: camp.data.clone(), process: 77 }
                 next.clean()
@@ -336,10 +339,10 @@ test "names put aside come back on every disk, after it was away" {
             let kept = sh(home, "ls -A far | grep -v '^\\._' | grep -v fseventsd | tr '\\n' ' '; true")
             said.push(kept)
             let _ = std.sync.Mutex.into_inner(move m)
+            Mac.stop(files)
+            Mac.free(files)
             let _ = sh(home, "hdiutil detach -quiet -force far; rmdir far")
         }
-        Mac.stop(files)
-        Mac.free(files)
         assert said == "ExFAT: a b c FAT32: a b c "
     }
 }
@@ -368,10 +371,10 @@ test "an original on another disk that changed right after its copy stays" {
         defer std.r#test.TempDir.close_quiet(move dir)
         let camp = pitch(dir.path())?
         let home = camp.home.clone()
-        let files = Mac.make()
         let said = ""
         for fs in ["APFS", "HFS+", "ExFAT", "FAT32"] {
             let _ = plug(home, fs, true)
+            let files = camp.fence().files()
             let lost: u64 = 0
             for n in 0..8 {
                 let _ = sh(home, "mkdir far/f$n; printf old! > far/f$n/db")
@@ -384,10 +387,10 @@ test "an original on another disk that changed right after its copy stays" {
                 if sh(home, "cat far/f$n/db 2>/dev/null; true") != "new!" { lost += 1 }
             }
             said.push("$fs $lost ")
+            Mac.stop(files)
+            Mac.free(files)
             let _ = sh(home, "hdiutil detach -quiet -force far; rmdir far; rm -r t0 t1 t2 t3 t4 t5 t6 t7")
         }
-        Mac.stop(files)
-        Mac.free(files)
         assert said == "APFS 0 HFS+ 0 ExFAT 0 FAT32 0 "
     }
 }
