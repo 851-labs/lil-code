@@ -181,7 +181,7 @@ priv fn Profile.remember(p: Profile, e: Endpoint) needs { Secrets } fails { Fail
 
 /// Whether this app started exactly this instance. Nobody else's is ever stopped from here.
 fn Profile.owns(p: Profile, e: Endpoint) -> bool needs { Secrets } fails { Failure } {
-    p.registration()? is .Some(known) && known.launched_instance == .Some(e.instance_id.clone())
+    p.registration()? is .Some(known) && known.launched_instance is .Some(id) && id == e.instance_id
 }
 /// Stops only the exact idle instance this app started.
 fn Profile.stop(p: Profile, e: Endpoint) needs { Helper, Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {

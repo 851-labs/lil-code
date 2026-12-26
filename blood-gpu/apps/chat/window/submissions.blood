@@ -57,8 +57,8 @@ fn App.submit(mut app: App, move intent: TurnIntent, input: chat.conversation.Dr
         // Only a sample does these here.
         .RetryFailed | .Respond { .. } => return []
         .Send | .RetryPending => {
-            let draft = match app.message(thread, input, retries) {
-                .Ok(d) => d.clone()
+            let draft = match move (app.message(thread, input, retries)) {
+                .Ok(d) => d
                 .Err(o) => return app.explain(o)
             }
             let .Some(message) = app.addressed(draft, thread) else { return [] }
@@ -109,8 +109,8 @@ priv fn App.message(
     } else {
         .None
     }
-    match app.drafts.begin_submission(thread, app.state.initial_model, head) {
-        .Some(draft) => .Ok(draft.clone())
+    match move (app.drafts.begin_submission(thread, app.state.initial_model, head)) {
+        .Some(draft) => .Ok(draft)
         .None => .Err(.NotOffered)
     }
 }

@@ -52,7 +52,7 @@ fn Links.hear(l: Links, update: chat.connection.link.Update) {
 }
 
 /// Has the connection do what the services were asked for since the last call.
-pub fn Links.run(l: Links, lines: Lines) { for errand in l.errands() { errand.run(lines.link) } }
+pub fn Links.run(l: Links, lines: Lines) { for errand in move l.errands() { errand.run(lines.link) } }
 fn Links.errands(l: Links) -> Vec<chat.connection.link.Errand> {
     let all = l.changes.with { mut s => s.errands() }
     all.append_move(l.conversation.with { mut s => s.errands() })

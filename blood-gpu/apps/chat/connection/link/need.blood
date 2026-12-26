@@ -171,12 +171,12 @@ fn Reader.adopt(mut r: Reader, move news: News, pass: u64) {
     }
     if move news.known is .Some(k) { r.view.known = k }
     if r.need.everything { for id in r.shown.projects { want(mut r.extras.wanted, .Branches(id.clone())) } }
-    for page in news.pages {
+    for page in move news.pages {
         want(mut r.extras.wanted, .Review(page.thread.thread_id.clone()))
-        r.mirror.show(page.clone())
+        r.mirror.show(page)
     }
     for id in news.gone { r.mirror.close(id) }
-    for o in news.older { r.mirror.lengthen(o.page, o.end) }
+    for o in move news.older { r.mirror.lengthen(o.page, o.end) }
     r.need = Need {}
     r.view.phase = .Ready
 }

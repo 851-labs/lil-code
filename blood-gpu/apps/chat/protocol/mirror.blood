@@ -29,7 +29,7 @@ pub fn Mirror.show(mut m: Mirror, move page: History) {
     m.open[i] = if page.thread.is_same(m.open[i].thread) { page.after(m.open[i]) } else { page }
 }
 /// Puts an older page in front of an open conversation, if that still begins where the page was asked to end.
-pub fn Mirror.lengthen(mut m: Mirror, page: History, end: u64) {
+pub fn Mirror.lengthen(mut m: Mirror, move page: History, end: u64) {
     if m.index(page.thread.thread_id) is .Some(i) && m.open[i].before == .Some(end) { m.open[i].add_older(page) }
 }
 pub fn Mirror.close(mut m: Mirror, id: chat.ids.ThreadId) { m.open.retain { h => h.thread.thread_id != id } }

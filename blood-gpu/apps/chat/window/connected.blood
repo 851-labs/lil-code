@@ -156,7 +156,7 @@ fn App.ask(mut app: App, move choice: Choice) -> Vec<Effect> {
             return [.AddFolder]
         }
         .Project(id) => {
-            let known = id is .None || app.state.projects.any({ p => id == .Some(p.id.clone()) })
+            let known = id is .None || app.state.projects.any({ p => id is .Some(wanted) && wanted == p.id })
             if app.selected is .Some(_) || id == app.state.project_id || !known { return [] }
             .ChooseProject(id)
         }
@@ -164,9 +164,8 @@ fn App.ask(mut app: App, move choice: Choice) -> Vec<Effect> {
         .Account(id) => {
             let .Some(i) = app.state.accounts.find_index { a => a.id == id } else { return [] }
             let again = app.state.accounts[i].needs_connection || app.state.recovery is .Some(_)
-            if app.state.browsing() || app.state.connecting() || (app.state.account_id == .Some(id.clone()) && !again) {
-                return []
-            }
+            let current = app.state.account_id is .Some(now) && now == id
+            if app.state.browsing() || app.state.connecting() || (current && !again) { return [] }
             .ChooseAccount(id)
         }
         .Organize(change) => return app.organize_directory(change)

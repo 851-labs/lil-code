@@ -32,9 +32,9 @@ fn Api.branches(
         Method { name: "git.branch.list", grant: "git", mutation: false, private: false }
         std.json.encode(BranchQuery { project_id: project.clone() })
     )
-    match found {
+    match move found {
         .Ok(list) => [b.name.clone() for b in list.branches]
-        .Err(f) => if f.is_silence() { fail f.clone() } else { [] }
+        .Err(f) => if f.is_silence() { fail f } else { [] }
     }
 }
 
@@ -49,10 +49,12 @@ fn Api.changes(
         read("changes.diff")
         std.json.encode(TurnQuery { thread_id: thread.thread_id.clone(), turn_id: thread.turn_id.clone() })
     )
-    if found is .Err(f) && f.is_silence() { fail f.clone() }
-    let .Ok(p) = found else { return .None }
+    let p = match move found {
+        .Ok(patch) => patch
+        .Err(f) => if f.is_silence() { fail f } else { return .None }
+    }
     let same = p.thread_id == thread.thread_id && p.turn_id == thread.turn_id && p.owner_id == thread.owner_id
-    if same { .Some(p.clone()) } else { .None }
+    if same { .Some(p) } else { .None }
 }
 
 /// The newest page of a conversation, or the one that ends at `before`.

@@ -1,0 +1,18 @@
+/// What a read costs once it is there.
+namespace chat.connection.link
+
+/// The blocks of memory that it takes to put a page of `turns` turns on screen.
+priv fn adopted(turns: u64) -> u64 fails { std.json.Bad } {
+    let news = News { pages: [chat.protocol.page(1, turns, .None, "A question that is too long to be kept in place")?] }
+    let r = Reader {}
+    let start = std.perf.heap_allocs()
+    r.adopt(move news, 1)
+    let took = std.perf.heap_allocs() - start
+    assert r.mirror.open.len() == 1 && r.mirror.open[0].turns.len() == turns
+    took
+}
+
+test "a page that was read is shown without a copy" {
+    let (short, long) = (adopted(10)?, adopted(1_000)?)
+    assert long <= short + 4
+}

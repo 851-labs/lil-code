@@ -106,7 +106,7 @@ test "real server: the stream goes on from a place, and says when it is lost or 
             defer std.sync.Channel.release(move starts)
             let place = a.workspace()?.cursor
             scope {
-                let feed = fork { a.follow(starts) { pulse => { let _ = heard.try_send(pulse.clone()) } } }
+                let feed = fork { a.follow(starts) { move pulse => { let _ = heard.try_send(move pulse) } } }
                 defer std.tasks.Task.cancel(move feed)
                 let (method, id) = (chat.connection.sync.Command.CreateSection.method(), chat.ids.RequestId.new("s1"))
                 let _ = a.send(a.prepare(method, id, "{\"requestId\":\"s1\",\"name\":\"Work\"}", "")?)?

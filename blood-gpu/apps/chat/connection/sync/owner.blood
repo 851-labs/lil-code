@@ -34,9 +34,9 @@ fn Owner.project(o: Owner, path: str) -> Option<chat.ids.ProjectId> needs { Host
     chat.connection.service.Failure
 } {
     let list = o.call<Projects>("project.list", "{}")?.projects
-    let found = [p.clone() for p in list if p.path == .Some(path.clone())]
+    let found = [p.project_id.clone() for p in list if p.path is .Some(at) && at == path]
     if found.len() > 1 { fail chat.connection.service.setup(.TrustRequired) }
-    if found.is_empty() { .None } else { .Some(found[0].project_id.clone()) }
+    if found.is_empty() { .None } else { .Some(found[0].clone()) }
 }
 
 /// Registers the folder, or trusts the one the server knows already. It gives no agent access to

@@ -127,26 +127,34 @@ priv fn read_change(name: str, data: str) -> Option<Change> {
             let entry = body.entry.read() ?? return .None
             .Some(.Entry { thread_id: entry.thread_id.clone(), entry })
         }
-        "thread" => .Some(.Thread((std.json.decode<ThreadBody>(data) ?? return .None).thread.clone()))
-        "turn" => .Some(.Turn((std.json.decode<TurnBody>(data) ?? return .None).turn.clone()))
+        "thread" => {
+            let ThreadBody { thread } = std.json.decode<ThreadBody>(data) ?? return .None
+            .Some(.Thread(thread))
+        }
+        "turn" => {
+            let TurnBody { turn } = std.json.decode<TurnBody>(data) ?? return .None
+            .Some(.Turn(turn))
+        }
         "approval" => {
-            let b = std.json.decode<ApprovalBody>(data) ?? return .None
-            .Some(.Approval {
-                thread_id: b.thread_id.clone(), turn_id: b.turn_id.clone(), approval: b.approval.clone()
-            })
+            let ApprovalBody { thread_id, turn_id, approval } = std.json.decode<ApprovalBody>(data) ?? return .None
+            .Some(.Approval { thread_id, turn_id, approval })
         }
         "question" => {
-            let b = std.json.decode<WaitingBody>(data) ?? return .None
-            .Some(.Question {
-                thread_id: b.thread_id.clone(), turn_id: b.turn_id.clone(), question: b.question.clone()
-            })
+            let WaitingBody { thread_id, turn_id, question } = std.json.decode<WaitingBody>(data) ?? return .None
+            .Some(.Question { thread_id, turn_id, question })
         }
         "project" => {
-            let b = std.json.decode<ProjectBody>(data) ?? return .None
-            .Some(.Project { project: b.project.clone(), position: b.position })
+            let ProjectBody { project, position } = std.json.decode<ProjectBody>(data) ?? return .None
+            .Some(.Project { project, position })
         }
-        "account" => .Some(.Account((std.json.decode<AccountBody>(data) ?? return .None).account.clone()))
-        "sidebar" => .Some(.Sidebar((std.json.decode<SidebarBody>(data) ?? return .None).sidebar.clone()))
+        "account" => {
+            let AccountBody { account } = std.json.decode<AccountBody>(data) ?? return .None
+            .Some(.Account(account))
+        }
+        "sidebar" => {
+            let SidebarBody { sidebar } = std.json.decode<SidebarBody>(data) ?? return .None
+            .Some(.Sidebar(sidebar))
+        }
         "removed" => {
             let b = std.json.decode<RemovedBody>(data) ?? return .None
             .Some(match b.kind {

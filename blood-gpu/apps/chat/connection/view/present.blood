@@ -27,7 +27,7 @@ pub fn chat.connection.link.Snapshot.show(
         chat.window.workspace.Project { id: p.project_id.clone(), name: p.name.clone(), path: p.path.clone() ?? "" }
         for p in w.projects if w.can_use(p)
     ]
-    let saved = w.known.accounts.find_index { a => account == .Some(a.id.clone()) }
+    let saved = w.known.accounts.find_index { a => account is .Some(id) && id == a.id }
     let s = chat.window.workspace.ConnectedState {
         project: w.project_name(project), project_id: project.clone(), account_id: account.clone()
         subscription

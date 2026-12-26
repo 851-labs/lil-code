@@ -99,7 +99,7 @@ fn App.hear(
     let drawing = app.threads[i].receive(move event, app.now)
     if drawing == chat.conversation.Drawing.Content { return [.Output { thread: thread.clone() }] }
     if drawing == chat.conversation.Drawing.Ended { let _ = app.sample.runs.remove(thread) }
-    if finished { app.threads[i].unread = app.selected != Option.Some(thread.clone()) }
+    if finished { app.threads[i].unread = !app.shows(thread) }
     [.Changed]
 }
 

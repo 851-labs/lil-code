@@ -87,15 +87,15 @@ fn close(move ends: Ends, move line: std.sync.Channel<FarEnds>) {
     std.sync.Channel.close_drain(move line) { move ends => hang_up(move ends) }
 }
 /// The conversations that the app's windows show. They are read now and kept up to date.
-pub fn Link.open(l: Link, threads: Vec<chat.ids.ThreadId>) { l.note(.Opened(threads.clone())) }
+pub fn Link.open(l: Link, move threads: Vec<chat.ids.ThreadId>) { l.note(.Opened(threads)) }
 /// The projects that they show. Their branches are read now, and again after each turn.
-pub fn Link.visit(l: Link, projects: Vec<chat.ids.ProjectId>) { l.note(.Visited(projects.clone())) }
+pub fn Link.visit(l: Link, move projects: Vec<chat.ids.ProjectId>) { l.note(.Visited(projects)) }
 /// Whose changed files are wanted, of the open conversations. They come with the snapshots.
-pub fn Link.review(l: Link, threads: Vec<chat.ids.ThreadId>) { l.note(.Reviewed(threads.clone())) }
+pub fn Link.review(l: Link, move threads: Vec<chat.ids.ThreadId>) { l.note(.Reviewed(threads)) }
 /// Loads the page before what is shown of an open conversation.
-pub fn Link.older(l: Link, thread: chat.ids.ThreadId) { l.note(.Older(thread.clone())) }
+pub fn Link.older(l: Link, move thread: chat.ids.ThreadId) { l.note(.Older(thread)) }
 /// Asks git again for the branches of a visible project. They can change without the server hearing of it.
-pub fn Link.list_branches(l: Link, project: chat.ids.ProjectId) { l.note(.Branches(project.clone())) }
+pub fn Link.list_branches(l: Link, move project: chat.ids.ProjectId) { l.note(.Branches(project)) }
 /// Connects. Nothing starts before the first call. With a connection it reads everything again.
 pub fn Link.connect(l: Link) { l.note(.Connect) }
 /// Reads everything again, if there is a connection. Only a person starts a server that stopped.
@@ -206,7 +206,7 @@ priv fn session(
     let questions = std.sync.Channel.unbounded<Question>()
     defer std.sync.Channel.release(move questions)
     scope {
-        let feed = fork { a.follow(starts) { pulse => { let _ = notes.try_send(.Heard(pulse.clone())) } } }
+        let feed = fork { a.follow(starts) { move pulse => { let _ = notes.try_send(.Heard(move pulse)) } } }
         defer std.tasks.Task.cancel(move feed)
         let writer = fork { write(a, notes, jobs, begun, inbox) }
         defer std.tasks.Task.cancel(move writer)

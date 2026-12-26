@@ -142,8 +142,7 @@ pub fn Desk.can_reopen(d: Desk, beside: chat.connection.WindowId) -> bool {
 /// Forgets a window. Another one with the same project and account can reopen its unsent text.
 pub fn Desk.close(mut d: Desk, window: chat.connection.WindowId, app: chat.window.App) -> Vec<Errand> {
     let i = d.index(window) ?? return []
-    let left = d.windows[i].clone()
-    d.windows.retain { s => s.id != window }
+    let left = d.windows.try_remove(i) ?? return []
     d.waiting.retain { w => w.window != .Some(window) }
     d.order.forget(window)
     if app.drafts.value.reopening_draft() is .Some(_) {
@@ -181,13 +180,13 @@ pub fn Desk.hear(mut d: Desk, move news: News) -> (Vec<Delivery>, Vec<Errand>) {
             .Setup(answer) => d.connected(heard.ticket, answer)
             .SignIn(end) => d.signed_in(heard.ticket, end)
         }
-        .Drafts(heard) => (d.hear_drafts(heard), [])
+        .Drafts(heard) => (d.hear_drafts(move heard), [])
     }
 }
-fn Desk.hear_drafts(mut d: Desk, heard: chat.drafts.live.Heard) -> Vec<Delivery> {
+fn Desk.hear_drafts(mut d: Desk, move heard: chat.drafts.live.Heard) -> Vec<Delivery> {
     let .Some(Waiting { window: .Some(window), .. }) = d.answered(heard.ticket) else { return [] }
-    match heard.news {
-        .Loaded(drafts) => [.Drafts { window, drafts: drafts.clone() }]
+    match move heard.news {
+        .Loaded(drafts) => [.Drafts { window, drafts }]
         .Saved { ok } => [.Act { window, action: .Saved { ok } }]
     }
 }
@@ -291,11 +290,12 @@ priv fn Desk.intend(
 pub fn Desk.save_before_leaving(mut d: Desk, window: chat.connection.WindowId, app: chat.window.App) -> Vec<Errand> {
     let i = d.index(window) ?? return []
     let .Some(scope) = d.windows[i].bound.clone() else { return [] }
-    [d.save(d.ticket(), scope, app.drafts.value)]
+    [d.save(d.ticket(), scope, app.drafts.value.clone())]
 }
 /// The only way to a save, so that every read under way hears of it.
 fn Desk.save(
-    mut d: Desk, ticket: core.Ticket, scope: chat.drafts.live.DraftScope, window: chat.drafts.SavedWindow
+    mut d: Desk, ticket: core.Ticket, scope: chat.drafts.live.DraftScope, move window: chat.drafts.SavedWindow
 ) -> Errand {
-    .Save { ticket, scope: scope.clone(), window: window.clone(), order: d.order.save(scope, window) }
+    let order = d.order.save(scope, window)
+    .Save { ticket, scope: scope.clone(), window, order }
 }

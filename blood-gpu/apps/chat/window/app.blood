@@ -166,6 +166,8 @@ pub fn App.thread(app: App, id: chat.ids.ThreadId) -> Option<view chat.conversat
     if app.index(id) is .Some(i) { app.threads.get_view(i) } else { .None }
 }
 /// Where the open conversation is in `threads`.
+/// Whether this conversation is the open one.
+fn App.shows(app: App, thread: chat.ids.ThreadId) -> bool { app.selected is .Some(id) && id == thread }
 fn App.current_index(app: App) -> Option<u64> { if app.selected is .Some(id) { app.index(id) } else { .None } }
 pub fn App.current(app: App) -> Option<view chat.conversation.Conversation> {
     if app.current_index() is .Some(i) { app.threads.get_view(i) } else { .None }

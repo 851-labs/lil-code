@@ -38,7 +38,7 @@ fn App.organize(mut app: App, change: chat.sidebar.Change) -> bool {
             let .Some(i) = app.section_index(section) else { return false }
             let _ = app.sections.try_remove(i)
             for thread in mut app.threads {
-                if thread.section_id == Option.Some(section.clone()) {
+                if thread.section_id is .Some(id) && id == section {
                     thread.section_id = .None
                     thread.section_position = .None
                 }

@@ -33,7 +33,7 @@ priv const LONGEST_WAIT_MS: i64 = 8000
 fn Api.follow(
     a: Api
     starts: std.sync.Channel<str>
-    tell: |Pulse| -> () from { tell }
+    tell: |move Pulse| -> () from { tell }
 ) needs { Host, std.tasks.Tasks } {
     let next = next_place(starts)
     while next is .Some(cursor) { next = a.follow_until_next(cursor.clone(), starts, tell) }
@@ -45,7 +45,7 @@ priv fn Api.follow_until_next(
     a: Api
     cursor: str
     starts: std.sync.Channel<str>
-    tell: |Pulse| -> () from { tell }
+    tell: |move Pulse| -> () from { tell }
 ) -> Option<str> needs { Host, std.tasks.Tasks } {
     tell(.Started)
     scope {
@@ -59,7 +59,7 @@ priv fn Api.follow_from(
     a: Api
     cursor: str
     stop: std.tasks.CancelToken
-    tell: |Pulse| -> () from { tell }
+    tell: |move Pulse| -> () from { tell }
 ) needs { Host, std.tasks.Tasks } {
     let place = chat.protocol.Stream.after(cursor)
     let wait = FIRST_WAIT_MS
@@ -72,14 +72,15 @@ priv fn Api.follow_from(
         }
         place.reconnect()
         a.doubt()
-        let refused = heard.ended.denied()
-        tell(.Lost(heard.ended))
+        let Listened { opened, ended, .. } = move heard
+        let refused = ended.denied()
+        tell(.Lost(ended))
         if refused { return }
         if a.moved() {
             tell(.Moved)
             return
         }
-        if heard.opened { wait = FIRST_WAIT_MS }
+        if opened { wait = FIRST_WAIT_MS }
         std.tasks.sleep(std.time.millis(wait)) ?? return
         wait = std.num.min(wait * 2, LONGEST_WAIT_MS)
     }
@@ -92,7 +93,7 @@ priv fn Api.listen(
     a: Api
     mut place: chat.protocol.Stream
     stop: std.tasks.CancelToken
-    tell: |Pulse| -> () from { tell }
+    tell: |move Pulse| -> () from { tell }
 ) -> Listened needs { Host } {
     let (opened, place_lost) = (false, false)
     let resume = place.resume.clone()
@@ -104,7 +105,7 @@ priv fn Api.listen(
                     opened = true
                     tell(.Open)
                 }
-                .Event { id, data } => match place.hear(id, data) {
+                .Event { id, data } => match move (place.hear(id, data)) {
                     .More => ()
                     .Apply(group) => tell(.Changed(group))
                     .ReadAgain => { place_lost = true }
@@ -114,5 +115,5 @@ priv fn Api.listen(
             !place_lost
         } }?
     }
-    Listened { opened, place_lost, ended: if ended is .Err(f) { f.clone() } else { .Offline } }
+    Listened { opened, place_lost, ended: if move ended is .Err(f) { f } else { .Offline } }
 }

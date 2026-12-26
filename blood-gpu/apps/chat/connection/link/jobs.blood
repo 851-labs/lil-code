@@ -44,9 +44,9 @@ pub enum Answer {
 pub enum Errand {
     Send(Job), Refresh, Open(Vec<chat.ids.ThreadId>), Older(chat.ids.ThreadId), Review(Vec<chat.ids.ThreadId>)
 }
-pub fn Errand.run(e: Errand, link: Link) {
-    match e {
-        .Send(job) => link.send(job.clone())
+pub fn Errand.run(move e: Errand, link: Link) {
+    match move e {
+        .Send(job) => link.send(job)
         .Refresh => link.refresh()
         .Open(threads) => link.open(threads)
         .Older(thread) => link.older(thread)
@@ -71,11 +71,11 @@ fn chat.connection.sync.Api.perform(
                 .Approval(d) => (try a.decide_now(thread, d, subscription))
                 .Question { question, answers } => (try a.answer_now(thread, question, answers))
             }
-            .Decision { ticket, failure: if done is .Err(f) { .Some(f.clone()) } else { .None } }
+            .Decision { ticket, failure: if move done is .Err(f) { .Some(f) } else { .None } }
         }
-        .Arrange { ticket, edit } => match try a.arrange_now(edit) {
-            .Ok(section) => .Sidebar { ticket, section: section.clone() }
-            .Err(f) => .Sidebar { ticket, failure: .Some(f.clone()) }
+        .Arrange { ticket, edit } => match move (try a.arrange_now(edit)) {
+            .Ok(section) => .Sidebar { ticket, section }
+            .Err(f) => .Sidebar { ticket, failure: .Some(f) }
         }
     }
 }
@@ -100,11 +100,11 @@ fn Job.unsent(job: Job) -> Answer {
 }
 
 priv fn answer(
-    ticket: core.Ticket, result: Result<chat.connection.sync.Receipt, chat.connection.service.Failure>
+    ticket: core.Ticket, move result: Result<chat.connection.sync.Receipt, chat.connection.service.Failure>
 ) -> Answer {
-    .Conversation { ticket, result: match result {
-        .Ok(r) => .Ok(r.thread_id.clone())
-        .Err(f) => .Err(f.clone())
+    .Conversation { ticket, result: match move result {
+        .Ok(r) => .Ok(r.thread_id)
+        .Err(f) => .Err(f)
     } }
 }
 
@@ -114,11 +114,11 @@ priv fn chat.connection.sync.Api.deliver(
     a: chat.connection.sync.Api
     id: chat.ids.RequestId
     project: Option<chat.ids.ProjectId>
-    fresh: Result<chat.connection.sync.Prepared, chat.connection.service.Failure>
+    move fresh: Result<chat.connection.sync.Prepared, chat.connection.service.Failure>
 ) -> chat.connection.sync.Receipt needs { chat.connection.sync.Host } fails { chat.connection.service.Failure } {
     let saved = a.outbox.find(id)
     if saved is .None && project is .Some(p) { a.files.verify_project(a.endpoint.device_id, p)? }
-    let p = if saved is .Some(s) { s.clone() } else { fresh.clone()? }
+    let p = if move saved is .Some(s) { s } else { (move fresh)? }
     a.command<chat.connection.sync.Receipt>(p)?
 }
 
@@ -150,7 +150,8 @@ priv fn chat.connection.sync.Api.decide_now(
     let now = unix_millis()
     let review = page.review(subscription, now)
     let .Some(shown) = review.approval else { fail chat.connection.service.problem(.Changed) }
-    if d.approval.server_id != .Some(shown.approval_id.clone()) || !review.still_shows(d.approval.details, now) {
+    let same = d.approval.server_id is .Some(id) && id == shown.approval_id
+    if !same || !review.still_shows(d.approval.details, now) {
         fail chat.connection.service.problem(.Changed)
     }
     let _ = a.settle(a.decide(chat.connection.sync.fresh_request()?, shown, d.allow)?)?

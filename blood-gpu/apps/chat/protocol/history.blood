@@ -14,14 +14,13 @@ namespace chat.protocol
     pub before: Option<u64> = .None
 }
 
-pub fn History.of(page: Page) -> History {
-    let h = History {
-        thread: page.thread.clone()
-        turns: [TurnHistory { turn: t.clone() } for t in page.turns]
-        question: page.question.clone(), pending: page.pending.clone(), before: page.before
-    }
-    for raw in page.entries {
-        if raw.read() is .Some(e) && h.turn_index(e.turn_id) is .Some(i) { h.turns[i].entries.push(e.clone()) }
+pub fn History.of(move page: Page) -> History {
+    let Page { thread, turns, entries, question, pending, before, .. } = move page
+    let h = History { thread, question, pending, before }
+    for turn in move turns { h.turns.push(TurnHistory { turn }) }
+    for raw in entries {
+        let e = raw.read() ?? continue
+        if h.turn_index(e.turn_id) is .Some(i) { h.turns[i].entries.push(e) }
     }
     h
 }
@@ -56,11 +55,13 @@ pub fn History.after(move head: History, old: History) -> History {
 }
 
 /// Puts an older page in front. What waits now is already known, so only its turns count.
-pub fn History.add_older(mut h: History, page: History) {
-    let turns = [t.clone() for t in page.turns if h.turn_index(t.turn.turn_id) is .None]
+pub fn History.add_older(mut h: History, move page: History) {
+    let before = page.before
+    let turns: Vec<TurnHistory> = []
+    for t in move page.turns { if h.turn_index(t.turn.turn_id) is .None { turns.push(t) } }
     turns.append_move(std.mem.take(mut h.turns))
     h.turns = turns
-    h.before = page.before
+    h.before = before
 }
 
 /// Whether a change could be applied. After `Gap` the conversation has to be read again.

@@ -88,7 +88,7 @@ pub fn Desk.show(
     let .Some(i) = d.index(window) else { return (chat.window.workspace.ConnectedState { mode: .Locked }, []) }
     let errands = d.arrive(i, app)
     errands.append_move(d.settle_in(i, app))
-    let seat = d.windows[i].clone()
+    let seat: view Seat = d.windows[i]
     let scope = if seat.is_moving() {
         chat.connection.view.WindowScope { project: seat.project.clone(), account: seat.account.clone() }
     } else {
@@ -146,8 +146,8 @@ priv fn Desk.settle_in(mut d: Desk, i: u64, app: chat.window.App) -> Vec<Errand>
         device: d.view.device_id.clone(), client: d.view.client_id.clone(), project: d.windows[i].project.clone()
         account: d.windows[i].account.clone(), binding: d.view.binding(d.windows[i].project)
     }
-    let next = d.windows[i].moving.clone() ?? Move { thread: .None, carried: .None }
-    if next.asked == .Some(scope.clone()) { return errands }
+    if d.windows[i].moving is .Some(m) && m.asked is .Some(before) && before == scope { return errands }
+    let next = std.mem.replace(mut d.windows[i].moving, .None) ?? Move { thread: .None, carried: .None }
     next.asked = .Some(scope.clone())
     d.windows[i].moving = .Some(move next)
     let window = d.windows[i].id
@@ -163,8 +163,10 @@ pub fn Desk.bind(
     mut d: Desk, window: chat.connection.WindowId, mut app: chat.window.App, loaded: chat.drafts.live.LoadedDrafts
 ) -> Vec<Errand> {
     let .Some(i) = d.index(window) else { return [] }
-    let .Some(next) = d.windows[i].moving.clone() else { return [] }
+    if d.windows[i].moving is .None { return [] }
     let .Some(now) = d.order.arrive(window, loaded) else { return [] }
+    let .Some(next) = std.mem.replace(mut d.windows[i].moving, .None) else { return [] }
+    let Move { thread, carried: coming, .. } = move next
     // A save that is still on its way belongs to the old drafts.
     d.waiting.retain { w => w.window != .Some(window) || !(w.purpose is .Save) }
 
@@ -179,36 +181,36 @@ pub fn Desk.bind(
         let kept = chat.drafts.SavedWindow {
             id: "${w.id}-early", fresh: chat.drafts.SavedDraft { text: w.fresh.text.clone() }
         }
-        errands.push(d.save(d.ticket(), loaded.scope, kept))
+        errands.push(d.save(d.ticket(), loaded.scope, kept.clone()))
         let emptied = chat.drafts.SavedWindow { id: w.id.clone() }
         errands.push(d.save(d.ticket(), loaded.scope.without_account(), emptied))
         chat.drafts.live.put(mut free, move kept)
     }
     let value = d.windows[i].restore(free, loaded.session)
-    if next.carried is .Some(carried) && carried.from == loaded.scope {
+    if coming is .Some(carried) && carried.from == loaded.scope {
         // An account that is chosen again leads back to the same drafts. They have the message, unless
         // saving it failed.
         value.selected = .None
         if value.fresh.text != carried.draft.text {
             value.fresh = carried.draft.clone()
-            errands.push(d.save(d.ticket(), loaded.scope, value))
+            errands.push(d.save(d.ticket(), loaded.scope, value.clone()))
         }
-    } else if next.carried is .Some(carried) {
-        let displaced = value.adopt(carried.draft.clone())
-        errands.push(d.save(d.ticket(), loaded.scope, value))
-        if displaced is .Some(old) {
-            let kept = chat.drafts.SavedWindow { id: "${new_window_id(loaded.session)}displaced", ..old.clone() }
+    } else if move coming is .Some(carried) {
+        let Carried { draft, from, left } = move carried
+        let displaced = value.adopt(draft)
+        errands.push(d.save(d.ticket(), loaded.scope, value.clone()))
+        if move displaced is .Some(old) {
+            let kept = chat.drafts.SavedWindow { id: "${new_window_id(loaded.session)}displaced", ..old }
             d.windows[i].others.push(kept.id.clone())
             errands.push(d.save(d.ticket(), loaded.scope, kept))
         }
         // Last, so that a crash leaves the message in both places and not in none.
-        errands.push(d.save(d.ticket(), carried.from, carried.left))
-    } else if next.thread is .Some(_) || d.windows[i].bound is .Some(_) {
-        value.selected = next.thread.clone()
+        errands.push(d.save(d.ticket(), from, left))
+    } else if thread is .Some(_) || d.windows[i].bound is .Some(_) {
+        value.selected = thread
     }
     d.windows[i].bound = .Some(loaded.scope.clone())
     d.windows[i].selected = value.selected.clone()
-    d.windows[i].moving = .None
     errands.append_move(d.remember(loaded.scope))
     app.bind(loaded.editor(move value))
     app.drafts.problem = loaded.unreadable
@@ -220,7 +222,7 @@ pub fn Desk.bind(
 
 priv fn Desk.remember(mut d: Desk, scope: chat.drafts.live.DraftScope) -> Vec<Errand> {
     let place = chat.connection.service.Place { project: scope.project.clone(), account: scope.account.clone() }
-    if d.last == .Some(place.clone()) || d.last is .None && d.view.known.last == place { return [] }
+    if d.last is .Some(last) && last == place || d.last is .None && d.view.known.last == place { return [] }
     d.last = .Some(place.clone())
     [.Remember { device: scope.device.clone(), place }]
 }
@@ -231,7 +233,7 @@ priv fn Seat.restore(mut s: Seat, free: Vec<chat.drafts.SavedWindow>, session: s
         w.clone()
         for w in [w.reopening_draft() ?? chat.drafts.SavedWindow {} for w in free] if !w.id.is_empty()
     ]
-    let own = free.find({ w => s.saved == .Some(w.id.clone()) })
+    let own = free.find({ w => s.saved is .Some(id) && id == w.id })
     let value = own.clone() ?? chat.drafts.SavedWindow {}
     if s.bound is .None && value.reopening_draft() is .Some(open) { value = open.clone() }
     if own is .None && s.first && s.saved is .None && !unfinished.is_empty() { value = unfinished[0].clone() }
