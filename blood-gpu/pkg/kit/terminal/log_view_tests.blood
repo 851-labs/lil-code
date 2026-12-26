@@ -4,7 +4,7 @@ namespace kit.terminal
 priv const W: f32 = 400.0
 priv const H: f32 = 200.0
 
-priv struct Page { view: LogState = LogState.new(), opened: str = "" }
+priv struct Page { view: LogState = LogState.new(), opened: str = "", asked: str = "" }
 impl ui.App<LogMsg> for Page {
     fn draw(a: Page, mut v: ui.View<LogMsg>) {
         v.stack("root", ui.Box { w: .Fixed(W), h: .Fixed(H) }) { mut v =>
@@ -12,6 +12,7 @@ impl ui.App<LogMsg> for Page {
         }
     }
     fn on(mut a: Page, m: LogMsg, mut c: ui.Cmds<LogMsg>) {
+        if m is .LinkMenu(.Some(link)) { a.asked = link.clone() }
         if a.view.on(m.clone(), mut c) is .Some(.Open(link)) { a.opened = link.clone() }
     }
 }
@@ -116,6 +117,13 @@ test "a click opens a link, and a drag over it doesn't" {
     d.wait(1000)
     d.click_at(x, y)
     assert d.page.opened == "https://example.com/a"
+}
+
+test "the keyboard gets to the last link that shows" {
+    let d = desk_with(b"https://example.com/a and https://example.com/b\nend\n")
+    let _ = d.tab_to("Output")
+    d.key(.F { n: 10 }, ui.Mods { shift: true })
+    assert d.page.asked == "https://example.com/b"
 }
 
 test "a screen reader hears the lines that show" {

@@ -62,7 +62,7 @@ priv fn LogState.paint_rows(s: LogState, mut v: ui.View<LogMsg>, p: kit.Palette,
 priv fn LogState.paint_marks(
     s: LogState, mut v: ui.View<LogMsg>, p: kit.Palette, grid: Grid, line: u64, cols: u64, at: RowAt,
 ) {
-    if s.chosen() is .Some(chosen) {
+    if s.hand.selection is .Some(chosen) {
         let on = chosen.on_line(line, cols)
         let (from, to) = (std.num.max(on.from, at.from), std.num.min(on.to, at.to))
         if from < to {
@@ -93,6 +93,8 @@ priv fn LogState.reply(s: LogState, e: ui.InputEvent, place: LogPlace) -> ui.Rep
     if s.held.input(e) is .Some(r) {
         return match r { .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass }
     }
+    // The keyboard gets to the links through the menu too: it opens for the last one that shows.
+    if e.kind is .Key { .. } && ui.engine.asks_for_menu(e, false) { return .Menu(.LinkMenu(s.last_link(place))) }
     match e.kind {
         .Down { button, clicks } => {
             let spot = s.spot(place, e.x, e.y)
@@ -102,9 +104,9 @@ priv fn LogState.reply(s: LogState, e: ui.InputEvent, place: LogPlace) -> ui.Rep
         }
         .Move => {
             let spot = s.spot(place, e.x, e.y)
-            if s.pressed is .Some(from) {
+            if s.hand.pressed is .Some(from) {
                 let pull = if e.y < 0.0 { e.y } else if e.y > place.h { e.y - place.h } else { 0.0 }
-                return if spot == from && pull == 0.0 && !s.moved { .Take } else { .Send(.Drag { spot, pull }) }
+                return if spot == from && pull == 0.0 && !s.hand.moved { .Take } else { .Send(.Drag { spot, pull }) }
             }
             let over = s.link_under(spot)
             if over == s.hover { .Take } else { .Send(.Over(if over is .Some(_) { .Some(spot) } else { .None })) }
@@ -116,6 +118,18 @@ priv fn LogState.reply(s: LogState, e: ui.InputEvent, place: LogPlace) -> ui.Rep
         .Blur => .Send(.Focus(false))
         .Key { key, .. } => s.key(key, e.mods)
         _ => .Pass
+    }
+}
+
+/// The last link in the rows that show.
+priv fn LogState.last_link(s: LogState, place: LogPlace) -> Option<str> {
+    let line = s.spot(place, 0.0, place.h).line
+    let first = s.spot(place, 0.0, 0.0).line
+    loop {
+        let links = s.strip(line).links(s.log().pool())
+        if !links.is_empty() { return .Some(links[links.len() - 1].to.clone()) }
+        if line <= first { return .None }
+        line -= 1
     }
 }
 

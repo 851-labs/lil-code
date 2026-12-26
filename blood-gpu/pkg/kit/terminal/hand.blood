@@ -1,0 +1,65 @@
+/// What the pointer selects in a log or a terminal, from the press to the end of the drag.
+namespace kit.terminal
+
+struct Hand {
+    pub selection: Option<Selection> = .None
+    /// The button is down since here.
+    pub pressed: Option<Spot> = .None
+    pub moved: bool = false
+    /// How far beyond the top or the bottom the pointer is, and the timer that scrolls on.
+    priv pull: f32 = 0.0
+    priv turn: u64 = 0
+}
+
+const PULL_STEP: std.time.Duration = std.time.millis(16)
+/// How much of the way beyond the edge a drag scrolls in each step.
+priv const PULL_SHARE: f32 = 0.4
+priv const PULL_MOST: f32 = 40.0
+
+/// A press on a line that reads `strip`.
+fn Hand.press(mut h: Hand, spot: Spot, clicks: u32, extend: bool, strip: terminal.Strip) {
+    h.pressed = .Some(spot)
+    h.moved = false
+    h.take(spot, clicks, extend, strip)
+}
+/// Selects without a drag to follow, as a right click does.
+fn Hand.take(mut h: Hand, spot: Spot, clicks: u32, extend: bool, strip: terminal.Strip) {
+    if extend && h.selection is .Some(_) {
+        h.reach(spot, strip)
+    } else {
+        h.selection = .Some(Selection.start(spot, clicks, strip))
+    }
+}
+fn Hand.reach(mut h: Hand, spot: Spot, strip: terminal.Strip) {
+    if h.selection is .Some(chosen) {
+        let next = chosen
+        next.pull(spot, strip)
+        h.selection = .Some(next)
+    }
+}
+/// The pointer moved, `pull` points past an edge. Answers the number of a timer to start.
+fn Hand.drag(mut h: Hand, spot: Spot, pull: f32, strip: terminal.Strip) -> Option<u64> {
+    h.moved = true
+    h.reach(spot, strip)
+    let starts = pull != 0.0 && h.pull == 0.0
+    h.pull = pull
+    if !starts { return .None }
+    h.turn += 1
+    .Some(h.turn)
+}
+/// How far to scroll when timer `turn` is due.
+fn Hand.pulls(h: Hand, turn: u64) -> Option<f32> {
+    if turn != h.turn || h.pull == 0.0 || h.pressed is .None { return .None }
+    .Some(std.num.clamp(h.pull * PULL_SHARE, 0.0 - PULL_MOST, PULL_MOST))
+}
+/// The button went up. Answers whether it was a click that selected nothing.
+fn Hand.let_go(mut h: Hand) -> bool {
+    let click = h.pressed is .Some(_) && !h.moved && h.selection is .Some(chosen) && chosen.is_empty()
+    h.pressed = .None
+    h.moved = false
+    h.pull = 0.0
+    h.turn += 1
+    click
+}
+fn Hand.has_text(h: Hand) -> bool { match h.selection { .Some(chosen) => !chosen.is_empty(), .None => false } }
+fn Hand.has(h: Hand, spot: Spot) -> bool { match h.selection { .Some(chosen) => chosen.has(spot), .None => false } }

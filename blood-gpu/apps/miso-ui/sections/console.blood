@@ -1,0 +1,114 @@
+/// A terminal that plays a made-up recording. Nothing runs behind it: what is typed comes back as it is.
+namespace miso_ui.console
+
+pub enum Msg { Term(kit.terminal.Msg), Play, Step { run: u64, at: u64 }, Editor, Find(bool) }
+
+pub struct State {
+    term: kit.terminal.State
+    /// Which recording is playing, so that the timers of an older one do nothing.
+    run: u64 = 0
+    words: str = ""
+}
+
+const TALL: f32 = 345.0
+const PROMPT: str = "\u{1b}[1;36mlantern\u{1b}[m \u{1b}[2mmain\u{1b}[m \u{1b}[32m❯\u{1b}[m "
+
+/// How many milliseconds pass before each piece.
+priv const SESSION: [(u64, str); 15] = [
+    (200, "l"), (120, "s"), (300, "\r\n\u{1b}[1;34mdocs\u{1b}[m  \u{1b}[1;34msrc\u{1b}[m  \u{1b}[32mlight.sh\u{1b}[m  README.md  灯.txt\r\n"),
+    (10, PROMPT), (500, "./"), (150, "light"), (150, ".sh"), (400, "\r\n"),
+    (200, "┌──────────┬────────┬──────────┐\r\n│ Lamp     │ Oil    │ State    │\r\n├──────────┼────────┼──────────┤\r\n"),
+    (200, "│ harbor   │ ▇▇▇▇▇▁ │ \u{1b}[32mlit\u{1b}[m      │\r\n"), (200, "│ bridge   │ ▇▇▁▁▁▁ │ \u{1b}[33mlow\u{1b}[m      │\r\n"),
+    (200, "│ 灯台     │ ▁▁▁▁▁▁ │ \u{1b}[31mout\u{1b}[m      │\r\n└──────────┴────────┴──────────┘\r\n"),
+    (300, "\u{1b}[7m 1 lamp needs oil \u{1b}[m See \u{1b}[4mhttps://example.com/lamps\u{1b}[m\r\n"), (100, PROMPT), (0, "")
+]
+
+/// What an editor draws: its own screen, a bar at the bottom, and the cursor as a line.
+priv const EDITOR: str = "\u{1b}[?1049h\u{1b}[2J\u{1b}[H\u{1b}[2m 1 \u{1b}[m\u{1b}[35m#!/bin/sh\u{1b}[m\r\n\u{1b}[2m 2 \u{1b}[m\u{1b}[90m# Lights every lamp that has oil.\u{1b}[m\r\n\u{1b}[2m 3 \u{1b}[m\u{1b}[34mfor\u{1b}[m lamp \u{1b}[34min\u{1b}[m harbor bridge; \u{1b}[34mdo\u{1b}[m\r\n\u{1b}[2m 4 \u{1b}[m    light \u{1b}[32m\"$$lamp\"\u{1b}[m\r\n\u{1b}[2m 5 \u{1b}[m\u{1b}[34mdone\u{1b}[m\u{1b}[99;1H\u{1b}[7m light.sh \u{1b}[K\u{1b}[m\u{1b}[4;11H\u{1b}[6 q"
+priv const LEAVE: str = "\u{1b}[?1049l\u{1b}[0 q"
+
+pub fn start() -> State {
+    let s = State { term: kit.terminal.State.new() }
+    s.play(PROMPT, 0)
+    for (_, piece) in SESSION { s.play(piece, 0) }
+    s
+}
+
+/// The answers to what a recording asks go nowhere.
+priv fn State.play(mut s: State, bytes: str, now: u64) { let _ = s.term.feed(bytes, now) }
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), 720.0)
+    let well = v.style(ui.Style {
+        bg: .Some(p.content), radius: kit.RADIUS_GROUP, squircle: true, border: .Some(p.separator), border_w: 1.0
+        clip_children: true
+    })
+    miso_ui.shelf(mut v, "Screen", 24.0, w, p) { mut v => v.col("parts", ui.Box { gap: 10.0 }) { mut v =>
+        v.stack("well", ui.Box { w: .Fixed(room), h: .Fixed(TALL), style: well }) { mut v =>
+            v.scope("term", |move m: kit.terminal.Msg| -> Msg { .Term(move m) }) { mut v =>
+                s.term.draw(p, mut v, "Terminal", room, TALL)
+            }
+        }
+        let editing = s.term.screen().is_alternate()
+        v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+            kit.button(mut v, "play", "Play Again", kit.Button {}, p, .Play)
+            kit.button(mut v, "editor", if editing { "Leave the Editor" } else { "Open an Editor" }, kit.Button {}, p, .Editor)
+            kit.button(mut v, "up", "Find “lamp” Above", kit.Button {}, p, .Find(false))
+            kit.button(mut v, "down", "Below", kit.Button {}, p, .Find(true))
+        }
+        let size = "${s.term.screen().cols()} × ${s.term.screen().rows()}"
+        let words = if s.words.is_empty() { size } else { "$size · ${s.words}" }
+        miso_ui.say(mut v, "words", words, 0.0, kit.Text.Subheadline.font(), p.secondary)
+    } }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let now = cmds.now()
+    match move msg {
+        .Term(m) => {
+            let out = cmds.scope(|move m: kit.terminal.Msg| -> Msg { .Term(move m) }) { mut c =>
+                s.term.on(move m, mut c)
+            }
+            match out {
+                .Some(.Send(bytes)) => s.echo(bytes, now)
+                .Some(.Open(link)) => s.words = "Clicked $link"
+                .Some(.Resize { .. }) | .None => {}
+            }
+        }
+        .Play => {
+            s.run += 1
+            s.play("$LEAVE\u{1b}c\u{1b}[3J$PROMPT", now)
+            cmds.after(std.time.millis(SESSION[0].0.to_i64()), .Step { run: s.run, at: 0 })
+        }
+        .Step { run, at } => if run == s.run {
+            s.play(SESSION[at].1, now)
+            let next = at + 1
+            if next < SESSION.len() {
+                cmds.after(std.time.millis(SESSION[next].0.to_i64()), .Step { run, at: next })
+            }
+        }
+        .Editor => {
+            s.run += 1
+            s.play(if s.term.screen().is_alternate() { LEAVE } else { EDITOR }, now)
+        }
+        .Find(down) => {
+            s.term.search("lamp")
+            s.words = match s.term.find(down, now) { .Some((i, n)) => "$i of $n", .None => "Not found" }
+        }
+    }
+}
+
+/// Stands in for the program: letters come back, Return starts a line, and other keys show what they send.
+priv fn State.echo(mut s: State, bytes: str, now: u64) {
+    if bytes == "\r" {
+        s.play("\r\n$PROMPT", now)
+    } else if bytes == "\u{7f}" {
+        s.play("\u{8} \u{8}", now)
+    } else if bytes == "\u{c}" {
+        s.play("\u{1b}[H\u{1b}[2J$PROMPT", now)
+    } else if bytes.starts_with("\u{1b}") {
+        s.play("\u{1b}[2m^[${bytes[1..]}\u{1b}[m", now)
+    } else {
+        s.play(bytes, now)
+    }
+}

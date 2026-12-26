@@ -97,7 +97,11 @@ fn RowArt.paint_letters<Msg>(a: RowArt, mut v: ui.View<Msg>, at: RowAt) {
         } else {
             a.strip.text[piece.from..piece.to]
         }
-        if !is_blank(letters) {
+        let under = a.grid.rect(at.y, from - at.from, to - at.from)
+        // Lines overlap where they meet, which would show with a see-through color.
+        let solid = ui.Color.over_srgb(paint.ground ?? a.p.content, paint.ink.with_alpha(1.0), paint.ink.a)
+        let drawn = !piece.ascii && paint_box(mut v, std.text.scalar_at(letters, 0), under, solid)
+        if !drawn && !is_blank(letters) {
             let face = if style.has(terminal.BOLD) { kit.FACE_CODE_SEMIBOLD } else { ui.FACE_MONO }
             // A little more room than it needs, so that a rounded width never cuts it.
             let room = (to - from + 1).to_f32() * a.grid.cell
@@ -106,7 +110,6 @@ fn RowArt.paint_letters<Msg>(a: RowArt, mut v: ui.View<Msg>, at: RowAt) {
                 font: TYPE.weight(face)
             })
         }
-        let under = a.grid.rect(at.y, from - at.from, to - at.from)
         paint_underline(mut v, under, style.underline, paint.line)
         if style.has(terminal.STRUCK) { bar(mut v, under, a.grid.line * 0.55, paint.ink) }
         if style.has(terminal.OVERLINE) { bar(mut v, under, 0.0, paint.ink) }

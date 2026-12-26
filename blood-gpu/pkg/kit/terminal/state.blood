@@ -1,0 +1,313 @@
+/// A terminal: the screen of a program, what went out of it at the top, and the keyboard and mouse for it. It
+/// starts no program. The owner carries bytes in both directions:
+///
+///     send(s.term.feed(bytes, now))       // from the program, and its answers back to it
+///     v.scope("term", OwnerMsg.Term) { mut v => s.term.draw(p, mut v, "Terminal", w, h) }
+///     match s.term.on(m, mut c) { .Some(.Send(bytes)) => send(bytes), .Some(.Resize { cols, rows }) => …, … }
+namespace kit.terminal
+
+pub struct State {
+    priv screen: terminal.Terminal
+    pub held: kit.scroll.Held = kit.scroll.Held.new()
+    /// It shows the end, and stays there while more arrives.
+    pub follow: bool = true
+    pub hand: Hand = Hand {}
+    pub hover: Option<terminal.Range> = .None
+    pub focused: bool = false
+    /// What an input method is writing. It isn't sent until it is finished.
+    pub marked: str = ""
+    /// The input method has to let go of its text when this changes.
+    pub epoch: u32 = 0
+    /// How often the cursor started its blink over.
+    pub beat: u64 = 0
+    /// What to highlight.
+    pub words: str = ""
+    /// The program heard of this button, and the cell it heard of last.
+    pub told: Option<terminal.MouseButton> = .None
+    pub told_cell: Option<(u64, u64)> = .None
+    /// Less than a row that the wheel has turned.
+    priv turned: f32 = 0.0
+}
+
+pub enum Msg {
+    /// Draw saw a new size, or new colors.
+    Sized { cols: u64, rows: u64, h: f32 }
+    Colors(terminal.Colors)
+    Roll(kit.scroll.HeldMsg)
+    Press { spot: Spot, clicks: u32, extend: bool }
+    Drag { spot: Spot, pull: f32 }
+    Pull(u64)
+    Release
+    Over(Option<terminal.Range>)
+    /// The mouse for the program, over a cell of the screen.
+    Mouse { kind: terminal.MouseKind, col: u64, row: u64, mods: ui.Mods }
+    /// The wheel for the program, in points.
+    Turn { by: f32, col: u64, row: u64, mods: ui.Mods }
+    Key(ui.KeyIn, ui.Mods)
+    Text(str)
+    Paste(str)
+    Compose(str)
+    Focus(bool)
+    Menu(Spot)
+    Copy
+    SelectAll
+    Clear
+    Open(str)
+    CopyLink(str)
+}
+
+pub enum Out {
+    /// Bytes for the program.
+    Send(str)
+    /// The program has to hear of its new size.
+    Resize { cols: u64, rows: u64 }
+    /// Someone Command-clicked this link. It comes from the program, so look at it before opening it.
+    Open(str)
+}
+
+/// Before the first draw says how much room there is.
+priv const COLS: u64 = 80
+priv const ROWS: u64 = 24
+/// How many rows the wheel turns at most in one event, for a program that hears of each.
+priv const MOST_TURNS: u64 = 20
+
+/// `history` is how many rows it keeps above the screen.
+pub fn State.new(history: u64 = 10_000) -> State { State { screen: terminal.Terminal.new(COLS, ROWS, history) } }
+
+pub fn State.screen(s: State) -> view terminal.Terminal from { s } { s.screen }
+/// Titles, bells and the like since the last time.
+pub fn State.take_events(mut s: State) -> Vec<terminal.Event> { s.screen.take_events() }
+
+/// Takes what the program wrote next. Answers what it has to get back.
+pub fn State.feed(mut s: State, bytes: [u8], now: u64) -> str {
+    let (first, was) = (s.screen.first(), s.screen.is_alternate())
+    s.screen.feed(bytes)
+    let gone = if was == s.screen.is_alternate() { s.screen.first() - first } else { 0 }
+    s.settle(gone, now)
+    s.beat += 1
+    std.text.from_utf8_lossy(s.screen.take_replies().view_of())
+}
+
+/// Puts the view where it belongs after rows came, or `gone` rows went at the top.
+priv fn State.settle(mut s: State, gone: u64, now: u64) {
+    let at = s.held.at(now) - gone.to_f32() * TYPE.line()
+    s.held.all = s.held.view + s.above()
+    if s.follow || gone > 0 { s.held.put(if s.follow { s.held.most() } else { at }) }
+    // A program that takes the whole screen has nothing above it.
+    if s.held.most() == 0.0 {
+        s.follow = true
+        s.held.put(0.0)
+    }
+}
+/// The height of what is above the screen.
+fn State.above(s: State) -> f32 { (s.screen.top() - s.screen.first()).to_f32() * TYPE.line() }
+
+pub fn State.selected_text(s: State) -> str {
+    let .Some(chosen) = s.hand.selection else { return "" }
+    let (from, to) = chosen.ends()
+    s.screen.copied(from, to)
+}
+
+/// Highlights every place where `words` stands. Empty ends it.
+pub fn State.search(mut s: State, words: str) { s.words = words.clone() }
+
+/// Selects the next place with the words of `search` below the selection, or above it, and shows it. Goes on at the
+/// other end. Answers which one it is, from 1, and how many there are.
+pub fn State.find(mut s: State, down: bool, now: u64) -> Option<(u64, u64)> {
+    let all = s.screen.find(s.words, s.screen.first(), s.screen.end())
+    if all.is_empty() { return .None }
+    let n = all.len()
+    // Without a selection it starts at the end, where the newest is.
+    let i = if down { 0 } else { n - 1 }
+    if s.hand.selection is .Some(chosen) {
+        let (from, _) = chosen.ends()
+        if down {
+            i = all.find_index({ r => from.before(r.from) }) ?? 0
+        } else {
+            let before = all.find_index({ r => !r.from.before(from) }) ?? n
+            i = if before == 0 { n - 1 } else { before - 1 }
+        }
+    }
+    let found = all[i]
+    s.hand.selection = .Some(Selection { from: found.from, to: found.to, head: found.to })
+    let top = (found.from.line - s.screen.first()).to_f32() * TYPE.line()
+    // In the middle, unless it shows already.
+    let at = s.held.target()
+    if top < at || top + TYPE.line() > at + s.held.view - 2.0 * PAD_Y {
+        s.held.glide(top - s.held.view / 2.0, now)
+        s.see_end()
+    }
+    .Some((i + 1, n))
+}
+
+fn State.strip(s: State, line: u64) -> terminal.Strip {
+    let out = terminal.Strip {}
+    s.screen.read(line, mut out)
+    out
+}
+
+pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out> {
+    let now = cmds.now()
+    match move msg {
+        .Sized { cols, rows, h } => {
+            let changed = cols != s.screen.cols() || rows != s.screen.rows()
+            s.held.view = h
+            if changed {
+                s.screen.resize(cols, rows)
+                // Rows have other numbers now.
+                s.hand = Hand {}
+                s.hover = .None
+            }
+            s.settle(0, now)
+            s.held.put(s.held.at(now))
+            if changed { return .Some(.Resize { cols, rows }) }
+        }
+        .Colors(colors) => s.screen.set_colors(colors)
+        .Roll(m) => {
+            s.held.on(m, now)
+            s.see_end()
+        }
+        .Press { spot, clicks, extend } => s.hand.press(spot, clicks, extend, s.strip(spot.line))
+        .Drag { spot, pull } => {
+            if s.hand.drag(spot, pull, s.strip(spot.line)) is .Some(turn) { cmds.after(PULL_STEP, .Pull(turn)) }
+        }
+        .Pull(turn) => if s.hand.pulls(turn) is .Some(by) {
+            s.held.put(s.held.at(now) + by)
+            s.see_end()
+            let down = s.held.at(now) + if by < 0.0 { 0.0 } else { s.held.view - 2.0 * PAD_Y - 1.0 }
+            let line = std.num.min(s.screen.first() + (down / TYPE.line()).to_u64(), s.screen.end() - 1)
+            let col = if by < 0.0 { 0 } else { s.screen.cols() }
+            s.hand.reach(Spot { line, col, edge: col }, s.strip(line))
+            cmds.after(PULL_STEP, .Pull(turn))
+        }
+        .Release => if s.hand.let_go() { s.hand.selection = .None }
+        .Over(link) => s.hover = link
+        .Mouse { kind, col, row, mods } => {
+            s.told = match kind { .Press(b) => .Some(b), .Release(_) => .None, _ => s.told }
+            s.told_cell = .Some((col, row))
+            return sent(s.screen.mouse(kind, col, row, mods_of(mods)))
+        }
+        .Turn { by, col, row, mods } => return s.turn(by, col, row, mods)
+        .Key(key, mods) => if key_of(key) is .Some(k) { return s.type_in(s.screen.key(k, mods_of(mods))) }
+        .Text(text) => {
+            s.marked = ""
+            return s.type_in(text)
+        }
+        .Paste(text) => return s.type_in(s.screen.paste(text))
+        .Compose(text) => {
+            s.marked = move text
+            s.to_end(now)
+        }
+        .Focus(on) => {
+            s.focused = on
+            s.beat += 1
+            if !on && !s.marked.is_empty() {
+                s.marked = ""
+                s.epoch += 1
+            }
+            return sent(s.screen.focus(on))
+        }
+        .Menu(spot) => {
+            if !s.hand.has(spot) { s.hand.take(spot, 2, false, s.strip(spot.line)) }
+            cmds.context_menu(s.menu(spot))
+        }
+        .Copy => {
+            let chosen = s.selected_text()
+            if !chosen.is_empty() { cmds.copy_text(move chosen) }
+        }
+        .SelectAll => {
+            let from = terminal.Place { line: s.screen.first(), col: 0 }
+            let to = terminal.Place { line: s.screen.end() - 1, col: s.screen.cols() }
+            s.hand.selection = .Some(Selection { from, to, head: to })
+        }
+        .Clear => {
+            // What is above goes here. For the screen, the program that wrote it is asked, as Control-L does.
+            s.screen.feed(b"\x1b[3J")
+            s.hand = Hand {}
+            s.follow = true
+            s.settle(0, now)
+            return .Some(.Send("\u{c}"))
+        }
+        .Open(link) => return .Some(.Open(move link))
+        .CopyLink(link) => cmds.copy_text(move link)
+    }
+    .None
+}
+
+priv fn sent(bytes: str) -> Option<Out> { if bytes.is_empty() { .None } else { .Some(.Send(bytes.clone())) } }
+
+/// Someone typed: that shows the end and lets go of the selection.
+priv fn State.type_in(mut s: State, bytes: str) -> Option<Out> {
+    if bytes.is_empty() { return .None }
+    s.hand.selection = .None
+    s.follow = true
+    s.held.put(s.held.most())
+    s.beat += 1
+    .Some(.Send(bytes.clone()))
+}
+priv fn State.to_end(mut s: State, now: u64) {
+    s.follow = true
+    s.held.glide(s.held.most(), now)
+}
+priv fn State.see_end(mut s: State) { s.follow = s.held.target() >= s.held.most() - 1.0 }
+
+/// The wheel for a program: as its mouse, or as arrow keys on the alternate screen.
+priv fn State.turn(mut s: State, by: f32, col: u64, row: u64, mods: ui.Mods) -> Option<Out> {
+    // The other way round starts anew.
+    if by * s.turned < 0.0 { s.turned = 0.0 }
+    s.turned += by
+    let n = std.num.min((s.turned.abs() / TYPE.line()).to_u64(), MOST_TURNS)
+    if n == 0 { return .None }
+    let down = s.turned > 0.0
+    s.turned -= n.to_f32() * TYPE.line() * if down { 1.0 } else { -1.0 }
+    let one = if s.screen.modes().mouse != .None {
+        s.screen.mouse(if down { .WheelDown } else { .WheelUp }, col, row, mods_of(mods))
+    } else {
+        s.screen.key(if down { .Down } else { .Up }, terminal.KeyMods {})
+    }
+    sent(one.repeat(n))
+}
+
+priv fn mods_of(m: ui.Mods) -> terminal.KeyMods { terminal.KeyMods { shift: m.shift, alt: m.opt, ctrl: m.ctrl } }
+fn key_of(key: ui.KeyIn) -> Option<terminal.Key> {
+    let k: terminal.Key = match key {
+        .Up => .Up
+        .Down => .Down
+        .Left => .Left
+        .Right => .Right
+        .Home => .Home
+        .End => .End
+        .PageUp => .PageUp
+        .PageDown => .PageDown
+        .Insert => .Insert
+        .Delete => .Delete
+        .Backspace => .Backspace
+        .Tab => .Tab
+        .Enter => .Enter
+        .Escape => .Escape
+        .Space => .Space
+        .F { n } => .F(n)
+        .Char { ch } => .Letter(ch)
+        .Hotkey { .. } | .Command { .. } => return .None
+    }
+    .Some(k)
+}
+
+priv fn State.menu(s: State, spot: Spot) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    if s.screen.link_at(terminal.Place { line: spot.line, col: spot.col }) is .Some((_, link)) {
+        m.item("Open Link", .Open(link.clone()))
+        kit.menu_symbol(mut m, .Safari)
+        m.item("Copy Link", .CopyLink(link.clone()))
+        kit.menu_symbol(mut m, .Link)
+        m.line()
+    }
+    m.item("Copy", .Copy)
+    kit.menu_symbol(mut m, .DocOnDoc)
+    m.enabled(s.hand.has_text())
+    m.item("Select All", .SelectAll)
+    kit.menu_symbol(mut m, .SelectionPinInOut)
+    m.line()
+    m.item("Clear", .Clear)
+    m
+}

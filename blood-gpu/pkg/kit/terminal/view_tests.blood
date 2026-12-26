@@ -1,0 +1,172 @@
+/// The terminal in a window nobody sees.
+namespace kit.terminal
+
+priv const TERM_W: f32 = 500.0
+priv const TERM_H: f32 = 211.0
+
+priv struct Room { term: State, size: (u64, u64), sent: str = "", opened: str = "" }
+impl ui.App<Msg> for Room {
+    fn draw(a: Room, mut v: ui.View<Msg>) {
+        v.stack("root", ui.Box { w: .Fixed(TERM_W), h: .Fixed(TERM_H) }) { mut v =>
+            a.term.draw(kit.palette(true), mut v, "Shell", TERM_W, TERM_H)
+        }
+    }
+    fn on(mut a: Room, m: Msg, mut c: ui.Cmds<Msg>) {
+        match a.term.on(m.clone(), mut c) {
+            .Some(.Send(bytes)) => a.sent.push(bytes)
+            .Some(.Resize { cols, rows }) => a.size = (cols, rows)
+            .Some(.Open(link)) => a.opened = link.clone()
+            .None => {}
+        }
+    }
+}
+
+priv fn room_with(bytes: [u8]) -> kit.testing.Desk<Room, Msg> {
+    let d = kit.testing.Desk.open(TERM_W, TERM_H, Room { term: State.new(), size: (0, 0) })
+    write(mut d, bytes)
+    move d
+}
+priv fn write(mut d: kit.testing.Desk<Room, Msg>, bytes: [u8]) {
+    d.page.sent.push(d.page.term.feed(bytes, d.scene.now_ns))
+    d.redraw()
+}
+/// Just right of the left edge of a cell of the view.
+priv fn cell_at(mut d: kit.testing.Desk<Room, Msg>, col: u64, row: u64) -> (f32, f32) {
+    let grid = Grid.new(mut d.scene.slab.v, PAD_X, PAD_Y)
+    (grid.left(col) + 1.0, PAD_Y + row.to_f32() * grid.line + 5.0)
+}
+priv fn heard(mut d: kit.testing.Desk<Room, Msg>) -> str { std.mem.replace(mut d.page.sent, "") }
+
+test "the program hears how much room there is" {
+    let d = room_with(b"")
+    let (cols, rows) = d.page.size
+    assert rows == 13 && cols > 40 && cols < 100
+    assert d.page.term.screen().cols() == cols && d.page.term.screen().rows() == rows
+}
+
+test "typing goes to the program" {
+    let d = room_with(b"$ ")
+    d.click_at(50.0, 50.0)
+    d.kind("ls")
+    d.key(.Space)
+    d.key(.Enter)
+    d.key(.Tab)
+    d.key(.Up)
+    d.key(.Char { ch: 'c' }, ui.Mods { ctrl: true })
+    d.key(.Left, ui.Mods { opt: true })
+    assert heard(mut d) == "ls \r\t\u{1b}[A\u{3}\u{1b}[1;3D"
+    write(mut d, b"\x1b[?1h")
+    d.key(.Up)
+    assert heard(mut d) == "\u{1b}OA"
+}
+
+test "a paste arrives as one" {
+    let d = room_with(b"\x1b[?2004h")
+    d.click_at(50.0, 50.0)
+    d.scene.clipboard = "a\nb"
+    d.key(.Char { ch: 'v' }, ui.Mods { cmd: true })
+    assert heard(mut d) == "\u{1b}[200~a\rb\u{1b}[201~"
+}
+
+test "answers go back to the program" {
+    let d = room_with(b"\x1b[6n")
+    assert heard(mut d) == "\u{1b}[1;1R"
+}
+
+test "a drag selects and copies, and typing lets go of it" {
+    let d = room_with(b"one two\r\nthree")
+    let (x0, y0) = cell_at(mut d, 4, 0)
+    let (x1, y1) = cell_at(mut d, 3, 1)
+    d.send(.Down { x: x0, y: y0 })
+    d.send(.Move { x: x1, y: y1 })
+    d.send(.Up { x: x1, y: y1 })
+    assert d.page.term.selected_text() == "two\nthr"
+    d.key(.Char { ch: 'c' }, ui.Mods { cmd: true })
+    assert d.scene.clipboard == "two\nthr" && heard(mut d).is_empty()
+    d.kind("x")
+    assert d.page.term.selected_text().is_empty()
+}
+
+test "a program that wants the mouse gets it, and Shift keeps it" {
+    let d = room_with(b"word\x1b[?1002h\x1b[?1006h")
+    let (x, y) = cell_at(mut d, 2, 0)
+    let (x1, y1) = cell_at(mut d, 3, 1)
+    d.send(.Down { x, y })
+    d.send(.Move { x: x1, y: y1 })
+    d.send(.Up { x: x1, y: y1 })
+    assert heard(mut d) == "\u{1b}[<0;3;1M\u{1b}[<32;4;2M\u{1b}[<0;4;2m"
+    d.send(.Wheel { x, y, dy: 31.0, precise: true })
+    assert heard(mut d) == "\u{1b}[<65;3;1M\u{1b}[<65;3;1M"
+    assert d.page.term.selected_text().is_empty()
+}
+
+test "the wheel shows what is above, and typing comes back to the end" {
+    let d = room_with(b"")
+    for i in 0..100 { write(mut d, "line $i\r\n") }
+    let end = d.page.term.held.most()
+    assert end > 1000.0 && d.page.term.held.at(d.scene.now_ns) == end
+    d.send(.Wheel { x: 50.0, y: 50.0, dy: -300.0, precise: true })
+    assert d.page.term.held.at(d.scene.now_ns) == end - 300.0
+    write(mut d, b"more\r\n")
+    assert d.page.term.held.at(d.scene.now_ns) == end - 300.0
+    d.click_at(50.0, 50.0)
+    d.kind("x")
+    assert d.page.term.held.at(d.scene.now_ns) == d.page.term.held.most()
+}
+
+test "on the alternate screen the wheel sends arrow keys" {
+    let d = room_with(b"\x1b[?1049h")
+    d.send(.Wheel { x: 50.0, y: 50.0, dy: -45.0, precise: true })
+    assert heard(mut d) == "\u{1b}[A\u{1b}[A\u{1b}[A"
+}
+
+/// The Command key, as the host reports it.
+priv const COMMAND: u32 = 1
+
+test "Command-click opens a link" {
+    let d = room_with(b"see https://example.com/a")
+    let (x, y) = cell_at(mut d, 8, 0)
+    d.click_at(x, y)
+    assert d.page.opened.is_empty()
+    d.wait(1000)
+    d.host(ui.engine.HostEvent {
+        kind: ui.engine.EV_DOWN, mods: COMMAND, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: d.scene.now_ns
+    })
+    d.send(.Up { x, y })
+    assert d.page.opened == "https://example.com/a"
+}
+
+test "finds from the newest up, and goes around" {
+    let d = room_with(b"")
+    for i in 0..60 { write(mut d, if i % 20 == 5 { "a lamp $i\r\n" } else { "line\r\n" }) }
+    d.page.term.search("lamp")
+    assert d.page.term.find(false, d.scene.now_ns) == .Some((3, 3))
+    assert d.page.term.selected_text() == "lamp"
+    assert d.page.term.find(false, d.scene.now_ns) == .Some((2, 3))
+    assert d.page.term.find(true, d.scene.now_ns) == .Some((3, 3))
+    assert d.page.term.find(true, d.scene.now_ns) == .Some((1, 3))
+    d.page.term.search("nothing")
+    assert d.page.term.find(true, d.scene.now_ns) is .None
+}
+
+test "an input method writes at the cursor, and only what is finished is sent" {
+    let d = room_with(b"$ ")
+    d.click_at(50.0, 50.0)
+    d.send(.Preedit { text: "に", cursor_start: 3, cursor_end: 3 })
+    assert d.page.term.marked == "に" && heard(mut d).is_empty()
+    d.kind("日")
+    assert d.page.term.marked.is_empty() && heard(mut d) == "日"
+}
+
+test "lines and blocks are drawn without gaps" {
+    let d = room_with("│\r\n│\r\n█")
+    let tall = d.scene.slab.v.decl.paints.view_of().to_vec()
+    let lines = [q.mark.at.h for q in tall if q.mark.at.w == 1.0 && q.mark.at.h > 5.0]
+    assert lines.len() == 4 && lines[0] + lines[1] >= 15.0
+}
+
+test "a screen reader hears the screen" {
+    let d = room_with(b"hello\r\nworld")
+    let _ = d.tab_to("Shell")
+    assert d.focus().contains("hello\nworld")
+}
