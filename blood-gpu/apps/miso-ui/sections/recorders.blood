@@ -6,14 +6,16 @@ pub enum Msg { Record(Which, kit.RecorderMsg) }
 
 pub struct State {
     recorder: kit.Recorder = kit.Recorder {}
-    new: Option<kit.Chord> = .Some(kit.Chord { key: .Char { ch: 'n' }, mods: ui.Mods { cmd: true, opt: true } })
-    find: Option<kit.Chord> = .None
+    new: Option<kit.Keys> = kit.Keys.parse("opt+cmd+n")
+    find: Option<kit.Keys> = .None
     /// What was wrong with the last one, and where.
     problem: Option<(Which, str)> = .None
 }
 
-priv fn State.get(s: State, which: Which) -> Option<kit.Chord> { match which { .New => s.new, .Find => s.find } }
-priv fn State.set(mut s: State, which: Which, to: Option<kit.Chord>) {
+priv fn State.get(s: State, which: Which) -> Option<kit.Keys> {
+    match which { .New => s.new.clone(), .Find => s.find.clone() }
+}
+priv fn State.set(mut s: State, which: Which, move to: Option<kit.Keys>) {
     match which { .New => { s.new = to }, .Find => { s.find = to } }
 }
 priv fn Which.name(w: Which) -> str { match w { .New => "New Thread", .Find => "Find" } }
@@ -48,8 +50,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let other = s.get(if which is .New { .Find } else { .New })
     if m is .Listen(_) { s.problem = .None }
     match s.recorder.on(m, mut cmds) {
-        .Set(c) => {
-            if other == .Some(c) { s.problem = .Some((which, "${c.label()} is taken.")) } else { s.set(which, .Some(c)) }
+        .Set(keys) => {
+            let label = keys.label()
+            let wanted: Option<kit.Keys> = .Some(keys)
+            if other == wanted { s.problem = .Some((which, "$label is taken.")) } else { s.set(which, wanted) }
         }
         .Clear => {
             s.problem = .None

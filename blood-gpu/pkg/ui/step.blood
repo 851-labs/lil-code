@@ -70,9 +70,9 @@ pub struct KeyBind {
 }
 
 /// When a binding hears a key: after what has the keyboard, before it (`View.key_first`), or before it and
-/// whatever the key is (`View.any_key`).
+/// whatever the key is (`View.any_key`). `Hold` hears none and only keeps them in the window (`View.hold_keys`).
 @derive(Eq, Show, Copy)
-pub enum KeyTurn { Normal, First, Any }
+pub enum KeyTurn { Normal, First, Any, Hold }
 
 namespace ui
 

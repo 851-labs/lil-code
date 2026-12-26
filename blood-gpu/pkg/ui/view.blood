@@ -3068,6 +3068,15 @@ pub fn View.any_key<Msg>(mut v: ui.View<Msg>, move msg: Msg) {
     bind_key(mut v, "any key", .Insert, ui.Mods {}, .Any, move msg)
 }
 
+/// Keeps every key from the menu bar and input methods, so that what has the keyboard hears ⌘W too: it is waiting
+/// for a shortcut to be pressed. It gets them as always, in `View.on_input`.
+pub fn View.hold_keys<Msg>(mut v: ui.View<Msg>) {
+    let id = scope_id(v).child("hold keys")
+    v.decl.has_routes = true
+    v.decl.keys.push(ui.engine.KeyBind { key: .Insert, mods: ui.Mods {}, msg: 0, id, scope: id, turn: .Hold })
+    v.edit_gen = v.edit_gen.wrapping_add(1u64)
+}
+
 priv fn bind_key<Msg>(
     mut v: ui.View<Msg>, name: str, key: ui.KeyIn, mods: ui.Mods, turn: ui.engine.KeyTurn, move msg: Msg
 ) {

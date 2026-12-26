@@ -5,7 +5,7 @@
 /// kit.shortcut_recorder(mut v, "new", "New Thread", s.new, s.recorder, look, p) { m => .Record(.New, m) }
 /// // and in `on`:
 /// .Record(which, m) => match s.recorder.on(m, mut cmds) {
-///     .Set(chord) => …, .Clear => …, .Nothing => ()
+///     .Set(keys) => …, .Clear => …, .Nothing => ()
 /// }
 /// ```
 namespace kit
@@ -28,7 +28,7 @@ namespace kit
 }
 
 /// What the person wants. The owner can say no, with a `problem`.
-@derive(Copy, Eq) pub enum Recorded { Nothing, Set(Chord), Clear }
+@derive(Eq) pub enum Recorded { Nothing, Set(Keys), Clear }
 
 pub fn Recorder.is_listening(s: Recorder) -> bool { !s.at.is_none() }
 
@@ -46,7 +46,7 @@ pub fn Recorder.on<Msg>(mut s: Recorder, m: RecorderMsg, mut cmds: ui.Cmds<Msg>)
         .Pressed(chord) => {
             if chord.is_shortcut() {
                 s = Recorder {}
-                return .Set(chord)
+                return .Set(Keys.of([chord]))
             }
             s.refused = true
         }
@@ -67,15 +67,15 @@ pub struct ShortcutRecorder {
 
 /// Click it or press Space, then press the shortcut. Escape leaves it as it was, and Delete takes it away.
 pub fn shortcut_recorder<Msg: std.Clone>(
-    mut v: ui.View<Msg>, key: str, label: str, chord: Option<Chord>, s: Recorder, o: ShortcutRecorder, p: Palette,
+    mut v: ui.View<Msg>, key: str, label: str, keys: Option<Keys>, s: Recorder, o: ShortcutRecorder, p: Palette,
     send: |RecorderMsg| -> Msg
 ) {
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, o.use, p)
     let h = p.height(.Regular)
     let listens = o.use.enabled && s.at == id
-    let has = chord is .Some(_)
-    let now = match chord { .Some(c) => c.label(), .None => "" }
+    let has = keys is .Some(_)
+    let now = match keys { .Some(k) => k.label(), .None => "" }
     let box = v.style(ui.Style { radius: p.m.radii.control, focus_for: id })
     v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: box }) { mut v =>
         let r = ui.Rect.new(0.0, 0.0, o.w, h)
@@ -94,6 +94,7 @@ pub fn shortcut_recorder<Msg: std.Clone>(
         if !o.problem.is_empty() { v.describe_help(label, o.problem) }
         if listens {
             v.watch_outside(id)
+            v.hold_keys()
             v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> { listen(e, send) })
         } else if o.use.enabled && has {
             for k in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { v.on_key(k, ui.Mods {}, send(.Clear)) }
@@ -133,7 +134,7 @@ priv fn listen<Msg>(e: ui.InputEvent, send: |RecorderMsg| -> Msg) -> ui.Reply<Ms
         .Key { key: .Backspace, .. } if plain => .Send(send(.Clear))
         .Key { key: .Delete, .. } if plain => .Send(send(.Clear))
         .Key { key: .Tab, .. } if !e.mods.cmd && !e.mods.ctrl => .Pass
-        .Key { key, .. } => .Send(send(.Pressed(Chord { key, mods: e.mods })))
+        .Key { key, .. } => .Send(send(.Pressed(Chord.of(key, e.mods))))
         .Text { .. } => .Send(send(.Pressed(Chord { key: .Char { ch: ' ' }, mods: ui.Mods {} })))
         .Mods => .Send(send(.Held(e.mods)))
         .Outside | .Blur => .Send(send(.Stop))
