@@ -30,7 +30,6 @@ pub fn State.read_again(mut s: State, source: str) {
         let lines = s.history.apply(mut s.buffer, move step)
         s.edited(lines)
         s.set_points([Point { caret, closers: 0 } for caret in after], main)
-        s.chosen = s.to_copy()
         s.find_pair()
         s.read()
     }

@@ -1,0 +1,23 @@
+/// What a selection costs. It can be all of a large file.
+namespace kit.editor
+
+priv struct Cost { frame: u64, step: u64 }
+/// The bytes that one frame and one move of the caret take, with all of `lines` lines selected.
+priv fn cost_of(lines: u64) -> Cost {
+    let d = swift(std.text.join(["let value$i = compute($i, in: scope)" for i in 0..lines], "\n"))
+    d.key(.Char { ch: 'a' }, CMD)
+    d.frames(60)
+    let before = std.perf.heap_bytes()
+    d.redraw()
+    let frame = std.perf.heap_bytes() - before
+    let before = std.perf.heap_bytes()
+    d.page.s.go(.Left, true)
+    Cost { frame, step: std.perf.heap_bytes() - before }
+}
+
+test "a selection isn't copied before someone asks for it, however long it is" {
+    let (small, large) = (cost_of(2_000), cost_of(20_000))
+    // 700,000 bytes more are selected.
+    if large.frame > small.frame + 50_000 { std.test.fail_msg("a frame: ${small.frame}, ${large.frame}") }
+    if large.step > small.step + 50_000 { std.test.fail_msg("a move: ${small.step}, ${large.step}") }
+}

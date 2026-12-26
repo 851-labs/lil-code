@@ -384,9 +384,9 @@ priv fn State.describe(s: State, mut v: ui.View<Msg>, rows: Vec<Seen>, across: f
     let spot = match s.marked { .Some(m) => Point.at(m.lo + std.num.min(m.from, m.to)), .None => s.points[s.main] }
     let gutter = s.gutter()
     let (x, y) = caret_at(rows, spot) ?? (0.0, 0.0 - s.line())
-    let chosen = if s.marked is .Some(_) { "" } else { s.chosen.clone() }
     let at = ui.Rect.new(gutter + x - across, y, 1.0, s.line())
-    v.text_input(at, s.unit_in(told, start), s.unit_in(told, end), chosen, s.epoch)
+    v.text_input(at, s.unit_in(told, start), s.unit_in(told, end), "", s.epoch)
+    v.text_copies()
     if s.options.read_only { v.text_read_only() } else { v.text_history(s.history.can_undo(), s.history.can_redo()) }
     if s.lead is .Some(lead) && !lead.types { v.text_commands() }
     if s.focused {

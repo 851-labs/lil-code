@@ -2,12 +2,14 @@
 namespace ui.drop_host_tests
 
 @derive(Eq, Show)
-priv enum Msg { Got(str), Pasted(str), Lend }
+priv enum Msg { Got(str), Pasted(str), Lend, Copy(bool) }
 
 priv struct State {
     log: Vec<str> = [], takes: bool = true
     /// What the tile in the left half of the window lends out. Without it the window is one piece.
     lends: Option<ui.Parcel> = .None
+    /// The text of an editor that copies and cuts it itself.
+    own: str = ""
 }
 
 /// A picture two pixels wide and one high.
@@ -50,9 +52,11 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
         .PasteItems { items } => .Send(.Pasted(told(items.view_of())))
         .Paste { text } => .Send(.Pasted(text.clone()))
         .Down { .. } => .Take
+        .Key { key: .Char { ch }, .. } => if s.own.is_empty() { .Pass } else { .Send(.Copy(ch == 'x')) }
         _ => .Pass
     } }
     v.text_input(ui.Rect.zero(), 0u32, 0u32, std.bytes.of_str("").view_of(), 0u32)
+    if !s.own.is_empty() { v.text_copies() }
 }
 
 priv fn tile() -> ui.Id { ui.key("root").child("left").child("tile") }
@@ -81,6 +85,10 @@ priv fn draw_halves(mut v: ui.View<Msg>) {
 priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
         .Got(what) | .Pasted(what) => s.log.push(move what)
+        .Copy(cuts) => {
+            cmds.copy_text(s.own.clone())
+            s.log.push(if cuts { "cut" } else { "copied" })
+        }
         .Lend => if s.lends is .Some(p) {
             if p.kind is .Words { cmds.drag_text(p.source, tile(), [ui.Rect.new(0.0, 0.0, 9.0, 9.0)]) }
             else { cmds.drag_out(p, tile(), 0.0) }
@@ -131,10 +139,12 @@ priv fn Desk.drag(mut d: Desk, phase: u32, x: f32) -> bool
     d.turn()
     taken
 }
-priv fn Desk.paste(mut d: Desk) needs { ui.WindowHost, ui.ProbeHost } {
+priv fn Desk.paste(mut d: Desk) needs { ui.WindowHost, ui.ProbeHost } { d.command('v', 9) }
+/// A click into the editor, and Command with a letter, which has this code on the keyboard.
+priv fn Desk.command(mut d: Desk, letter: i64, code: i64) needs { ui.WindowHost, ui.ProbeHost } {
     assert ui.WindowHost.post_event(d.host(), ui.engine.EV_DOWN.to_u64(), 0, 160, 160) != 0
     assert ui.WindowHost.post_event(d.host(), ui.engine.EV_UP.to_u64(), 0, 160, 160) != 0
-    assert ui.WindowHost.post_event(d.host(), ui.engine.EV_KEY.to_u64(), 1, 118, 9) != 0
+    assert ui.WindowHost.post_event(d.host(), ui.engine.EV_KEY.to_u64(), 1, letter, code) != 0
     d.turn()
 }
 
@@ -194,6 +204,21 @@ test "dragged text and links arrive as words" {
         assert dropped() == ["picture ready '' 2x1"]
         put(TEXT_TYPE, std.text.repeat("0123456789abcdef", 270_000), false)
         assert dropped() == ["words large '' 0x0, "]
+    }
+}
+
+test "an editor that copies by itself gets Copy and Cut as keys, and its text is on the clipboard" {
+    provide { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
+        defer put_away()
+        put(TEXT_TYPE, "before", false)
+        let d = Desk.open_with(State { own: "a line" })
+        defer d.windows.close()
+        d.command('c', 8)
+        d.paste()
+        d.s.own = "another"
+        d.command('x', 7)
+        d.paste()
+        assert d.s.log == ["copied", "a line", "cut", "another"]
     }
 }
 

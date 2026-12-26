@@ -851,7 +851,7 @@ pub fn sync_field_clipboard_in<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: ui.engi
         .Copy | .Cut => {
             match single {
                 .Some(f) => { w.host_clip = host_write_selection(mut w, host, f.id) }
-                .None => {
+                .None => if !text_input_copies(w) {
                     w.host_clip = .Rejected
                     if text_input_selection(w) is .Some(text) && host_clipboard_write(host, text) {
                         w.clipboard = move text

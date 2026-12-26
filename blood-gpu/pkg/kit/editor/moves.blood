@@ -34,7 +34,6 @@ fn State.set_points(mut s: State, move points: Vec<Point>, main: u64) {
     s.stand = .None
     s.beat += 1
     s.show_carets()
-    s.chosen = s.to_copy()
     s.find_pair()
 }
 fn State.go(mut s: State, go: Go, extends: bool) {

@@ -160,9 +160,12 @@ fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods, mut cmds: ui.Cmds<Msg>) ->
             return .Edited
         }
         .Copy | .Cut => {
-            // The window has put `chosen` on the clipboard by now.
+            // An input method's text isn't in the file yet.
+            if s.marked is .Some(_) { return .Nothing }
             let empty = !s.points.any({ p => !p.caret.is_empty() })
-            s.copied = if empty { s.chosen.clone() } else { "" }
+            let words = s.to_copy()
+            s.copied = if empty { words.clone() } else { "" }
+            cmds.copy_text(move words)
             if key is .Char { ch } && (ch == 'c' || ch == 'C') || locked { return .Nothing }
             // A caret without a selection has nothing on the clipboard, so it takes nothing.
             if empty {

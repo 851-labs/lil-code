@@ -55,7 +55,6 @@ priv fn fault(s: State) -> str {
         }
     }
     if s.search is .Some(found) && found.hits != s.buffer.find(found.query, 0, MATCHES) { return "hits" }
-    if s.chosen != s.to_copy() { return "chosen" }
     ""
 }
 

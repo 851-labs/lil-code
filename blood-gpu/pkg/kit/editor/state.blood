@@ -95,8 +95,7 @@ pub struct State {
     priv tracks: bool = false
     priv given: Option<Vec<Change>> = .None
     priv changes: Vec<Change> = []
-    /// What Copy takes, and the bracket at the caret with its other one. Drawing asks for both in every frame.
-    priv chosen: str = ""
+    /// The bracket at the caret with its other one. Drawing asks for it in every frame.
     priv pair: Option<(u64, u64)> = .None
     /// A line copied without a selection, which is pasted as a line.
     priv copied: str = ""
@@ -177,7 +176,6 @@ pub fn State.open(source: str, move options: Options) -> State {
     }
     s.lay_out()
     s.read()
-    s.chosen = s.to_copy()
     s.find_pair()
     move s
 }

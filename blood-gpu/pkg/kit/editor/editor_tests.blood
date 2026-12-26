@@ -323,9 +323,11 @@ test "lines that touch are deleted and cut together" {
     let d = swift("aa\nbb")
     select(mut d, [(1, 1), (4, 4)])
     d.key(.Char { ch: 'x' }, CMD)
-    assert all(d) == "" && d.page.s.copied == "aa\nbb\n"
+    assert all(d) == "" && d.page.s.copied == "aa\nbb\n" && d.scene.clipboard == "aa\nbb\n"
     let e = swift("aa\nbb")
     select(mut e, [(0, 1), (4, 4)])
+    e.key(.Char { ch: 'c' }, CMD)
+    assert all(e) == "aa\nbb" && e.scene.clipboard == "a"
     e.key(.Char { ch: 'x' }, CMD)
     assert all(e) == "a\nbb"
     let f = swift("a\nb\nc\nd")
@@ -532,7 +534,7 @@ test "saving keeps an input method's unfinished text" {
     assert all(d) == "にab" && !d.page.s.is_changed()
 }
 test "Copy has the caret's line before anything has moved" {
-    assert State.open("ab\nc", Options {}).chosen == "ab\n"
+    assert State.open("ab\nc", Options {}).to_copy() == "ab\n"
 }
 
 test "text that another program wrote keeps the carets, and Undo brings the old text back" {

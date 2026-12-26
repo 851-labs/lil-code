@@ -13,6 +13,8 @@ namespace ui.engine
     spots_from: u32
     spots_to: u32
     active: u32 = ui.IME_ON
+    /// `View.text_copies` was called.
+    copies: bool = false
 }
 
 /// A letter on screen: its place in the text in UTF-16 units, and where its left edge and its line
@@ -78,6 +80,10 @@ fn text_input_locked<Msg>(w: ui.Scene<Msg>) -> bool {
     focused_text_input(w) is .Some(t) && (t.active & ui.IME_READ_ONLY) != 0u32
 }
 
+/// Whether the editor with the keyboard puts what is selected on the clipboard itself.
+@budget(max_heap_allocs: 0)
+fn text_input_copies<Msg>(w: ui.Scene<Msg>) -> bool { focused_text_input(w) is .Some(t) && t.copies }
+
 /// Tells the input method where the focused editor's caret is.
 @budget(max_heap_allocs: 0)
 fn place_text_input(decl: Decl, mut shown: Shown, eph: Ephemera) {
@@ -119,6 +125,7 @@ fn text_input_key<Msg>(mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods, repea
         return if gate is .Local { .None } else { .Some(.PasteItems { items: move items }) }
     }
     if gate is .Rejected || chord == 'x' && text_input_locked(w) { return .None }
+    if text_input_copies(w) { return .Some(.Key { key, repeat }) }
     if gate is .Wrote { return .Some(.Key { key, repeat }) }
     let .Some(text) = text_input_selection(w) else { return .None }
     w.clipboard = move text
@@ -167,6 +174,15 @@ pub fn View.text_commands<Msg>(mut v: ui.View<Msg>) {
     let n = v.decl.inputs.len()
     if n == 0u64 || v.decl.inputs[n - 1u64].node != v.last_closed { return }
     v.decl.inputs[n - 1u64].active = v.decl.inputs[n - 1u64].active | ui.IME_COMMANDS
+}
+
+/// The editor just given to `View.text_input` gives no selected text there. It gets Copy and Cut as keys when nothing
+/// is on the clipboard yet, and answers with `Cmds.copy_text`. For an editor where the selection can be megabytes,
+/// which every frame would copy otherwise.
+pub fn View.text_copies<Msg>(mut v: ui.View<Msg>) {
+    let n = v.decl.inputs.len()
+    if n == 0u64 || v.decl.inputs[n - 1u64].node != v.last_closed { return }
+    v.decl.inputs[n - 1u64].copies = true
 }
 
 /// Adds a letter that is in sight to the editor just given to `View.text_input`, in the order of
