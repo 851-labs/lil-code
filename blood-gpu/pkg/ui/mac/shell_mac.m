@@ -3454,7 +3454,10 @@ static uint64_t blood_ui_poll_impl(
                             end_shell_borrow(dst);
                             dst = NULL;
                             tl_live_poll.in_appkit_send = true;
+                            // A press on the title bar asks acceptsFirstMouse: too, but never comes to mouseDown:.
+                            g_first_press = false;
                             [NSApp sendEvent:e];
+                            g_first_press = false;
                             tl_live_poll.in_appkit_send = false;
                         }
                     } else if (t == NSEventTypeLeftMouseUp) {
