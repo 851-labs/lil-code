@@ -1,0 +1,5 @@
+/// Terminals without drawing: what programs write, taken apart, and kept as lines or as a screen.
+Package {
+    name: "terminal"
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

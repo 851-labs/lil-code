@@ -1,0 +1,372 @@
+/// Takes the output of a program apart: text, control characters and escape sequences. Any bytes will do, cut
+/// into pieces anywhere: what is wrong is left out, or becomes U+FFFD where it stood in for a letter.
+namespace terminal
+
+/// What a parser hands over, in order.
+pub trait Sink {
+    /// Whole letters in UTF-8, without control characters. One word can come in several pieces.
+    fn text(mut s: Self, run: [u8])
+    /// A control character below 32 other than escape.
+    fn control(mut s: Self, code: u8)
+    /// ESC, up to one character from ` ` to `/` (0 without one), and the last one.
+    fn escape(mut s: Self, middle: u8, last: u8)
+    fn csi(mut s: Self, c: Csi)
+    fn osc(mut s: Self, body: [u8], end: StringEnd)
+    /// The head is written like a CSI, and `body` is what follows it.
+    fn dcs(mut s: Self, head: Csi, body: [u8])
+}
+
+/// What ended a string. An answer ends the same way.
+@derive(Copy, Eq)
+pub enum StringEnd { Bell, Escape }
+
+priv const MOST_NUMBERS: u64 = 32
+/// Longer strings are dropped whole. A copied text of 64 KB still fits.
+priv const LONGEST_STRING: u64 = 100_000
+
+/// A control sequence: `ESC [`, a mark such as `?`, numbers, and one letter that says what it is.
+pub struct Csi {
+    priv numbers: [u16; 32]
+    priv count: u64
+    /// Bit n: number n was written. Bit n: number n follows a colon.
+    priv written: u32
+    priv joined: u32
+    /// `?`, `>`, `=` or `<`, or 0.
+    pub mark: u8
+    /// The last of the characters from ` ` to `/` before `last`, or 0.
+    pub middle: u8
+    pub last: u8
+}
+
+priv fn no_csi() -> Csi {
+    Csi { numbers: [0; 32], count: 0, written: 0, joined: 0, mark: 0, middle: 0, last: 0 }
+}
+
+/// How many numbers there are. `ESC [ m` has one that was left out.
+pub fn Csi.len(c: Csi) -> u64 { std.num.max(c.count, 1) }
+
+/// Number `i`, or `otherwise` where it was left out.
+pub fn Csi.at(c: Csi, i: u64, otherwise: u64) -> u64 {
+    if i >= c.count || c.written & (1u32 << i.to_u32()) == 0 { return otherwise }
+    c.numbers[i].to_u64()
+}
+
+/// Number `i` as a distance: left out and 0 both mean 1.
+pub fn Csi.steps(c: Csi, i: u64) -> u64 { std.num.max(c.at(i, 1), 1) }
+
+/// The first number after `i` that no colon ties to it.
+pub fn Csi.group_end(c: Csi, i: u64) -> u64 {
+    let end = i + 1
+    while end < c.count && c.joined & (1u32 << end.to_u32()) != 0 { end += 1 }
+    end
+}
+
+priv fn Csi.clear(mut c: Csi) {
+    c.count = 0
+    c.written = 0
+    c.joined = 0
+    c.mark = 0
+    c.middle = 0
+    c.last = 0
+}
+
+priv fn Csi.digit(mut c: Csi, d: u8) {
+    if c.count == 0 { c.start_number() }
+    let i = c.count - 1
+    c.numbers[i] = std.num.min(c.numbers[i].to_u64() * 10 + d.to_u64(), 65535).to_u16()
+    c.written = c.written | (1u32 << i.to_u32())
+}
+
+priv fn Csi.start_number(mut c: Csi) {
+    c.numbers[c.count] = 0
+    c.count += 1
+}
+
+/// Whether there was room for another number.
+priv fn Csi.separate(mut c: Csi, colon: bool) -> bool {
+    if c.count == 0 { c.start_number() }
+    if c.count == MOST_NUMBERS { return false }
+    if colon { c.joined = c.joined | (1u32 << c.count.to_u32()) }
+    c.start_number()
+    true
+}
+
+@derive(Copy, Eq)
+priv enum Stage {
+    Text
+    Escape
+    /// After the first character from ` ` to `/`.
+    EscapeMiddle
+    Csi
+    CsiMiddle
+    /// Nonsense in a sequence: it runs to its last letter and does nothing.
+    CsiSkip
+    Osc
+    DcsHead
+    DcsBody
+    /// A string that nobody wants: SOS, PM, APC, or a DCS with a wrong head.
+    Skip
+}
+
+pub struct Parser {
+    priv stage: Stage
+    priv csi: Csi
+    priv middle: u8
+    priv body: std.bytes.Bytes
+    priv too_long: bool
+    /// The start of a letter that the last piece ended in.
+    priv held: [u8; 4]
+    priv held_len: u64
+}
+
+pub fn Parser.new() -> Parser {
+    Parser {
+        stage: .Text
+        csi: no_csi()
+        middle: 0
+        body: std.bytes.Bytes.new()
+        too_long: false
+        held: [0; 4]
+        held_len: 0
+    }
+}
+
+pub fn Parser.feed<S: Sink>(mut p: Parser, bytes: [u8], mut sink: S) {
+    let i: u64 = 0
+    if p.held_len > 0 { i = p.finish_letter(bytes, mut sink) }
+    while i < bytes.len() {
+        i = match p.stage {
+            .Text => p.text(bytes, i, mut sink)
+            .Osc | .DcsBody | .Skip => p.string(bytes, i, mut sink)
+            _ => p.sequence(bytes[i], i, mut sink)
+        }
+    }
+}
+
+/// Hands over the U+FFFD for a letter that never ended. For when no more output comes.
+pub fn Parser.finish<S: Sink>(mut p: Parser, mut sink: S) {
+    if p.held_len == 0 { return }
+    p.held_len = 0
+    sink.text(BROKEN)
+}
+
+priv const BROKEN: [u8; 3] = b"\xEF\xBF\xBD"
+
+/// Text up to the next control character, and that one. Returns where to go on.
+priv fn Parser.text<S: Sink>(mut p: Parser, bytes: [u8], from: u64, mut sink: S) -> u64 {
+    let (start, i, end) = (from, from, bytes.len())
+    while i < end {
+        let b = bytes[i]
+        if b >= 0x20 && b < 0x7f {
+            i += 1
+            continue
+        }
+        if b >= 0x80 {
+            let letter = letter_at(bytes, i)
+            // U+0080 to U+009F are control characters too. No program means them in UTF-8.
+            let quiet = b == 0xC2 && letter.kind == .Whole && bytes[i + 1] < 0xA0
+            if letter.kind == .Whole && !quiet {
+                i += letter.len
+                continue
+            }
+            if i > start { sink.text(bytes[start..i]) }
+            match letter.kind {
+                .Whole => {}
+                .Broken => sink.text(BROKEN)
+                .Short => p.hold(bytes[i..end])
+            }
+            return i + letter.len
+        }
+        if i > start { sink.text(bytes[start..i]) }
+        if b == 0x1b { p.begin_escape() } else if b != 0x7f { sink.control(b) }
+        return i + 1
+    }
+    if i > start { sink.text(bytes[start..i]) }
+    i
+}
+
+priv fn Parser.hold(mut p: Parser, start: [u8]) {
+    for b in start {
+        p.held[p.held_len] = b
+        p.held_len += 1
+    }
+}
+
+/// Goes on with a letter whose start came with the last piece. Returns how many of the new bytes it took.
+priv fn Parser.finish_letter<S: Sink>(mut p: Parser, bytes: [u8], mut sink: S) -> u64 {
+    let had = p.held_len
+    let whole: [u8; 4] = p.held
+    let have = had
+    while have < 4 && have - had < bytes.len() {
+        whole[have] = bytes[have - had]
+        have += 1
+    }
+    let letter = letter_at(whole[0..have], 0)
+    p.held_len = 0
+    match letter.kind {
+        .Short => p.hold(whole[0..have])
+        .Broken => sink.text(BROKEN)
+        .Whole => if whole[0] != 0xC2 || whole[1] >= 0xA0 { sink.text(whole[0..letter.len]) }
+    }
+    letter.len - had
+}
+
+@derive(Copy, Eq)
+priv enum LetterKind { Whole, Broken, Short }
+
+@derive(Copy)
+priv struct Letter {
+    /// At least 1. Of a broken one, the bytes that could have started a letter.
+    len: u64
+    kind: LetterKind
+}
+
+/// The letter of more than one byte at `i`, as Unicode's table of well-formed sequences has it.
+priv fn letter_at(bytes: [u8], i: u64) -> Letter {
+    let first = bytes[i]
+    let len: u64 = match first {
+        b if b >= 0xC2 && b <= 0xDF => 2
+        b if b >= 0xE0 && b <= 0xEF => 3
+        b if b >= 0xF0 && b <= 0xF4 => 4
+        _ => return Letter { len: 1, kind: .Broken }
+    }
+    let (low, high): (u8, u8) = match first {
+        0xE0 => (0xA0, 0xBF)
+        0xED => (0x80, 0x9F)
+        0xF0 => (0x90, 0xBF)
+        0xF4 => (0x80, 0x8F)
+        _ => (0x80, 0xBF)
+    }
+    for k in 1..len {
+        if i + k >= bytes.len() { return Letter { len: k, kind: .Short } }
+        let b = bytes[i + k]
+        let fits = if k == 1 { b >= low && b <= high } else { b >= 0x80 && b <= 0xBF }
+        if !fits { return Letter { len: k, kind: .Broken } }
+    }
+    Letter { len, kind: .Whole }
+}
+
+priv fn Parser.begin_escape(mut p: Parser) {
+    p.stage = .Escape
+    p.middle = 0
+}
+
+/// One byte of an escape sequence. Returns where to go on.
+priv fn Parser.sequence<S: Sink>(mut p: Parser, b: u8, i: u64, mut sink: S) -> u64 {
+    if b == 0x1b {
+        p.begin_escape()
+        return i + 1
+    }
+    // CAN and SUB end any sequence. Other control characters work inside one.
+    if b == 0x18 || b == 0x1a {
+        p.stage = .Text
+        return i + 1
+    }
+    if b >= 0x80 {
+        p.stage = .Text
+        return i
+    }
+    if b < 0x20 {
+        if p.stage != .DcsHead { sink.control(b) }
+        return i + 1
+    }
+    if b == 0x7f { return i + 1 }
+    match p.stage {
+        .Escape | .EscapeMiddle => p.escape_byte(b, mut sink)
+        .CsiSkip => if b >= 0x40 { p.stage = .Text }
+        _ => p.csi_byte(b, mut sink)
+    }
+    i + 1
+}
+
+priv fn Parser.escape_byte<S: Sink>(mut p: Parser, b: u8, mut sink: S) {
+    if b < 0x30 {
+        p.middle = b
+        p.stage = .EscapeMiddle
+        return
+    }
+    let first = p.stage == .Escape
+    p.stage = .Text
+    if !first {
+        sink.escape(p.middle, b)
+        return
+    }
+    match b {
+        '[' => {
+            p.csi.clear()
+            p.stage = .Csi
+        }
+        'P' => {
+            p.csi.clear()
+            p.stage = .DcsHead
+        }
+        ']' => p.begin_string(.Osc)
+        'X' | '^' | '_' => p.begin_string(.Skip)
+        // The end of a string that `string` has handed over already.
+        '\\' => {}
+        _ => sink.escape(0, b)
+    }
+}
+
+/// A byte of a CSI, or of the head of a DCS, which is written the same way.
+priv fn Parser.csi_byte<S: Sink>(mut p: Parser, b: u8, mut sink: S) {
+    let dcs = p.stage == .DcsHead
+    if b >= 0x40 {
+        p.csi.last = b
+        if dcs {
+            p.begin_string(.DcsBody)
+        } else {
+            p.stage = .Text
+            sink.csi(p.csi)
+        }
+        return
+    }
+    let fits = if b < 0x30 {
+        p.csi.middle = b
+        if !dcs { p.stage = .CsiMiddle }
+        true
+    } else if p.csi.middle != 0 {
+        false
+    } else if b <= '9' {
+        p.csi.digit(b - '0')
+        true
+    } else if b == ':' || b == ';' {
+        p.csi.separate(b == ':')
+    } else if p.csi.count == 0 && p.csi.mark == 0 {
+        p.csi.mark = b
+        true
+    } else {
+        false
+    }
+    if !fits { if dcs { p.begin_string(.Skip) } else { p.stage = .CsiSkip } }
+}
+
+priv fn Parser.begin_string(mut p: Parser, stage: Stage) {
+    p.stage = stage
+    p.too_long = false
+    p.body.clear()
+}
+
+/// The body of a string up to its end. Returns where to go on.
+priv fn Parser.string<S: Sink>(mut p: Parser, bytes: [u8], from: u64, mut sink: S) -> u64 {
+    let i = from
+    while i < bytes.len() && !ends_string(bytes[i], p.stage) { i += 1 }
+    if p.stage != .Skip && !p.too_long {
+        p.too_long = p.body.len() + (i - from) > LONGEST_STRING
+        if p.too_long { p.body = std.bytes.Bytes.new() } else { p.body.push_bytes(bytes[from..i]) }
+    }
+    if i == bytes.len() { return i }
+    let last = bytes[i]
+    let wanted = !p.too_long && (last == 0x07 || last == 0x1b)
+    let stage = p.stage
+    // Whatever follows this escape, the string is over.
+    if last == 0x1b { p.begin_escape() } else { p.stage = .Text }
+    if wanted && stage == .Osc { sink.osc(p.body, if last == 0x07 { .Bell } else { .Escape }) }
+    if wanted && stage == .DcsBody { sink.dcs(p.csi, p.body) }
+    i + 1
+}
+
+/// Only an OSC may end with a bell.
+priv fn ends_string(b: u8, stage: Stage) -> bool {
+    b == 0x1b || b == 0x18 || b == 0x1a || (b == 0x07 && stage == .Osc)
+}

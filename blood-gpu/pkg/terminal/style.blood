@@ -1,0 +1,170 @@
+/// How a letter of a terminal looks, and the sequences that change it (SGR).
+namespace terminal
+
+/// A color as a program names it. What `Default` and the numbers look like is up to the theme.
+@derive(Copy, Eq)
+pub enum Ink {
+    Default
+    /// 0 to 7 are the plain colors, 8 to 15 the bright ones, then a cube and a ramp of grays.
+    Indexed(u8)
+    Rgb(u8, u8, u8)
+}
+
+/// Kept in four bytes, since every cell of a screen has two.
+pub fn Ink.packed(i: Ink) -> u32 {
+    match i {
+        .Default => 0
+        .Indexed(n) => 0x0100_0000 | n.to_u32()
+        .Rgb(r, g, b) => 0x0200_0000 | (r.to_u32() << 16) | (g.to_u32() << 8) | b.to_u32()
+    }
+}
+
+pub fn Ink.unpacked(raw: u32) -> Ink {
+    match raw >> 24 {
+        0 => .Default
+        1 => .Indexed(raw.to_u8())
+        _ => .Rgb((raw >> 16).to_u8(), (raw >> 8).to_u8(), raw.to_u8())
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Underline { None, Single, Double, Curly, Dotted, Dashed }
+
+pub const BOLD: u16 = 1
+pub const FAINT: u16 = 2
+pub const ITALIC: u16 = 4
+pub const BLINK: u16 = 8
+/// Letters and ground change places.
+pub const INVERSE: u16 = 16
+pub const HIDDEN: u16 = 32
+pub const STRUCK: u16 = 64
+pub const OVERLINE: u16 = 128
+
+@derive(Copy, Eq)
+pub struct Style {
+    pub ink: Ink = .Default
+    pub ground: Ink = .Default
+    pub underline: Underline = .None
+    /// `Default` follows the letters.
+    pub underline_ink: Ink = .Default
+    /// `BOLD` and the others, added up.
+    pub marks: u16 = 0
+}
+
+pub fn Style.has(s: Style, mark: u16) -> bool { s.marks & mark != 0 }
+
+pub fn Style.is_plain(s: Style) -> bool { s == Style {} }
+
+priv fn Style.mark(mut s: Style, mark: u16) { s.marks = s.marks | mark }
+priv fn Style.unmark(mut s: Style, marks: u16) { s.marks = s.marks & ~marks }
+
+/// Takes a whole `ESC [ … m`. Numbers it doesn't know change nothing.
+pub fn Style.apply(mut s: Style, c: Csi) {
+    let i: u64 = 0
+    while i < c.len() {
+        // With colons, everything about one color or underline is one group: 4:3, 38:2::255:0:0.
+        let next = c.group_end(i)
+        match c.at(i, 0) {
+            0 => s = Style {}
+            1 => s.mark(BOLD)
+            2 => s.mark(FAINT)
+            3 => s.mark(ITALIC)
+            4 => s.underline = if next > i + 1 { underline_of(c.at(i + 1, 1)) } else { .Single }
+            5 | 6 => s.mark(BLINK)
+            7 => s.mark(INVERSE)
+            8 => s.mark(HIDDEN)
+            9 => s.mark(STRUCK)
+            21 => s.underline = .Double
+            22 => s.unmark(BOLD | FAINT)
+            23 => s.unmark(ITALIC)
+            24 => s.underline = .None
+            25 => s.unmark(BLINK)
+            27 => s.unmark(INVERSE)
+            28 => s.unmark(HIDDEN)
+            29 => s.unmark(STRUCK)
+            53 => s.mark(OVERLINE)
+            55 => s.unmark(OVERLINE)
+            39 => s.ink = .Default
+            49 => s.ground = .Default
+            59 => s.underline_ink = .Default
+            38 | 48 | 58 => {
+                let color = color_at(c, i, next)
+                if color.ink is .Some(ink) {
+                    match c.at(i, 0) {
+                        38 => s.ink = ink
+                        48 => s.ground = ink
+                        _ => s.underline_ink = ink
+                    }
+                }
+                i = color.next
+                continue
+            }
+            n if n >= 30 && n <= 37 => s.ink = .Indexed((n - 30).to_u8())
+            n if n >= 40 && n <= 47 => s.ground = .Indexed((n - 40).to_u8())
+            n if n >= 90 && n <= 97 => s.ink = .Indexed((n - 82).to_u8())
+            n if n >= 100 && n <= 107 => s.ground = .Indexed((n - 92).to_u8())
+            _ => {}
+        }
+        i = next
+    }
+}
+
+priv fn underline_of(n: u64) -> Underline {
+    match n {
+        0 => .None
+        2 => .Double
+        3 => .Curly
+        4 => .Dotted
+        5 => .Dashed
+        _ => .Single
+    }
+}
+
+@derive(Copy)
+priv struct ColorAt {
+    ink: Option<Ink>
+    next: u64
+}
+
+/// The color after a 38, 48 or 58 at `i`, in either spelling: 38;2;r;g;b or 38:2:space:r:g:b.
+priv fn color_at(c: Csi, i: u64, group_end: u64) -> ColorAt {
+    let kind = c.at(i + 1, 0)
+    if group_end > i + 1 {
+        // Many programs leave the color space out.
+        let first = if group_end - i >= 6 { i + 3 } else { i + 2 }
+        let ink: Option<Ink> = match kind {
+            2 if group_end >= first + 3 => rgb_at(c, first)
+            5 if group_end >= i + 3 => indexed(c.at(i + 2, 0))
+            _ => .None
+        }
+        return ColorAt { ink, next: group_end }
+    }
+    match kind {
+        2 => ColorAt { ink: rgb_at(c, i + 2), next: i + 5 }
+        5 => ColorAt { ink: indexed(c.at(i + 2, 0)), next: i + 3 }
+        _ => ColorAt { ink: .None, next: i + 2 }
+    }
+}
+
+priv fn indexed(n: u64) -> Option<Ink> {
+    if n > 255 { return .None }
+    .Some(.Indexed(n.to_u8()))
+}
+
+priv fn rgb_at(c: Csi, i: u64) -> Option<Ink> {
+    let (r, g, b) = (c.at(i, 0), c.at(i + 1, 0), c.at(i + 2, 0))
+    if i + 2 >= c.len() || r > 255 || g > 255 || b > 255 { return .None }
+    .Some(.Rgb(r.to_u8(), g.to_u8(), b.to_u8()))
+}
+
+/// What the numbers from 16 on are everywhere: a cube of six steps for each color, then 24 grays.
+pub fn cube_color(n: u8) -> (u8, u8, u8) {
+    if n >= 232 {
+        let gray: u8 = 8 + (n - 232) * 10
+        return (gray, gray, gray)
+    }
+    let at = if n < 16 { 0u8 } else { n - 16 }
+    (cube_step(at / 36), cube_step(at / 6 % 6), cube_step(at % 6))
+}
+
+priv fn cube_step(n: u8) -> u8 { if n == 0 { 0 } else { 55 + n * 40 } }

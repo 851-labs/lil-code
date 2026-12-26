@@ -15,6 +15,7 @@ Each package uses only those below it. `./b style` compares both tables here wit
 | `pkg/live` | The server connection. No app uses it yet | `model` |
 | `pkg/model` | State and rules, without drawing | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |
+| `pkg/terminal` | What command-line programs write, taken apart, without drawing | nothing |
 | `pkg/appkit` | AppKit's own colors and fonts, to hold the tokens against | nothing |
 | `pkg/ui` | The engine: layout, text, input, motion, accessibility, the Metal renderer and the macOS host | `abi` |
 
