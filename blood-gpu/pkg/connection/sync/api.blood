@@ -109,7 +109,8 @@ fn Api.commands(a: Api) -> Set<Command> {
 /// connection.
 fn Api.read<T: std.Json>(a: Api, m: Method, body: str) -> T needs { Host } fails { connection.service.Failure } {
     if !a.permits(m) { fail .Missing(m.name.clone()) }
-    match try a.attempt(m.name, m.authority(), body) {
+    let authority = m.authority()?
+    match try a.attempt(m.name, authority, body) {
         .Ok(text) => decode<T>(text)?
         .Err(.Unconfirmed) => fail .Offline
         .Err(f) => fail f.clone()
@@ -126,7 +127,7 @@ fn Api.prepare(
 ) -> Prepared fails { connection.service.Failure } {
     if !a.permits(m) { fail .Missing(m.name.clone()) }
     if body.len() > a.hello.max_request_bytes { fail .Invalid("This is larger than the server accepts.") }
-    let authority = m.authority()
+    let authority = m.authority()?
     Prepared {
         method: m.clone(), request_id: request_id.clone(), label: label.clone(), authority, body: body.clone()
         issue: a.issue(authority)

@@ -41,11 +41,15 @@ enum Authority {
 }
 
 /// The narrowest authority for a method. Turns and approvals act as the owner, because an
-/// issued token can't spend a subscription or change a thread's access.
-fn Method.authority(m: Method) -> Authority {
-    // The server asks for more than `read` to show prompts that wait in an account's conversation.
-    if m.name == "queue.list" { return .Owner }
-    match m.grant { "discover" | "read" | "organize" => .Reader, _ => .Owner }
+/// issued token can't spend a subscription or change a thread's access. A grant that this build doesn't know gets none.
+fn Method.authority(m: Method) -> Authority fails { connection.service.Failure } {
+    match m.grant {
+        // The server asks for more than `read` to show prompts that wait in an account's conversation.
+        "read" if m.name == "queue.list" => .Owner
+        "discover" | "read" | "organize" => .Reader
+        "run" | "approve" | "fileRead" | "fileWrite" | "git" | "mcp" | "extension" | "terminal" | "admin" => .Owner
+        unknown => fail .NotPermitted(unknown.clone())
+    }
 }
 
 /// Input is a secret or raw keystrokes: repeated from memory only and never written to disk.

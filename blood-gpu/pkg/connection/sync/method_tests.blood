@@ -1,0 +1,13 @@
+namespace connection.sync
+
+test "a grant that this build doesn't know gets no authority" {
+    let m = Method { name: "thread.future", grant: "futureGrant", mutation: true }
+    assert (try m.authority()) == .Err(.NotPermitted("futureGrant"))
+    assert (try Method { grant: "organise", ..m.clone() }.authority()) == .Err(.NotPermitted("organise"))
+}
+test "every command of this client has an authority, and only arranging the sidebar has the narrow one" {
+    for c in Command.values() {
+        let m = c.method()
+        assert m.authority()? == if m.grant == "organize" { Authority.Reader } else { .Owner }
+    }
+}
