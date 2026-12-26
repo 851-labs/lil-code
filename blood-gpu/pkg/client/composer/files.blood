@@ -23,7 +23,7 @@ fn Composer.attach(mut c: Composer, app: model.window.App, items: Vec<ui.Parcel>
 priv fn offered(i: ui.Parcel) -> model.conversation.Offered {
     let kind: model.conversation.AttachmentKind = match i.kind {
         .Folder => return .Folder
-        .Other => return .Unsupported(i.name.clone())
+        .Other | .Words => return .Unsupported(i.name.clone())
         .Image => .Image
         .Text => .Text
     }

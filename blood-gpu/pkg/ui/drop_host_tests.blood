@@ -16,11 +16,12 @@ priv const PNG: [u8; 70] = [
 priv const PNG_TYPE: str = "public.png"
 priv const TEXT_TYPE: str = "public.utf8-plain-text"
 priv const FILE_TYPE: str = "public.file-url"
+priv const LINK_TYPE: str = "public.url"
 
 priv fn told(items: [ui.Parcel]) -> str {
     let all: Vec<str> = []
     for i in items {
-        let kind = match i.kind { .Image => "picture", .Text => "text", .Folder => "folder", .Other => "other" }
+        let kind = match i.kind { .Image => "picture", .Text => "text", .Folder => "folder", .Other => "other", .Words => "words" }
         let state = match i.state {
             .Listed => "listed"
             .Ready => "ready"
@@ -28,6 +29,7 @@ priv fn told(items: [ui.Parcel]) -> str {
             .Unreadable => "lost"
         }
         all.push("$kind $state '${i.name}' ${i.width}x${i.height}")
+        if i.kind is .Words { all.push(i.source.clone()) }
     }
     std.text.join(all, ", ")
 }
@@ -128,6 +130,35 @@ test "a drag that nothing takes is refused" {
         assert !d.drag(ui.engine.DROP_OVER, 21.0)
         assert !d.drag(ui.engine.DROP_LAND, 21.0)
         assert d.s.log.is_empty()
+    }
+}
+
+/// What a node hears of the board when it is dropped on it.
+priv fn dropped() -> Vec<str> needs { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
+    let d = Desk.open()
+    defer d.windows.close()
+    let _ = d.drag(ui.engine.DROP_OVER, 20.0)
+    assert d.drag(ui.engine.DROP_LAND, 20.0)
+    d.s.log.clone()
+}
+
+test "dragged text and links arrive as words" {
+    provide { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
+        defer put_away()
+        put(TEXT_TYPE, "one", false)
+        put(TEXT_TYPE, "zwei ß", true)
+        assert dropped() == ["words ready '' 0x0, one\nzwei ß"]
+        put(LINK_TYPE, "https://example.com/a", false)
+        assert dropped() == ["words ready '' 0x0, https://example.com/a"]
+        // Text comes before a picture of it, and a picture before its own address.
+        put(TEXT_TYPE, "cells", false)
+        put_png(true)
+        assert dropped() == ["words ready '' 0x0, cells"]
+        put(LINK_TYPE, "https://example.com/a.png", false)
+        put_png(true)
+        assert dropped() == ["picture ready '' 2x1"]
+        put(TEXT_TYPE, std.text.repeat("0123456789abcdef", 270_000), false)
+        assert dropped() == ["words large '' 0x0, "]
     }
 }
 

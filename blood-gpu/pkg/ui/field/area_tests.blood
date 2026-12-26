@@ -813,3 +813,57 @@ test "the Edit menu hears whether there is something to undo and to redo" {
     assert r.s.a.text == "ab"
     assert r.w.slab.shown.ime_cursor.active == ui.IME_ON | ui.IME_CAN_REDO
 }
+
+/// Text dragged over the editor, whose top left corner is that of the window.
+fn Rig.drag(mut r: Rig, phase: u32, text: str, x: i32, y: i32) -> bool {
+    r.w.carry([ui.Parcel { kind: .Words, source: text.clone(), bytes: text.len }])
+    let ev = ui.engine.HostEvent { kind: ui.engine.EV_DROP, mods: phase, a: x * 16, b: y * 16, t_ns: 0u64 }
+    let _ = ui.engine.dispatch_host_event_with(ev, mut r.w, mut r.s, draw, on)
+    r.frame()
+    !r.w.drops.over.is_none()
+}
+
+test "dropped text goes where the pointer is, selected, and undoes as one step" {
+    let r = rig(TEXT)
+    r.at(3, 3)
+    assert r.drag(ui.engine.DROP_OVER, "new\r\nline ", 48, 8)
+    let carets = r.w.slab.v.decl.paints.len()
+    assert r.w.slab.v.decl.paints[carets - 1].mark.at.x == 45.8f32
+    let _ = r.drag(ui.engine.DROP_LAND, "new\r\nline ", 48, 8)
+    assert r.s.a.text == "hello new\nline big world\ntwo words"
+    assert r.now() == (6, 15)
+    r.ch('z', CMD)
+    assert r.s.a.text == TEXT && r.now() == (3, 3)
+    assert r.s.a.drop is .None
+}
+
+test "a drop gives the editor the keyboard, and one that leaves changes nothing" {
+    let r = rig("ab")
+    r.input(.Focus { id: ui.Id.none() })
+    assert !r.s.a.focused
+    assert r.drag(ui.engine.DROP_OVER, "x", 20, 8)
+    assert r.s.a.drop is .Some(_)
+    let _ = r.drag(ui.engine.DROP_LEAVE, "x", 0, 0)
+    assert r.s.a.drop is .None && r.s.a.text == "ab" && !r.s.a.focused
+    let _ = r.drag(ui.engine.DROP_OVER, "x", 20, 8)
+    let _ = r.drag(ui.engine.DROP_LAND, "x", 20, 8)
+    assert r.s.a.text == "abx" && r.s.a.focused
+}
+
+test "text held near the bottom scrolls the editor" {
+    let r = rig("a\nb\nc\nd\ne\nf\ng\nh")
+    r.at(0, 0)
+    assert r.drag(ui.engine.DROP_OVER, "x", 20, 60)
+    for i in 1..80 { r.input(.Tick { now_ns: i * 20_000_000u64 }) }
+    assert near(r.s.a.scroll, 64.0)
+    let _ = r.drag(ui.engine.DROP_LAND, "x", 20, 60)
+    assert r.s.a.text == "a\nb\nc\nd\ne\nf\ng\nhx"
+}
+
+test "files over the editor are for whoever is behind it" {
+    let r = rig("ab")
+    r.w.carry([ui.Parcel { kind: .Image, source: "file:/a.png" }])
+    let ev = ui.engine.HostEvent { kind: ui.engine.EV_DROP, mods: ui.engine.DROP_OVER, a: 320, b: 128, t_ns: 0u64 }
+    let _ = ui.engine.dispatch_host_event_with(ev, mut r.w, mut r.s, draw, on)
+    assert r.w.drops.over.is_none() && r.s.a.drop is .None
+}

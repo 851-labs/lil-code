@@ -167,7 +167,7 @@ priv fn area_look(setup: Setup, p: kit.Palette) -> ui.AreaLook {
         font: kit.Text.Body.font(), line_h: LINE, color: p.ink(1.0),
         caret: p.accent, bar: p.ink(0.4)
         selection: p.text_selection, behind: p.text_selection_quiet, front: p.key
-        label: "Message", hint: setup.prompt.clone()
+        label: "Message", hint: setup.prompt.clone(), read_only: setup.read_only
     }
 }
 /// The height the panel settles at when it is `w` wide, for an owner that moves it with a spring of its own,

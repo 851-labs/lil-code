@@ -1,4 +1,4 @@
-/// Files and pictures from other apps: dropped on a node with `View.on_drop`, or pasted into an editor as
+/// Files, pictures and text from other apps: dropped on a node with `View.on_drop`, or pasted into an editor as
 /// `InputKind.PasteItems`. The host is `mac/drag_mac.inc`. It reads only what the person dropped or pasted.
 ///
 ///     v.col("composer", box) { mut v => … }
@@ -9,10 +9,20 @@
 ///             .Leave => .Pass
 ///         }
 ///     }
+///
+/// Every editor takes dragged text without this, and a secret field takes none.
 namespace ui
 
 @derive(Copy, Eq, Show)
-pub enum ParcelKind { Image, Text, Folder, Other }
+pub enum ParcelKind {
+    Image
+    /// A file of text.
+    Text
+    Folder
+    Other
+    /// Dragged text, or the address of a dragged link. It comes alone.
+    Words
+}
 
 @derive(Copy, Eq, Show)
 pub enum ParcelState {
@@ -25,13 +35,13 @@ pub enum ParcelState {
     Unreadable
 }
 
-/// One file or picture that came from another app.
+/// One file, picture or text that came from another app.
 @derive(Eq, Show)
 pub struct Parcel {
     pub kind: ui.ParcelKind
     pub state: ui.ParcelState = ui.ParcelState.Ready
     /// `file:` and a path, or `held:` and a number for a picture that has no file. `ui.Picture` draws
-    /// both. Give a held one back with `Cmds.release_parcel`.
+    /// both. Give a held one back with `Cmds.release_parcel`. For `.Words` it is the text itself.
     pub source: str
     /// The name of the file. A picture without one has no name.
     pub name: str = ""
@@ -150,6 +160,7 @@ fn read_parcels(bytes: [u8]) -> Vec<ui.Parcel> {
             0u32 => .Image
             1u32 => .Text
             2u32 => .Folder
+            4u32 => .Words
             _ => .Other
         }
         let state: ui.ParcelState = match std.bytes.load_u32_le(bytes, at + 4u64) {
@@ -302,15 +313,61 @@ priv fn offer_drop<Msg>(
 
 /// Makes `id` the node that takes the drag. The one that had it hears about it next.
 fn drop_goes_to<Msg>(mut w: ui.Scene<Msg>, id: ui.Id) {
+    let field = match w.eph.drop { .Some(d) => d.field, .None => ui.Id.none() }
+    if field != id { w.eph.drop = .None }
     if w.drops.over == id { return }
-    w.drops.left = w.drops.over
+    // The engine edits such a field itself, so nobody else has to hear that the drag left it.
+    w.drops.left = if w.drops.over == field { ui.Id.none() } else { w.drops.over }
     w.drops.over = id
     w.invalidate()
 }
 
+/// The topmost field of one line under the point that takes dragged text, if it lies over `other`.
+priv fn drop_field<Msg>(w: ui.Scene<Msg>, x: f32, y: f32, below: u32, other: Option<DropOffer>) -> Option<FieldBinding> {
+    if w.drops.items.is_empty() || !(w.drops.items[0].kind is .Words) { return .None }
+    let best: Option<FieldBinding> = .None
+    for f in w.slab.v.fields {
+        if f.node >= below || (other is .Some(o) && f.node <= o.node) { continue }
+        if !(f.kind is .SingleLine) || f.read_only || !(f.input_owner is .Scene) { continue }
+        let .Some(r) = w.rect_of(f.id) else { continue }
+        if !clip_to(w.slab.shown.clip[f.node.to_u64()], r).contains(x, y) || w.routing.displayed.is_occluded(f.id) { continue }
+        best = .Some(f)
+    }
+    best
+}
+
+/// Shows where the text would go. The field stays scrolled as it is until the drag nears an end of it.
+priv fn drop_over_field<Msg>(mut w: ui.Scene<Msg>, f: FieldBinding, x: f32) {
+    let seen: u64 = 0u64
+    let slide = match w.eph.drop {
+        .Some(d) if d.field == f.id => d.slide
+        _ => 0.0 - field_slide_info(w.slab.shown, f.node.to_u64(), mut seen).0
+    }
+    drop_goes_to(mut w, f.id)
+    w.eph.drop = .Some(FieldDrop { field: f.id, x, slide })
+    ui.clear_hover_only_paint(mut w)
+    w.pending = w.pending.join(.Paint)
+}
+
+/// Puts the dropped text where it was let go, and the keyboard there too.
+priv fn drop_into_field<Msg>(mut w: ui.Scene<Msg>, field: ui.Id, x: f32) -> Option<PendingField> {
+    let clean = ui.field_single_line(w.drops.items[0].source)
+    if clean.len == 0u64 || w.control(field) is .None { return .None }
+    ui.clear_pending_focus(mut w)
+    let _ = ui.focus_button(mut w.eph, field)
+    w.eph.pointer_focus = true
+    let _ = place_field_hit(mut w, field, x, .None)
+    field_change(mut w, field, .Paste, move clean)
+}
+
 /// Offers the drag to the topmost node under it that was declared before `below`.
 fn next_drop_offer<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, x: f32, y: f32, below: u32) -> Option<Pump<Msg>> {
-    let .Some(at) = drop_target(w, x, y, below) else {
+    let target = drop_target(w, x, y, below)
+    if drop_field(w, x, y, below, target) is .Some(f) {
+        drop_over_field(mut w, f, x)
+        return .None
+    }
+    let .Some(at) = target else {
         drop_goes_to(mut w, ui.Id.none())
         return .None
     }
@@ -334,10 +391,17 @@ fn InputDriver.begin_drop<Msg>(mut w: ui.Scene<Msg>, ev: HostEvent, time_ns: u64
         DROP_OVER => next_drop_offer(mut d, mut w, x, y, std.u32.MAX)
         DROP_LAND => {
             let id = w.drops.over
+            let field = w.eph.drop
             w.drops.over = ui.Id.none()
+            w.eph.drop = .None
             w.invalidate()
             let at = DropOffer { id, node: 0u32, x, y }
-            if id.is_none() { .None } else { .Some(offer_drop(mut d, mut w, at, .Land, .NotifyOnly)) }
+            if field is .Some(f) {
+                match drop_into_field(mut w, f.field, x) {
+                    .Some(p) => .Some(land_in_field(mut d, mut w, move p))
+                    .None => .None
+                }
+            } else if id.is_none() { .None } else { .Some(offer_drop(mut d, mut w, at, .Land, .NotifyOnly)) }
         }
         _ => {
             drop_goes_to(mut w, ui.Id.none())

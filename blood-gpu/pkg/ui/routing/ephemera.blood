@@ -164,6 +164,8 @@ pub struct Ephemera {
     pointer: ui.engine.Pointer = .Away
     caret: Option<ui.engine.Caret>
     selection: Option<ui.engine.Selection>
+    /// Text that is dragged over a field of one line.
+    drop: Option<ui.engine.FieldDrop> = .None
     declared_selection: Option<ui.engine.DeclaredSelection> = .None
     deferred_selection: Option<ui.engine.DeclaredSelection> = .None
     preedit: Option<ui.engine.Preedit>

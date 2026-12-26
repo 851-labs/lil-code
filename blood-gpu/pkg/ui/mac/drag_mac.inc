@@ -1,4 +1,4 @@
-// Files and pictures from other apps (drop.blood): the clipboard, drags over a window, and the pictures among
+// Files, pictures and text from other apps (drop.blood): the clipboard, drags over a window, and the pictures among
 // them that have no file. Included at the end of shell_mac.m. Nothing is read before the person drops or
 // pastes it, a drag only shows its names, and nothing is written to disk.
 
@@ -6,7 +6,7 @@
 #include <sys/stat.h>
 #include "ui_pictures.h"
 
-enum { UI_PARCEL_IMAGE = 0u, UI_PARCEL_TEXT = 1u, UI_PARCEL_FOLDER = 2u, UI_PARCEL_OTHER = 3u };
+enum { UI_PARCEL_IMAGE = 0u, UI_PARCEL_TEXT = 1u, UI_PARCEL_FOLDER = 2u, UI_PARCEL_OTHER = 3u, UI_PARCEL_WORDS = 4u };
 enum { UI_PARCEL_LISTED = 0u, UI_PARCEL_READY = 1u, UI_PARCEL_TOO_LARGE = 2u, UI_PARCEL_UNREADABLE = 3u };
 enum { UI_PARCELS_CLIPBOARD = 1u, UI_PARCELS_OVER = 2u, UI_PARCELS_LANDED = 3u };
 enum { UI_DROP_OVER = 1u, UI_DROP_LEAVE = 2u, UI_DROP_LAND = 3u };
@@ -16,6 +16,8 @@ enum { UI_DROP_OVER = 1u, UI_DROP_LEAVE = 2u, UI_DROP_LAND = 3u };
 #define PARCEL_IMAGE_SIDE 16384u
 // As much text as the server takes in one attachment.
 #define PARCEL_TEXT_BYTES (64uLL * 1024)
+// The most text that is dropped into an editor.
+#define PARCEL_WORDS_BYTES (4uLL * 1024 * 1024)
 #define HELD_BYTES (256uLL * 1024 * 1024)
 
 // ---- The clipboard
@@ -216,17 +218,40 @@ static void put_image(NSMutableData *out, NSPasteboard *board, NSString *type, b
     put_parcel(out, p, source, @"");
 }
 
-// Files come first, then text, which the caller reads itself, then a picture.
-static NSData *parcels_on(NSPasteboard *board, bool read, bool text_first) {
+// The dragged text, or the address of a link that has none.
+static NSString *words_on(NSPasteboard *board) {
+    NSMutableArray<NSString *> *all = [NSMutableArray array];
+    for (NSPasteboardItem *item in board.pasteboardItems) {
+        NSString *words = [item stringForType:NSPasteboardTypeString] ?: [item stringForType:NSPasteboardTypeURL];
+        if (words.length > 0) [all addObject:words];
+    }
+    return [all componentsJoinedByString:@"\n"];
+}
+
+static void put_words(NSMutableData *out, NSPasteboard *board, bool read) {
+    Parcel p = { .kind = UI_PARCEL_WORDS, .state = UI_PARCEL_LISTED };
+    NSString *words = read ? words_on(board) : @"";
+    p.bytes = [words lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    if (read) p.state = p.bytes > PARCEL_WORDS_BYTES ? UI_PARCEL_TOO_LARGE : p.bytes > 0 ? UI_PARCEL_READY : UI_PARCEL_UNREADABLE;
+    put_parcel(out, p, p.state == UI_PARCEL_READY ? words : @"", @"");
+}
+
+// Files come first, then text, then a picture. The caller reads the text of the clipboard itself.
+static NSData *parcels_on(NSPasteboard *board, bool read, bool clipboard) {
     NSMutableData *out = [NSMutableData data];
     NSArray<NSURL *> *files = [board readObjectsForClasses:@[ NSURL.class ] options:@{ NSPasteboardURLReadingFileURLsOnlyKey : @YES }];
     for (NSUInteger i = 0; i < MIN(files.count, PARCELS_MAX); i++) {
         NSURL *url = files[i].filePathURL ?: files[i];
         put_parcel(out, look_at_file(url, read), [@"file:" stringByAppendingString:url.path ?: @""], url.lastPathComponent ?: @"");
     }
-    if (files.count > 0 || (text_first && [board availableTypeFromArray:@[ NSPasteboardTypeString ]])) return out;
+    if (files.count > 0) return out;
+    bool words = [board availableTypeFromArray:@[ NSPasteboardTypeString ]] != nil;
+    if (clipboard && words) return out;
+    bool link = !clipboard && [board availableTypeFromArray:@[ NSPasteboardTypeURL ]] != nil;
     NSString *type = image_type(board);
-    if (type) put_image(out, board, type, read);
+    // A browser drags the address of a picture along with it. Other text comes with a picture of itself.
+    if (type && (link || !words)) put_image(out, board, type, read);
+    else if (words || link) put_words(out, board, read);
     return out;
 }
 
@@ -326,7 +351,8 @@ static NSDragOperation drop_operation(NSView *view, uint64_t host, id<NSDragging
 }
 
 static void take_drops(NSView *view) {
-    [view registerForDraggedTypes:[@[ NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeTIFF ] arrayByAddingObjectsFromArray:NSImage.imageTypes]];
+    NSArray *types = @[ NSPasteboardTypeFileURL, NSPasteboardTypeString, NSPasteboardTypeURL, NSPasteboardTypePNG, NSPasteboardTypeTIFF ];
+    [view registerForDraggedTypes:[types arrayByAddingObjectsFromArray:NSImage.imageTypes]];
 }
 
 // The view of the content and the one above the native panes both take drags. The panes have no types

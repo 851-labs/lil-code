@@ -218,6 +218,33 @@ fn refresh_field_chrome_host_text(decl: ui.engine.Decl, fields: [ui.engine.Field
     provide { LiveHostText(text) } { refresh_field_chrome_with(decl, fields, stops, laid, NoText {}, mut shown, eph) }
 }
 
+/// Text dragged over a field of one line: where the pointer is, and how far the field is scrolled.
+@derive(Copy, Eq)
+struct FieldDrop { field: ui.Id, x: f32, slide: f32 }
+
+/// So near an end of a field, a drag scrolls it, by so much a frame.
+priv const DROP_EDGE: f32 = 14.0
+priv const DROP_ROLL: f32 = 3.0
+
+/// Scrolls a field while text is held near one of its ends.
+fn roll_field_drop<Msg>(mut w: ui.Scene<Msg>) {
+    let .Some(d) = w.eph.drop else { return }
+    let .Some(f) = current_field(w, d.field) else { return }
+    let i = f.node.to_u64()
+    if i >= w.slab.shown.presented.len() || i >= w.slab.shown.style.len() { return }
+    let tr = button_text_rect_in(w.slab.shown.presented[i], w.slab.shown.style[i].pad, w.slab.laid.is_cell_medium())
+    let most = std.num.max<f32>(field_line_width(w.slab.v.decl, w.slab.laid, f, w.slab.v.field_stops.view_of()) - field_room(tr), 0.0)
+    let edge = std.num.min<f32>(DROP_EDGE, tr.w * 0.2)
+    let by: f32 = if d.x < tr.x + edge { 0.0 - DROP_ROLL } else if d.x > tr.x + tr.w - edge { DROP_ROLL } else { 0.0 }
+    let slide = field_clamp_f32(d.slide + by, 0.0, most)
+    if slide == d.slide { return }
+    w.eph.drop = .Some(FieldDrop { slide, ..d })
+    w.pending = w.pending.join(.Paint)
+}
+
+/// How much of a line shows, with the caret at its end.
+priv fn field_room(tr: ui.Rect) -> f32 { if tr.w > 1.5 { tr.w - 1.5 } else { 0.0 } }
+
 /// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood; do not call outside `pkg/ui`).
 @budget(max_heap_allocs: 0)
 fn refresh_field_chrome_with<T: ui.engine.TextSystem>(decl: ui.engine.Decl, fields: [ui.engine.FieldBinding], stops: [ui.authority.GlyphStop], laid: Laid, text: T, mut shown: ui.engine.Shown, eph: ui.engine.Ephemera) needs { HostTextOps } {
@@ -271,7 +298,7 @@ fn refresh_field_chrome_with<T: ui.engine.TextSystem>(decl: ui.engine.Decl, fiel
             }
             .None => .None
         }
-        let room = if tr.w > 1.5 { tr.w - 1.5 } else { 0.0 }
+        let room = field_room(tr)
         let margin = if room * 0.2 > 14.0 { 14.0 } else if room * 0.2 > 0.0 { room * 0.2 } else { 0.0 }
         let oy = tr.y - at.y
         let h = if tr.h > 0.0 { tr.h } else { at.h }
@@ -351,7 +378,10 @@ fn refresh_field_chrome_with<T: ui.engine.TextSystem>(decl: ui.engine.Decl, fiel
         }
         let line_w = field_line_width(decl, laid, f, stops)
         let caret_x_raw = field_x_at(bytes, text_at, value_len, stops, f.first_stop, f.stop_count, head, line_w, 0.0)
-        let scroll = if focused && line_w > room && room > 0.0 {
+        let dropping: Option<FieldDrop> = if eph.drop is .Some(d) && d.field == f.id { .Some(d) } else { .None }
+        let scroll = if dropping is .Some(d) {
+            field_clamp_f32(d.slide, 0.0, std.num.max<f32>(line_w - room, 0.0))
+        } else if focused && line_w > room && room > 0.0 {
             let want = caret_x_raw - room + margin
             if want <= 0.0 { 0.0 } else if want > line_w - room { line_w - room } else { want }
         } else { 0.0 }
@@ -360,9 +390,21 @@ fn refresh_field_chrome_with<T: ui.engine.TextSystem>(decl: ui.engine.Decl, fiel
         } else { 0.0 }
         let wide_field = min_w > tr.w
         shown.field_slides.push(ui.engine.TextSlide { node: f.node, dx: 0.0 - scroll, dy: 0.0, fade_y: 0.0, min_w })
-        if !focused || (value_len == 0u32 && tr.w <= 0.0) { continue }
         let align_dx = field_align_offset(field_text_align(st, decl.font[i]), tr.w, line_w, wide_field)
         let ox = (tr.x - at.x) + align_dx
+        if dropping is .Some(d) {
+            let local = d.x - at.x - ox + scroll
+            let off = if value_len == 0u32 { 0u32 }
+                else if field_stops_valid(stops, f.first_stop, f.stop_count) { field_hit_stops(stops, f.first_stop, f.stop_count, local) }
+                else { field_hit_clusters(bytes, (text_at, value_len), local, line_w) }
+            let x = ox + field_x_at(bytes, text_at, value_len, stops, f.first_stop, f.stop_count, off, line_w, scroll)
+            shown.field_paints.push(ui.engine.PaintAt {
+                node: f.node
+                mark: ui.PaintRect { at: ui.Rect.new(field_clamp_f32(x, 0.0, std.num.max<f32>(at.w - 1.5, 0.0)), oy, 1.5, h), fill: caret_color }
+                caret_ink: true
+            })
+        }
+        if !focused || (value_len == 0u32 && tr.w <= 0.0) { continue }
         if anchor != head {
             let ax = field_x_at(bytes, text_at, value_len, stops, f.first_stop, f.stop_count, anchor, line_w, scroll)
             let hx = field_x_at(bytes, text_at, value_len, stops, f.first_stop, f.stop_count, head, line_w, scroll)
@@ -379,11 +421,14 @@ fn refresh_field_chrome_with<T: ui.engine.TextSystem>(decl: ui.engine.Decl, fiel
         let cx = if at.w >= 1.5 && raw_cx > at.w - 1.5 { at.w - 1.5 } else if raw_cx < 0.0 { 0.0 } else { raw_cx }
         // The end of a selection doesn't blink.
         let beat: u64 = if anchor == head { caret_beat(f, head) } else { 0u64 }
-        shown.field_paints.push(ui.engine.PaintAt {
-            node: f.node
-            mark: ui.PaintRect { at: ui.Rect.new(cx, oy, 1.5, h), fill: caret_color, beat }
-            caret_ink: true
-        })
+        // While something is dragged over the field, the only caret is where it would go.
+        if dropping is .None {
+            shown.field_paints.push(ui.engine.PaintAt {
+                node: f.node
+                mark: ui.PaintRect { at: ui.Rect.new(cx, oy, 1.5, h), fill: caret_color, beat }
+                caret_ink: true
+            })
+        }
         let u16_lo = ui.edit_utf16(bytes, text_at.to_u64(), sel_lo.to_u64(), sel_lo.to_u64())
         let u16_hi = if sel_lo == sel_hi { u16_lo } else { ui.edit_utf16(bytes, text_at.to_u64(), sel_hi.to_u64(), sel_hi.to_u64()) }
         shown.ime_cursor = ui.ImeCursor.at(ui.Rect.new(at.x + cx, at.y + oy, 1.5, h), u16_lo, u16_hi)

@@ -227,6 +227,19 @@ test "what is typed in a secret is nowhere in what is drawn or said" {
     assert b.scene.spoken(.SecretField, "OpenAI API key") == .Some("••••••")
 }
 
+test "text can be dropped on a field and never on a secret" {
+    let b = bench(Page {})
+    b.scene.carry([ui.Parcel { kind: .Words, source: "zqzq" }])
+    let rows: [(i32, bool); 2] = [(132, true), (175, false)]
+    for (y, takes) in rows {
+        for phase in [ui.engine.DROP_OVER, ui.engine.DROP_LAND] {
+            b.host(ui.engine.HostEvent { kind: ui.engine.EV_DROP, mods: phase, a: 800, b: y * 16, t_ns: 0 })
+            if phase == ui.engine.DROP_OVER { assert !b.scene.drops.over.is_none() == takes }
+        }
+    }
+    assert b.page.typed == "zqzq" && b.page.secret.is_empty()
+}
+
 test "a secret with the keyboard draws nothing while nobody types" {
     let b = bench(Page {})
     b.click_at(50.0, 175.0)

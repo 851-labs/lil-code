@@ -102,3 +102,17 @@ test "names of files and the hint are painted beside the pictures" {
     let said = painted(r)
     assert said.any({ t => t == "b.txt" }) && said.any({ t => t == "Ask anything…" })
 }
+
+test "dragged text goes into the message, and not into one that can't be edited" {
+    let r = rig(with_files())
+    let text: Vec<ui.Parcel> = [ui.Parcel { kind: .Words, source: "from afar" }]
+    r.page.set.files.clear()
+    r.redraw()
+    r.frames(60)
+    assert drag(mut r, ui.engine.DROP_OVER, text)
+    let _ = drag(mut r, ui.engine.DROP_LAND, text)
+    assert r.page.c.editor.text == "from afar" && last(r) == .Edited
+    r.page.set.read_only = true
+    r.redraw()
+    assert !drag(mut r, ui.engine.DROP_OVER, text)
+}

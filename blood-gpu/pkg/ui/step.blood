@@ -1327,6 +1327,7 @@ priv fn can_reuse_shown_pose<Msg>(
         && w.eph.caret is .None
         && w.eph.selection is .None
         && w.eph.preedit is .None
+        && w.eph.drop is .None
         && (w.slab.v.decl.canvases.len() == 0u64 || !w.slab.v.decl.drifting())
         && !w.last_commit_had_tracks
         && w.trim_gen == w.last_commit_trim_gen
@@ -1383,6 +1384,7 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
         w.slab.ran.push(ui.engine.Phase.Layout)
     }
     ui.engine.run_scroll_asks(mut w)
+    ui.engine.roll_field_drop(mut w)
     w.eph.win_w = w.slab.v.vw
     w.eph.win_h = w.slab.v.vh
     w.surfaces_dirty = false
@@ -2457,6 +2459,11 @@ priv fn update_hover_for_input<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, x:
             ui.engine.FrameKind.Paint
         })
     }
+}
+
+/// Edits a field with the text that was dropped on it.
+fn land_in_field<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, move pending: PendingField) -> Pump<Msg> {
+    apply_input_plan(mut d, mut w, .Ready { need: .Paint, action: .Edit { pending: move pending } })
 }
 
 fn apply_input_plan<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, move plan: ui.InputPlan<Msg>) -> Pump<Msg> {
