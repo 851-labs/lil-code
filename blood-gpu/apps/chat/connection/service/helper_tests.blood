@@ -56,3 +56,33 @@ test "a program in a folder where others can write isn’t started" {
         provide { Helper.Program(path) } { assert Helper.invoke(["api"], "")? == "done\n" }
     }
 }
+
+/// Waits until a file is there, but not for more than ten seconds.
+priv fn wait_for_file(path: str) -> bool needs { std.sys.Process } {
+    let look = std.sys.Command {
+        args: ["-c", r#"until [ -e "$0" ]; do sleep 0.02; done"#, path.clone()], timeout_ns: 10_000_000_000
+        ..std.sys.command("/bin/sh")
+    }
+    let done = std.sys.Process.run(look) ?? return false
+    done.status is .Code { code } && code == 0
+}
+test "a call that nobody waits for any more lets go of the program, which ends by itself" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let top = std.sys.Fs.resolve(folder.path())?
+        let steps = "read line; : > begun; until [ -e gate ]; do sleep 0.02; done; : > done"
+        let path = script(folder, "cd '$top'; $steps")?
+        provide { Helper.Program(path) } {
+            let begun = scope {
+                let call = fork { let _ = try Helper.invoke(["ensure"], "request\n") }
+                defer std.tasks.Task.cancel(move call)
+                wait_for_file("$top/begun")
+            }
+            // The gate is still closed, so nobody waited for the program.
+            assert begun
+        }
+        std.sys.Fs.write("$top/gate", [])?
+        assert wait_for_file("$top/done")
+    }
+}

@@ -43,7 +43,17 @@ priv fn run_program(
     let child = std.sys.spawn_io(command, std.sys.SpawnOptions.piped()) ?? fail problem(.Helper)
     // A rejected command may close its input early. Its exit says why.
     child.write_all(std.bytes.of_str(input)) ?? ()
+    std.sys.IoChild.close_stdin(mut child)
     // From here on the server may have the request, whatever goes wrong.
+    if (try child.wait_within(HELPER_DEADLINE_NS)) is .Ok(.None) {
+        // The app quits or connects anew. What has begun ends by itself, since half a start is worse than one that
+        // nobody asked for any more.
+        match move std.sys.IoChild.detach(move child) {
+            .Ok(_) => ()
+            .Err(std.sys.IoDetachError { child: held, .. }) => std.sys.IoChild.abort(move held)
+        }
+        fail .Unconfirmed
+    }
     let done = std.sys.IoChild.close(move child) ?? fail .Unconfirmed
     if done.timed_out { fail .Unconfirmed }
     done
