@@ -128,7 +128,10 @@ pub fn main() -> u8 {
                         r.close()
                     }
                     let until = connection.link.clock_millis() + connection.link.LAST_SAVES_MS
-                    let _ = views.with { mut a => a.settle(until) }
+                    // The windows are gone, and how a folder is shown isn't worth keeping them for.
+                    if !views.with({ mut a => a.settle(until) }) {
+                        std.sys.Stdio.eprintln("file-explorer: the last changes of the views weren't saved")
+                    }
                 }
             }
             line.close(move way)
