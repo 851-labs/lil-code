@@ -105,7 +105,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
 const BUTTONS: str = """
 let sidebar = ToolbarPanelButton("sidebar.left", "Toggle sidebar")
 let actions = ToolbarSegments("Thread actions", items: [
-    (kit.Symbol.Magnifyingglass, "Open command palette"),
+    ("magnifyingglass", "Open command palette"),
     ("square.and.pencil", "New thread"),
 ], width: 66)
 let group = actions.glassView()

@@ -51,6 +51,22 @@ fn Desk.id(d: Desk) -> str { d.s.page.story.id.clone() }
 
 const COMMAND: ui.Mods = ui.Mods { cmd: true }
 
+test "the code under an example is Swift, with nothing of the prototype's own language in it" {
+    let shown: u64 = 0
+    for s in stories() {
+        for i in 0..s.variants.len() {
+            let .Some(source) = Live.start(s.id, i).example().source else { continue }
+            if source.language != .Swift { continue }
+            shown += 1
+            for own in ["kit.", "ui.", "client.", "model.", "=> ", ".clone()"] {
+                if source.text.contains(own) { dbg("${s.id}, ${s.variants[i]}: $own") }
+                assert !source.text.contains(own)
+            }
+        }
+    }
+    assert shown > 20
+}
+
 test "every story opens, draws and resets" {
     let d = Desk.make("transcript")
     for s in leaves(d.s.all) {
