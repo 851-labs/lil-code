@@ -175,6 +175,8 @@ pub struct Ephemera {
     /// Bound at composition start; later frames can clip the pane out.
     preedit_document: Option<ui.authority.Owner> = .None
     cancel_ime: bool = false
+    /// A press on text that no frame has shown as the field's own yet.
+    aimed: Option<ui.engine.AimedSpot> = .None
     scroll: Vec<ui.engine.ScrollAt>
     scroll_cap: u64
     scroll_clock: u64

@@ -249,7 +249,7 @@ fn fetch_parcels(host: u64, from: u64) -> Vec<ui.Parcel> needs { ui.WindowHost }
     read_parcels(std.buf.slice<u8>(bytes, 0u64, need))
 }
 
-priv fn drop_phase(ev: HostEvent) -> u32 { ev.mods & 7u32 }
+fn drop_phase(ev: HostEvent) -> u32 { ev.mods & 7u32 }
 
 /// Fetches what the drag of an `EV_DROP` carries.
 fn fetch_drop<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: HostEvent) needs { ui.WindowHost } {

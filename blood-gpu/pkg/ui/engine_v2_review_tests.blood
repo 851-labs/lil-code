@@ -204,7 +204,7 @@ test "covering a focused field with active IME preedit cancels IME and clears ch
     assert w.slab.shown.field_paints.is_empty() && w.slab.shown.focus_anchor == ui.NO_NODE
 }
 
-test "duplicate Down on focused field with unchanged caret cancels preedit and schedules Paint" {
+test "duplicate Down on focused field with unchanged caret takes the preedit into the field and frees the IME" {
     let w = ui.Scene.open<SheetMsg>(16, 200.0, 80.0)
     w.prefer(.Instant)
     let sh = ui.Window.headless(.Dark)
@@ -222,10 +222,10 @@ test "duplicate Down on focused field with unchanged caret cancels preedit and s
     w.input_with(mut app, .Preedit { text: "仮", cursor_start: 3u32, cursor_end: 3u32 }, sheet_draw, sheet_on)
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, sheet_draw)
     assert w.eph.preedit is .Some(_) && w.step_with(app, mut sh, ui.OutlineText {}, sheet_draw) is .Idle
-    // Duplicate Down without Up keeps press/focus/modality and caret unchanged; canceling preedit must still repaint.
+    // Duplicate Down without Up keeps press/focus/modality and caret unchanged; the marked text becomes the field's own.
     w.input_with(mut app, .Down { x: px, y: py }, sheet_draw, sheet_on)
-    assert w.eph.preedit is .None && w.eph.cancel_ime
-    assert w.step_with(app, mut sh, ui.OutlineText {}, sheet_draw) is .Paint
+    assert w.eph.preedit is .None && w.eph.cancel_ime && app.field.value == "仮ab"
+    assert !(w.step_with(app, mut sh, ui.OutlineText {}, sheet_draw) is .Idle)
     assert sh.core.cancel_ime && !w.eph.cancel_ime && w.slab.shown.field_preedit_node == ui.NO_NODE && sh.core.ime_cursor.active != 0u32
 }
 

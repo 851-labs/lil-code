@@ -659,6 +659,13 @@ priv fn route_finish_dispatch<Msg>(sh: ui.Window, mut w: ui.Scene<Msg>) -> u8 ne
     if !w.quit { RT_ALIVE } else { 0u8 }
 }
 
+/// Starts what a menu answered or what is dragged over the window.
+fn InputDriver.start_host<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: HostEvent) -> (InputDriver, Pump<Msg>) {
+    if ev.kind == EV_DROP { return InputDriver.begin_drop(mut w, ev, if ev.t_ns != 0u64 { ev.t_ns } else { w.now_ns }) }
+    let .Some(msg) = menu_answer(mut w, ev) else { return (InputDriver {}, .Done) }
+    (InputDriver.for_dispatch(w.cmd_pending.len()), .On { msg: move msg })
+}
+
 /// Internal to `pkg/ui`: decodes `ev` into an `InputDriver` without requiring `WindowHost`,
 /// preserving `EV_KEY_UP`, `EV_MODS`, and `input_meta_from_host` metadata.
 priv fn begin_host_dispatch<Msg: std.Clone>(
@@ -677,13 +684,11 @@ priv fn begin_host_dispatch<Msg: std.Clone>(
         let (drv, pump) = InputDriver.begin_mods(mut w, mac_mods(ev.mods), time_ns)
         return (true, move drv, move pump)
     }
-    if ev.kind == EV_DROP {
-        let (drv, pump) = InputDriver.begin_drop(mut w, ev, if ev.t_ns != 0u64 { ev.t_ns } else { w.now_ns })
+    if ev.kind == EV_DROP || ev.kind == EV_MENU {
+        let leaves = ev.kind == EV_MENU || drop_phase(ev) == DROP_LAND
+        if leaves && finish_marked_for(mut w, ev) is .Some(begun) { return (true, begun.0, begun.1) }
+        let (drv, pump) = InputDriver.start_host(mut w, ev)
         return (true, move drv, move pump)
-    }
-    if ev.kind == EV_MENU {
-        let .Some(msg) = menu_answer(mut w, ev) else { return (false, InputDriver {}, .Done) }
-        return (true, InputDriver.for_dispatch(w.cmd_pending.len()), .On { msg: move msg })
     }
     if ev.kind == EV_A11Y_ACTION && ev.mods == A11Y_ACT_MENU {
         // VoiceOver's menu command is a right click in the middle of the control.

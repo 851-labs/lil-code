@@ -34,6 +34,7 @@ fn field_scroll(view: Option<FieldView>, caret: f32, line_w: f32, room: f32, mar
 /// if the text has changed since.
 @budget(max_heap_allocs: 0)
 fn displayed_spot<Msg>(w: ui.Scene<Msg>, f: FieldBinding, x: f32) -> Option<(LineSpot, f32)> {
+    if w.eph.aimed is .Some(a) && a.field == f.id && a.x == x { return .Some((a.spot, a.slide)) }
     let route = w.pointer_field_route(f.id)?
     if !(route.kind is .SingleLine) || route.text_rev != f.text_rev { return .None }
     let df = w.pointer_displayed_field(route.target)?

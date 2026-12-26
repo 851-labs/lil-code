@@ -230,6 +230,8 @@ pub struct Scene<Msg> {
     /// Number of nodes declared during the most recently completed scratch event probe draw.
     last_probe_nodes: u64 = 0u64
     input_stashed: Option<ui.Input> = .None
+    /// What waits while the text of an input method goes into the field that it leaves.
+    after_marked: Option<ui.engine.AfterMarked> = .None
     input_pending_msg: Vec<Msg> = []
     input_pending_grip: Option<ui.engine.InputGrip> = .None
     /// First hovered handler that needs a leave check on the next tick.
@@ -1957,7 +1959,7 @@ fn InputDriver.preserves_edit(d: InputDriver) -> bool {
 
 /// Reports whether `driver` paused before `ui.input_begin` so `RouteDriver` can sync the host
 /// clipboard after focus-sync and any focused `View.on_input` key probe have passed.
-priv fn awaits_key_clipboard(driver: InputDriver) -> bool {
+fn awaits_key_clipboard(driver: InputDriver) -> bool {
     driver.phase is .AwaitKeyClipboard
 }
 
@@ -2065,6 +2067,8 @@ fn InputDriver.abort<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>) {
     d.next_drag = .None
     d.flags = d.flags & (255u8 ^ (DRV_MIRROR_SEL | DRV_KEEP_EDIT | DRV_DRAG_START))
     d.probe_role = .None
+    w.after_marked = .None
+    w.eph.aimed = .None
     d.next_leave = .None
     d.pending_extra = .None
     d.prev_input_focused = .None
@@ -2822,6 +2826,13 @@ fn InputDriver.begin_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, s
 }
 
 fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, serial: u64, meta: InputMeta) -> (InputDriver, Pump<Msg>) {
+    match finish_marked(mut w, ev, serial, meta) {
+        .Some(begun) => move begun
+        .None => InputDriver.start_input(mut w, ev, serial, meta)
+    }
+}
+
+fn InputDriver.start_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, serial: u64, meta: InputMeta) -> (InputDriver, Pump<Msg>) {
     w.input_stashed = .None
     w.input_pending_msg.clear()
     w.input_pending_grip = .None
@@ -3206,6 +3217,11 @@ fn InputDriver.begin_mods<Msg>(mut w: ui.Scene<Msg>, mods: ui.Mods, time_ns: u64
 /// Advances `d` after the caller invoked `draw(app, mut w.draft)` (both for scratch field draws
 /// and for the `refresh_live` draw triggered immediately after `on` + `dispatch_commit`).
 fn InputDriver.after_draw<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Msg>) -> Pump<Msg> {
+    let pump = d.go_on(mut w)
+    d.follow(mut w, move pump)
+}
+
+priv fn InputDriver.go_on<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Msg>) -> Pump<Msg> {
     match d.phase {
         .Done | .AwaitKeyClipboard => .Done
         .AfterFieldEditDraw => {
