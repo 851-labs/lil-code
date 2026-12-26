@@ -232,6 +232,26 @@ test "a receipt doesn't move someone who went elsewhere" {
     assert selections(answered(mut app, effects, .None)?).is_empty()
 }
 
+test "the answer to an earlier choice doesn't move someone who went on to a new conversation" {
+    let state = page("")
+    state.threads = [model.workspace.ConversationRow { id: .new("other"), title: "Other", model: "Test" }]
+    let app = App.connect(state, model.drafts.WindowDrafts.new(typed("Draft"), false))
+    assert selections(app.perform(.Choose(.Select(.new("other"))))) == ["other"]
+    let held = std.sync.Mutex.new(model.places.samples.PlacesWorld.new())
+    let (late, heard) = provide { model.places.samples.PlacesMock(held) } {
+        app.places.find(.new("other"))
+        let late = model.places.Service.take()
+        assert selections(app.perform(.Choose(.NewThread))) == [""]
+        let dropped = [selections(app.perform(.Placed(h.clone()))).len() for h in late]
+        // The same choice again counts.
+        app.places.find(.new("other"))
+        (dropped, model.places.Service.take())
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert late == [0] && heard.len() == 1
+    assert selections(app.perform(.Placed(heard[0].clone()))) == ["other"]
+}
+
 test "an unconfirmed message keeps its request for a retry" {
     let app = App.connect(page(""), model.drafts.WindowDrafts.new(typed("Draft"), false))
     let effects = app.perform(.Send)

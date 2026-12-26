@@ -166,8 +166,10 @@ fn App.ask(mut app: App, move choice: Choice) -> Vec<Effect> {
     if !(intent is .AddAccount) { app.set_out() }
     [.Send(move intent)]
 }
-/// The person goes somewhere else. A receipt that comes later leaves the window there.
+/// The person goes somewhere else. A receipt that comes later leaves the window there, and so does the
+/// answer to an earlier choice.
 priv fn App.set_out(mut app: App) {
+    app.places.let_go()
     app.navigation += 1
     app.notice = .None
 }
