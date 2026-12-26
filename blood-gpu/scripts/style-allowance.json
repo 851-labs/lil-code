@@ -1,32 +1,145 @@
 {
+  "apps/chat/accounts": {
+    "reach": 4
+  },
+  "apps/chat/accounts/live": {
+    "reach": 3
+  },
+  "apps/chat/changes": {
+    "reach": 6
+  },
+  "apps/chat/changes/screens": {
+    "reach": 1
+  },
+  "apps/chat/chrome": {
+    "reach": 1
+  },
+  "apps/chat/connection": {
+    "reach": 39
+  },
+  "apps/chat/conversation": {
+    "reach": 11
+  },
   "apps/chat/conversation/screens": {
-    "cases": 2
+    "cases": 2,
+    "reach": 7
+  },
+  "apps/chat/decisions": {
+    "reach": 1
+  },
+  "apps/chat/desk": {
+    "reach": 21
+  },
+  "apps/chat/drafts": {
+    "reach": 1
+  },
+  "apps/chat/drafts/live": {
+    "reach": 2
+  },
+  "apps/chat/files": {
+    "reach": 1
+  },
+  "apps/chat/files/live": {
+    "reach": 6
   },
   "apps/chat/protocol": {
     "cases": 1
   },
+  "apps/chat/samples": {
+    "reach": 6
+  },
+  "apps/chat/sending/screens": {
+    "reach": 9
+  },
+  "apps/chat/server": {
+    "reach": 12
+  },
+  "apps/chat/server/live": {
+    "reach": 3
+  },
+  "apps/chat/server/screens": {
+    "reach": 2
+  },
+  "apps/chat/settings": {
+    "reach": 3
+  },
+  "apps/chat/settings/screens": {
+    "reach": 3
+  },
+  "apps/chat/shortcuts": {
+    "reach": 4
+  },
+  "apps/chat/sidebar": {
+    "reach": 5
+  },
+  "apps/chat/sidebar/screens": {
+    "reach": 2
+  },
   "apps/chat/window": {
-    "cases": 1
+    "cases": 1,
+    "reach": 12
+  },
+  "apps/chat/window/screens": {
+    "reach": 8
+  },
+  "apps/code": {
+    "reach": 8
   },
   "apps/code/definitions/live": {
     "dropped": 2
   },
+  "apps/code/project": {
+    "reach": 6
+  },
   "apps/code/project/live": {
-    "dropped": 7
+    "dropped": 7,
+    "reach": 1
+  },
+  "apps/file-explorer": {
+    "reach": 2
+  },
+  "apps/file-explorer/browser": {
+    "reach": 10
   },
   "apps/file-explorer/browser/live": {
-    "dropped": 10
+    "dropped": 10,
+    "reach": 2
+  },
+  "apps/file-explorer/browser/screens": {
+    "reach": 15
+  },
+  "apps/file-explorer/outside": {
+    "reach": 2
+  },
+  "apps/file-explorer/views": {
+    "reach": 2
+  },
+  "apps/git": {
+    "reach": 1
   },
   "apps/git/repository": {
-    "cases": 3
+    "cases": 3,
+    "reach": 13
+  },
+  "apps/git/repository/live": {
+    "reach": 7
   },
   "apps/git/repository/screens": {
-    "cases": 5
+    "cases": 5,
+    "reach": 6
+  },
+  "apps/miso-ui": {
+    "reach": 69
   },
   "apps/pixelbook": {
-    "cases": 1
+    "cases": 1,
+    "reach": 49
+  },
+  "pkg/kit": {
+    "reach": 38
   },
   "pkg/replay": {
-    "worded": 7
+    "worded": 7,
+    "reach": 1
   }
 }
