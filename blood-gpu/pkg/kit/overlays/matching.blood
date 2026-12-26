@@ -29,11 +29,7 @@ fn plain(text: str) -> str {
     let low = std.text.lower(text)
     if std.text.is_ascii(low) { return low }
     let out = ""
-    let at: u64 = 0
-    for _ in 0..low.len {
-        if at >= low.len { break }
-        let c = std.text.scalar_at(low, at)
-        at += std.text.scalar_len(low.byte(at))
+    for c in low.chars() {
         // Accents of their own go too.
         if c < 0x300 || c > 0x36F { out.push(std.text.from_scalar(unaccented(c))) }
     }
@@ -42,12 +38,7 @@ fn plain(text: str) -> str {
 priv fn unaccented(c: u32) -> u32 {
     if c < 0xDF { return c }
     for (letter, accented) in PLAIN {
-        let at: u64 = 0
-        for _ in 0..accented.len {
-            if at >= accented.len { break }
-            if std.text.scalar_at(accented, at) == c { return letter.byte(0).to_u32() }
-            at += std.text.scalar_len(accented.byte(at))
-        }
+        for each in accented.chars() { if each == c { return letter.byte(0).to_u32() } }
     }
     c
 }

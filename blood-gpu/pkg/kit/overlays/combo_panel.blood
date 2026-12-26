@@ -65,16 +65,14 @@ priv fn ComboMenu.help_of(m: ComboMenu, page: str) -> str {
 fn ComboMenu.checked(m: ComboMenu, page: str) -> str { if page == "" { m.selected.clone() } else { "" } }
 
 /// Tells one set of options from another.
-@overflow(wrap) priv fn stamp_of(options: Vec<ComboOption>, selected: str) -> u64 {
-    let h: u64 = 0xCBF29CE484222325
+priv fn stamp_of(options: Vec<ComboOption>, selected: str) -> u64 {
+    let stamp = selected.hash()
     for o in options {
-        for text in [o.id.clone(), o.title.clone(), o.detail.clone(), o.section.clone()] {
-            for i in 0..text.len { h = (h ^ text.byte(i).to_u64()) * 0x100000001B3 }
-            h = (h ^ 0xFF) * 0x100000001B3
+        for part in [o.id.hash(), o.title.hash(), o.detail.hash(), o.section.hash()] {
+            stamp = std.hash.mix64(stamp ^ part)
         }
     }
-    for i in 0..selected.len { h = (h ^ selected.byte(i).to_u64()) * 0x100000001B3 }
-    h
+    stamp
 }
 
 /// The place of the highlight among `found`.
