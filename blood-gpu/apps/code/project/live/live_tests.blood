@@ -491,3 +491,18 @@ test "changes that the app hasn’t heard of are told once, with all their folde
     let answer = code.project.Heard { ticket: .Some(.new(1)), event: .Restored { path: "a" } }
     assert !join_news(answer, mut new)
 }
+test "on a disk that can't exchange two files a save leaves what another program wrote" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let (real, part) = ("$root/notes", "$root/.miso-save-0")
+        std.sys.Fs.write(real, b"theirs".to_vec())?
+        std.sys.Fs.write(part, b"ours".to_vec())?
+        assert (try replace(part, real, stamp_of(b"old"), stamp_of(b"ours"))) == .Err(.Changed)
+        assert std.sys.Fs.read_text(real)? == "theirs" && stray(root)? == []
+        std.sys.Fs.write(part, b"ours".to_vec())?
+        assert replace(part, real, stamp_of(b"theirs"), stamp_of(b"ours"))? == stamp_of(b"ours")
+        assert std.sys.Fs.read_text(real)? == "ours" && stray(root)? == []
+    }
+}
