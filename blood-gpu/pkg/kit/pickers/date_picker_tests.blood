@@ -48,6 +48,19 @@ test "a typed date counts on Return, and Escape brings the old one back" {
     assert !d.page.picker.wrong && d.page.picker.typed is .None
 }
 
+test "the arrows count from what is typed, and an empty field can mean no date" {
+    let limits = kit.DateLimits { optional: true }
+    let d = kit.testing.Desk.open(500.0, 500.0, Page { look: kit.DateField { glass: 1, limits } })
+    assert d.tab_to("Due")
+    d.kind("2/28/2027")
+    d.key(.Up)
+    assert d.page.says() == "2027-03-01"
+    d.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    d.key(.Backspace)
+    d.key(.Enter)
+    assert d.page.picker.date is .None
+}
+
 test "leaving the field takes what was typed" {
     let d = kit.testing.Desk.open(500.0, 500.0, Page {})
     assert d.tab_to("Due")
@@ -92,4 +105,12 @@ test "days outside the limits can't be chosen in any way" {
     d.kind("12/9/2026")
     d.key(.Enter)
     assert d.page.picker.wrong && d.page.says() == "2026-12-31"
+}
+
+test "the last month of the calendar ends with its last day" {
+    let last = kit.Date { year: 9999, month: 12, day: 31 }
+    let d = open(Page { picker: kit.DatePicker { date: .Some(last) } })
+    assert d.focus().starts_with("Friday, December 31, 9999") && kit.testing.ring_fault(d.scene) is .None
+    d.key(.Right)
+    assert d.focus().starts_with("Friday, December 31, 9999")
 }

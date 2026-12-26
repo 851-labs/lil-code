@@ -56,7 +56,8 @@ pub fn Date.weekday(d: Date) -> i64 { (d.number() + 1) % 7 }
 pub fn Date.is_before(d: Date, other: Date) -> bool { d.number() < other.number() }
 fn Date.is_in_month(d: Date, of: Date) -> bool { d.year == of.year && d.month == of.month }
 /// The first day of its week, when weeks start on `first`.
-fn Date.week_start(d: Date, first: i64) -> Date { d.add_days(-((d.weekday() + 7 - first) % 7)) }
+fn Date.week_start(d: Date, first: i64) -> Date { d.add_days(-d.days_into_week(first)) }
+fn Date.days_into_week(d: Date, first: i64) -> i64 { (d.weekday() + 7 - first) % 7 }
 
 /// `hour` goes from 0 to 23.
 @derive(Copy, Eq, Show) pub struct DayTime { pub hour: i64 = 0, pub minute: i64 = 0 }
@@ -89,7 +90,7 @@ priv fn split(all: str) -> Vec<str> { [one.clone() for one in all.split(" ")] }
 @derive(Eq) enum FormatPart { Field { letter: u32, n: u64 }, Words(str) }
 
 /// Takes a Unicode date format apart.
-priv fn format_parts(format: str) -> Vec<FormatPart> {
+fn format_parts(format: str) -> Vec<FormatPart> {
     let out: Vec<FormatPart> = []
     let words = ""
     let quoted = false
@@ -182,11 +183,19 @@ pub fn Calendar.read(c: Calendar, text: str) -> Option<Date> {
             i += first.len
             continue
         }
-        if c.month_called(text[from..i]) is .Some(m) { named = .Some(m) } else { other = true }
+        if c.month_called(text[from..i]) is .Some(m) {
+            named = .Some(m)
+        } else if !c.is_in_short(text[from..i]) { other = true }
     }
     // Other words belong to a date in words only, as in "5 de marzo".
     if other && named is .None { return .None }
     c.arrange(numbers, named)
+}
+
+/// Whether the short format has this word in it, as in "d.MM.y 'г'.".
+priv fn Calendar.is_in_short(c: Calendar, word: str) -> bool {
+    for part in format_parts(c.short) { if part is .Words(w) && w.contains(word) { return true } }
+    false
 }
 
 /// The number of the month whose name starts with `word`, in at least three letters.
@@ -235,7 +244,12 @@ priv fn near_year(two: i64, now: i64) -> i64 {
 }
 
 /// Whether the clock has 24 hours.
-fn Calendar.is_24h(c: Calendar) -> bool { !c.time.contains("a") && !c.time.contains("h") }
+fn Calendar.is_24h(c: Calendar) -> bool {
+    for part in format_parts(c.time) {
+        if part is .Field { letter, .. } && (letter == 'h' || letter == 'K') { return false }
+    }
+    true
+}
 
 pub fn Calendar.write_time(c: Calendar, t: DayTime) -> str {
     let out = ""
@@ -245,7 +259,7 @@ pub fn Calendar.write_time(c: Calendar, t: DayTime) -> str {
     out
 }
 /// One field of `Calendar.time`.
-priv fn Calendar.time_part(c: Calendar, t: DayTime, letter: u32, n: u64) -> str {
+fn Calendar.time_part(c: Calendar, t: DayTime, letter: u32, n: u64) -> str {
     match letter {
         'H' => digits(t.hour, n)
         'k' => digits(if t.hour == 0 { 24 } else { t.hour }, n)

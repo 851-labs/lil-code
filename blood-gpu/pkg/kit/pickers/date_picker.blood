@@ -5,12 +5,17 @@
 /// // at the end of the window's root:
 /// kit.date_popover(mut v, "due-month", "Due", s.picker, s.calendar, look, p) { m => .Due(m) }
 /// // and in `on`:
-/// .Due(m) => { if s.picker.on(m, s.calendar, look.limits, mut cmds) is .Some(d) { … } }
+/// .Due(m) => { if s.picker.on(m, s.calendar, look.limits, mut cmds) { … s.picker.date … } }
 /// ```
 namespace kit
 
 /// The days that can be chosen, with both ends.
-@derive(Copy) pub struct DateLimits { pub least: Date = FIRST, pub most: Date = LAST }
+@derive(Copy) pub struct DateLimits {
+    pub least: Date = FIRST
+    pub most: Date = LAST
+    /// There can be no date: an emptied field takes it away.
+    pub optional: bool = false
+}
 
 fn DateLimits.has(l: DateLimits, d: Date) -> bool { !d.is_before(l.least) && !l.most.is_before(d) }
 fn DateLimits.clamp(l: DateLimits, d: Date) -> Date {
@@ -41,20 +46,22 @@ pub enum DateMsg {
     Pick(Date)
 }
 
-/// Returns the date when the person chose one.
+/// Says whether the person changed the date.
 pub fn DatePicker.on<Msg>(
     mut s: DatePicker, move m: DateMsg, c: Calendar, limits: DateLimits, mut cmds: ui.Cmds<Msg>
-) -> Option<Date> {
+) -> bool {
     match move m {
         .Type(text) => {
             s.typed = .Some(text)
             s.wrong = false
         }
         .Commit => {
-            let .Some(text) = s.typed.clone() else { return .None }
+            let .Some(text) = s.typed.clone() else { return false }
             if text.trim().is_empty() {
                 s.typed = .None
-                return .None
+                if !limits.optional || s.date is .None { return false }
+                s.date = .None
+                return true
             }
             if c.read(text) is .Some(d) && limits.has(d) { return s.took(d) }
             s.wrong = true
@@ -63,7 +70,12 @@ pub fn DatePicker.on<Msg>(
             s.typed = .None
             s.wrong = false
         }
-        .Step(days) => return s.took(match s.date { .Some(d) => limits.clamp(d.add_days(days)), .None => c.today })
+        .Step(days) => {
+            // What is typed so far counts, if it is a date.
+            let typed: Option<Date> = match s.typed { .Some(text) => c.read(text), .None => .None }
+            let from = if typed is .Some(_) { typed } else { s.date }
+            return s.took(limits.clamp(match from { .Some(d) => d.add_days(days), .None => c.today }))
+        }
         .Pop(pop) => {
             if pop is .Toggle(_) { s.at = .None }
             s.pop.on(pop, mut cmds)
@@ -78,14 +90,15 @@ pub fn DatePicker.on<Msg>(
             return s.took(d)
         }
     }
-    .None
+    false
 }
-priv fn DatePicker.took(mut s: DatePicker, d: Date) -> Option<Date> {
+priv fn DatePicker.took(mut s: DatePicker, d: Date) -> bool {
     s.typed = .None
     s.wrong = false
     s.at = .Some(d)
+    let changes = s.date != .Some(d)
     s.date = .Some(d)
-    .Some(d)
+    changes
 }
 
 @derive(Copy) pub struct DateField {
@@ -125,11 +138,14 @@ pub fn date_field<Msg: std.Clone>(
             v.field("field", prompt, text, ui.FieldSpec { w: .Fill, h: .Fill, style: look }) { move t =>
                 send(.Type(move t))
             }
-            v.on_key(.Enter, ui.Mods {}, send(.Commit))
             v.on_key(.Up, ui.Mods {}, send(.Step(1)))
             v.on_key(.Down, ui.Mods {}, send(.Step(-1)))
             v.on_key(.Down, ui.Mods { opt: true }, send(.Pop(.Toggle(anchor))))
-            if s.typed is .Some(_) { v.on_key(.Escape, ui.Mods {}, send(.Revert)) }
+            // Without a change they are for the dialog around it.
+            if s.typed is .Some(_) {
+                v.on_key(.Enter, ui.Mods {}, send(.Commit))
+                v.on_key(.Escape, ui.Mods {}, send(.Revert))
+            }
             let name = field_name(label, prompt)
             if s.wrong { v.describe_help(name, "Not a date that can be chosen") } else { v.describe_name(name) }
             if s.typed is .Some(_) && !s.wrong && v.focused_id() != id { v.tell(send(.Commit)) }
@@ -222,9 +238,13 @@ pub fn month<Msg: std.Clone>(
         v.stack("days", ui.Box { h: .Fixed(DAY_H * 6.0) }) { mut v =>
             v.describe_role(.Group)
             v.describe_name(label)
-            let first = (Date { day: 1, ..at }).week_start(c.first).number()
+            let start = Date { day: 1, ..at }
+            let first = start.number() - start.days_into_week(c.first)
             for i in 0..42 {
-                let d = Date.from_number(first + i.to_i64())
+                let n = first + i.to_i64()
+                // The calendar has a first and a last day.
+                if n < 0 || n > LAST.number() { continue }
+                let d = Date.from_number(n)
                 let r = ui.Rect.new((i % 7).to_f32() * DAY_W, (i / 7).to_f32() * DAY_H, DAY_W, DAY_H)
                 let look = Day { grid, chosen: s.date == .Some(d), at: d == at, month: at, enabled: limits.has(d) }
                 day(mut v, d, r, look, c, p, send)

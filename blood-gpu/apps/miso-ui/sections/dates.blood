@@ -14,7 +14,9 @@ pub struct State {
 priv fn State.limits(s: State) -> kit.DateLimits {
     kit.DateLimits { least: s.calendar.today, most: s.calendar.today.add_months(1) }
 }
-priv const LOOK: kit.DateField = kit.DateField { glass: miso_ui.NATIVE + 950 }
+priv const LOOK: kit.DateField = kit.DateField {
+    glass: miso_ui.NATIVE + 950, limits: kit.DateLimits { optional: true }
+}
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let c: view kit.Calendar = s.calendar

@@ -74,6 +74,12 @@ test "typed dates are read in the order of the country" {
     }
 }
 
+test "a word in the country's format may stand in a typed date" {
+    let c = kit.Calendar { short: "d.MM.y 'г'.", today: date(2026, 12, 25) }
+    let d = date(2027, 3, 5)
+    assert c.write(d, c.short) == "5.03.2027 г." && c.read("5.03.2027 г.") == .Some(d)
+}
+
 test "times have 12 or 24 hours" {
     let cases: [(i64, str, str); 4] = [
         (0, "12:05 AM", "00:05"), (9, "9:05 AM", "09:05"), (12, "12:05 PM", "12:05"), (23, "11:05 PM", "23:05")
@@ -83,6 +89,8 @@ test "times have 12 or 24 hours" {
         assert american().write_time(t) == us && german().write_time(t) == de
     }
     assert german().is_24h() && !american().is_24h()
+    // Words in quotes are no fields.
+    assert kit.Calendar { time: "HH 'h' mm" }.is_24h()
 }
 
 test "the Mac's facts make a calendar" {
