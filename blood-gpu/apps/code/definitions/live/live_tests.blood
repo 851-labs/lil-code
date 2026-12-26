@@ -160,3 +160,46 @@ test "news that nobody has read yet become one task, however many there are" {
     r.plan(.Some(.Folders(["/p/a"])))
     assert r.due is .Some(task) && task.news is .None
 }
+
+/// Counts the rings, which stand for everything that the tasks say.
+priv layer Counting(move rung: Shared<std.sync.Atomic<u64>>): worker.Wake {
+    fn ring() { rung.with { n => let _ = n.fetch_add(1, .SeqCst) } }
+}
+
+test "whenever it is closed, all tasks end and say nothing more" {
+    let rung = Shared.new(std.sync.Atomic.new<u64>(0))
+    defer Shared.release(move rung)
+    provide { std.sys.Host, std.tasks.PoolTasks, Counting(rung.share()), disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-names")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        for i in 0..200 { put("$top/src/f$i.blood", "namespace a\nfn bb$i() {}") }
+        let (said, late): (u64, u64) = (0, 0)
+        for round in 0..12 {
+            let (line, way) = line()
+            let link = NamesLink.new(line)
+            scope {
+                let serving = fork { serve(way) }
+                defer std.tasks.Task.cancel(move serving)
+                let _ = link.ask(.Follow(top.clone()))
+                for i in 0..20 {
+                    let _ = link.ask(.Find(code.definitions.Spot { path: "src/f$i.blood", at: 16 }))
+                    let home = code.definitions.Place {
+                        path: "src/f$i.blood", span: code.definitions.Span { line: 1, start: 3, end: 6 }
+                        kind: .Function, text: ""
+                    }
+                    let _ = link.ask(.Uses { word: "bb$i", home })
+                }
+                // From before it begins until the project is read.
+                std.sys.Clock.sleep(std.time.millis((round * 3).to_i64()))
+            }
+            let ended = rung.with { n => n.load(.SeqCst) }
+            put("$top/src/f0.blood", "namespace a\nfn after$round() {}")
+            std.sys.Clock.sleep(std.time.millis(20))
+            line.close(move way)
+            said = ended
+            late += rung.with({ n => n.load(.SeqCst) }) - ended
+        }
+        assert said > 0 && late == 0
+    }
+}

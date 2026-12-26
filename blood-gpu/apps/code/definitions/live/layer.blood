@@ -22,7 +22,7 @@ pub struct NamesLink { priv line: worker.Line<Asked, code.definitions.Heard>, pr
 pub fn NamesLink.new(line: worker.Line<Asked, code.definitions.Heard>) -> NamesLink {
     NamesLink { line: line.clone() }
 }
-priv fn NamesLink.ask(mut a: NamesLink, move job: Job) -> core.Ticket {
+fn NamesLink.ask(mut a: NamesLink, move job: Job) -> core.Ticket {
     a.made += 1
     let ticket = core.Ticket.new(a.made)
     a.line.send(Asked { ticket, job: move job })
