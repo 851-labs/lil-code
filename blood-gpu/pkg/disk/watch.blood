@@ -3,10 +3,11 @@
 ///     let watch = disk.Watch.new()
 ///     let _ = watch.open(["/a/folder"])
 ///     while watch.next() is .Some(moved) { .. }       // on a thread of its own, until `watch.stop()`
-///     watch.free()                                    // once that thread has ended
+///     disk.Watch.free(move watch)                      // once that thread has ended
 namespace disk
 
-@derive(Copy) pub struct Watch { priv handle: u64 }
+/// It belongs to whoever made it. Others borrow it, and `free` takes it away.
+pub struct Watch { priv handle: u64 }
 /// Folders with changes, by their real paths, or any of them.
 pub enum Moved { Folders(Vec<str>), Anything }
 
@@ -25,7 +26,10 @@ pub fn Watch.open(w: Watch, roots: [str]) -> bool needs { Calls } {
 pub fn Watch.close(w: Watch) needs { Calls } { Calls.watch_close(w.handle) }
 /// Ends the wait of `next`, now and from now on.
 pub fn Watch.stop(w: Watch) needs { Calls } { Calls.watch_stop(w.handle) }
-pub fn Watch.free(w: Watch) needs { Calls } { Calls.watch_free(w.handle) }
+pub fn Watch.free(move w: Watch) needs { Calls } {
+    let Watch { handle } = move w
+    Calls.watch_free(handle)
+}
 
 /// Waits for changes. Nothing means that the watch was stopped.
 pub fn Watch.next(w: Watch) -> Option<Moved> needs { Calls } {
@@ -48,7 +52,7 @@ test "a watch tells about each of its folders, also one that comes later" {
         let top = std.sys.Fs.resolve(dir.path())?
         std.sys.Fs.make_dir_all("$top/a")?
         let watch = Watch.new()
-        defer watch.free()
+        defer Watch.free(move watch)
         assert !watch.open([]) && watch.open(["$top/a", "$top/b"])
         std.sys.Fs.write("$top/a/x", [])?
         assert watch.next() is .Some(_)
@@ -68,7 +72,7 @@ test "waiting for changes leaves nothing behind on its thread" {
         let folder = "$top/été 日本"
         std.sys.Fs.make_dir_all(folder)?
         let watch = Watch.new()
-        defer watch.free()
+        defer Watch.free(move watch)
         assert is_tidy({ => let _ = watch.open([folder.clone()]) })
         std.sys.Fs.write("$folder/x", [])?
         assert is_tidy({ => let _ = watch.next() })
@@ -81,7 +85,7 @@ priv shareable extern service System { fn told(watch: u64, paths: [u8], flags: u
 test "after changes that got lost, or too many to name, any folder can have changed" {
     provide { std.sys.Host, Calls, System } {
         let watch = Watch.new()
-        defer watch.free()
+        defer Watch.free(move watch)
         System.told(watch.handle, "/a/\0/b/\0", 0)
         assert watch.next() is .Some(.Folders(some)) && some.len() == 2 && some.contains("/a") && some.contains("/b")
         // `kFSEventStreamEventFlag`: MustScanSubDirs, UserDropped, KernelDropped, RootChanged.

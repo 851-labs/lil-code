@@ -53,7 +53,7 @@ fn serve_with(
     }
     std.sync.Channel.release(move questions)
     std.sync.Channel.close_drain(move voices) { move v => worker.Voice.end<code.project.Heard>(move v) }
-    watch.free()
+    disk.Watch.free(move watch)
     let _ = std.sync.Mutex.into_inner(move project)
     worker.Far.hang_up<Asked, code.project.Heard>(move far)
 }

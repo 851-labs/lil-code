@@ -64,7 +64,7 @@ pub fn serve(
     std.sync.Channel.release(move tasks)
     std.sync.Channel.release(move searches)
     std.sync.Channel.close_drain(move voices) { move v => worker.Voice.end<code.definitions.Heard>(move v) }
-    watch.free()
+    disk.Watch.free(move watch)
     let _ = std.sync.Mutex.into_inner(move room)
     worker.Far.hang_up<Asked, code.definitions.Heard>(move far)
 }
