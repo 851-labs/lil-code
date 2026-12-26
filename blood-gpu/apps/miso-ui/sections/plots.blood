@@ -54,6 +54,27 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.charts.chart(mut v, "chart", name, c, room, at, p) { at => .Look(i, at) }
         }
     }
+    miso_ui.shelf(mut v, "Sparklines", 24.0, w, p) { mut v =>
+        v.row("sparks", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_L, align: .Center }) { mut v =>
+            let ms = kit.charts.Unit { after: " ms" }
+            for (key, hue, filled) in [("plain", kit.Hue.Blue, false), ("filled", .Green, true), ("other", .Orange, false)] {
+                let look = kit.charts.Sparkline { hue, filled }
+                kit.charts.sparkline(mut v, key, "Latency", wave(24, 40.0, 12.0, key.len), ms, look, p)
+            }
+            kit.charts.sparkline(mut v, "flat", "Errors", [0.0, 0.0, 0.0], ms, kit.charts.Sparkline {}, p)
+        }
+    }
+    miso_ui.shelf(mut v, "Strip", 48.0, w, p) { mut v =>
+        let bars = [kit.charts.StripBar {
+            total: x, part: x * 0.4, ink: if x > 16.0 { p.orange } else { p.ink(0.25) }
+        } for x in wave(90, 10.0, 9.0, 5)]
+        kit.charts.strip(mut v, "strip", bars, kit.charts.Strip {
+            size: ui.Size { w: 260.0, h: 48.0 }, slots: 120, full: 25.0, guides: [8.0, 16.0]
+            part_ink: p.green, guide_ink: p.ink(0.35)
+        })
+        v.describe_role(.Image)
+        v.describe_name("What the last 90 frames took")
+    }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {

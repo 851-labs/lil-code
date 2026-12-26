@@ -148,8 +148,6 @@ priv const GRAPH_H: f32 = 48.0
 /// The graph's height in milliseconds.
 priv const GRAPH_MS: f64 = 25.0
 
-priv fn bar(value: f64) -> f32 { (if value > GRAPH_MS { GRAPH_MS } else { value } / GRAPH_MS).to_f32() * GRAPH_H }
-
 /// A line of the table: a name and three columns.
 priv fn row<Msg>(name: str, title: str, a: str, b: str, c: str, style: ui.StyleId, mut v: ui.View<Msg>) {
     v.row(name, ui.Box {}) { mut v =>
@@ -203,36 +201,18 @@ fn panel<Msg>(l: FrameLog, mut v: ui.View<Msg>) {
                 v.text("rate", fps, strong)
                 v.text("drops", "${dropped} dropped", if dropped > 0 { strong } else { quiet })
             }
-            v.canvas("graph", ui.Size { w: HUD_W, h: GRAPH_H }) { mut c, _t =>
-                let step = HUD_W / HUD_FRAMES.to_f32()
-                let x = HUD_W - shown.len().to_f32() * step + step / 2.0
-                for s in shown {
-                    let total = if s.gap > 0.0 { s.gap } else { s.cpu() }
-                    let ink = if s.dropped > 1 {
-                        ui.Color.from_rgb(0xFF453A, 1.0)
-                    } else if s.dropped == 1 {
-                        ui.Color.from_rgb(0xFF9F0A, 1.0)
-                    } else {
-                        white(0.28)
-                    }
-                    c.line(
-                        ui.canvas.Pt { x, y: GRAPH_H }, ui.canvas.Pt { x, y: GRAPH_H - bar(total) },
-                        ui.canvas.StrokeStyle { width: step - 0.5, ink }
-                    )
-                    c.line(
-                        ui.canvas.Pt { x, y: GRAPH_H }, ui.canvas.Pt { x, y: GRAPH_H - bar(s.cpu()) },
-                        ui.canvas.StrokeStyle { width: step - 0.5, ink: ui.Color.from_rgb(0x30D158, 1.0) }
-                    )
-                    x += step
-                }
-                for n in 1..3 {
-                    let y = GRAPH_H - bar(l.refresh_ms * n.to_f64())
-                    c.line(
-                        ui.canvas.Pt { x: 0.0, y }, ui.canvas.Pt { x: HUD_W, y },
-                        ui.canvas.StrokeStyle { width: 0.5, ink: white(0.35) }
-                    )
-                }
+            let bars = [kit.charts.StripBar {
+                total: if s.gap > 0.0 { s.gap } else { s.cpu() }, part: s.cpu()
+                ink: if s.dropped > 1 { ui.Color.from_rgb(0xFF453A, 1.0) } else if s.dropped == 1 {
+                    ui.Color.from_rgb(0xFF9F0A, 1.0)
+                } else { white(0.28) }
+            } for s in shown]
+            let look = kit.charts.Strip {
+                size: ui.Size { w: HUD_W, h: GRAPH_H }, slots: HUD_FRAMES, full: GRAPH_MS
+                guides: [l.refresh_ms, l.refresh_ms * 2.0]
+                part_ink: ui.Color.from_rgb(0x30D158, 1.0), guide_ink: white(0.35)
             }
+            kit.charts.strip(mut v, "graph", bars, look)
             row("head", "ms", "p50", "p95", "p99", quiet, mut v)
             figures("frame", gaps, strong, mut v)
             figures("CPU", cpu, quiet, mut v)

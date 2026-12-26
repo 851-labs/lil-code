@@ -1,0 +1,51 @@
+/// A strip of thin bars that new ones push along: what a frame, a request or a second took lately. The newest is at
+/// the right. A part of each bar has a color of its own.
+namespace kit.charts
+
+@derive(Copy) pub struct StripBar { pub total: f64, pub part: f64 = 0.0, pub ink: ui.Color }
+
+pub struct Strip {
+    pub size: ui.Size
+    /// How many bars there is room for, `STRIP_MOST` at most.
+    pub slots: u64
+    /// The value of a bar as tall as the strip. A higher one is cut off.
+    pub full: f64
+    /// Lines across at these values, for what a bar should stay under.
+    pub guides: Vec<f64> = []
+    pub part_ink: ui.Color
+    pub guide_ink: ui.Color
+}
+
+/// What one canvas holds, with room for guides.
+pub const STRIP_MOST: u64 = 120
+priv const STRIP_GAP: f32 = 0.5
+
+priv fn Strip.tall(s: Strip, value: f64) -> f32 {
+    ui.clamp01((std.num.max(value, 0.0) / s.full).to_f32()) * s.size.h
+}
+
+/// Says nothing to VoiceOver: name it, or write the numbers beside it.
+pub fn strip<Msg>(mut v: ui.View<Msg>, key: str, bars: Vec<StripBar>, s: Strip) {
+    let slots = std.num.max(std.num.min(s.slots, STRIP_MOST), 1)
+    let from = bars.len().saturating_sub(slots)
+    let step = s.size.w / slots.to_f32()
+    v.canvas(key, s.size) { mut c, _t =>
+        let x = s.size.w - (bars.len() - from).to_f32() * step + step / 2.0
+        for i in from..bars.len() {
+            for (value, ink) in [(bars[i].total, bars[i].ink), (bars[i].part, s.part_ink)] {
+                c.line(
+                    ui.canvas.Pt { x, y: s.size.h }, ui.canvas.Pt { x, y: s.size.h - s.tall(value) }
+                    ui.canvas.StrokeStyle { width: step - STRIP_GAP, ink }
+                )
+            }
+            x += step
+        }
+        for value in s.guides {
+            let y = s.size.h - s.tall(value)
+            c.line(
+                ui.canvas.Pt { x: 0.0, y }, ui.canvas.Pt { x: s.size.w, y }
+                ui.canvas.StrokeStyle { width: 0.5, ink: s.guide_ink }
+            )
+        }
+    }
+}

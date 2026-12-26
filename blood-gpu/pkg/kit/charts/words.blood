@@ -14,7 +14,7 @@ pub fn Chart.summary(c: Chart) -> str {
     out
 }
 
-priv fn Chart.story(c: Chart, s: Series) -> str {
+fn Chart.story(c: Chart, s: Series) -> str {
     let (first, last, low, high): (Option<u64>, u64, u64, u64) = (.None, 0, 0, 0)
     for i in 0..s.values.len() {
         let x = s.values[i]

@@ -9,18 +9,23 @@ priv const DOT_SIDE: f32 = 8.0
 priv const DOT_RING: f32 = 2.0
 
 /// The points of one series that are drawn, in stretches without a missing value.
-fn runs(s: Series, f: Frame) -> Vec<Vec<ui.canvas.Pt>> {
+priv fn runs(s: Series, f: Frame) -> Vec<Vec<ui.canvas.Pt>> {
+    stretches(s.values, f.at.w) { i, x => ui.canvas.Pt { x: f.x(i), y: f.y(x) } }
+}
+/// The same for any place of a value, over a width of `w`.
+@inline
+fn stretches(values: Vec<f64>, w: f32, put: |u64, f64| -> ui.canvas.Pt) -> Vec<Vec<ui.canvas.Pt>> {
     let out: Vec<Vec<ui.canvas.Pt>> = []
     let open = false
     // More than one point on each point of the screen can't be told apart.
-    for i in thinned(s.values, f.at.w.to_u64()) {
-        if !std.f64.is_finite(s.values[i]) {
+    for i in thinned(values, w.to_u64()) {
+        if !std.f64.is_finite(values[i]) {
             open = false
             continue
         }
         if !open { out.push([]) }
         open = true
-        out[out.len() - 1].push(ui.canvas.Pt { x: f.x(i), y: f.y(s.values[i]) })
+        out[out.len() - 1].push(put(i, values[i]))
     }
     out
 }
@@ -32,27 +37,35 @@ fn lines<Msg>(mut v: ui.View<Msg>, c: Chart, f: Frame, filled: bool, p: kit.Pale
         let nth = c.series.len() - 1 - k
         let ink = series_ink(nth, p)
         let all = runs(c.series[nth], f)
-        if filled { wash(mut v, "wash $nth", all, f.base(), ink.with_alpha(if p.dark { 0.2 } else { 0.12 })) }
-        let parts: Vec<(ui.canvas.Pt, ui.canvas.Pt)> = []
-        for run in all {
-            // A value alone between missing ones is a dot.
-            if run.len() == 1 { parts.push((run[0], run[0].translate(0.01, 0.0))) }
-            for i in 1..run.len() { parts.push((run[i - 1], run[i])) }
-        }
-        let from: u64 = 0
-        while from < parts.len() {
-            let to = std.num.min(from + CANVAS_LINES, parts.len())
-            v.canvas_static("line $nth $from", whole) { mut g =>
-                let look = ui.canvas.StrokeStyle { width: LINE_W, ink, caps: ui.CAP_ROUND }
-                for i in from..to { g.line(parts[i].0, parts[i].1, look) }
-            }
-            from = to
-        }
+        if filled { wash(mut v, "wash $nth", all, f.base(), veil(ink, p)) }
+        strokes(mut v, "line $nth", all, whole, ink)
     }
 }
 
+/// Lines through the points, on as many canvases as they need.
+fn strokes<Msg>(mut v: ui.View<Msg>, key: str, all: Vec<Vec<ui.canvas.Pt>>, whole: ui.Size, ink: ui.Color) {
+    let parts: Vec<(ui.canvas.Pt, ui.canvas.Pt)> = []
+    for run in all {
+        // A value alone between missing ones is a dot.
+        if run.len() == 1 { parts.push((run[0], run[0].translate(0.01, 0.0))) }
+        for i in 1..run.len() { parts.push((run[i - 1], run[i])) }
+    }
+    let from: u64 = 0
+    while from < parts.len() {
+        let to = std.num.min(from + CANVAS_LINES, parts.len())
+        v.canvas_static("$key $from", whole) { mut g =>
+            let look = ui.canvas.StrokeStyle { width: LINE_W, ink, caps: ui.CAP_ROUND }
+            for i in from..to { g.line(parts[i].0, parts[i].1, look) }
+        }
+        from = to
+    }
+}
+
+/// The color of a line for the area under it.
+fn veil(ink: ui.Color, p: kit.Palette) -> ui.Color { ink.with_alpha(if p.dark { 0.2 } else { 0.12 }) }
+
 /// What is between a line and the base, as triangles. Their shared edges are sharp, or a seam would show through.
-priv fn wash<Msg>(mut v: ui.View<Msg>, key: str, all: Vec<Vec<ui.canvas.Pt>>, base: f32, ink: ui.Color) {
+fn wash<Msg>(mut v: ui.View<Msg>, key: str, all: Vec<Vec<ui.canvas.Pt>>, base: f32, ink: ui.Color) {
     let sharp = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
     let out: Vec<ui.engine.TriInst> = []
     for run in all {

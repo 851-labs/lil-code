@@ -101,3 +101,11 @@ test "an area splits where it crosses zero" {
     let two = kit.charts.halves(a, b, 20.0)
     assert two.len() == 2 && two[0].1 == ui.canvas.Pt { x: 5.0, y: 20.0 }
 }
+test "a sparkline of equal values is in the middle, and its words say what it shows" {
+    assert kit.charts.spark_part(3.0, 3.0, 3.0) == 0.5
+    assert kit.charts.spark_part(3.0, 1.0, 3.0) == 1.0 && kit.charts.spark_part(1.0, 1.0, 3.0) == 0.0
+    let ms = kit.charts.Unit { after: " ms" }
+    assert kit.charts.spark_words("Latency", [], ms) == "Latency: no data."
+    assert kit.charts.spark_words("Latency", [4.0, 9.0, 5.0], ms)
+        == "Latency: from 4 ms to 5 ms, lowest 4 ms, highest 9 ms."
+}
