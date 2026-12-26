@@ -1,0 +1,49 @@
+/// The way from a link, an alias or something that was found to the file itself.
+namespace file_explorer.browser.screens
+
+/// Where Show Original leads from the only file that is chosen. `Beside`: it was found, and lies in another folder than
+/// the one that is shown. `Behind`: it stands for another file.
+enum Original { Beside(str), Behind(str) }
+/// An alias or a link whose file was asked for. `opens` it instead of showing where it is.
+struct Trace { ticket: core.Ticket, path: str, opens: bool }
+
+fn State.original(s: State) -> Option<Original> {
+    let path = s.chosen_one()?
+    let i = s.item(path)?
+    if i.kind is .Alias | .Link(.Folder) | .Link(.File) { return .Some(.Behind(path)) }
+    if s.spot is .Recents | .Search(_) | .Tag(_) { .Some(.Beside(path)) } else { .None }
+}
+fn State.show_original(mut s: State, mut cmds: ui.Cmds<Msg>) needs { file_explorer.browser.Folders } {
+    match s.original() {
+        .Some(.Beside(path)) => s.show_in(path, mut cmds)
+        .Some(.Behind(path)) => s.trace(path, false)
+        .None => {}
+    }
+}
+/// Goes to the folder that a file lies in, and chooses it there.
+fn State.show_in(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { file_explorer.browser.Folders } {
+    s.go(.Folder(file_explorer.browser.folder_of(path)), mut cmds)
+    if s.item(path) is .Some(_) { return s.choose_files([path.clone()], cmds.now()) }
+    s.next = .Choose([path.clone()])
+}
+/// Asks what is behind it. Only the last one that was asked for counts.
+fn State.trace(mut s: State, path: str, opens: bool) needs { file_explorer.browser.Folders } {
+    let ticket = file_explorer.browser.Folders.resolve(path, "/")
+    s.tracing = .Some(Trace { ticket, path: path.clone(), opens })
+}
+/// What to ask of the host, if `h` is the answer.
+fn State.hear_trace(
+    mut s: State, h: file_explorer.browser.Heard, mut cmds: ui.Cmds<Msg>
+) -> Option<Vec<block.Ask>> {
+    let t = if s.tracing is .Some(t) && h.ticket == .Some(t.ticket) { t.clone() } else { return .None }
+    s.tracing = .None
+    if h.event is .Found(i) {
+        if t.opens && !i.kind.opens() { return .Some([.Open([t.path.clone()])]) }
+        cmds.send(if t.opens { .Arrive(i.clone()) } else { .ShowIn(i.path.clone()) })
+    }
+    if h.event is .Failed { .. } {
+        let title = file_explorer.browser.typed(file_explorer.browser.name_of(t.path))
+        say("The original of “$title” can’t be found.", mut cmds)
+    }
+    .Some([])
+}

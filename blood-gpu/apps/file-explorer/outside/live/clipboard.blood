@@ -6,6 +6,7 @@ pub extern service Boards {
     /// Notes a file for `put`.
     fn add(path: [u8]) = "outside_board_add"
     fn put(board: [u8]) = "outside_board_put"
+    fn put_text(board: [u8], text: [u8]) = "outside_board_put_text"
     fn has_files(board: [u8]) -> u64 = "outside_board_has_files"
     /// Copies the paths, each with a zero after it, if they fit. Returns their size.
     fn files(board: [u8], mut out: [u8]) -> u64 = "outside_board_files"
@@ -17,6 +18,7 @@ pub layer Clipboard(name: str): file_explorer.outside.Clipboard needs { Boards }
         for p in paths { Boards.add(std.bytes.of_str(p).view_of()) }
         Boards.put(std.bytes.of_str(name).view_of())
     }
+    fn put_text(text: str) { Boards.put_text(std.bytes.of_str(name).view_of(), std.bytes.of_str(text).view_of()) }
     fn has_files() -> bool { Boards.has_files(std.bytes.of_str(name).view_of()) != 0 }
     fn files() -> Vec<str> { read_files(name) }
 }

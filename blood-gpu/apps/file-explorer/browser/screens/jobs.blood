@@ -16,11 +16,20 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
         ]
         .QuickLook => s.toggle_look()
         .Copy => file_explorer.outside.Clipboard.put(chosen)
+        .CopyPath => file_explorer.outside.Clipboard.put_text(std.text.join(chosen, "\n"))
         .Paste | .MoveHere => s.paste(a is .MoveHere)
         .SelectAll => {
             let all = s.all()
             s.choose_files(all, cmds.now())
         }
+        .DeselectAll => {
+            s.choose_files([], cmds.now())
+            if s.look is .Columns {
+                s.columns.clear(cmds.now())
+                s.chose_in_column(cmds.now())
+            }
+        }
+        .Original => s.show_original(mut cmds)
         // The next draw knows where the button is.
         .Share => s.shares = true
         .NewFolder | .NewFolderWith => {
@@ -84,6 +93,7 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
         .PathBar => s.path_bar = !s.path_bar
         .StatusBar => s.status_bar = !s.status_bar
         .ViewOptions => return [.Options]
+        .Larger | .Smaller => s.resize(a is .Larger)
         .Hidden => {
             s.order.hidden = !s.order.hidden
             s.arrange()
@@ -125,9 +135,16 @@ fn State.open(mut s: State, move paths: Vec<str>, mut cmds: ui.Cmds<Msg>) -> Vec
         s.go(.Folder(paths[0].clone()), mut cmds)
         return []
     }
-    if paths.len() == 1 && s.item(paths[0]) is .Some(i) && i.kind is .Link(.Nothing) {
-        say("The original of “${i.title}” can’t be found.", mut cmds)
-        return []
+    if paths.len() == 1 && s.item(paths[0]) is .Some(i) {
+        if i.kind is .Link(.Nothing) {
+            say("The original of “${i.title}” can’t be found.", mut cmds)
+            return []
+        }
+        // It may be one of a folder, which opens here and not in the Finder.
+        if i.kind is .Alias {
+            s.trace(i.path, true)
+            return []
+        }
     }
     let out: Vec<block.Ask> = []
     let files: Vec<str> = []
@@ -189,7 +206,7 @@ fn State.rename(mut s: State, path: str, typed: str, mut cmds: ui.Cmds<Msg>) nee
     if name == old { return }
     s.begin(.Rename([(path.clone(), move name)]), "Rename of “${i.title}”", .Choose)
 }
-priv fn say(text: str, mut cmds: ui.Cmds<Msg>) {
+fn say(text: str, mut cmds: ui.Cmds<Msg>) {
     let a = ui.Alert.new<Msg>(text, "")
     a.cancel("OK")
     cmds.alert(move a)
@@ -214,6 +231,7 @@ pub fn State.hear(mut s: State, h: file_explorer.browser.Heard, mut cmds: ui.Cmd
         if h.event is .Failed { path, why } { say(unseen_words(why, named([path.clone()])), mut cmds) }
         return []
     }
+    if s.hear_trace(h, mut cmds) is .Some(asks) { return asks }
     if s.hear_apps(h, mut cmds) || s.hear_going(h, mut cmds) { return [] }
     let heard = false
     if std.mem.replace(mut s.listing, .None) is .Some(l) {

@@ -37,6 +37,16 @@ void outside_board_put(const uint8_t *name, uint64_t len) {
     }
 }
 
+void outside_board_put_text(const uint8_t *name, uint64_t len, const uint8_t *words, uint64_t size) {
+    @autoreleasepool {
+        NSString *text = text_of(words, size);
+        if (!text) return;
+        NSPasteboard *board = board_called(name, len);
+        [board clearContents];
+        [board setString:text forType:NSPasteboardTypeString];
+    }
+}
+
 uint64_t outside_board_has_files(const uint8_t *name, uint64_t len) {
     @autoreleasepool { return [board_called(name, len) availableTypeFromArray:@[ NSPasteboardTypeFileURL ]] != nil; }
 }

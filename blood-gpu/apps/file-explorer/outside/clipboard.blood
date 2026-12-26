@@ -5,6 +5,7 @@ namespace file_explorer.outside
 pub service Clipboard {
     /// Copies files, in this order, and does nothing without any. Whoever pastes them as text gets their names.
     fn put(paths: Vec<str>)
+    fn put_text(text: str)
     /// Whether there are files to paste, for the menu. It doesn't read them.
     fn has_files() -> bool
     /// The files that some app copied last, for the moment the person pastes. They may be gone by now. Whether they are

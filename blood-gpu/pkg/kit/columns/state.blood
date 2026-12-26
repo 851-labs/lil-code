@@ -270,6 +270,12 @@ pub fn State.choose_all(mut s: State, ids: [str], now: u64) {
         return
     }
 }
+/// Nothing is chosen in the column with the keyboard any more, and the columns behind it go.
+pub fn State.clear(mut s: State, now: u64) {
+    if s.active >= s.columns.len() { return }
+    s.columns[s.active].rows.picks.clear()
+    s.trim(s.active, now)
+}
 pub fn State.choose(mut s: State, id: str, now: u64) { s.choose_all([id.clone()], now) }
 /// What takes the keyboard, for `cmds.focus`.
 pub fn State.focus_id(s: State) -> ui.Id {

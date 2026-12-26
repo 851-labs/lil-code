@@ -43,6 +43,8 @@ pub enum Msg {
     Going(GoingMsg)
     /// What the path of Go to Folder means.
     Arrive(file_explorer.browser.Item)
+    /// Go to where this file lies, and choose it.
+    ShowIn(str)
     /// Jobs began, and one may have taken long enough to be shown.
     JobsSeen, JobsLate
     StopJob(core.Ticket)
@@ -115,6 +117,7 @@ pub struct State {
     priv tagger: Tagger = Tagger.new()
     priv renamer: Renamer = Renamer.new()
     priv going: Going = Going.new()
+    priv tracing: Option<Trace> = .None
     priv questions: Questions = Questions.new()
     /// What else was asked for, to say why when it fails.
     priv asked: Vec<core.Ticket> = []

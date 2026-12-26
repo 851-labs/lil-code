@@ -2,10 +2,10 @@
 namespace file_explorer.browser.screens
 
 @derive(Copy, Eq, std.Variants) enum Act {
-    Open, OpenInTab, QuickLook, GetInfo, Copy, Paste, MoveHere, SelectAll, Share
-    NewFolder, NewFolderWith, Rename, Tags, Duplicate, Alias, Compress, Trash, PutBack, Erase, EmptyTrash
+    Open, OpenInTab, QuickLook, GetInfo, Copy, CopyPath, Paste, MoveHere, SelectAll, DeselectAll, Share
+    NewFolder, NewFolderWith, Rename, Tags, Duplicate, Alias, Original, Compress, Trash, PutBack, Erase, EmptyTrash
     Eject, Find, Undo, Redo
-    AsIcons, AsList, AsColumns, AsGallery, SideBar, PathBar, StatusBar, Hidden, ViewOptions
+    AsIcons, AsList, AsColumns, AsGallery, SideBar, PathBar, StatusBar, Hidden, ViewOptions, Larger, Smaller
     Back, Forward, Enclosing
     Recents, Documents, Desktop, Downloads, Home, Computer, Applications, Utilities, GoTo
     // Buttons that open a menu.
@@ -17,12 +17,15 @@ fn Act.facts(a: Act) -> (view str, view str, view str) {
         .Open => ("open", "Open", "cmd+o, cmd+down"), .OpenInTab => ("open-tab", "Open in New Tab", "ctrl+cmd+o")
         .QuickLook => ("quick-look", "Quick Look", "cmd+y"), .Copy => ("copy", "Copy", "cmd+c")
         .Paste => ("paste", "Paste", "cmd+v"), .MoveHere => ("move-here", "Move Here", "opt+cmd+v")
-        .SelectAll => ("select-all", "Select All", "cmd+a"), .Share => ("share", "Share…", "")
+        .CopyPath => ("copy-path", "Copy as Pathname", "opt+cmd+c")
+        .SelectAll => ("select-all", "Select All", "cmd+a")
+        .DeselectAll => ("deselect-all", "Deselect All", "opt+cmd+a"), .Share => ("share", "Share…", "")
         .NewFolder => ("new-folder", "New Folder", "shift+cmd+n")
         .NewFolderWith => ("new-folder-with", "New Folder with Selection", "ctrl+cmd+n")
         .Tags => ("tags", "Tags…", "")
         .Rename => ("rename", "Rename", "enter"), .Duplicate => ("duplicate", "Duplicate", "cmd+d")
-        .Alias => ("alias", "Make Alias", "ctrl+cmd+a"), .Compress => ("compress", "Compress", "")
+        .Alias => ("alias", "Make Alias", "ctrl+cmd+a")
+        .Original => ("original", "Show Original", "cmd+r"), .Compress => ("compress", "Compress", "")
         .Trash => ("trash", "Move to Trash", "cmd+backspace"), .PutBack => ("put-back", "Put Back", "")
         .Erase => ("erase", "Delete Immediately…", "opt+cmd+backspace")
         .EmptyTrash => ("empty-trash", "Empty Trash…", "shift+cmd+backspace"), .Eject => ("eject", "Eject", "cmd+e")
@@ -30,10 +33,13 @@ fn Act.facts(a: Act) -> (view str, view str, view str) {
         .Undo => ("undo", "Undo", "cmd+z"), .Redo => ("redo", "Redo", "shift+cmd+z")
         .AsIcons => ("as-icons", "as Icons", "cmd+1"), .AsList => ("as-list", "as List", "cmd+2")
         .AsColumns => ("as-columns", "as Columns", "cmd+3"), .AsGallery => ("as-gallery", "as Gallery", "cmd+4")
-        .SideBar => ("side-bar", "Show Sidebar", "ctrl+cmd+s"), .PathBar => ("path-bar", "Show Path Bar", "opt+cmd+p")
+        .SideBar => ("side-bar", "Show Sidebar", "opt+cmd+s, ctrl+cmd+s")
+        .PathBar => ("path-bar", "Show Path Bar", "opt+cmd+p")
         .StatusBar => ("status-bar", "Show Status Bar", "cmd+/")
         .Hidden => ("hidden", "Show Hidden Files", "shift+cmd+.")
         .ViewOptions => ("view-options", "Show View Options", "cmd+j")
+        // On many keyboards the plus needs Shift, and people leave it out.
+        .Larger => ("larger", "Larger Icons", "cmd++, shift+cmd++, cmd+="), .Smaller => ("smaller", "Smaller Icons", "cmd+-")
         .Back => ("back", "Back", "cmd+["), .Forward => ("forward", "Forward", "cmd+]")
         .Enclosing => ("enclosing", "Enclosing Folder", "cmd+up")
         .Recents => ("recents", "Recents", "shift+cmd+f"), .Documents => ("documents", "Documents", "shift+cmd+o")
@@ -49,7 +55,7 @@ fn Act.id(a: Act) -> str { "${a.facts().0}" }
 /// Where the files have the keyboard. In a text these keys mean something else.
 pub const IN_FILES: str = "files"
 fn Act.is_for_files(a: Act) -> bool {
-    a is .Copy | .Paste | .MoveHere | .SelectAll | .Rename | .Trash | .Undo | .Redo
+    a is .Copy | .CopyPath | .Paste | .MoveHere | .SelectAll | .DeselectAll | .Rename | .Trash | .Undo | .Redo
         | .Open | .Enclosing | .Erase | .EmptyTrash
 }
 fn act_called(id: str) -> Option<Act> {
@@ -72,4 +78,11 @@ fn by_id(b: file_explorer.browser.By) -> view str {
 fn by_called(id: str) -> Option<file_explorer.browser.By> {
     for b in file_explorer.browser.By.values() { if by_id(b) == id { return .Some(b) } }
     .None
+}
+/// As in the Finder, which has none for the day a file was made.
+fn by_key(b: file_explorer.browser.By) -> Option<view str> {
+    match b {
+        .Name => .Some("1"), .Kind => .Some("2"), .Opened => .Some("3"), .Added => .Some("4"), .Modified => .Some("5")
+        .Size => .Some("6"), .Tags => .Some("7"), .Created => .None
+    }
 }

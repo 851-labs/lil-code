@@ -160,6 +160,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
         .Question(m) => s.answer_question(m, mut cmds)
         .Going(m) => s.answer_going(move m, mut cmds)
         .Arrive(i) => s.arrive(i, mut cmds)
+        .ShowIn(path) => s.show_in(path, mut cmds)
         .JobsSeen => s.time_jobs(mut cmds)
         .JobsLate => s.show_late(cmds.now())
         .StopJob(job) => file_explorer.browser.Jobs.stop(job)
@@ -318,9 +319,9 @@ fn State.file_menu(s: State) -> ui.Menu<Msg> {
     if s.can(.OpenInTab) { m.item("Open in New Tab", .Run(Act.OpenInTab.id())) }
     s.with_apps(mut m)
     s.add_to(mut m, [Act.PutBack, Act.Trash, Act.Erase])
-    s.add_to(mut m, [Act.GetInfo, Act.Rename, Act.Compress, Act.Duplicate, Act.Alias, Act.QuickLook])
+    s.add_to(mut m, [Act.GetInfo, Act.Rename, Act.Compress, Act.Duplicate, Act.Alias, Act.Original, Act.QuickLook])
     s.add_to(mut m, [Act.Tags])
-    s.add_to(mut m, [Act.Copy, Act.Share])
+    s.add_to(mut m, [Act.Copy, Act.CopyPath, Act.Share])
     s.add_to(mut m, [Act.NewFolderWith])
     m
 }

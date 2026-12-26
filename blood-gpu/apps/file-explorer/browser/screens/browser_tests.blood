@@ -85,9 +85,10 @@ priv fn Disk.on(mut d: Disk, msg: Told, first: u64, mut cmds: ui.Cmds<Told>) -> 
             for h in news {
                 if h.event is .Finished(o) { file_explorer.views.Service.moved(o) }
                 for i in 0..d.blocks.len() {
-                    let _ = cmds.scope(|move msg: Msg| -> Told { Told { at: first + i, msg: move msg } }) { mut c =>
+                    let more = cmds.scope(|move msg: Msg| -> Told { Told { at: first + i, msg: move msg } }) { mut c =>
                         d.blocks[i].hear(h, mut c)
                     }
+                    for a in more { asks.push(a.clone()) }
                 }
             }
         }

@@ -1,0 +1,74 @@
+/// The smaller commands of the menus, and the way to the file behind an alias.
+namespace file_explorer.browser.screens
+
+priv const LEASE: str = "/Home/sam/Documents/Lease.pdf"
+
+priv fn mine(d: kit.testing.Desk<Page, Told>) -> view State { d.page.disks[0].blocks[1] }
+
+test "an alias of a folder opens here, and Show Original chooses the folder" {
+    let d = opened(.Icons)
+    choose(mut d, 1, "$HOME/Documents/Travel")
+    run(mut d, 1, "alias")
+    d.frames(10)
+    d.kind("Trips")
+    key(mut d, .Enter)
+    choose(mut d, 1, "$HOME/Documents/Trips")
+    run(mut d, 1, "open")
+    assert mine(d).spot == .Folder("$HOME/Documents/Travel") && d.page.asks.is_empty()
+    run(mut d, 1, "back")
+    choose(mut d, 1, "$HOME/Documents/Trips")
+    run(mut d, 1, "original")
+    assert mine(d).spot == .Folder("$HOME/Documents") && mine(d).chosen() == ["$HOME/Documents/Travel"]
+}
+test "an alias of a file opens in its app, and one without a file says so" {
+    let d = opened(.List)
+    choose(mut d, 1, LEASE)
+    run(mut d, 1, "alias")
+    d.frames(10)
+    d.kind("Flat")
+    key(mut d, .Enter)
+    choose(mut d, 1, "$HOME/Documents/Flat")
+    run(mut d, 1, "open")
+    assert d.page.asks == [.Open(["$HOME/Documents/Flat"])]
+    run(mut d, 1, "copy-path")
+    assert d.page.disks[0].board.text == "$HOME/Documents/Flat"
+    d.page.disks[0].world.remove(LEASE)
+    d.frames(6)
+    run(mut d, 1, "original")
+    assert d.scene.menus.dialogs.len() == 1
+}
+test "what a search found is shown in its folder" {
+    let d = opened(.Icons)
+    run(mut d, 0, "find")
+    d.say(Told { at: 0, msg: .Seek("Pho") })
+    d.wait(400)
+    choose(mut d, 0, "$HOME/Documents/Recipes/Pho.md")
+    let s: view State = d.page.disks[0].blocks[0]
+    assert s.command(.Original).title == "Show in Enclosing Folder"
+    run(mut d, 0, "original")
+    let s: view State = d.page.disks[0].blocks[0]
+    assert s.spot == .Folder("$HOME/Documents/Recipes") && s.chosen() == ["$HOME/Documents/Recipes/Pho.md"]
+}
+test "the choice is undone, and icons grow and shrink by steps to their ends" {
+    for look in [file_explorer.views.Look.Icons, .List, .Columns, .Gallery] {
+        let d = opened(look)
+        run(mut d, 1, "select-all")
+        assert mine(d).count_chosen() > 1 && mine(d).can(.DeselectAll)
+        run(mut d, 1, "deselect-all")
+        assert mine(d).count_chosen() == 0 && mine(d).folder() == .Some("$HOME/Documents")
+    }
+    let d = opened(.Icons)
+    run(mut d, 1, "larger")
+    assert mine(d).grid.look().icon == 80.0
+    for _ in 0..20 { run(mut d, 1, "larger") }
+    assert mine(d).grid.look().icon == LARGEST && !mine(d).can(.Larger)
+    for _ in 0..20 { run(mut d, 1, "smaller") }
+    assert mine(d).grid.look().icon == SMALLEST && !mine(d).can(.Smaller)
+}
+test "no key means two things" {
+    let commands = opened(.Icons).page.disks[0].blocks[1].offer().commands
+    let map = kit.commands.Keymap.new(commands.view_of())
+    for c in commands {
+        for b in c.usual { assert map.conflicts(c.id, b.keys).is_empty() }
+    }
+}

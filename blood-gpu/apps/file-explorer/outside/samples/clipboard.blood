@@ -2,11 +2,17 @@
 namespace file_explorer.outside.samples
 
 /// The caller keeps it between calls.
-pub struct ClipboardWorld { pub files: Vec<str> = [] }
+pub struct ClipboardWorld { pub files: Vec<str> = [], pub text: str = "" }
 pub fn ClipboardWorld.new() -> ClipboardWorld { ClipboardWorld {} }
 
 pub layer ClipboardMock(held: view Mutex<ClipboardWorld>): file_explorer.outside.Clipboard {
     fn put(paths: Vec<str>) { held.with { mut w => if !paths.is_empty() { w.files = paths.clone() } } }
+    fn put_text(text: str) {
+        held.with { mut w =>
+            w.files = []
+            w.text = text.clone()
+        }
+    }
     fn has_files() -> bool { held.with { w => !w.files.is_empty() } }
     fn files() -> Vec<str> { held.with { w => w.files.clone() } }
 }
@@ -25,6 +31,8 @@ pub fn clipboard_story() -> Vec<str> needs { file_explorer.outside.Clipboard } {
     file_explorer.outside.Clipboard.put(["/none/a"])
     file_explorer.outside.Clipboard.put([])
     if file_explorer.outside.Clipboard.files() != ["/none/a"] { wrong.push("the files before are still there") }
+    file_explorer.outside.Clipboard.put_text("/none/a\n/none/ä")
+    if file_explorer.outside.Clipboard.has_files() { wrong.push("text isn't a file") }
     wrong
 }
 

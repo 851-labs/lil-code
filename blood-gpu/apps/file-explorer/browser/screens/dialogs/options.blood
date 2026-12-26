@@ -37,8 +37,8 @@ pub enum OptionMsg {
     Usual
 }
 
-priv const SMALLEST: f32 = 16.0
-priv const LARGEST: f32 = 512.0
+const SMALLEST: f32 = 16.0
+const LARGEST: f32 = 512.0
 priv const TIGHTEST: f32 = 4.0
 priv const WIDEST: f32 = 80.0
 /// Most of the way is for small sizes, where a few points matter.
@@ -114,6 +114,23 @@ pub fn State.views_came(mut s: State, now: u64) needs { file_explorer.browser.Fo
     // What the person chose meanwhile stands.
     if !s.viewing.changed { s.viewing.has_look = false }
     s.settle_view(now)
+}
+
+/// The steps of the keys for larger and smaller icons.
+priv const SIZES: [f32; 14] = [
+    SMALLEST, 20.0, 24.0, 32.0, 40.0, 48.0, 64.0, 80.0, 96.0, 128.0, 192.0, 256.0, 384.0, LARGEST
+]
+fn State.resize(mut s: State, larger: bool) {
+    let look = s.grid.look()
+    let to = look.icon
+    for size in SIZES {
+        if larger && size > look.icon {
+            to = size
+            break
+        }
+        if !larger && size < look.icon { to = size }
+    }
+    s.grid.set_look(kit.grid.Look { icon: to, ..look })
 }
 
 fn State.group_menu(s: State) -> ui.Menu<Msg> {

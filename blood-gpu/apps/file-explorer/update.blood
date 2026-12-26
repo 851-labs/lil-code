@@ -254,7 +254,11 @@ priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
 }
 
 priv fn State.hear(mut s: State, news: Vec<file_explorer.browser.Heard>, mut cmds: ui.Cmds<Msg>)
-    needs { file_explorer.browser.Folders, file_explorer.views.Service } {
+    needs {
+        file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Opener,
+        file_explorer.outside.QuickLook
+        file_explorer.outside.Clipboard, file_explorer.pictures.Service, file_explorer.views.Service
+    } {
     for h in news {
         // Once, and not in each browser, so that a folder keeps its view although nobody shows it.
         if h.event is .Finished(o) { file_explorer.views.Service.moved(o) }
@@ -265,11 +269,12 @@ priv fn State.hear(mut s: State, news: Vec<file_explorer.browser.Heard>, mut cmd
         }
         for i in 0..s.infos.len() { s.infos[i].info.hear(h) }
         for i in 0..s.summaries.len() { s.summaries[i].summary.hear(h) }
-        for i in 0..s.tabs.len() {
-            let id = s.tabs[i].id
-            cmds.scope(|move m: file_explorer.browser.screens.Msg| -> Msg { .In(id, move m) }) { mut c =>
+        for id in [t.id for t in s.tabs] {
+            let .Some(i) = s.at(id) else { continue }
+            let asks = cmds.scope(|move m: file_explorer.browser.screens.Msg| -> Msg { .In(id, move m) }) { mut c =>
                 s.tabs[i].browser.hear(h, mut c)
             }
+            s.answer(id, move asks, mut cmds)
         }
     }
 }

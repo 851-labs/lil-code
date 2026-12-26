@@ -60,11 +60,14 @@ fn State.can(s: State, a: Act) -> bool {
     let trash = s.spot is .Trash
     match a {
         .Open => n > 0, .OpenInTab => n > 0 && s.has_folder_chosen()
-        .QuickLook | .Copy | .Share => n > 0, .SelectAll => s.count() > 0
+        .QuickLook | .Copy | .CopyPath | .DeselectAll | .Share => n > 0, .SelectAll => s.count() > 0
         // The menu would have to look at the clipboard all the time, so it only asks for a folder.
         .Paste | .MoveHere => s.folder() is .Some(_)
         .NewFolder => lies_in, .NewFolderWith => lies_in && n > 0
         .Rename => n > 0 && !trash, .Duplicate | .Alias | .Compress | .Tags => n > 0 && !trash
+        .Original => s.original() is .Some(_)
+        .Larger => s.look is .Icons && s.grid.look().icon < LARGEST
+        .Smaller => s.look is .Icons && s.grid.look().icon > SMALLEST
         .Trash => n > 0 && !trash, .PutBack => n > 0 && trash, .Erase => n > 0
         .EmptyTrash => !trash || s.count() > 0
         .Eject => s.volume() is .Some(_)
@@ -114,6 +117,7 @@ priv fn State.titled(s: State, a: Act) -> str {
     if on || a is .Hidden && s.order.hidden { return title.replace("Show", "Hide") }
     if a is .Undo && s.past.undo() is .Some(d) { return "Undo ${d.title}" }
     if a is .Redo && s.past.redo() is .Some(d) { return "Redo ${d.title}" }
+    if a is .Original && s.original() is .Some(.Beside(_)) { return "Show in Enclosing Folder" }
     let all = s.count_chosen()
     if a is .QuickLook | .Copy && all > 0 {
         return if all == 1 { "$title ${named(s.chosen())}" } else { "$title $all Items" }
@@ -140,12 +144,14 @@ priv fn State.commands(s: State) -> Vec<kit.commands.Command> {
     for by in file_explorer.browser.By.values() {
         let sort = kit.commands.Command.new("sort-${by_id(by)}", by_title(by))
         sort.checked = s.order.by == by
+        if by_key(by) is .Some(key) { sort = sort.keys("ctrl+opt+cmd+$key") }
         out.push(move sort)
         let group = kit.commands.Command.new("group-${by_id(by)}", by_title(by))
         group.checked = s.order.group == .Some(by)
+        if by_key(by) is .Some(key) { group = group.keys("ctrl+cmd+$key") }
         out.push(move group)
     }
-    let none = kit.commands.Command.new("group-none", "None")
+    let none = kit.commands.Command.new("group-none", "None").keys("ctrl+cmd+0")
     none.checked = s.order.group is .None
     out.push(move none)
     out
@@ -160,14 +166,15 @@ priv fn menus() -> Vec<block.Menu> {
         block.Menu { title: "File", entries: [
             does(.NewFolder), does(.NewFolderWith), does(.Open), does(.OpenInTab), .Line
             does(.GetInfo), does(.QuickLook), does(.Share), .Line
-            does(.Rename), does(.Duplicate), does(.Alias), does(.Compress), does(.Tags), .Line
+            does(.Rename), does(.Duplicate), does(.Alias), does(.Original), does(.Compress)
+            does(.Tags), .Line
             does(.Trash), does(.PutBack), does(.Erase), does(.EmptyTrash), does(.Eject), .Line, does(.Find)
         ] }
         block.Menu { title: "Edit", entries: [
             .Edits { command: "undo", text: .Undo }, .Edits { command: "redo", text: .Redo }, .Line
-            .Edits { command: "cut", text: .Cut }, .Edits { command: "copy", text: .Copy }
+            .Edits { command: "cut", text: .Cut }, .Edits { command: "copy", text: .Copy }, does(.CopyPath)
             .Edits { command: "paste", text: .Paste }, does(.MoveHere)
-            .Edits { command: "select-all", text: .SelectAll }
+            .Edits { command: "select-all", text: .SelectAll }, does(.DeselectAll)
         ] }
         block.Menu { title: "View", entries: [
             does(.AsIcons), does(.AsList), does(.AsColumns), does(.AsGallery), .Line
