@@ -9,7 +9,11 @@ fn Pos.before(a: Pos, b: Pos) -> bool { a.row < b.row || a.row == b.row && a.at 
 /// A press takes `from..to`, which is one place, a word or a paragraph. A drag moves `head` and leaves those
 /// two alone, so it always keeps all of what was pressed, whichever way it goes. `ends` puts them in order.
 /// A row and a byte of its text name a place, so it stays when rows come and go below it or fold.
-@derive(Copy, Eq) pub struct Selection { priv from: Pos, priv to: Pos, priv head: Pos, priv unit: Unit = .Char }
+@derive(Copy, Eq) pub struct Selection {
+    priv from: Pos, priv to: Pos, priv head: Pos, priv unit: Unit = .Char
+    /// For the arrow keys: `head` is at the end of a line that wraps, and the x that Up and Down keep to.
+    priv up: bool = false, priv goal: Option<f32> = .None
+}
 
 /// Where the selection starts and ends, in reading order.
 pub fn Selection.ends(s: Selection) -> (Pos, Pos) {
@@ -28,7 +32,7 @@ fn State.press(mut s: State, pos: Pos, clicks: u32, extend: bool) {
     s.moved = false
     s.focused = true
     if extend && s.selection is .Some(chosen) {
-        s.selection = .Some(Selection { head: s.head_for(chosen, pos), ..chosen })
+        s.selection = .Some(Selection { head: s.head_for(chosen, pos), up: false, goal: .None, ..chosen })
         return
     }
     let unit: Unit = if clicks >= 3 { .Paragraph } else if clicks == 2 { .Word } else { .Char }
@@ -50,7 +54,7 @@ fn State.select_all(mut s: State) {
     let n = s.rows.len()
     if n == 0 { return }
     for i in 0..n { if s.rows[i].shape is .Prompt | .Reply | .Note | .Code { s.rows[i].prepare(s.assets) } }
-    let end = Pos { row: n - 1, at: std.u32.MAX }
+    let end = s.last_pos()
     s.selection = .Some(Selection { from: Pos { row: 0, at: 0 }, to: end, head: end })
 }
 

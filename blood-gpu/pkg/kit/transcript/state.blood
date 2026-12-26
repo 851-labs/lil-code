@@ -172,15 +172,10 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.at = s.place_at(share)
             s.prepare_near()
         }
-        .Go { to, travel, quick } => {
-            s.at = to
-            s.over = 0.0
-            // Pressing again on the way adds to the way left, at the speed it has.
-            let v = s.drift(now).v
-            let spring = if quick { ui.motion.SWIFT.enter } else { ui.motion.REFLOW.enter }
-            s.slide_from(ui.motion.Pose { x: travel, v }, spring, now)
-            s.show_bar(now)
-            s.prepare_near()
+        .Go(to) => s.leap(to, now)
+        .Extend { selection, go } => {
+            s.selection = .Some(selection)
+            if go is .Some(to) { s.leap(to, now) }
         }
         .Slide { code, by, most } => {
             let x = std.num.clamp((s.slid.lookup(code) ?? 0.0) + by, 0.0, most)
@@ -314,6 +309,17 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
     }
     .None
+}
+
+priv fn State.leap(mut s: State, by: Leap, now: u64) {
+    s.at = by.to
+    s.over = 0.0
+    // Pressing again on the way adds to the way left, at the speed it has.
+    let v = s.drift(now).v
+    let spring = if by.quick { ui.motion.SWIFT.enter } else { ui.motion.REFLOW.enter }
+    s.slide_from(ui.motion.Pose { x: by.travel, v }, spring, now)
+    s.show_bar(now)
+    s.prepare_near()
 }
 
 /// A change in place keeps the rows above it where they are. An answer being written stays pinned.

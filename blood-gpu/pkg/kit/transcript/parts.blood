@@ -125,7 +125,7 @@ fn draw_jump(mut v: ui.View<Msg>, g: Ground) {
     v.system_symbol_styled("arrow", kit.Symbol.ArrowDown.name(), JUMP, 17.0, 0, .StyleInk, ink)
     v.decorative()
     v.end(move button)
-    v.on_click(to_end(g.plan.down, f.h))
+    v.on_click(.Go(to_end(g.plan.down, f.h)))
     tip(mut v, g, "button", "Jump to latest")
     v.end(move at)
 }

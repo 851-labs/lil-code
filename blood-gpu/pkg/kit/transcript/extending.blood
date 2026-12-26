@@ -1,0 +1,244 @@
+/// Shift and the arrow keys: they move the end of the selection that moved last, as in `NSTextView`. How far a
+/// letter and a word go is up to the engine's editor.
+namespace kit.transcript
+
+/// How far a key takes the end of the selection.
+@derive(Copy, Eq) priv enum Reach { Step(ui.CaretUnit), Line, All }
+
+/// Where the moving end is.
+@derive(Copy) struct Caret {
+    pos: Pos
+    /// It is at the end of a line that wraps, not at the start of the next, which can be the same byte.
+    up: bool = false
+    /// What a run of ups and downs aims for on its way through shorter lines.
+    goal: Option<f32> = .None
+}
+
+priv fn reach_of(key: ui.KeyIn, mods: ui.Mods) -> Option<(Reach, bool)> {
+    // Command and Option together belong to the app, as in the editor.
+    if !mods.shift || mods.cmd && mods.opt { return .None }
+    match key {
+        .Home => .Some((.All, true))
+        .End => .Some((.All, false))
+        .Up | .Down => if mods.ctrl { .None } else { .Some((if mods.cmd { .All } else { .Line }, key is .Up)) }
+        _ => match ui.edit_key(key, mods) {
+            .Move { unit, right, extend: true } => .Some((.Step(unit), !right))
+            _ => .None
+        }
+    }
+}
+
+/// What a key does to the selection, when it is one of these. Without a selection the arrows scroll.
+fn Plan.extended(plan: Plan, mut v: ui.View<Msg>, s: State) -> Option<Msg> {
+    let .Some(asked) = v.input_request else { return .None }
+    let .Key { key, .. } = asked.event.kind else { return .None }
+    let .Some((reach, back)) = reach_of(key, asked.event.mods) else { return .None }
+    let .Some(chosen) = s.selection else { return .None }
+    let (low, high) = chosen.ends()
+    // Going to an edge keeps everything that is selected, whichever end moved last.
+    let to_edge = reach is .All | .Step(.Line)
+    let keeps_low = if to_edge { !back } else { !chosen.head.before(chosen.from) }
+    let anchor = if keeps_low { low } else { high }
+    let from = if low == high || !to_edge { chosen.head } else if back { low } else { high }
+    let old = Caret { pos: from, up: chosen.up, goal: chosen.goal }
+    let new = match reach {
+        .All => Caret { pos: if back { Pos { row: 0, at: 0 } } else { s.last_pos() } }
+        .Line => plan.next_line(mut v, s, old, back)
+        .Step(.Line) => plan.line_edge(mut v, s, old, back)
+        .Step(unit) => Caret { pos: plan.stepped(mut v, s, from, unit, back) }
+    }
+    let selection = Selection { from: anchor, to: anchor, head: new.pos, up: new.up, goal: new.goal }
+    let at = plan.place()
+    let go: Option<Leap> = if s.alone {
+        .None
+    } else if reach is .All {
+        .Some(if back { to_start(at.up, at.h) } else { to_end(at.down, at.h) })
+    } else {
+        plan.showing(mut v, s, new)
+    }
+    .Some(.Extend { selection, go })
+}
+fn State.last_pos(s: State) -> Pos { Pos { row: s.rows.len().saturating_sub(1), at: std.u32.MAX } }
+
+/// A line of a row: which body it is in, and which of its lines it is.
+@derive(Copy) struct LineAt { body: u64, line: u64 }
+
+/// What is folded away can't be selected by itself.
+priv fn Body.shows(b: Body) -> bool { b.lines > 0 && b.y <= b.until }
+/// The first or last place of a row that shows.
+priv fn Shown.edge(shown: Shown, doc: Doc, last: bool) -> Option<u32> {
+    let found: Option<u32> = .None
+    for b in shown.bodies {
+        if !b.shows() { continue }
+        if !last { return .Some(doc.pieces[b.piece].start) }
+        found = .Some(doc.pieces[b.piece].end)
+    }
+    found
+}
+/// `at`, or the nearest place that shows on the way there from the other side.
+priv fn Shown.settled(shown: Shown, doc: Doc, at: u32, back: bool) -> Option<u32> {
+    let found: Option<u32> = .None
+    for b in shown.bodies {
+        if !b.shows() { continue }
+        let piece = doc.pieces[b.piece]
+        if back {
+            if piece.start <= at { found = .Some(std.num.min(at, piece.end)) }
+        } else if piece.end >= at {
+            return .Some(std.num.max(at, piece.start))
+        }
+    }
+    found
+}
+fn Shown.line_of(shown: Shown, doc: Doc, c: Caret) -> Option<LineAt> {
+    let found: Option<LineAt> = .None
+    for i in 0..shown.bodies.len() {
+        let b: view Body = shown.bodies[i]
+        let start = doc.pieces[b.piece].start
+        if !b.shows() || start > c.pos.at { continue }
+        let l = b.lines - 1
+        while l > 0 && start + b.text.lines[l].start > c.pos.at { l -= 1 }
+        if c.up && l > 0 && start + b.text.lines[l].start == c.pos.at { l -= 1 }
+        found = .Some(LineAt { body: i, line: l })
+    }
+    found
+}
+/// Where the text of a line ends, before the space it broke at.
+priv fn Body.line_end(b: Body, l: u64) -> u32 {
+    let line = b.text.lines[l]
+    if line.last > line.first { b.text.runs[line.last.to_u64() - 1].end } else { line.start }
+}
+
+/// The next row with text that shows, and what `look` finds there.
+priv fn Plan.beyond<T>(
+    plan: Plan, mut v: ui.View<Msg>, s: State, row: u64, back: bool, look: |mut ui.View<Msg>, Shown| -> Option<T>,
+) -> Option<T> {
+    let i = row
+    while if back { i > 0 } else { i + 1 < s.rows.len() } {
+        i = if back { i - 1 } else { i + 1 }
+        if s.rows[i].shape is .Actions | .Status | .Card { continue }
+        let shown = lay_row(mut v, s, plan.f, i)
+        let found = look(mut v, shown)
+        shown.give_back(mut v)
+        if found is .Some(_) { return found }
+    }
+    .None
+}
+
+/// One letter or word on, and on into the next message.
+priv fn Plan.stepped(plan: Plan, mut v: ui.View<Msg>, s: State, from: Pos, unit: ui.CaretUnit, back: bool) -> Pos {
+    let shown = lay_row(mut v, s, plan.f, from.row)
+    let here: Option<u32> = {
+        let doc = shown.doc(s)
+        let b: [u8] = doc.text
+        let at = std.num.min(from.at.to_u64(), b.len())
+        let next = ui.edit_step(b, 0, b.len(), at, !back, unit)
+        if next == at { .None } else { shown.settled(doc, next.to_u32(), back) }
+    }
+    shown.give_back(mut v)
+    if here is .Some(at) { return Pos { row: from.row, at } }
+    let next = plan.beyond(mut v, s, from.row, back) { mut _v, shown =>
+        let doc = shown.doc(s)
+        let edge = shown.edge(doc, back) ?? return .None
+        if unit is .Grapheme { return .Some(Pos { row: shown.row, at: edge }) }
+        let b: [u8] = doc.text
+        let at = ui.edit_step(b, 0, b.len(), edge.to_u64(), !back, unit).to_u32()
+        .Some(Pos { row: shown.row, at: shown.settled(doc, at, back) ?? edge })
+    }
+    next ?? from
+}
+
+/// The start or the end of the line that the caret is in.
+priv fn Plan.line_edge(plan: Plan, mut v: ui.View<Msg>, s: State, from: Caret, back: bool) -> Caret {
+    let shown = lay_row(mut v, s, plan.f, from.pos.row)
+    let to = from
+    if shown.line_of(shown.doc(s), from) is .Some(on) {
+        let b: view Body = shown.bodies[on.body]
+        let at = if back { b.text.lines[on.line].start } else { b.line_end(on.line) }
+        to = Caret { pos: Pos { at: shown.doc(s).pieces[b.piece].start + at, ..from.pos }, up: !back }
+    }
+    shown.give_back(mut v)
+    to
+}
+
+/// The line above or below, as near as it has to where the run of ups and downs began.
+priv fn Plan.next_line(plan: Plan, mut v: ui.View<Msg>, s: State, from: Caret, back: bool) -> Caret {
+    let shown = lay_row(mut v, s, plan.f, from.pos.row)
+    let .Some(on) = shown.line_of(shown.doc(s), from) else {
+        shown.give_back(mut v)
+        return from
+    }
+    let x = from.goal ?? shown.x_at(mut v, shown.doc(s), on, from.pos.at)
+    let y = shown.bodies[on.body].y + shown.bodies[on.body].line_top(on.line)
+    let here = shown.beside(mut v, s, .Some(y), x, back)
+    let edge = shown.edge(shown.doc(s), !back)
+    shown.give_back(mut v)
+    if here is .Some(c) { return c }
+    let next = plan.beyond(mut v, s, from.pos.row, back) { mut v, shown => shown.beside(mut v, s, .None, x, back) }
+    // Past the first or the last line it goes to the very start or end.
+    next ?? Caret { pos: Pos { at: edge ?? from.pos.at, ..from.pos }, goal: .Some(x) }
+}
+fn Shown.x_at(shown: Shown, mut v: ui.View<Msg>, doc: Doc, on: LineAt, at: u32) -> f32 {
+    let b: view Body = shown.bodies[on.body]
+    let piece = doc.pieces[b.piece]
+    let within = std.num.min(at, piece.end) - piece.start
+    let along = v.rich_x(b.text, doc.piece_text(piece), piece.spans, b.text.lines[on.line], within)
+    b.x - b.slide + b.inset(on.line) + along
+}
+/// The place at `x` on the line nearest to `y` above or below it, or on the row's last or first line. Cells of a
+/// table are side by side, so this goes by where lines are, not by their order.
+priv fn Shown.beside(shown: Shown, mut v: ui.View<Msg>, s: State, y: Option<f32>, x: f32, back: bool) -> Option<Caret> {
+    let best: Option<LineAt> = .None
+    let (best_y, best_x): (f32, f32) = (0.0, 0.0)
+    for i in 0..shown.bodies.len() {
+        let b: view Body = shown.bodies[i]
+        if !b.shows() { continue }
+        let aside = std.num.max(0.0, std.num.max(b.x - x, x - b.x - b.w))
+        for l in 0..b.lines {
+            let top = b.y + b.line_top(l)
+            if y is .Some(y) && (if back { top > y - 2.0 } else { top < y + 2.0 }) { continue }
+            let nearer = if back { top > best_y + 2.0 } else { top < best_y - 2.0 }
+            if best is .None || nearer || (top - best_y).abs() <= 2.0 && aside < best_x {
+                best = .Some(LineAt { body: i, line: l })
+                best_y = top
+                best_x = aside
+            }
+        }
+    }
+    let .Some(on) = best else { return .None }
+    let b: view Body = shown.bodies[on.body]
+    let doc = shown.doc(s)
+    let piece = doc.pieces[b.piece]
+    let left = b.x - b.slide + b.inset(on.line)
+    let at = v.rich_offset(b.text, doc.piece_text(piece), piece.spans, b.text.lines[on.line], x - left)
+    let pos = Pos { row: shown.row, at: piece.start + at }
+    .Some(Caret { pos, up: at == b.line_end(on.line), goal: .Some(x) })
+}
+
+/// The move that brings the caret's line into the window, if it is out of it.
+priv fn Plan.showing(plan: Plan, mut v: ui.View<Msg>, s: State, c: Caret) -> Option<Leap> {
+    let shown = lay_row(mut v, s, plan.f, c.pos.row)
+    let line: Option<(f32, f32)> = match shown.line_of(shown.doc(s), c) {
+        .Some(on) => {
+            let b: view Body = shown.bodies[on.body]
+            .Some((shown.gap + b.y + b.line_top(on.line), b.line_tall(on.line)))
+        }
+        .None => .None
+    }
+    shown.give_back(mut v)
+    let .Some((top, tall)) = line else { return .None }
+    let at = plan.place()
+    let (low, high) = (s.top + CLEAR, at.h - plan.f.cover - CLEAR)
+    for near in plan.rows {
+        if near.row != c.pos.row { continue }
+        // Where it comes to rest, so that a held key adds up.
+        let y = near.y - at.offset + top
+        let by = if y < low { y - low } else if y + tall > high { y + tall - high } else { return .None }
+        return .Some(scroll(at, by, true))
+    }
+    let above = !plan.rows.is_empty() && c.pos.row < plan.rows[0].row
+    .Some(Leap {
+        to: .Row { row: c.pos.row, within: top - low }, travel: if above { 0.0 - at.h } else { at.h }, quick: true
+    })
+}
+/// What stays free above and below the line that a key goes to.
+priv const CLEAR: f32 = 8.0

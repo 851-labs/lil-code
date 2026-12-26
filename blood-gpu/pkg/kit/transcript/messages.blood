@@ -9,6 +9,9 @@ namespace kit.transcript
     Row { row: u64, within: f32 }
 }
 
+/// Moves smoothly to `to`, which is `travel` below what is drawn now. A step of a wheel is `quick`.
+@derive(Copy) pub struct Leap { priv to: Anchor, priv travel: f32, priv quick: bool }
+
 /// What the pointer is over, apart from the buttons.
 @derive(Copy, Eq, Show) pub enum Hover { Nothing, Text, Link { row: u64, link: u32 } }
 
@@ -31,13 +34,14 @@ pub enum Msg {
     Wheel(Push)
     /// The end came into view after something folded.
     AtEnd
-    /// Moves smoothly to `to`, which is `travel` below what is drawn now. A step of a wheel is `quick`.
-    Go { to: Anchor, travel: f32, quick: bool }
+    Go(Leap)
     /// Takes the scroll thumb `at` below its top, and pulls it to a share of its way.
     Grab { at: f32, share: f32, height: f32 }
     Thumb(f32)
     Slide { code: u64, by: f32, most: f32 }
     Press { pos: Pos, clicks: u32, extend: bool, x: f32, y: f32 }
+    /// A key made the selection this, and `go` shows the end that moved.
+    Extend { selection: Selection, go: Option<Leap> }
     /// `from` is where the window is, in case the drag has to scroll it.
     Drag { x: f32, y: f32, from: Anchor, height: f32 }
     /// Scrolls while a drag is held past an edge.

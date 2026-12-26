@@ -26,9 +26,9 @@ pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h
         draw_jump(mut v, g)
     }
     let thumb = plan.thumb(s, v.now_ns, v.scrollers_take_room)
-    let (hit, place) = (plan.asked(mut v, s), plan.place())
+    let (hit, place, keys) = (plan.asked(mut v, s), plan.place(), plan.extended(mut v, s))
     v.describe_name("Conversation")
-    v.on_input { move e => reply(s, e, hit, place, thumb) }
+    v.on_input { move e => if keys is .Some(m) { .Send(m.clone()) } else { reply(s, e, hit, place, thumb) } }
     v.always_tab()
     if s.pages { page_keys(mut v, s, place) }
     // Rows that fold or a long line that unwraps can bring the end back, and then the page follows it again.
