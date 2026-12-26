@@ -196,8 +196,11 @@ pub layer ProjectMock(held: view Mutex<ProjectWorld>): model.project.Service {
         }
     }
     fn let_go(path: str) { held.with { mut w => w.held.retain({ p => p != path }) } }
-    fn save(path: str, contents: model.project.Contents, stamp: model.project.Stamp) -> core.Ticket {
+    fn save(
+        root: str, path: str, contents: model.project.Contents, stamp: model.project.Stamp
+    ) -> core.Ticket {
         held.with { mut w =>
+            if w.project != .Some(root.clone()) { return w.answer(.Failed { path: path.clone(), why: .Outside }) }
             match w.words(path) {
                 .Err(why) => w.answer(.Failed { path: path.clone(), why })
                 .Ok(words) => {
@@ -209,8 +212,9 @@ pub layer ProjectMock(held: view Mutex<ProjectWorld>): model.project.Service {
             }
         }
     }
-    fn create(path: str, contents: model.project.Contents) -> core.Ticket {
+    fn create(root: str, path: str, contents: model.project.Contents) -> core.Ticket {
         held.with { mut w =>
+            if w.project != .Some(root.clone()) { return w.answer(.Failed { path: path.clone(), why: .Outside }) }
             let why: Option<model.project.Fault> = if w.fault(path) is .Some(why) { .Some(why) }
                 else if w.find(path) is .Some(_) || w.is_folder(path) { .Some(.Changed) }
                 else if !w.is_folder(model.project.folder_of(path)) { .Some(.Missing) }
@@ -245,8 +249,8 @@ pub layer ProjectMock(held: view Mutex<ProjectWorld>): model.project.Service {
 /// One call, as a test wants to see it.
 @derive(Eq) pub enum Call {
     Open(str), Close, List(str), Read(str), LetGo(str)
-    Save { path: str, text: str, stamp: model.project.Stamp }
-    Create { path: str, text: str }
+    Save { root: str, path: str, text: str, stamp: model.project.Stamp }
+    Create { root: str, path: str, text: str }
     Names, Recents, Forget(str)
 }
 pub struct ProjectNotes {
@@ -268,11 +272,17 @@ pub layer ProjectTest(held: view Mutex<ProjectNotes>): model.project.Service {
     fn list(folder: str) -> core.Ticket { held.with { mut n => n.note(.List(folder.clone())) } }
     fn read(path: str) -> core.Ticket { held.with { mut n => n.note(.Read(path.clone())) } }
     fn let_go(path: str) { held.with { mut n => n.calls.push(.LetGo(path.clone())) } }
-    fn save(path: str, contents: model.project.Contents, stamp: model.project.Stamp) -> core.Ticket {
-        held.with { mut n => n.note(.Save { path: path.clone(), text: contents.text.clone(), stamp }) }
+    fn save(
+        root: str, path: str, contents: model.project.Contents, stamp: model.project.Stamp
+    ) -> core.Ticket {
+        held.with { mut n =>
+            n.note(.Save { root: root.clone(), path: path.clone(), text: contents.text.clone(), stamp })
+        }
     }
-    fn create(path: str, contents: model.project.Contents) -> core.Ticket {
-        held.with { mut n => n.note(.Create { path: path.clone(), text: contents.text.clone() }) }
+    fn create(root: str, path: str, contents: model.project.Contents) -> core.Ticket {
+        held.with { mut n =>
+            n.note(.Create { root: root.clone(), path: path.clone(), text: contents.text.clone() })
+        }
     }
     fn names() -> core.Ticket { held.with { mut n => n.note(.Names) } }
     fn recents() -> core.Ticket { held.with { mut n => n.note(.Recents) } }

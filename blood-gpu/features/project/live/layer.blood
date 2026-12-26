@@ -10,8 +10,8 @@ namespace live.project
 
 enum Job {
     Open(str), Close, List(str), Read(str), LetGo(str)
-    Save { path: str, contents: model.project.Contents, stamp: model.project.Stamp }
-    Create { path: str, contents: model.project.Contents }
+    Save { root: str, path: str, contents: model.project.Contents, stamp: model.project.Stamp }
+    Create { root: str, path: str, contents: model.project.Contents }
     Names, Recents, Forget(str)
     /// The app quits: says when everything before this is done.
     Settle { round: u64 }
@@ -44,11 +44,17 @@ pub layer Files(held: view Mutex<ProjectLink>): model.project.Service {
     fn list(folder: str) -> core.Ticket { held.with { mut a => a.ask(.List(folder.clone())) } }
     fn read(path: str) -> core.Ticket { held.with { mut a => a.ask(.Read(path.clone())) } }
     fn let_go(path: str) { let _ = held.with { mut a => a.ask(.LetGo(path.clone())) } }
-    fn save(path: str, contents: model.project.Contents, stamp: model.project.Stamp) -> core.Ticket {
-        held.with { mut a => a.ask(.Save { path: path.clone(), contents: contents.clone(), stamp }) }
+    fn save(
+        root: str, path: str, contents: model.project.Contents, stamp: model.project.Stamp
+    ) -> core.Ticket {
+        held.with { mut a =>
+            a.ask(.Save { root: root.clone(), path: path.clone(), contents: contents.clone(), stamp })
+        }
     }
-    fn create(path: str, contents: model.project.Contents) -> core.Ticket {
-        held.with { mut a => a.ask(.Create { path: path.clone(), contents: contents.clone() }) }
+    fn create(root: str, path: str, contents: model.project.Contents) -> core.Ticket {
+        held.with { mut a =>
+            a.ask(.Create { root: root.clone(), path: path.clone(), contents: contents.clone() })
+        }
     }
     fn names() -> core.Ticket { held.with { mut a => a.ask(.Names) } }
     fn recents() -> core.Ticket { held.with { mut a => a.ask(.Recents) } }

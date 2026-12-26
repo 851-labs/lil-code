@@ -21,6 +21,11 @@ fn Known.root(o: Known) -> str fails { model.project.Fault } {
     if o.open is .Some(root) { root.clone() } else { fail model.project.Fault.Missing }
 }
 
+/// Another project can have opened since the app asked for a save.
+fn Known.must_be(o: Known, root: str) fails { model.project.Fault } {
+    if o.open != .Some(root.clone()) { fail model.project.Fault.Outside }
+}
+
 fn Known.list(
     mut o: Known, folder: str
 ) -> Vec<model.project.Entry> needs { std.sys.Fs } fails { model.project.Fault } {

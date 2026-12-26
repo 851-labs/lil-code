@@ -19,10 +19,13 @@ pub service Service {
     fn let_go(path: str)
     /// Writes a file that was read. `stamp` is from the last `Read` or `Saved` of it: with another version on disk
     /// the answer is `Changed`, and nothing is written.
-    fn save(path: str, contents: Contents, stamp: Stamp) -> core.Ticket
+    ///
+    /// `root` is the `Project` it is meant for. When another one is open by now, or none, the answer is `Outside`:
+    /// the same path there can be another file.
+    fn save(root: str, path: str, contents: Contents, stamp: Stamp) -> core.Ticket
     /// Writes a file that isn't there, for a text whose file another program deleted. The answer is `Saved`, and
     /// changes are told as after `read`. With anything at `path` it is `Changed`, and nothing is written.
-    fn create(path: str, contents: Contents) -> core.Ticket
+    fn create(root: str, path: str, contents: Contents) -> core.Ticket
     /// Every file of the project, for finding one by its name. Leaves out links and what git ignores. Nobody tells when
     /// it changes, so ask again each time.
     fn names() -> core.Ticket

@@ -125,13 +125,15 @@ priv fn in_project(
             o.hold(path, stamp)
             event
         }
-        .Save { path, contents, stamp } => {
-            let saved = save_file(o.root()?, path, contents, stamp)?
+        .Save { root, path, contents, stamp } => {
+            o.must_be(root)?
+            let saved = save_file(root, path, contents, stamp)?
             if o.holds(path) { o.hold(path, saved) }
             .Saved { path: path.clone(), stamp: saved }
         }
-        .Create { path, contents } => {
-            let saved = create_file(o.root()?, path, contents)?
+        .Create { root, path, contents } => {
+            o.must_be(root)?
+            let saved = create_file(root, path, contents)?
             o.hold(path, saved)
             .Saved { path: path.clone(), stamp: saved }
         }

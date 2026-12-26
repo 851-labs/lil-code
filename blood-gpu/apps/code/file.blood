@@ -126,7 +126,8 @@ fn File.keep_mine(mut f: File) {
 fn File.may_save(f: File) -> bool {
     match f.disk { .Same => f.is_changed(), .Lost(why) => why is .Missing, .Other { .. } => false }
 }
-fn File.save(mut f: File) needs { model.project.Service } {
+/// `root` is the project it belongs to.
+fn File.save(mut f: File, root: str) needs { model.project.Service } {
     if !f.may_save() || f.is_saving() { return }
     if std.mem.replace(mut f.saving, .None) is .Some(s) {
         f.saving = .Some(Saving { again: true, ..s })
@@ -136,17 +137,17 @@ fn File.save(mut f: File) needs { model.project.Service } {
     let (text, version) = f.text.to_save()
     let contents = model.project.Contents { text: text.clone(), encoding: f.encoding }
     let ticket = if f.disk is .Same {
-        model.project.Service.save(f.path, contents, stamp)
-    } else { model.project.Service.create(f.path, contents) }
+        model.project.Service.save(root, f.path, contents, stamp)
+    } else { model.project.Service.create(root, f.path, contents) }
     f.saving = .Some(Saving { ticket, text: move text, version })
 }
-fn File.saved(mut f: File, stamp: model.project.Stamp) needs { model.project.Service } {
+fn File.saved(mut f: File, root: str, stamp: model.project.Stamp) needs { model.project.Service } {
     let .Some(s) = std.mem.replace(mut f.saving, .None) else { return }
     f.stamp = .Some(stamp)
     f.disk = .Same
     f.text.saved_as(s.version)
     f.kept = false
-    if s.again { f.save() }
+    if s.again { f.save(root) }
 }
 
 /// The name on its tab: with its folder if another open file has the same name, and with the whole path to it if that

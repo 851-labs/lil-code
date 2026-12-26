@@ -114,7 +114,7 @@ test "the layer tells what other programs change, and nothing about its own save
                 assert (try std.sys.Fs.write("$root/src/new.txt", [])) is .Ok(_)
                 told.push(news_until("src/"))
                 let stamp = stamp_of(b"print(1)\n")
-                let _ = model.project.Service.save("src/main.swift", plain("print(2)\n"), stamp)
+                let _ = model.project.Service.save(root, "src/main.swift", plain("print(2)\n"), stamp)
                 assert held.with { mut a => a.settle(connection.link.clock_millis() + 10_000) }
                 assert (try std.sys.Fs.remove("$root/README.md")) is .Ok(_)
                 told.push(news_until("README.md"))
@@ -125,6 +125,27 @@ test "the layer tells what other programs change, and nothing about its own save
         // Nobody listed the folder of the first file.
         assert told == [["README.md"], ["src/"], ["README.md"]]
         assert std.sys.Fs.read_text("$root/src/main.swift")? == "print(2)\n"
+    }
+}
+
+test "a save for one folder never reaches another one with the same files" {
+    provide { std.sys.Host, Disk } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (one, two) = ("${std.sys.Fs.resolve(dir.path())?}/one", "${std.sys.Fs.resolve(dir.path())?}/two")
+        for root in [one.clone(), two.clone()] {
+            std.sys.Fs.make_dir_all(root)?
+            std.sys.Fs.write("$root/a.txt", b"same".to_vec())?
+        }
+        let known = Known.of(two)
+        let stamp = stamp_of(b"same")
+        let save = Job.Save { root: one.clone(), path: "a.txt", contents: plain("mine"), stamp }
+        assert (try in_project(mut known, save)) == .Err(.Outside)
+        let create = Job.Create { root: one.clone(), path: "b.txt", contents: plain("mine") }
+        assert (try in_project(mut known, create)) == .Err(.Outside)
+        for root in [one, two] {
+            assert std.sys.Fs.read_text("$root/a.txt")? == "same" && std.sys.Fs.list(root)?.len() == 1
+        }
     }
 }
 

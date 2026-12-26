@@ -61,7 +61,7 @@ pub fn project_story(root: str, rest: || -> () from { rest }) -> Vec<str> needs 
     if ask(model.project.Service.names(), rest) != .Some(.Names { files: move all, more: false }) {
         wrong.push("names")
     }
-    wrong.append_move(saving(rest))
+    wrong.append_move(saving(root, rest))
     model.project.Service.close()
     if why(ask(model.project.Service.list(""), rest)) != .Some(.Missing) { wrong.push("list after close") }
     if !(ask(model.project.Service.recents(), rest) is .Some(.Recents(all)) && all.len() == 1 && !all[0].missing) {
@@ -72,31 +72,44 @@ pub fn project_story(root: str, rest: || -> () from { rest }) -> Vec<str> needs 
     }
     move wrong
 }
-priv fn saving(rest: || -> () from { rest }) -> Vec<str> needs { model.project.Service } {
+priv fn saving(root: str, rest: || -> () from { rest }) -> Vec<str> needs { model.project.Service } {
     let path = "README.md"
     let .Some(.Read { contents, stamp, .. }) = ask(model.project.Service.read(path), rest) else { return ["read"] }
     let wrong: Vec<str> = []
     if contents.text != "# Lamp\r\n\r\nNo last line break" || contents.ending() != .CrLf { wrong.push("as on disk") }
     let next = model.project.Contents { text: "# Lamps\r\nstill none", ..contents.clone() }
-    let .Some(.Saved { stamp: saved, .. }) = ask(model.project.Service.save(path, next, stamp), rest) else {
+    let .Some(.Saved { stamp: saved, .. }) = ask(model.project.Service.save(root, path, next, stamp), rest) else {
         return ["save"]
     }
+    // Meant for a folder that isn't open.
+    let other = "$root-2"
+    if why(ask(model.project.Service.save(other, path, contents, saved), rest)) != .Some(.Outside) {
+        wrong.push("save to another project")
+    }
+    if why(ask(model.project.Service.create(other, "new.txt", contents), rest)) != .Some(.Outside) {
+        wrong.push("create in another project")
+    }
     // The first stamp is an old one now.
-    if why(ask(model.project.Service.save(path, contents, stamp), rest)) != .Some(.Changed) { wrong.push("old stamp") }
+    if why(ask(model.project.Service.save(root, path, contents, stamp), rest)) != .Some(.Changed) {
+        wrong.push("old stamp")
+    }
     let again = ask(model.project.Service.read(path), rest)
     if !(again is .Some(.Read { contents: c, stamp: t, .. }) && c == next && t == saved) { wrong.push("read back") }
-    if !(ask(model.project.Service.save(path, contents, saved), rest) is .Some(.Saved { stamp: t, .. }) && t == stamp) {
+    let back = ask(model.project.Service.save(root, path, contents, saved), rest)
+    if !(back is .Some(.Saved { stamp: t, .. }) && t == stamp) {
         wrong.push("same bytes, same stamp")
     }
-    if why(ask(model.project.Service.save("none", contents, stamp), rest)) != .Some(.Missing) {
+    if why(ask(model.project.Service.save(root, "none", contents, stamp), rest)) != .Some(.Missing) {
         wrong.push("save nothing")
     }
-    if why(ask(model.project.Service.create(path, contents), rest)) != .Some(.Changed) { wrong.push("create over") }
-    if why(ask(model.project.Service.create("no/new.txt", contents), rest)) != .Some(.Missing) {
+    if why(ask(model.project.Service.create(root, path, contents), rest)) != .Some(.Changed) {
+        wrong.push("create over")
+    }
+    if why(ask(model.project.Service.create(root, "no/new.txt", contents), rest)) != .Some(.Missing) {
         wrong.push("create in no folder")
     }
-    if !(ask(model.project.Service.create("src/new.txt", contents), rest) is .Some(.Saved { stamp: t, .. }) && t == stamp)
-    { wrong.push("create") }
+    let made = ask(model.project.Service.create(root, "src/new.txt", contents), rest)
+    if !(made is .Some(.Saved { stamp: t, .. }) && t == stamp) { wrong.push("create") }
     move wrong
 }
 

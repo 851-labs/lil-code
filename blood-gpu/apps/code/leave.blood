@@ -47,7 +47,7 @@ fn State.answer(mut s: State, choice: Choice, mut cmds: ui.Cmds<Msg>) needs { mo
             s.leaving = .Some(move l)
             for path in all {
                 let .Some(i) = s.project.at(path) else { continue }
-                s.project.files[i].save()
+                s.project.files[i].save(s.project.root)
                 // Another program changed it, so there is something to decide first.
                 if s.project.files[i].saving is .None { s.stop_leaving(path, mut cmds) }
             }
