@@ -40,7 +40,7 @@ pub fn group(g: model.window.SidebarGroup) -> kit.Symbol {
     match g {
         .Project(_) => .Folder
         .Host(name) => host_named(name)
-        _ => .None
+        .Pinned | .Custom(_) | .Main | .Archived => .None
     }
 }
 

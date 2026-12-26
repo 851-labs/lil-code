@@ -189,7 +189,7 @@ priv fn State.decide(mut s: State, allow: bool) -> Out {
             .Nothing
         }
         .Failed(_) => .Do(.Retry(thread))
-        _ => .Nothing
+        .Idle | .Streaming => .Nothing
     }
 }
 /// The image with this id, under the name a tool gave it, or its id.

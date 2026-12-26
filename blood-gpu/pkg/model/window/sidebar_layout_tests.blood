@@ -32,6 +32,22 @@ test "a folded folder keeps its approvals in sight" {
     assert !row_titles(l, app).contains("miso")
 }
 
+test "a row offers to archive exactly the conversations that can be archived" {
+    let app = sample()
+    let id = app.threads[0].id.clone()
+    let approval = model.conversation.Approval { id: "a", action: "Run", folder: "/", server_id: "" }
+    let question = model.conversation.Question { id: "q", fields: [] }
+    let phases: Vec<model.conversation.Phase> = [
+        .Idle, .Streaming, .Waiting(approval), .Asking(question), .Failed("No connection")
+    ]
+    for phase in phases {
+        app.threads[0].phase = phase.clone()
+        app.threads[0].archived = false
+        let offered = sidebar_row(SidebarLayout {}, app, id.text).can_archive()
+        assert offered == app.organize(.Archive { thread: id.clone(), archived: true })
+    }
+}
+
 test "revealing a conversation opens its folder and the main section" {
     let app = sample()
     let l = SidebarLayout { grouping: .Host, collapsed: [.Main, .Host("Mac mini"), .Host("This Mac")] }

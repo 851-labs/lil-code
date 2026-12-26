@@ -197,7 +197,8 @@ fn shoot(mut a: App, sh: ui.Window, w: ui.Scene<SceneMsg>, name: str) needs { ui
 
 /// Selects everything and compares it with the conversation. The clipboard stays as it is.
 priv fn App.copies(mut a: App, w: ui.Scene<SceneMsg>) {
-    if !(a.visit.c is .Code | .Unicode) { return }
+    let one_block = a.visit.c is .Code | .Unicode
+    if !one_block { return }
     let source = a.visit.input.turns[0].reply
     let code = source["```swift\n".len()..source.len() - "\n```\n".len()]
     let all = a.stage.demo.window.slots.talk.view.everything()

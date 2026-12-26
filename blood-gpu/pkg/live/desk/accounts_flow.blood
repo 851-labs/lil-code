@@ -180,7 +180,9 @@ priv fn panel_failure(f: live.service.Failure) -> PanelOrder {
         .Setup(.OldServer) | .Service(.Configuration) => .Error(model.accounts.SetupError {
             message: "Miso can’t verify this server for an idle stop. Ask its owner to stop it, then retry."
         })
-        _ => .Error(model.accounts.SetupError { message: f.setup_message() })
+        .Rejected { .. } | .Offline | .Unconfirmed | .Unreadable | .Unsupported { .. } | .NotPermitted { .. }
+        | .Missing { .. } | .Superseded
+        | .Setup(_) | .Service(_) | .Invalid(_) => .Error(model.accounts.SetupError { message: f.setup_message() })
     }
 }
 /// A window that has no working account takes the new one. Any other stays with its own.

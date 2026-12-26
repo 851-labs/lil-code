@@ -66,11 +66,8 @@ priv fn fit(mut faces: Vec<Face>, room: f32) {
 priv const END: f32 = 11.5
 /// The room of an icon. Where AppKit's pop-up differs from the symbol's own width, as measured in the Swift app.
 priv fn icon_w(symbol: kit.Symbol) -> f32 {
-    match symbol {
-        .Folder => 15.5
-        .ArrowTriangleBranch | .MinusCircle | .SquareStack3dUp => 13.5
-        _ => symbol.tight()
-    }
+    if symbol is .Folder { return 15.5 }
+    if symbol is .ArrowTriangleBranch | .MinusCircle | .SquareStack3dUp { 13.5 } else { symbol.tight() }
 }
 
 /// Draws the bar `h` tall in a box `w` wide, or nothing once a conversation has its place.

@@ -22,12 +22,14 @@ priv fn item_of(r: model.window.SidebarRow, parent: str, edits: bool) -> kit.nav
         .Streaming | .Unread => .Accent
         .Approval | .Question => .Orange
         .Failure => .Red
-        _ => .Quiet
+        .Normal | .Draft => .Quiet
     }
     look.indicator = match r.status {
         .Normal => .None
         .Unread => .Dot(ink)
-        _ => .Symbol { symbol: client.symbols.row_state(r.status), ink }
+        .Streaming | .Approval | .Question | .Failure | .Draft => .Symbol {
+            symbol: client.symbols.row_state(r.status), ink
+        }
     }
     if r.subtitle.is_empty() {
         look.detail = r.detail.clone()
@@ -85,7 +87,7 @@ fn Sidebar.on_list(mut s: Sidebar, move m: kit.navigation.Msg, app: model.window
             .Nothing
         }
         .Some(.Dropped { id, group, before }) => s.drop(id, group, before, app)
-        _ => .Nothing
+        .Some(.Highlighted(_) | .Renamed { .. }) | .None => .Nothing
     }
 }
 

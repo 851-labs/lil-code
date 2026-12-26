@@ -85,7 +85,13 @@ fn Case.note(c: Case) -> str {
     }
 }
 fn Case.streams(c: Case) -> bool { c is .Live | .Cancel | .Soak }
-fn Case.moves(c: Case) -> bool { !c.streams() && !(c is .Short | .Tools | .LongLine) }
+fn Case.moves(c: Case) -> bool {
+    match c {
+        .Short | .Tools | .LongLine | .Live | .Cancel | .Soak => false
+        .Chat | .History | .Mixed | .Prose | .Code | .Markdown | .Blocks | .Massive | .Paragraph | .Fences
+        | .Unicode => true
+    }
+}
 priv fn Case.cycles(c: Case) -> bool { c is .History | .Mixed | .Code }
 fn Case.seconds(c: Case) -> u64 { if c is .Soak { 600 } else if c is .Cancel { 25 } else { 30 } }
 

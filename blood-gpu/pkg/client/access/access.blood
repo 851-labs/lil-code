@@ -54,7 +54,7 @@ fn Access.check_title(a: Access) -> str {
     match a.state.pending {
         .Some(.Update(_)) => "Updating…"
         .Some(.Check) => "Checking…"
-        _ => if a.state.report.available_update().is_empty() { "Check again" } else { "Try update" }
+        .Some(.Decide { .. }) | .None => if a.state.report.available_update().is_empty() { "Check again" } else { "Try update" }
     }
 }
 /// The headline, with what the last request achieved.

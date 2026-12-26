@@ -41,7 +41,7 @@ fn Sheet.fits(s: Sheet, phase: model.conversation.Phase) -> bool {
     match s {
         .Question(form) => phase is .Asking(now) && now == form.question
         .Review { request, .. } => phase is .Waiting(now) && now == request
-        _ => true
+        .None | .File { .. } | .Picture(_) => true
     }
 }
 fn Sheet.is_open(s: Sheet) -> bool { !(s is .None) }
@@ -113,7 +113,7 @@ priv fn State.close_with(mut s: State, yes: bool) -> Out {
             .Answer { thread, question: form.question.clone(), answers: if yes { form.answers() } else { [] } }
         }
         .Review { request, allow, .. } => .Respond { thread, approval: request.clone(), allow }
-        _ => {
+        .None | .File { .. } | .Picture(_) => {
             s.sheet = .None
             return .Nothing
         }

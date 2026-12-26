@@ -26,7 +26,12 @@ pub fn SidebarProperty.name(p: SidebarProperty) -> str {
 /// Pinned conversations and sections keep the order they were given.
 pub fn SidebarGroup.keeps_member_order(g: SidebarGroup) -> bool { g is .Pinned || g is .Custom(_) }
 /// Projects and hosts are folders inside the main section.
-pub fn SidebarGroup.is_section(g: SidebarGroup) -> bool { !(g is .Project(_) || g is .Host(_)) }
+pub fn SidebarGroup.is_section(g: SidebarGroup) -> bool {
+    match g {
+        .Pinned | .Custom(_) | .Main | .Archived => true
+        .Project(_) | .Host(_) => false
+    }
+}
 
 @derive(Eq, Hash) pub enum SidebarItem { Group(SidebarGroup), Thread(model.ThreadId) }
 
@@ -63,7 +68,13 @@ pub fn SidebarRow.is_heading(r: SidebarRow) -> bool { if r.item is .Group(g) { g
 pub fn SidebarRow.height(r: SidebarRow) -> f64 {
     if r.is_heading() { 32.0 } else if r.subtitle.is_empty() { 27.0 } else { 41.0 }
 }
-pub fn SidebarRow.can_archive(r: SidebarRow) -> bool { !(r.status is .Approval | .Streaming) }
+/// Only once nothing runs or waits for the person, as `App.organize` has it too.
+pub fn SidebarRow.can_archive(r: SidebarRow) -> bool {
+    match r.status {
+        .Streaming | .Approval | .Question => false
+        .Normal | .Failure | .Draft | .Unread => true
+    }
+}
 /// The spoken description and tooltip.
 pub fn SidebarRow.help(r: SidebarRow) -> str {
     if r.item is .Group(_) { return if r.expanded { "Collapse ${r.title}" } else { "Expand ${r.title}" } }

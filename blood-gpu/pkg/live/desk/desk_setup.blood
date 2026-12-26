@@ -150,6 +150,7 @@ pub fn live.service.Failure.setup_message(f: live.service.Failure) -> str {
         .Rejected {
             status, ..
         } if status == 401 || status == 403 => "The server denied this account. Review the account and its permissions."
-        _ => "Couldn’t confirm the server or account. Check the local service and try again."
+        .Rejected { .. } | .Offline | .Unconfirmed | .Unreadable | .Unsupported { .. } | .NotPermitted { .. }
+        | .Missing { .. } | .Superseded => "Couldn’t confirm the server or account. Check the local service and try again."
     }
 }

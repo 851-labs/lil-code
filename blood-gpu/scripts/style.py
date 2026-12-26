@@ -8,6 +8,8 @@ scripts/style-allowance.json lets it have:
   lint     a warning of `blood lint`. Its advice doesn't count.
   uses     a package that uses another one without naming it in package.blood, or names one it doesn't
            use, or a folder that uses one above it. The order is in docs/STRUCTURE.md, and tests don't count.
+  cases    a place that hides a new case of an enum: `!(x is .A | .B)`, and in the model, the live part and the
+           client a `_ =>` after cases
   bare     a function or constant with neither `pub` nor `priv` that no other file mentions, so it should be
            `priv`, or any such item that another package names in full, so it should be `pub`. A method called
            on a value isn't seen, nor a type that only its file names: others can still hold its values.
@@ -32,6 +34,8 @@ ALLOWANCE = ROOT / "scripts/style-allowance.json"
 NOT_OURS = ("pkg/ui/", "pkg/abi/")
 WIDEST = 120
 MOST_PARAMS = 8
+# Here an enum is almost always one of ours. Other packages also match the engine's events and keys.
+NAMES_EVERY_CASE = ("pkg/model/", "pkg/live/", "pkg/client/")
 
 
 def ours(path):
@@ -154,6 +158,23 @@ def bare_items(sources):
     return wrong
 
 
+def hidden_cases(path, code):
+    """The lines that would hide a new case of an enum."""
+    lines = code.split("\n")
+    for n, line in enumerate(lines):
+        if re.search(r"!\([^()]* is \.\w+(?:\([^()]*\))?(?: \|(?!\|)|(?: \|\|) [^()]* is \.)", line):
+            yield f"{path}:{n + 1}: a `!` before several cases: match them all"
+        indent = len(line) - len(line.lstrip())
+        if not line.lstrip().startswith("_ =>") or not path.startswith(NAMES_EVERY_CASE):
+            continue
+        for above in reversed(lines[:n]):
+            if above.strip() and len(above) - len(above.lstrip()) < indent:
+                break
+            if re.match(r"\s{%d}[(]?\.[A-Z]" % indent, above):
+                yield f"{path}:{n + 1}: `_` stands for cases of an enum: name them"
+                break
+
+
 def table(heading):
     """The rows of the table in docs/STRUCTURE.md whose second heading is `heading`, by package."""
     rows, reading = {}, False
@@ -237,6 +258,8 @@ def findings():
                 comment = line.lstrip().startswith("//")
                 if len(line) > WIDEST and n not in prose and (comment or len(bare) > WIDEST):
                     found[package(path), "long"].append(f"{path}:{n}: {len(line)} characters")
+            if not path.endswith("_tests.blood"):
+                found[package(path), "cases"] += hidden_cases(path, code)
             for name, n, count in parameters(code):
                 if count > MOST_PARAMS:
                     found[package(path), "params"].append(f"{path}:{n}: {name} takes {count} parameters")

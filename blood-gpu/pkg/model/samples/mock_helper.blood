@@ -34,7 +34,7 @@ pub fn MockHelper.ensure(mut h: MockHelper) -> model.server.ServerReport fails {
             check_usable(report)?
             report
         }
-        _ => fail HelperFailure.Unresolved
+        .Starting | .Stale | .Occupied | .Unavailable => fail HelperFailure.Unresolved
     }
 }
 /// An earlier discovery cannot authorize a later stop by itself, so this checks again.

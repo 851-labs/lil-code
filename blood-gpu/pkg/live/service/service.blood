@@ -141,7 +141,10 @@ fn Profile.ensure(
     if seen is .Occupied { fail problem(.Occupied) }
     let credentials = p.credentials(seen is .Vacant)?
     // A running instance only receives the control key.
-    if !(seen is .Vacant | .Stale) { credentials.passphrase = .None }
+    match seen {
+        .Vacant | .Stale => ()
+        .Starting | .Occupied | .Ready(_) => { credentials.passphrase = .None }
+    }
     let args: Vec<str> = ["ensure", "--profile", p.path.clone()]
     args.append_move(launch.arguments()?)
     let e = Report.read(Helper.invoke(args, "${std.json.encode(credentials)}\n")?)?.endpoint()?
