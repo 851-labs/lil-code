@@ -21,4 +21,5 @@ test "VoiceOver says the names of the keys" {
     assert kit.spoken_keys("⇧⌘N") == "Shift Command N"
     assert kit.spoken_keys("⌥↑ or ⌫") == "Option Up Arrow or Delete"
     assert kit.spoken_keys("⌘1–⌘9") == "Command 1 to Command 9"
+    assert kit.spoken_keys("⌘K S") == "Command K then S"
 }

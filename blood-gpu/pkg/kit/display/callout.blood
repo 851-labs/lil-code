@@ -1,0 +1,73 @@
+/// A callout: a tinted box that says something about the page around it, with something to do about it.
+namespace kit
+
+@derive(Copy, Eq, Show, std.Variants) pub enum CalloutKind { Note, Success, Warning, Error }
+
+pub fn CalloutKind.tone(k: CalloutKind) -> Tone {
+    match k { .Note => .Accent, .Success => .Good, .Warning => .Warning, .Error => .Alert }
+}
+/// VoiceOver says this first, because it can't see the color.
+priv fn CalloutKind.word(k: CalloutKind) -> str {
+    match k { .Note => "Note", .Success => "Done", .Warning => "Warning", .Error => "Error" }
+}
+
+pub struct Callout {
+    pub kind: CalloutKind = .Note
+    /// Either can be left out.
+    pub title: str = ""
+    pub text: str = ""
+    /// The title of the button. Under the words with `below`, for a narrow place or a long title.
+    pub action: str = ""
+    pub below: bool = false
+    /// Another symbol than that of its kind.
+    pub symbol: Symbol = .None
+    pub use: Use = Use {}
+}
+
+priv const CALLOUT_SYMBOL: f32 = 15.0
+priv const CALLOUT_LINE: f32 = 20.0
+
+/// As wide as its place, and as tall as its words. `act` is what its button sends, and `close` what the cross in
+/// its corner does. Without them there is no button and no cross.
+pub fn callout<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, c: Callout, p: Palette, move act: Option<Msg>, move close: Option<Msg>
+) {
+    let tone = c.kind.tone()
+    let edge = tone.color(p).with_alpha(if p.contrast { 1.0 } else { 0.3 })
+    let look = v.style(ui.Style {
+        radius: RADIUS_GROUP, squircle: true, bg: .Some(tone.wash(p)), border: .Some(edge), border_w: 1.0
+    })
+    let pad = ui.Insets.xy(SPACE_M, SPACE_S)
+    v.row(key, ui.Box { gap: SPACE_S, pad, style: look }) { mut v =>
+        v.describe_name(c.kind.word())
+        // All of them are as tall as a small button, so that the first line stands beside its title.
+        v.stack("symbol", ui.Box { w: .Fixed(18.0), h: .Fixed(CALLOUT_LINE) }) { mut v =>
+            let symbol = if c.symbol.is_none() { tone.symbol() } else { c.symbol.clone() }
+            symbol_at(mut v, "s", symbol, 9.0, CALLOUT_SYMBOL, ui.SYMBOL_REGULAR, tone.color(p))
+        }
+        v.decorative()
+        v.col("words", ui.Box { gap: SPACE_XXS, pad: ui.Insets.xy(0.0, (CALLOUT_LINE - Text.Body.line()) / 2.0) }) { mut v =>
+            if !c.title.is_empty() {
+                let ink = ui.Style { font: Text.Body.weight(ui.FACE_SEMIBOLD), color: .Some(p.label) }
+                v.text_box("title", c.title, .Fill, .Hug, v.style(ink))
+            }
+            if !c.text.is_empty() {
+                let quiet = !c.title.is_empty()
+                let ink = ui.Style { font: Text.Body.font(), color: .Some(if quiet { p.secondary } else { p.label }) }
+                v.text_box("text", c.text, .Fill, .Hug, v.style(ink))
+            }
+            if c.below && act is .Some(msg) {
+                v.col("act", ui.Box { pad: ui.Insets { top: SPACE_XS } }) { mut v =>
+                    button(mut v, "button", c.action, Button { use: c.use }, p, msg.clone())
+                }
+            }
+        }
+        if !c.below && act is .Some(msg) {
+            button(mut v, "act", c.action, Button { size: .Small, use: c.use }, p, msg.clone())
+        }
+        if close is .Some(msg) {
+            let look = IconButton { role: .Ghost, side: CALLOUT_LINE, size: 9.0, use: c.use }
+            icon_button(mut v, "close", "Dismiss", .Xmark, look, p, msg.clone())
+        }
+    }
+}

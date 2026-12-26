@@ -4,7 +4,7 @@ namespace kit
 /// `Clear` caps have no fill, for a menu or a toolbar.
 @derive(Copy) pub struct KeyCaps { pub size: Size = .Regular, pub clear: bool = false }
 
-/// A key, or a word between two shortcuts such as "or".
+/// A key, or a word between two shortcuts such as "or". An empty word is between two that follow each other.
 @derive(Eq, Show) pub enum KeyPart { Cap(str), Word(str) }
 
 priv const MODIFIERS: [str; 4] = ["⌃", "⌥", "⇧", "⌘"]
@@ -20,6 +20,8 @@ pub fn key_parts(shortcut: str) -> Vec<KeyPart> {
             out.push(.Word(word.clone()))
             continue
         }
+        // One shortcut right after another keeps a little away from it.
+        if out.len() > 0 && out[out.len() - 1] is .Cap(_) { out.push(.Word("")) }
         let rest = word.clone()
         while !rest.is_empty() {
             let at = MODIFIERS.find_index({ m => rest.starts_with(m) })
@@ -44,10 +46,11 @@ pub fn key_parts(shortcut: str) -> Vec<KeyPart> {
 /// "Shift Command N", as VoiceOver says a shortcut.
 pub fn spoken_keys(shortcut: str) -> str {
     std.text.join([
-        match one { .Cap(key) => key_word(key).clone(), .Word(word) => if word == TO { "to" } else { word.clone() } }
+        match one { .Cap(key) => key_word(key).clone(), .Word(word) => joint(word) }
         for one in key_parts(shortcut)
     ], " ")
 }
+priv fn joint(word: str) -> str { if word == TO { "to" } else if word.is_empty() { "then" } else { word.clone() } }
 priv fn key_word(key: str) -> str {
     for (sign, word) in KEY_WORDS { if sign == key { return word.clone() } }
     key.clone()
