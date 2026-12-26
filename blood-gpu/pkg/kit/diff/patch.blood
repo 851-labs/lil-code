@@ -48,12 +48,12 @@ priv fn Reading.take(mut r: Reading, line: str, due: bool) -> bool {
     } else {
         return false
     }
-    let words = if line.is_empty() { "" } else { line[1..].clone() }
-    let text = without_return(words)
+    let words = line[std.num.min(line.len(), 1)..].clone()
+    let (text, end) = without_return(words)
     let (old, new) = (if change is .Added { 0 } else { r.old }, if change is .Removed { 0 } else { r.new })
     let last = r.files.len() - 1
     let (at_old, at_new) = if r.numbered { (old, new) } else { (0u64, 0u64) }
-    r.files[last].lines.push(Line { change, old: at_old, new: at_new, text })
+    r.files[last].lines.push(Line { change, old: at_old, new: at_new, text, end })
     if old > 0 {
         r.old += 1
         r.old_left = r.old_left.saturating_sub(1)
@@ -67,7 +67,10 @@ priv fn Reading.take(mut r: Reading, line: str, due: bool) -> bool {
 priv fn Reading.unended(mut r: Reading) {
     let last = r.files.len() - 1
     let n = r.files[last].lines.len()
-    if n > 0 { r.files[last].lines[n - 1].unended = true }
+    if n == 0 { return }
+    // Without a line feed after it, the other character belongs to the line.
+    if r.files[last].lines[n - 1].end is .Windows { r.files[last].lines[n - 1].text.push("\r") }
+    r.files[last].lines[n - 1].end = .None
 }
 
 priv fn Reading.header(mut r: Reading, line: str, next: str) {
@@ -119,14 +122,19 @@ priv fn Reading.header(mut r: Reading, line: str, next: str) {
         r.files[last].path = quoted(line["rename to ".len()..].clone())
     } else if line.starts_with("new file mode") {
         r.files[last].status = .Added
+        r.files[last].mode = mode_of(line)
     } else if line.starts_with("deleted file mode") {
         r.files[last].status = .Removed
+        r.files[last].mode = mode_of(line)
     } else if line.starts_with("Binary files ") || line.starts_with("GIT binary patch") {
         r.files[last].status = .Binary
     } else if r.inside && !line.trim().is_empty() {
         // Whoever made the patch says something about it.
         r.files[last].note = line.clone()
     }
+}
+priv fn mode_of(line: str) -> str {
+    if line.ends_with(" 100755") { "100755" } else if line.ends_with(" 120000") { "120000" } else { "100644" }
 }
 priv fn Reading.begin(mut r: Reading) {
     r.files.push(File {})
@@ -157,13 +165,13 @@ priv fn Reading.block(mut r: Reading, line: str) {
         if !old && !part.starts_with("+") { continue }
         let comma = part.find(",") ?? part.len()
         let at = number(part[1..comma])
+        // Without lines it is the number of the one before.
         let count = if comma < part.len() { number(part[comma + 1..]) } else { 1 }
-        // Nothing before a new file has the number 0.
         if old {
-            r.old = std.num.max(at, 1)
+            r.old = if count == 0 { at + 1 } else { std.num.max(at, 1) }
             r.old_left = count
         } else {
-            r.new = std.num.max(at, 1)
+            r.new = if count == 0 { at + 1 } else { std.num.max(at, 1) }
             r.new_left = count
         }
     }
@@ -178,7 +186,7 @@ priv fn Reading.block(mut r: Reading, line: str) {
 /// A number that lines can be counted on from. No file has more of them than this.
 priv fn number(digits: str) -> u64 { std.num.min(std.text.parse_u64(digits) ?? 0, 0xffff_ffff) }
 
-priv const NOWHERE: str = "/dev/null"
+const NOWHERE: str = "/dev/null"
 /// A path without what git puts before it, or the date that `diff` puts after it.
 priv fn plain_path(raw: str) -> str {
     let end = raw.find("\t") ?? raw.len()

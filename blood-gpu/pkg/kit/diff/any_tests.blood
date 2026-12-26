@@ -15,7 +15,6 @@ priv fn any_lines(mut t: std.Tape, most: u64) -> str {
     if t.bool() { text.push("\n") }
     text
 }
-priv fn without_returns(s: str) -> str { s.replace("\r", "") }
 
 test "any patch can be read, and each of its lines is in one file" {
     verify.property(seed: 41, trials: 2000) { mut t =>
@@ -39,7 +38,7 @@ test "a diff of two texts has both of them" {
         let (old, new) = ("", "")
         let (i, j): (u64, u64) = (0, 0)
         for l in f.lines {
-            let end = if l.unended { "" } else { "\n" }
+            let end = match l.end { .Feed => "\n", .Windows => "\r\n", .None => "" }
             if !(l.change is .Added) {
                 i += 1
                 if l.old != i { return false }
@@ -53,6 +52,6 @@ test "a diff of two texts has both of them" {
         }
         t.show("old", old)
         t.show("new", new)
-        old == without_returns(a) && new == without_returns(b)
+        old == a && new == b
     }
 }

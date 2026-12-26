@@ -11,9 +11,11 @@ namespace kit.diff
     pub old: u64
     pub new: u64
     pub text: str
-    /// The file ends with it, and has no line break there.
-    pub unended: bool = false
+    pub end: End = .Feed
 }
+/// What ends a line: a line feed, the two characters of Windows, or the end of the file.
+@derive(Copy, Eq, Show) pub enum End { Feed, Windows, None }
+
 /// Lines that the patch leaves out before line `at`: how many, if that is known, and what it calls the place.
 @derive(Eq, Show) pub struct Break { pub at: u64, pub skipped: u64, pub title: str = "" }
 
@@ -24,6 +26,8 @@ namespace kit.diff
     /// The path it had before, if that was another.
     pub was: str = ""
     pub status: Status = .Changed
+    /// The mode that git gives a file that came or went.
+    pub mode: str = "100644"
     pub lines: Vec<Line> = []
     pub breaks: Vec<Break> = []
     /// Said under the lines, or in place of them: that a patch was cut off, for example.
@@ -43,7 +47,7 @@ pub fn File.counts(f: File) -> (u64, u64) {
 /// Unchanged lines `from..to`, which are folded away.
 @derive(Copy, Eq, Show) struct Fold { from: u64, to: u64 }
 /// The unchanged lines that stay beside a change.
-priv const CONTEXT: u64 = 3
+const CONTEXT: u64 = 3
 /// Fewer lines than this aren't worth a fold.
 priv const LEAST: u64 = 4
 

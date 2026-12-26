@@ -45,7 +45,7 @@ test "a patch of several files gives their names, numbers and lines" {
         Break { at: 0, skipped: 2, title: "fn name()" }, Break { at: 5, skipped: 14 }
     ]
     assert one.lines[1] == Line { change: .Removed, old: 4, new: 0, text: "old" }
-    assert one.lines[6] == Line { change: .Added, old: 0, new: 21, text: "++ a plus", unended: true }
+    assert one.lines[6] == Line { change: .Added, old: 0, new: 21, text: "++ a plus", end: .None }
     assert files[2].was == "from.png"
 }
 
@@ -68,7 +68,7 @@ test "two texts give the fewest changes, with every line" {
     assert std.text.join(old, "") == "abcabba" && std.text.join(new, "") == "cbabac"
     assert signs(File.of_texts("a", "", "x\ny")) == "++" && signs(File.of_texts("a", "x\n", "")) == "-"
     let ends = File.of_texts("a", "x\ny", "x\ny\n")
-    assert signs(ends) == " -+" && ends.lines[1].unended && !ends.lines[2].unended
+    assert signs(ends) == " -+" && ends.lines[1].end is .None && ends.lines[2].end is .Feed
     assert File.of_texts("a", "", "").lines.is_empty()
 }
 

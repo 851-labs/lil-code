@@ -176,11 +176,23 @@ priv fn State.paint_code(s: State, mut v: ui.View<Msg>, p: kit.Palette, seen: Ve
             let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - across, r.y, w, LINE), fill: chosen })
         }
         r.run.paint(mut v, p, 0.0 - across, r.y)
-        if l.unended && r.last {
+        let end = s.end_words(r.file, r.line)
+        if !end.is_empty() && r.last {
             let at = ui.Rect.new(r.run.x_of(r.run.hi) - across + s.frame.letter, r.y, 200.0, LINE)
-            let _ = v.paint_text("No line break", ui.PaintText { at, color: p.tertiary, font: p.font(.Caption) })
+            let _ = v.paint_text(end, ui.PaintText { at, color: p.tertiary, font: p.font(.Caption) })
         }
     }
+}
+/// What to say after a line that ends in another way than its neighbors or the line it was.
+priv fn State.end_words(s: State, file: u64, line: u64) -> str {
+    let f: view Shown = s.files[file]
+    let l: view Line = f.file.lines[line]
+    if l.end is .None { return "No line break" }
+    let other = f.partners[line]
+    if other == NONE { return "" }
+    let was: view Line = f.file.lines[other.to_u64()]
+    if was.end == l.end || was.end is .None || was.text != l.text { return "" }
+    if l.end is .Windows { "CRLF" } else { "LF" }
 }
 /// Where the selection is on a row, and how wide.
 priv fn State.band(s: State, m: Marked, r: Seen) -> Option<(f32, f32)> {

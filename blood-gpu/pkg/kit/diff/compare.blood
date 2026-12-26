@@ -3,11 +3,11 @@ namespace kit.diff
 
 /// The file at `path` that went from the text `old` to `new`. It has every line, so all of it can be shown.
 pub fn File.of_texts(path: str, old: str, new: str) -> File {
-    let (a, a_ended) = split_lines(old)
-    let (b, b_ended) = split_lines(new)
+    let a = split_lines(old)
+    let b = split_lines(new)
     let names: Map<str, u32> = Map.new()
-    let x = numbered(a, mut names)
-    let y = numbered(b, mut names)
+    let x = numbered([l.text.clone() for l in a], mut names)
+    let y = numbered([l.text.clone() for l in b], mut names)
     let f = File { path: path.clone() }
     if a.is_empty() && !b.is_empty() { f.status = .Added }
     if b.is_empty() && !a.is_empty() { f.status = .Removed }
@@ -16,40 +16,46 @@ pub fn File.of_texts(path: str, old: str, new: str) -> File {
     pairs.push((a.len(), b.len()))
     for (p, q) in pairs {
         while i < p {
-            let unended = i + 1 == a.len() && !a_ended
-            f.lines.push(Line { change: .Removed, old: i + 1, new: 0, text: a[i].clone(), unended })
+            f.lines.push(a[i].line(.Removed, i + 1, 0))
             i += 1
         }
         while j < q {
-            let unended = j + 1 == b.len() && !b_ended
-            f.lines.push(Line { change: .Added, old: 0, new: j + 1, text: b[j].clone(), unended })
+            f.lines.push(b[j].line(.Added, 0, j + 1))
             j += 1
         }
         if i >= a.len() || j >= b.len() { continue }
-        // The last line can differ in only its line break.
-        let (a_open, b_open) = (i + 1 == a.len() && !a_ended, j + 1 == b.len() && !b_ended)
-        if a_open == b_open {
-            f.lines.push(Line { change: .Same, old: i + 1, new: j + 1, text: b[j].clone(), unended: a_open })
+        // Two lines can differ in only what ends them.
+        if a[i].end == b[j].end {
+            f.lines.push(b[j].line(.Same, i + 1, j + 1))
         } else {
-            f.lines.push(Line { change: .Removed, old: i + 1, new: 0, text: a[i].clone(), unended: a_open })
-            f.lines.push(Line { change: .Added, old: 0, new: j + 1, text: b[j].clone(), unended: b_open })
+            f.lines.push(a[i].line(.Removed, i + 1, 0))
+            f.lines.push(b[j].line(.Added, 0, j + 1))
         }
         i += 1
         j += 1
     }
     move f
 }
-/// The lines of a text, and whether the last one ends with a line break.
-priv fn split_lines(value: str) -> (Vec<str>, bool) {
-    if value.is_empty() { return ([], true) }
-    let out = [without_return(line) for line in value.split("\n")]
-    let ended = value.ends_with("\n")
-    if ended { out.truncate(out.len() - 1) }
-    (move out, ended)
+priv struct Ended { text: str, end: End }
+priv fn Ended.line(l: Ended, change: Change, old: u64, new: u64) -> Line {
+    Line { change, old, new, text: l.text.clone(), end: l.end }
 }
-/// The line breaks of Windows would show on every line.
-fn without_return(line: str) -> str {
-    if line.ends_with("\r") { line[0..line.len() - 1].clone() } else { line.clone() }
+priv fn split_lines(value: str) -> Vec<Ended> {
+    let out: Vec<Ended> = []
+    let parts = value.split("\n")
+    for i in 0..parts.len() {
+        if i + 1 < parts.len() {
+            let (text, end) = without_return(parts[i])
+            out.push(Ended { text, end })
+        } else if !parts[i].is_empty() {
+            out.push(Ended { text: parts[i].clone(), end: .None })
+        }
+    }
+    move out
+}
+/// A line that a line feed follows. The line breaks of Windows would show on every line.
+fn without_return(line: str) -> (str, End) {
+    if line.ends_with("\r") { (line[0..line.len() - 1].clone(), .Windows) } else { (line.clone(), .Feed) }
 }
 /// A number for each word or line, the same for the same.
 priv fn numbered(all: Vec<str>, mut names: Map<str, u32>) -> Vec<u32> {

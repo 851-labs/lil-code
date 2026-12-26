@@ -1,0 +1,165 @@
+/// Writes picked lines as a patch, for `git apply` to stage, unstage or take back.
+namespace kit.diff
+
+/// What a patch is for. `Apply` is for the file as it was, and brings only the picked lines to it. `Reverse` is
+/// for the file as it is, and with `git apply --reverse` it takes only the picked lines away.
+@derive(Copy, Eq, Show) pub enum Way { Apply, Reverse }
+
+/// Where a line of the patch is: in the file that it is for, in what becomes of it, or in both.
+@derive(Copy, Eq) priv enum In { Both, Base, Result }
+priv struct Item {
+    where: In
+    text: str
+    end: End
+    /// The number in the file it is for, or that of the next line there.
+    at: u64
+    /// Which stretch without a break it is from. A block of a patch can't go over one.
+    part: u64
+}
+
+/// The patch with only the changed lines among `lines`, which are indices of `File.lines`. It is empty if there are
+/// none, and for a binary file.
+///
+/// Lines that aren't picked stay as they are in the file that the patch is for. A patch without lines around its
+/// changes, as `git diff -U0` writes it, needs `--unidiff-zero` here too.
+pub fn File.patch(f: File, lines: [u64], way: Way) -> str {
+    let picked: Vec<bool> = Vec.filled(f.lines.len(), false)
+    for i in lines { if i < f.lines.len() && !(f.lines[i].change is .Same) { picked[i] = true } }
+    if f.status is .Binary || f.path.is_empty() || !picked.any({ on => on }) { return "" }
+    let whole = true
+    for i in 0..f.lines.len() { if !picked[i] && !(f.lines[i].change is .Same) { whole = false } }
+    let items = f.items(picked, way)
+    let out = f.heading(whole, way)
+    // The result is this much longer than the file up to here.
+    let (more, less): (u64, u64) = (0, 0)
+    let i: u64 = 0
+    while next_change(items, i) is .Some(first) {
+        let from = first
+        while from > i && first - from < CONTEXT && items[from - 1].part == items[first].part { from -= 1 }
+        let to = first + 1
+        let last = first
+        while to < items.len() && items[to].part == items[first].part && to - last <= CONTEXT * 2 {
+            if items[to].where != .Both { last = to }
+            to += 1
+        }
+        to = std.num.min(to, last + 1 + CONTEXT)
+        push_block(mut out, items[from..to], way, mut more, mut less)
+        i = to
+    }
+    move out
+}
+/// The patch for lines that an action or a selection is about.
+pub fn State.patch(s: State, on: Lines, way: Way) -> str {
+    if on.file >= s.files.len() { "" } else { s.files[on.file].file.patch(on.lines, way) }
+}
+
+priv fn next_change(items: Vec<Item>, from: u64) -> Option<u64> {
+    for i in from..items.len() { if items[i].where != .Both { return .Some(i) } }
+    .None
+}
+
+priv fn File.items(f: File, picked: Vec<bool>, way: Way) -> Vec<Item> {
+    let all: Vec<(u64, In)> = []
+    for i in 0..f.lines.len() {
+        let in_base = match f.lines[i].change { .Same => true, .Removed => way == .Apply, .Added => way == .Reverse }
+        if f.lines[i].change is .Same || in_base && !picked[i] {
+            all.push((i, .Both))
+        } else if picked[i] {
+            all.push((i, if in_base { .Base } else { .Result }))
+        }
+    }
+    let final: Option<u64> = .None
+    for (i, where) in all { if where != .Base { final = .Some(i) } }
+    let usual: End = if f.lines.any({ l => l.end is .Windows }) { .Windows } else { .Feed }
+    let out: Vec<Item> = []
+    let at: u64 = 1
+    let next: u64 = 0
+    for (i, where) in all {
+        while next < f.breaks.len() && f.breaks[next].at <= i {
+            at += f.breaks[next].skipped
+            next += 1
+        }
+        let l: view Line = f.lines[i]
+        let number = if way == .Apply { l.old } else { l.new }
+        if where != .Result && number > 0 { at = number }
+        // A file has one last line. The one it had gets a line break when others come after it.
+        let end = if l.end is .None && final != .Some(i) { usual } else { l.end }
+        if where == .Both && end != l.end {
+            let was = Item { where: .Base, text: l.text.clone(), end: l.end, at, part: next }
+            let now = Item { where: .Result, text: l.text.clone(), end, at, part: next }
+            if way == .Apply {
+                out.push(move was)
+                out.push(move now)
+            } else {
+                out.push(move now)
+                out.push(move was)
+            }
+        } else {
+            let ends = if where == .Base { l.end } else { end }
+            out.push(Item { where, text: l.text.clone(), end: ends, at, part: next })
+        }
+        if where != .Result { at += 1 }
+    }
+    move out
+}
+
+priv fn push_block(mut out: str, items: [Item], way: Way, mut more: u64, mut less: u64) {
+    let (base, result): (u64, u64) = (0, 0)
+    for one in items {
+        if one.where != .Result { base += 1 }
+        if one.where != .Base { result += 1 }
+    }
+    // A side without lines has the number of the line before.
+    let at = items[0].at
+    let mine = "${if base == 0 { at - 1 } else { at }},$base"
+    let moved = (at + more).saturating_sub(less)
+    let its = "${if result == 0 { moved.saturating_sub(1) } else { moved }},$result"
+    more += result
+    less += base
+    out.push(if way == .Apply { "@@ -$mine +$its @@\n" } else { "@@ -$its +$mine @@\n" })
+    for one in items {
+        let sign = match one.where {
+            .Both => " "
+            .Base => if way == .Apply { "-" } else { "+" }
+            .Result => if way == .Apply { "+" } else { "-" }
+        }
+        let end = match one.end { .Feed => "\n", .Windows => "\r\n", .None => "\n\\ No newline at end of file\n" }
+        out.push("$sign${one.text}$end")
+    }
+}
+
+/// What git reads before the blocks. A file comes or goes with the patch only if there is none on that side.
+priv fn File.heading(f: File, whole: bool, way: Way) -> str {
+    let comes = f.status is .Added && (way == .Apply || whole)
+    let goes = f.status is .Removed && (way == .Reverse || whole)
+    let renames = f.status is .Renamed && way == .Apply && !f.was.is_empty()
+    let was = if renames { f.was.clone() } else { f.path.clone() }
+    let out = "diff --git ${written("a/$was")} ${written("b/${f.path}")}\n"
+    if comes { out.push("new file mode ${f.mode}\n") }
+    if goes { out.push("deleted file mode ${f.mode}\n") }
+    if renames { out.push("rename from ${written(was)}\nrename to ${written(f.path)}\n") }
+    out.push(if comes { "--- $NOWHERE\n" } else { "--- ${ended("a/$was")}\n" })
+    out.push(if goes { "+++ $NOWHERE\n" } else { "+++ ${ended("b/${f.path}")}\n" })
+    move out
+}
+/// A tab tells git where a name with spaces ends.
+priv fn ended(path: str) -> str { if path.contains(" ") { "${written(path)}\t" } else { written(path) } }
+/// A path as git writes it: in quotes if it has a character that would end it.
+priv fn written(path: str) -> str {
+    let b: [u8] = path
+    if !b.any({ c => c < 0x20 || c == '"' || c == '\\' || c == 0x7f }) { return path.clone() }
+    let out: Vec<u8> = ['"']
+    for c in b {
+        if c == '"' || c == '\\' {
+            out.push('\\')
+            out.push(c)
+        } else if c < 0x20 || c == 0x7f {
+            out.push('\\')
+            for shift in [6u8, 3, 0] { out.push('0' + ((c >> shift) & 7)) }
+        } else {
+            out.push(c)
+        }
+    }
+    out.push('"')
+    std.text.from_utf8_lossy(out.view_of())
+}

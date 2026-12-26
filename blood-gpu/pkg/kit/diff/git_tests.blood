@@ -1,0 +1,160 @@
+/// Patches of picked lines, given to the real git in a folder of their own.
+namespace kit.diff
+
+/// The same throws in every run.
+priv struct Dice { at: u64 }
+priv fn Dice.pick(mut d: Dice, n: u64) -> u64 {
+    d.at = std.hash.mix64(d.at + 0x9e37_79b9)
+    d.at % n
+}
+priv const SAID: [str; 6] = ["a", "", "  b c", "é", "-- x", "++ y"]
+priv fn Dice.text(mut d: Dice, most: u64, end: str) -> str {
+    let out = ""
+    for _ in 0..d.pick(most) { out.push("${SAID[d.pick(SAID.len())]}$end") }
+    if d.pick(2) == 0 { out.push("last") }
+    out
+}
+/// The text with some lines taken out, added or given another end.
+priv fn Dice.change(mut d: Dice, text: str) -> str {
+    let out = ""
+    let parts = text.split("\n")
+    for i in 0..parts.len() {
+        let how = d.pick(9)
+        if how == 0 { out.push("new ${d.pick(3)}\n") }
+        if how == 1 { continue }
+        out.push(parts[i])
+        if i + 1 < parts.len() || how == 2 { out.push("\n") }
+    }
+    out
+}
+/// A file with only some of its changes made, or with only some taken back.
+priv fn left(f: File, picked: [u64], way: Way) -> str {
+    let kept: Vec<u64> = []
+    for i in 0..f.lines.len() {
+        let on = match f.lines[i].change {
+            .Same => true
+            .Removed => picked.any({ k => k == i }) == (way == .Reverse)
+            .Added => picked.any({ k => k == i }) == (way == .Apply)
+        }
+        if on { kept.push(i) }
+    }
+    let usual = if f.lines.any({ l => l.end is .Windows }) { "\r\n" } else { "\n" }
+    let out = ""
+    for k in 0..kept.len() {
+        let l: view Line = f.lines[kept[k]]
+        let end = match l.end {
+            .Feed => "\n", .Windows => "\r\n", .None => if k + 1 < kept.len() { usual } else { "" }
+        }
+        out.push("${l.text}$end")
+    }
+    out
+}
+/// Runs git in a folder, and answers what it wrote, or `.None` if it refused.
+priv fn git(folder: str, args: [str], fine: u8) -> Option<str>
+    needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError }
+{
+    let cmd = std.sys.command("git")
+    cmd.cwd = folder.clone()
+    for a in ["-c", "core.autocrlf=false", "-c", "apply.whitespace=nowarn", "-c", "core.quotepath=false"] {
+        std.sys.arg(mut cmd, a)
+    }
+    for a in args { std.sys.arg(mut cmd, a) }
+    let out = std.sys.Process.run_status(cmd)?
+    if out.status is .Code { code } && code <= fine { return .Some(out.stdout.clone()) }
+    std.sys.Stdio.eprintln(out.stderr)
+    .None
+}
+
+priv const NAME: str = "my \"né\" file"
+
+/// A file read from a patch with the lines that the patch left out, and where its own lines are in it.
+priv fn filled(f: File, old: str) -> (File, Vec<u64>) {
+    let all = File.of_texts("", old, old).lines
+    let out = File { status: f.status }
+    let places: Vec<u64> = []
+    let (i, j): (u64, u64) = (0, 0)
+    for l in f.lines {
+        while l.old > i + 1 || l.new > j + 1 {
+            out.lines.push(all[i].clone())
+            i += 1
+            j += 1
+        }
+        places.push(out.lines.len())
+        out.lines.push(l.clone())
+        if l.old > 0 { i += 1 }
+        if l.new > 0 { j += 1 }
+    }
+    while i < all.len() {
+        out.lines.push(all[i].clone())
+        i += 1
+    }
+    (move out, move places)
+}
+
+/// Gives git patches of all changes of `f` and of some, for and against. `all` has every line of the file, and
+/// `places` says where those of `f` are in it.
+priv fn check(folder: str, mut d: Dice, f: File, all: File, places: [u64])
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed }
+{
+    let (file, patch) = (std.path.join(folder, NAME), std.path.join(folder, "patch"))
+    let changed = [i for i in 0..f.lines.len() if !(f.lines[i].change is .Same)]
+    for every in [true, false] {
+        let picked = [i for i in changed if every || d.pick(2) == 0]
+        if picked.is_empty() { continue }
+        let there = [places[i] for i in picked]
+        for way in [Way.Apply, Way.Reverse] {
+            let before = left(all, [], way)
+            let missing = if way == .Apply { f.status is .Added } else { f.status is .Removed }
+            if !missing { std.sys.write_text(file, before)? }
+            std.sys.write_text(patch, f.patch(picked, way))?
+            let done: Vec<str> = if way == .Apply { ["apply", "patch"] } else { ["apply", "--reverse", "patch"] }
+            assert git(folder, done, 0)? is .Some(_)
+            assert read(file)? == left(all, there, way)
+            // The other way it undoes itself.
+            let back: Vec<str> = if way == .Apply { ["apply", "--reverse", "patch"] } else { ["apply", "patch"] }
+            assert git(folder, back, 0)? is .Some(_)
+            assert read(file)? == before
+            if std.sys.Fs.exists(file)? { std.sys.Fs.remove(file)? }
+        }
+    }
+}
+/// The text of a file, or nothing if there is none.
+priv fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if std.sys.Fs.exists(path)? { std.sys.Fs.read_text(path)? } else { "" }
+}
+
+test "git makes only the picked changes, and takes only the picked ones back" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        let td = std.r#test.TempDir.with_prefix("kit_diff")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let folder = std.path.parent(td.join("x")?)?
+        let d = Dice { at: 7 }
+        for turn in 0..60 {
+            let old = d.text(40, if turn % 3 == 0 { "\r\n" } else { "\n" })
+            let new = if turn % 8 == 0 { "" } else { d.change(old) }
+            if turn % 8 == 1 { old = "" }
+            let f = File.of_texts(NAME, old, new)
+            if turn % 2 == 0 && !old.is_empty() && !new.is_empty() {
+                // The same from git, which leaves lines out.
+                std.sys.write_text(td.join("one")?, old)?
+                std.sys.write_text(td.join("two")?, new)?
+                let said = git(folder, ["diff", "--no-index", "one", "two"], 1)? ?? ""
+                let read = read_patch(said)
+                if read.is_empty() { continue }
+                read[0].path = NAME
+                let (all, places) = filled(read[0], old)
+                check(folder, mut d, read[0], all, places)?
+            }
+            check(folder, mut d, f, f, [i for i in 0..f.lines.len()])?
+        }
+        // One line of a renamed file, which comes along.
+        std.sys.write_text(td.join("was")?, "a\nb\n")?
+        let moved = File.of_texts("is", "a\nb\n", "A\nB\n")
+        moved.was = "was"
+        moved.status = .Renamed
+        std.sys.write_text(td.join("patch")?, moved.patch([0, 2], .Apply))?
+        assert git(folder, ["apply", "patch"], 0)? is .Some(_)
+        assert read(td.join("is")?)? == "b\nA\n" && !std.sys.Fs.exists(td.join("was")?)?
+    }
+}
