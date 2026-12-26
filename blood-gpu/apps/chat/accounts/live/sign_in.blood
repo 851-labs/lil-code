@@ -128,8 +128,7 @@ fn sign_in(
             .Start { asker, ticket, provider, program } => {
                 let turn = Turn { asker, ticket }
                 let halt = Halt.No
-                let path = program.clone() ?? chat.accounts.tool_path(s.files.tools(), provider)
-                let end = if login_of(provider, path) is .Some(login) {
+                let end = if (try login_with(s, provider, program)) is .Ok(found) && found is .Some(login) {
                     Browser.sign_in(login, s.files) { => {
                         while far.try_next() is .Some(later) {
                             halt = heed(later, turn, halt, mut next) { t => far.post(t.ended(.Cancelled)) }
@@ -143,6 +142,12 @@ fn sign_in(
         }
     }
     worker.Far.hang_up<SignInNote, Heard>(move far)
+}
+/// Without a `program` it is the one in use. Nothing if the provider has no sign-in.
+priv fn login_with(
+    s: chat.connection.sync.LinkConfig, provider: chat.accounts.LocalProvider, program: Option<str>
+) -> Option<Login> needs { std.sys.Fs } fails { chat.connection.service.Failure } {
+    login_of(provider, program.clone() ?? chat.accounts.tool_path(s.files.tools()?, provider))
 }
 priv fn Turn.ended(t: Turn, end: SignInEnd) -> Heard { Heard { asker: t.asker, ticket: t.ticket, news: .SignIn(end) } }
 

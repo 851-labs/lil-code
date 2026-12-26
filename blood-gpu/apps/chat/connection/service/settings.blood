@@ -134,9 +134,10 @@ fn LocalFiles.detect(f: LocalFiles) -> Vec<chat.accounts.ToolPath> needs { std.s
     if f.search is .Some(s) { s.detect() } else { [] }
 }
 /// The programs in use: exactly the ones of the last connection, or everything that is found. A
-/// server that started with one more would be in the way of that connection.
-fn LocalFiles.tools(f: LocalFiles) -> Vec<chat.accounts.ToolPath> needs { std.sys.Fs } {
-    let saved = if (try f.settings()) is .Ok(.Some(s)) { s.tools.clone() } else { [] }
+/// server that started with one more would be in the way of that connection, so records that can't be read are
+/// a failure.
+fn LocalFiles.tools(f: LocalFiles) -> Vec<chat.accounts.ToolPath> needs { std.sys.Fs } fails { Failure } {
+    let saved = if f.settings()? is .Some(s) { s.tools.clone() } else { [] }
     let tools: Vec<chat.accounts.ToolPath> = []
     for tool in saved {
         let Option.Some(provider) = chat.accounts.LocalProvider.find(tool.provider) else { continue }
@@ -145,8 +146,8 @@ fn LocalFiles.tools(f: LocalFiles) -> Vec<chat.accounts.ToolPath> needs { std.sy
     if tools.is_empty() { f.detect() } else { tools }
 }
 /// How to start a new server. Without a search it runs no provider.
-fn LocalFiles.launch(f: LocalFiles) -> Launch needs { std.sys.Fs } {
-    if f.search is .None { Launch {} } else { Launch.of(f.tools()) }
+fn LocalFiles.launch(f: LocalFiles) -> Launch needs { std.sys.Fs } fails { Failure } {
+    if f.search is .None { Launch {} } else { Launch.of(f.tools()?) }
 }
 
 /// What became of a project's folder since it was added.

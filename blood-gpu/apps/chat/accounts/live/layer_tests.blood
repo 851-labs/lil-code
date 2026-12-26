@@ -21,10 +21,10 @@ test "the live layer keeps the contract, and leaves the windows' answers to the 
         defer std.r#test.TempDir.close_quiet(move folder)
         let config = chat.connection.sync.new_setup(folder.path())?
         chat.connection.sync.Stage.set(chat.connection.sync.Peer { status: "reauthenticationRequired", ..chat.connection.sync.Stage.look() })
+        let tools = config.files.tools()?
         let (link, far) = chat.connection.link.pair()
         let (line, ways) = line()
         let held = std.sync.Mutex.new(AccountsLink.new(link, line))
-        let tools = config.files.tools()
         let choice = chat.accounts.AccountChoice {
             provider: .Codex, executable: chat.accounts.tool_path(tools, .Codex), tools
         }

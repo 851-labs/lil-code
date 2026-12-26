@@ -21,7 +21,7 @@ pub fn LinkConfig.enter(
     s: LinkConfig
 ) -> chat.connection.service.Endpoint needs { Host } fails { chat.connection.service.Failure } {
     let profile = chat.connection.service.Profile.new(s.profile)?
-    let launch = s.files.launch()
+    let launch = s.files.launch()?
     s.door.with_permit(1) { => profile.attach(launch)? }
 }
 /// The owner's side of the running server, or of a new one.

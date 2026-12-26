@@ -65,7 +65,7 @@ priv fn perform(
         }
         .Connect(choice) => .Connected(connect(s, choice)?)
         .ConnectTool(provider) => {
-            let tools = s.files.tools()
+            let tools = s.files.tools()?
             let executable = chat.accounts.tool_path(tools, provider)
             .Connected(connect(s, chat.accounts.AccountChoice { provider, executable, tools })?)
         }
@@ -78,11 +78,16 @@ priv fn perform(
 
 priv fn survey(s: chat.connection.sync.LinkConfig) -> SetupAnswer needs { chat.connection.sync.Host } {
     let tools = s.files.detect()
-    match try s.files.settings() {
-        .Ok(.Some(settings)) => .Survey { tools, choice: settings.choice(s.files.tools()), readable: true }
-        .Ok(.None) => .Survey { tools, choice: .None, readable: true }
+    match try last_choice(s) {
+        .Ok(choice) => .Survey { tools, choice: choice.clone(), readable: true }
         .Err(_) => .Survey { tools, choice: .None, readable: false }
     }
+}
+priv fn last_choice(
+    s: chat.connection.sync.LinkConfig
+) -> Option<chat.accounts.AccountChoice> needs { std.sys.Fs } fails { chat.connection.service.Failure } {
+    let settings = s.files.settings()? ?? return .None
+    settings.choice(s.files.tools()?)
 }
 
 /// Connects an account and checks that its program can work with it. Only a person's choice comes

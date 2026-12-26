@@ -194,8 +194,10 @@ priv fn replace(
     s.door.with_permit(1) { =>
         let o = running_as(s, instance)?
         if !hello(o)?.is_old() { fail chat.connection.service.problem(.Changed) }
+        // Before the old one stops, since without it no new one starts.
+        let launch = s.files.launch()?
         o.profile.stop(o.endpoint)?
-        let _ = o.profile.ensure(s.files.launch())?
+        let _ = o.profile.ensure(launch)?
     }
 }
 

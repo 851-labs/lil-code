@@ -9,9 +9,23 @@ priv fn failed(
 
 priv fn choice(
     s: chat.connection.sync.LinkConfig, provider: chat.accounts.LocalProvider
-) -> chat.accounts.AccountChoice needs { std.sys.Fs } {
-    let tools = s.files.tools()
+) -> chat.accounts.AccountChoice needs { std.sys.Fs } fails { chat.connection.service.Failure } {
+    let tools = s.files.tools()?
     chat.accounts.AccountChoice { provider, executable: chat.accounts.tool_path(tools, provider), tools }
+}
+
+test "accounts that can’t be read start no server with other programs" {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, chat.connection.sync.Transport.Http, chat.connection.service.Helper.Peer,
+        chat.connection.service.Secrets.Memory
+    } {
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let s = chat.connection.sync.new_setup(folder.path())?
+        private_files.write(s.files.folder, "Accounts.json", "damaged")?
+        assert (try s.owner()) is .Err(f) && f == chat.connection.service.setup(.Settings)
+        assert chat.connection.sync.Stage.look().methods().is_empty()
+    }
 }
 
 test "a first connection makes the account, binds it and checks the program" {
@@ -22,7 +36,7 @@ test "a first connection makes the account, binds it and checks the program" {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let s = chat.connection.sync.new_setup(folder.path())?
-        let account = connect(s, choice(s, .Codex))?
+        let account = connect(s, choice(s, .Codex)?)?
         assert chat.connection.sync.Stage.look().methods() == ["server.hello", "account.list", "account.save", "account.bind", "agent.inspect"]
         assert chat.connection.sync.Stage.look().accounts[0].name == "Codex on this Mac"
             && !chat.connection.sync.Stage.look().calls[2].contains("credential")
@@ -30,10 +44,10 @@ test "a first connection makes the account, binds it and checks the program" {
             && saved.tools.len() == 3
         // Again it is the same account, and nothing is made or bound.
         chat.connection.sync.Stage.set(chat.connection.sync.Peer { calls: [], ..chat.connection.sync.Stage.look() })
-        assert connect(s, choice(s, .Codex))? == account
+        assert connect(s, choice(s, .Codex)?)? == account
         assert chat.connection.sync.Stage.look().methods() == ["server.hello", "account.list", "agent.inspect"]
         // A second provider keeps the first, and is the newest.
-        let other = connect(s, choice(s, .Claude))?
+        let other = connect(s, choice(s, .Claude)?)?
         assert s.files.settings()? is .Some(both) && both.accounts.len() == 2 && both.accounts[0].id == other
     }
 }
@@ -54,11 +68,11 @@ test "a program that isn’t signed in connects nothing, and the retry continues
             chat.connection.sync.Stage.set(
                 chat.connection.sync.Peer { status: status.clone(), ..chat.connection.sync.Stage.look() }
             )
-            assert failed(try connect(s, choice(s, .Claude))) == .Some(chat.connection.service.setup(expected))
+            assert failed(try connect(s, choice(s, .Claude)?)) == .Some(chat.connection.service.setup(expected))
         }
         assert s.files.settings()? is .None && chat.connection.sync.Stage.look().accounts.len() == 1
         chat.connection.sync.Stage.set(chat.connection.sync.Peer { status: "ready", ..chat.connection.sync.Stage.look() })
-        assert connect(s, choice(s, .Claude))? == chat.ids.AccountId.new("account-1")
+        assert connect(s, choice(s, .Claude)?)? == chat.ids.AccountId.new("account-1")
             && chat.connection.sync.Stage.look().accounts.len() == 1
     }
 }
@@ -71,7 +85,7 @@ test "billing follows the choice and never falls back" {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let s = chat.connection.sync.new_setup(folder.path())?
-        let open = choice(s, .OpenCode)
+        let open = choice(s, .OpenCode)?
         // OpenCode has no sign-in, and its key needs one of OpenAI's models.
         assert failed(try connect(s, open)) == .Some(chat.connection.service.setup(.KeyAccount))
         let o = s.owner_with(.OpenCode, open.tools)?
@@ -88,7 +102,7 @@ test "billing follows the choice and never falls back" {
         assert failed(try connect(s, choice)) == .Some(chat.connection.service.setup(.KeyAccount))
         chat.connection.sync.Stage.set(chat.connection.sync.Peer { status: "keyConfigured", ..chat.connection.sync.Stage.look() })
         assert connect(s, choice)? == chat.ids.AccountId.new("account-1")
-        assert s.files.settings()? is .Some(saved) && saved.choice(s.files.tools()) == .Some(choice.clone())
+        assert s.files.settings()? is .Some(saved) && saved.choice(s.files.tools()?) == .Some(choice.clone())
         assert (try save_key(o, .Codex, "x", "two words")).is_err() && (try save_key(o, .Codex, "x", "")).is_err()
         assert !std.sys.Fs.read_text(std.path.join(s.files.folder, "Accounts.json"))?.contains("inert")
     }
@@ -137,7 +151,7 @@ test "an old server is turned down before anything changes" {
         defer std.r#test.TempDir.close_quiet(move folder)
         let s = chat.connection.sync.new_setup(folder.path())?
         chat.connection.sync.Stage.set(chat.connection.sync.Peer { capabilities: "" })
-        assert failed(try connect(s, choice(s, .Codex))) == .Some(chat.connection.service.setup(.OldServer))
+        assert failed(try connect(s, choice(s, .Codex)?)) == .Some(chat.connection.service.setup(.OldServer))
         assert chat.connection.sync.Stage.look().methods() == ["server.hello"]
     }
 }
