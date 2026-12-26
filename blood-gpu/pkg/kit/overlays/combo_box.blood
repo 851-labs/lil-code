@@ -1,5 +1,5 @@
-/// A compact button for a searchable list of values. It is quiet until the pointer is over it. Click it,
-/// or press Return, Up or Down on it, to open the list beside it.
+/// A button for a searchable list of values, with the face of a pop-up button. Click it, or press Return, Up or
+/// Down on it, to open the list beside it. A `bare` one, for a bar, is quiet until the pointer is over it.
 ///
 /// The button goes where it belongs. Its menu goes at the end of the window's root, in every draw:
 ///
@@ -32,14 +32,18 @@ pub struct ComboButton {
     pub label: str
     /// Shown in place of the selected title.
     pub title: str = ""
-    /// No symbol from the selected option.
+    /// Only the words and the symbol until the pointer comes, without arrows: for a bar or a panel, whose own surface
+    /// says that it can be pressed.
     pub bare: bool = false
     /// 0 fits the title. A narrower button cuts it.
     pub w: f32 = 0.0
     pub use: Use = Use {}
 }
 
+/// The height of a `bare` one.
 pub const COMBO_H: f32 = 26.0
+/// How tall `combo_button` comes out.
+pub fn combo_height(b: ComboButton, m: Metrics) -> f32 { if b.bare { COMBO_H } else { m.heights.of(.Regular) } }
 
 pub fn ComboBox.is_open(s: ComboBox) -> bool { s.pop.is_open() }
 
@@ -85,12 +89,14 @@ priv fn face_of(menu: ComboMenu, b: ComboButton) -> ComboFace {
     let out = ComboFace { title: b.label.clone() }
     for o in menu.options {
         if o.id == menu.selected {
-            out = ComboFace { title: o.title.clone(), symbol: if b.bare { .None } else { o.symbol.clone() } }
+            out = ComboFace { title: o.title.clone(), symbol: o.symbol.clone() }
         }
     }
     if !b.title.is_empty() { out.title = b.title.clone() }
     out
 }
+/// The pop-up button that it looks like.
+priv fn ComboFace.popup(f: ComboFace, w: f32, u: Use) -> Popup { Popup { w, symbol: f.symbol.clone(), use: u } }
 priv fn face_width<Msg>(mut v: ui.View<Msg>, f: ComboFace, m: Metrics) -> f32 {
     std.f32.ceil(v.measure_text(f.title, m.font(.Body))) + 24.0 + if f.symbol.is_none() { 0.0 } else {
         f.symbol.width() + 2.0
@@ -99,7 +105,9 @@ priv fn face_width<Msg>(mut v: ui.View<Msg>, f: ComboFace, m: Metrics) -> f32 {
 
 /// How wide `combo_button` comes out.
 pub fn combo_width<Msg>(mut v: ui.View<Msg>, menu: ComboMenu, b: ComboButton, m: Metrics) -> f32 {
-    if b.w > 0.0 { b.w } else { face_width(mut v, face_of(menu, b), m) }
+    if b.w > 0.0 { return b.w }
+    let face = face_of(menu, b)
+    if b.bare { face_width(mut v, face, m) } else { popup_width(mut v, face.title, face.popup(0.0, b.use), m) }
 }
 
 pub fn combo_button<Msg>(
@@ -117,25 +125,32 @@ pub fn combo_button<Msg>(
     if s.pop.anchor() == .Some(me) && !u.enabled {
         v.tell(send(.Pop { to: .Dismiss { restore: true }, list: ui.Id.none() }))
     }
-    let g = v.open_stack(
-        key,
-        ui.Box { w: .Fixed(w), h: .Fixed(COMBO_H), style: v.style(ui.Style { radius: p.pill(COMBO_H), focus_for: id }) }
-    )
-    let r = ui.Rect.new(0.0, 0.0, w, COMBO_H)
-    if f.hover || f.press { plate(mut v, r, COMBO_H, p.shade(if f.press { CONTROL_PRESSED } else { CONTROL })) }
-    pinned_ring(mut v, f, r, COMBO_H, p)
-    let ink = if !u.enabled { p.shade(DIM) } else if f.hover || f.press { p.label } else { p.secondary }
+    let open = s.pop.anchor() == .Some(me)
+    let like = face.popup(w, u)
+    let round = if b.bare { p.pill(COMBO_H) } else { like.round(p) }
+    let look = v.style(ui.Style { radius: round, focus_for: id })
+    let g = v.open_stack(key, ui.Box { w: .Fixed(w), h: .Fixed(combo_height(b, p.m)), style: look })
+    // One with a face stays down as long as its menu is open.
+    if b.bare { paint_bare(mut v, w, f, p) } else { like.paint(mut v, face.title, w, f, f.press || open, p) }
     touch(mut v, b.label, u, send(.Pop { to: toggle, list: ui.Id.none() }))
     v.describe_role(.PopUp)
-    v.describe(
-        if s.pop.anchor() == .Some(me) { ui.EXPANDED } else { 0u8 },
-        if menu.has(menu.selected) { face.title } else { "" }
-    )
+    v.describe(if open { ui.EXPANDED } else { 0u8 }, if menu.has(menu.selected) { face.title } else { "" })
     if u.enabled {
         for k in [ui.KeyIn.Enter, ui.KeyIn.Up, ui.KeyIn.Down] {
             v.on_key(k, ui.Mods {}, send(.Pop { to: toggle, list: ui.Id.none() }))
         }
     }
+    if b.bare { bare_words(mut v, face, w, f, u.enabled, p) } else { like.marks(mut v, w, p) }
+    v.end(move g)
+}
+
+priv fn paint_bare<Msg>(mut v: ui.View<Msg>, w: f32, f: Feel, p: Palette) {
+    let r = ui.Rect.new(0.0, 0.0, w, COMBO_H)
+    if f.hover || f.press { plate(mut v, r, COMBO_H, p.shade(if f.press { CONTROL_PRESSED } else { CONTROL })) }
+    pinned_ring(mut v, f, r, COMBO_H, p)
+}
+priv fn bare_words<Msg>(mut v: ui.View<Msg>, face: ComboFace, w: f32, f: Feel, enabled: bool, p: Palette) {
+    let ink = if !enabled { p.shade(DIM) } else if f.hover || f.press { p.label } else { p.secondary }
     let x: f32 = 12.0
     if !face.symbol.is_none() {
         let sw = face.symbol.width()
@@ -150,7 +165,6 @@ pub fn combo_button<Msg>(
         mut v, "title", face.title,
         ui.Rect.new(x, COMBO_H / 2.0 - 8.0, std.num.max(w - x - 12.0, 0.0) + 1.0, 16.0), p.font(.Body), ink
     )
-    v.end(move g)
 }
 
 /// What VoiceOver hears of a button that opens a menu.

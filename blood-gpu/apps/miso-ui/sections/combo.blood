@@ -77,17 +77,17 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         }
     }
     let list = branches(s)
-    miso_ui.shelf(mut v, "Combo box", kit.COMBO_H, w, p) { mut v =>
-        let f = miso_ui.Flow { w: room, h: kit.COMBO_H, gap: 12.0 }
-        let b = kit.ComboButton { label: "Branch", w: 180.0 }
-        f.slot(mut v, 180.0) { mut v =>
-            kit.combo_button(mut v, "branch", s.branch, list, b, p) { move m => .Branch(move m) }
-        }
-        f.slot(mut v, 180.0) { mut v =>
-            kit.combo_button(
-                mut v, "branch off", s.branch, list, kit.ComboButton { label: "Branch, off", w: 180.0, use: off }, p
-            ) { move m =>
-                .Branch(move m)
+    miso_ui.shelf(mut v, "Combo box", 24.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 24.0, gap: 12.0 }
+        let wide = kit.popup_width(mut v, ACCESS[1], kit.Popup {}, p.m)
+        let focused = kit.Use { pose: .Focused, tab: false }
+        for (key, label, use) in [
+            ("branch", "Branch", kit.Use {}), ("branch off", "Branch, off", off)
+            ("branch focused", "Branch, focused", focused)
+        ] {
+            f.slot(mut v, wide) { mut v =>
+                let b = kit.ComboButton { label: label.clone(), w: wide, use }
+                kit.combo_button(mut v, key, s.branch, list, b, p) { move m => .Branch(move m) }
             }
         }
         f.slot(mut v, 220.0) { mut v =>
@@ -96,8 +96,12 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             )
         }
     }
+    miso_ui.shelf(mut v, "Bare, for a bar", kit.COMBO_H, w, p) { mut v =>
+        let b = kit.ComboButton { label: "Branch, bare", bare: true }
+        kit.combo_button(mut v, "branch bare", s.branch, list, b, p) { move m => .Branch(move m) }
+    }
     let order = sorts(s)
-    miso_ui.shelf(mut v, "With pages", kit.COMBO_H, w, p) { mut v =>
+    miso_ui.shelf(mut v, "With pages", 24.0, w, p) { mut v =>
         let b = kit.ComboButton { label: "Sort", title: "Sort by" }
         kit.combo_button(mut v, "sort", s.bare, order, b, p) { move m => .Bare(move m) }
     }

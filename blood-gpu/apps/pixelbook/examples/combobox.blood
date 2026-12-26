@@ -138,10 +138,14 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         kit.combo_panel(mut v, "panel", s.panel, s.menu(0), look, area, p) { move m => .Panel(move m) }
         return
     }
-    let buttons: Vec<kit.ComboButton> = [kit.ComboButton { label: "Host" }, kit.ComboButton { label: "Branch" }]
+    let buttons: Vec<kit.ComboButton> = [
+        // Bare, as in the project bar of the app.
+        kit.ComboButton { label: "Host", bare: true }
+        kit.ComboButton { label: "Branch", bare: true }
+    ]
     if s.variant == 1 {
         buttons = []
-        for t in TITLES { buttons.push(kit.ComboButton { label: t.clone(), title: t.clone() }) }
+        for t in TITLES { buttons.push(kit.ComboButton { label: t.clone(), title: t.clone(), bare: true }) }
     }
     let widths: Vec<f32> = []
     for i in 0..buttons.len() { widths.push(kit.combo_width(mut v, s.menu(i), buttons[i], p.m)) }

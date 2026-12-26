@@ -110,7 +110,7 @@ test "a click opens the menu beside the button and types into its search" {
     assert d.page.box.is_open()
     assert d.scene.focused() == field()
     let r = d.scene.rect_of(pop()) ?? ui.Rect.zero()
-    assert r.x == 8.0 && r.y == 130.0
+    assert r.x == 8.0 && r.y == 128.0
     d.kind("rel")
     assert d.page.box.list.query == "rel"
     d.key(.Enter)
