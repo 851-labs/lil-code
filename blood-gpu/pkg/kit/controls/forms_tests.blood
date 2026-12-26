@@ -8,7 +8,7 @@ priv struct Page {
     any: Vec<u64> = [1u64]
     now: u64 = 0
     typed: str = ""
-    secret: kit.Secret = kit.Secret {}
+    secret: kit.Secret = kit.Secret.new()
     submits: u64 = 0
     tool: u64 = 9
     place: i32 = 0

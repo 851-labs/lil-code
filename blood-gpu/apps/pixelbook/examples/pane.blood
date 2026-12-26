@@ -16,8 +16,8 @@ pub struct State {
     native: u32
     open: bool = true
     wide: f32 = 0.0
-    slide: kit.panes.Slide = kit.panes.Slide {}
-    tips: kit.Tips = kit.Tips {}
+    slide: kit.panes.Slide = kit.panes.Slide.new()
+    tips: kit.Tips = kit.Tips.new()
 }
 
 fn State.name(s: State) -> str { if s.edge is .Leading { "Toggle sidebar  ⌃⌘S" } else { "Toggle inspector  ⇧⌘D" } }

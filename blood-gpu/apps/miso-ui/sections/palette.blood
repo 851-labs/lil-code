@@ -3,7 +3,7 @@ namespace miso_ui.palette
 
 pub enum Msg { Palette(kit.PaletteMsg) }
 
-pub struct State { palette: kit.CommandPalette = kit.CommandPalette {}, ran: str = "" }
+pub struct State { palette: kit.CommandPalette = kit.CommandPalette.new(), ran: str = "" }
 
 const PANES: u32 = miso_ui.NATIVE + 1100
 

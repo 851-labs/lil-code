@@ -3,9 +3,9 @@ namespace kit.popper_tests
 
 priv enum Msg { Box(kit.ComboMsg), Palette(kit.PaletteMsg), Tip(kit.TipMsg), Find(str), Note(kit.PopMsg), Other }
 priv struct State {
-    box: kit.ComboBox = kit.ComboBox {}
-    palette: kit.CommandPalette = kit.CommandPalette {}
-    tips: kit.Tips = kit.Tips {}
+    box: kit.ComboBox = kit.ComboBox.new()
+    palette: kit.CommandPalette = kit.CommandPalette.new()
+    tips: kit.Tips = kit.Tips.new()
     note: kit.Pop = .Closed
     selected: str = "a"
     find: str = ""

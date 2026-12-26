@@ -24,17 +24,17 @@ fn tooltips(s: State, a: Spots, mut v: ui.View<Msg>) {
     let around: Vec<(ui.Id, str)> = [(find, client.shortcuts.Shortcut.Find.tip("Find a component"))]
     s.page.tips(mut all, mut around)
 
-    let gone = !s.tips.over.is_none()
+    let gone = !s.tips.owner().is_none()
     for (id, words) in all {
-        if id == s.tips.over { gone = false }
+        if id == s.tips.owner() { gone = false }
         kit.tip_for(mut v, id, s.tips, words) { move m => .Tip(move m) }
     }
     for (id, words) in around {
-        if id == s.tips.over { gone = false }
+        if id == s.tips.owner() { gone = false }
         kit.tip_around(mut v, id, s.tips, words) { move m => .Tip(move m) }
     }
     // What had the tip isn't there any more.
-    if gone { v.tell(.Tip(.Leave(s.tips.over))) }
+    if gone { v.tell(.Tip(.Leave(s.tips.owner()))) }
 }
 
 /// The parts of a page with a tooltip. `around` is for those with parts of their own.

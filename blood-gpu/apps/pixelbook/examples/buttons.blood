@@ -25,7 +25,7 @@ pub struct State {
     pinned: bool = false
     /// Before the first press the button for running is named after its tooltip.
     ran: bool = false
-    tips: kit.Tips = kit.Tips {}
+    tips: kit.Tips = kit.Tips.new()
 }
 
 pub fn start(variant: u64) -> State { State { variant } }

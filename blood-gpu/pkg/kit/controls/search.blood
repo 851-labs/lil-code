@@ -2,14 +2,14 @@
 namespace kit
 
 pub struct Search {
-    w: f32 = 200.0
-    size: Size = .Large
-    prompt: str = "Search"
+    pub w: f32 = 200.0
+    pub size: Size = .Large
+    pub prompt: str = "Search"
     /// What VoiceOver calls it. The prompt, without one.
-    name: str = ""
+    pub name: str = ""
     /// Escape clears the text. Without this the owner handles it.
-    escape: bool = true
-    use: Use = Use {}
+    pub escape: bool = true
+    pub use: Use = Use {}
 }
 
 /// A search field. The engine edits the text; the clear button springs in with the first letter.

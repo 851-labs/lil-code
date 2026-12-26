@@ -26,7 +26,7 @@ pub enum Out {
 
 pub struct Access {
     pub state: model.server.AccessState
-    tips: kit.Tips = kit.Tips {}
+    tips: kit.Tips = kit.Tips.new()
 }
 pub fn Access.new(report: model.server.ServerReport) -> Access {
     Access { state: model.server.AccessState.new(report) }

@@ -5,10 +5,10 @@ priv const PICKER_PAD: f32 = SPACE_M
 
 @derive(Copy) pub struct ToolbarPicker {
     /// The glass, unique in the window.
-    id: u32
+    pub id: u32
     /// 0 fits the value.
-    w: f32 = 0.0
-    use: Use = Use {}
+    pub w: f32 = 0.0
+    pub use: Use = Use {}
 }
 
 /// How wide `toolbar_picker` comes out with `value`. Give the longest choice for a steady width.

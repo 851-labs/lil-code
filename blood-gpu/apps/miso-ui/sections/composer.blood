@@ -4,10 +4,10 @@ namespace miso_ui.composer
 pub enum Msg { Write(kit.composer.Msg), Still, Finish(u64) }
 
 pub struct State {
-    text: kit.composer.State = kit.composer.State {}
+    text: kit.composer.State = kit.composer.State.new()
     /// The two composers that only stand there.
     long: kit.composer.State
-    empty: kit.composer.State = kit.composer.State {}
+    empty: kit.composer.State = kit.composer.State.new()
     access: u64 = 1
     harness: u64 = 0
     model: u64 = 1
@@ -27,7 +27,7 @@ const ACCESS: [(str, str, kit.Symbol); 3] = [
 const MODELS: [str; 3] = ["Quick", "Everyday", "Most Capable"]
 
 pub fn start() -> State {
-    let long = kit.composer.State {}
+    let long = kit.composer.State.new()
     long.editor.reset(LONG)
     let lake = ui.Parcel { kind: .Image, source: "ridge-1", name: "Lake.png", width: 890, height: 420 }
     State { long, files: [lake] }

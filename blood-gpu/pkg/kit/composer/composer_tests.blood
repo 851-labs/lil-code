@@ -2,7 +2,7 @@
 namespace kit.composer
 
 struct Page {
-    c: kit.composer.State = kit.composer.State {}, set: kit.composer.Setup = kit.composer.Setup {},
+    c: kit.composer.State = kit.composer.State.new(), set: kit.composer.Setup = kit.composer.Setup {},
     outs: Vec<kit.composer.Out> = [], w: f32 = 640.0
 }
 

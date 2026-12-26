@@ -21,7 +21,7 @@ struct Line {
     chosen: Vec<u64> = [0u64]
 }
 
-pub struct State { variant: u64, lines: Vec<Line> = [], zoom: i64 = 100, tips: kit.Tips = kit.Tips {} }
+pub struct State { variant: u64, lines: Vec<Line> = [], zoom: i64 = 100, tips: kit.Tips = kit.Tips.new() }
 
 const PANES: [str; 2] = ["Comfortable", "Compact"]
 

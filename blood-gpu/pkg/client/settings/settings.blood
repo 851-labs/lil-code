@@ -71,7 +71,7 @@ pub struct Settings {
     list: kit.navigation.State
     pub accounts: client.accounts.Accounts
     inside: bool = false
-    tips: kit.Tips = kit.Tips {}
+    tips: kit.Tips = kit.Tips.new()
 }
 
 /// `report` is about the server that Accounts shows first.

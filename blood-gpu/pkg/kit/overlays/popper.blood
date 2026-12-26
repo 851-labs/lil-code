@@ -34,16 +34,16 @@ fn Pop.anchor(s: Pop) -> Option<ui.Id> {
 
 @derive(Copy)
 pub struct Popper {
-    at: Placement = Placement {}
+    pub at: Placement = Placement {}
     /// The id of its Liquid Glass, unique in the window.
-    glass: u32
-    radius: f32 = RADIUS_PANEL
+    pub glass: u32
+    pub radius: f32 = RADIUS_PANEL
     /// A second shadow around the glass, as the menu of a combo box has.
-    shadow: bool = false
+    pub shadow: bool = false
     /// The bar over the window's content. A panel stays below it.
-    top: f32 = TOOLBAR_HEIGHT
+    pub top: f32 = TOOLBAR_HEIGHT
     /// What takes the keyboard when it opens: `kit.popper_id(v, key).child("field")`.
-    focus: ui.Id = ui.Id.none()
+    pub focus: ui.Id = ui.Id.none()
 }
 
 /// The id to open a panel beside: the control declared as `key` in this scope.

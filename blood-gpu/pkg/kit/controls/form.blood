@@ -51,13 +51,13 @@ pub fn form_group<Msg>(
 
 /// A setting's name with what stands at the trailing edge.
 pub struct FormRow {
-    title: str
+    pub title: str
     /// Smaller, under the title.
-    detail: str = ""
+    pub detail: str = ""
     /// All but the first draw a line above.
-    first: bool = false
+    pub first: bool = false
     /// The width of the group.
-    w: f32
+    pub w: f32
 }
 
 /// The most of a row that its end may take, as in Settings on the Mac. The title wraps in the rest.

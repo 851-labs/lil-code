@@ -34,25 +34,28 @@ pub enum PaletteMsg {
 
 /// Whether it is open, its search, and the highlighted row.
 pub struct CommandPalette {
-    stage: PaletteStage = .Closed
-    query: str = ""
-    at: u64 = 0
-    turn: u64 = 0
+    priv stage: PaletteStage = .Closed
+    priv query: str = ""
+    priv at: u64 = 0
+    priv turn: u64 = 0
     /// Part of a page: Escape is only its own while the keyboard is in it.
-    embedded: bool = false
+    priv embedded: bool = false
 }
+pub fn CommandPalette.new() -> CommandPalette { CommandPalette {} }
+/// What is in its search.
+pub fn CommandPalette.typed(s: CommandPalette) -> str { s.query.clone() }
 
 pub struct PaletteLook {
     /// The id of its Liquid Glass, unique in the window.
-    glass: u32
-    prompt: str = "Search commands and projects"
+    pub glass: u32
+    pub prompt: str = "Search commands and projects"
     /// The list's name for VoiceOver.
-    label: str = "Commands"
-    empty: str = "No matching commands"
+    pub label: str = "Commands"
+    pub empty: str = "No matching commands"
     /// Puts the closest titles on top. Give `on` the same.
-    titles_first: bool = false
+    pub titles_first: bool = false
     /// How much the content behind it darkens.
-    scrim: f32 = 0.0
+    pub scrim: f32 = 0.0
 }
 
 priv const PALETTE_ROW: f32 = 31.0

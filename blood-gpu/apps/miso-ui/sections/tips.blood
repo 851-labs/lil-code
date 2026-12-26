@@ -3,7 +3,7 @@ namespace miso_ui.tips
 
 pub enum Msg { Tip(kit.TipMsg), Press }
 
-pub struct State { tips: kit.Tips = kit.Tips {} }
+pub struct State { tips: kit.Tips = kit.Tips.new() }
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)

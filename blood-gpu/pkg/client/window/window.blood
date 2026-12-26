@@ -72,8 +72,8 @@ pub struct Window {
     turned: Option<u64> = .None
     /// When the window took the place of the welcome.
     arrived: Option<u64> = .None
-    palette: kit.CommandPalette = kit.CommandPalette {}
-    tips: kit.Tips = kit.Tips {}
+    palette: kit.CommandPalette = kit.CommandPalette.new()
+    tips: kit.Tips = kit.Tips.new()
     /// The sheet that asks about a request is open.
     asking: bool = false
     /// Where the keyboard goes when another conversation comes to the front. The arrow keys that walk the

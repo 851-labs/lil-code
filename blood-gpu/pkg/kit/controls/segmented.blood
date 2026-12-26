@@ -9,23 +9,23 @@ namespace kit
 @derive(Copy, Eq) pub enum Corners { Automatic, Rounded, Capsule }
 
 pub struct Segment {
-    title: str = ""
+    pub title: str = ""
     /// An SF Symbol or a harness mark, before the title.
-    symbol: Symbol = .None
+    pub symbol: Symbol = .None
     /// What VoiceOver says for a segment without a title.
-    name: str = ""
-    enabled: bool = true
+    pub name: str = ""
+    pub enabled: bool = true
 }
 
 @derive(Copy) pub struct Segmented {
-    size: Size = .Regular
-    choosing: Choosing = .One
-    corners: Corners = .Automatic
+    pub size: Size = .Regular
+    pub choosing: Choosing = .One
+    pub corners: Corners = .Automatic
     /// All segments get the width of the widest.
-    equal: bool = false
+    pub equal: bool = false
     /// Fills this width with equal segments. 0 is as wide as the segments need.
-    w: f32 = 0.0
-    use: Use = Use {}
+    pub w: f32 = 0.0
+    pub use: Use = Use {}
 }
 
 /// Segments with titles only: `kit.titled(["All", "Open"])`.

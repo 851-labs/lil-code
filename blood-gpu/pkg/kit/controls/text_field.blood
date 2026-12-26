@@ -2,11 +2,11 @@
 namespace kit
 
 pub struct Field {
-    w: f32 = 200.0
-    h: f32 = 24.0
+    pub w: f32 = 200.0
+    pub h: f32 = 24.0
     /// Shown while the field is empty.
-    prompt: str = ""
-    use: Use = Use {}
+    pub prompt: str = ""
+    pub use: Use = Use {}
 }
 
 /// AppKit keeps the text at the top of a taller field.

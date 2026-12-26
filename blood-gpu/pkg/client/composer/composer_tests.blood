@@ -165,11 +165,11 @@ test "the harness picker shows the marks, and a change of accounts closes it" {
         .Harness,
         .Pop { to: .Toggle(ui.Id.root().child("composer").child("root").child("page")), list: ui.Id.none() },
     ))))
-    assert d.page.c.field.harness.is_open()
+    assert d.page.c.field.open_picker() is .Some(.Harness)
     d.page.s.work.app.state.accounts = []
     d.page.s.work.app.state.harnesses = []
     d.say(.Compose(.Focus))
-    assert !d.page.c.field.harness.is_open()
+    assert d.page.c.field.open_picker() is .None
 }
 
 test "Tab walks the pickers of the project bar, the arrow opens one and Escape gives the keyboard back" {

@@ -6,7 +6,7 @@ pub enum Msg { Name(str), Find(str), Secret(kit.SecretMsg), Save }
 pub struct State {
     name: str = "Autumn release"
     find: str = ""
-    secret: kit.Secret = kit.Secret {}
+    secret: kit.Secret = kit.Secret.new()
     /// How long the last secret was. The secret itself is forgotten.
     saved: Option<u64> = .None
 }

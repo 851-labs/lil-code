@@ -17,6 +17,12 @@ fn State.box(s: State, p: Picker) -> view kit.ComboBox from { s } {
     match p { .Access => s.access, .Harness => s.harness, .Model => s.model }
 }
 
+/// The picker whose menu is open.
+pub fn State.open_picker(s: State) -> Option<Picker> {
+    for p in [Picker.Access, Picker.Harness, Picker.Model] { if s.box(p).is_open() { return .Some(p) } }
+    .None
+}
+
 /// The picker, if it is there.
 fn Setup.pick(s: Setup, p: Picker) -> Option<view Pick> {
     match p {

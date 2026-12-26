@@ -22,7 +22,7 @@ pub struct State {
     greets: bool
     /// The new window's editor gets the keyboard as soon as it is there.
     wants: bool = false
-    tips: kit.Tips = kit.Tips {}
+    tips: kit.Tips = kit.Tips.new()
 }
 
 pub fn start(variant: u64) -> State {

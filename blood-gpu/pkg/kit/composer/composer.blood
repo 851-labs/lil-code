@@ -21,51 +21,55 @@ const TIGHT: f32 = 490.0
 /// `help` is its tip, and `spoken` says it shorter to VoiceOver. `menu` is what it offers, and `value` its
 /// choice in full for VoiceOver, if that isn't `title`.
 pub struct Pick {
-    title: str, short: str = "", symbol: kit.Symbol = .None, enabled: bool = true
-    help: str = "", spoken: str = "", value: str = "", menu: kit.ComboMenu = kit.ComboMenu { options: [] }
+    pub title: str, pub short: str = "", pub symbol: kit.Symbol = .None, pub enabled: bool = true
+    pub help: str = "", pub spoken: str = "", pub value: str = ""
+    pub menu: kit.ComboMenu = kit.ComboMenu { options: [] }
 }
 fn Pick.titled(p: Pick, short: bool) -> str {
     if short && !p.short.is_empty() { p.short.clone() } else { p.title.clone() }
 }
 
 /// A line above the controls. `inline` fits the panel at rest; otherwise the panel makes room.
-pub struct Notice { title: str, inline: bool = false, action: bool = false }
+pub struct Notice { pub title: str, pub inline: bool = false, pub action: bool = false }
 
 @derive(Copy, Eq, Show) pub enum Primary { Send, Stop, Waiting }
 
 /// The shortcuts of the round button, for its tip and VoiceOver. The owner binds the keys, so it says which.
-pub struct Keys { send: str = "", stop: str = "" }
+pub struct Keys { pub send: str = "", pub stop: str = "" }
 
 /// What the app knows and the composer shows.
 pub struct Setup {
-    prompt: str = "Ask anything…"
+    pub prompt: str = "Ask anything…"
     /// None without a project, when there are no files to protect.
-    access: Option<Pick> = .None
-    harness: Pick = Pick { title: "Choose Harness", symbol: .ChevronUpChevronDown }
-    model: Option<Pick> = .None
+    pub access: Option<Pick> = .None
+    pub harness: Pick = Pick { title: "Choose Harness", symbol: .ChevronUpChevronDown }
+    pub model: Option<Pick> = .None
     /// The provider being signed in to, or empty.
-    connecting: Option<str> = .None
-    notice: Option<Notice> = .None
-    primary: Primary = .Send
-    keys: Keys = Keys {}
+    pub connecting: Option<str> = .None
+    pub notice: Option<Notice> = .None
+    pub primary: Primary = .Send
+    pub keys: Keys = Keys {}
     /// Whether the app lets the round button do its work now.
-    allowed: bool = true
+    pub allowed: bool = true
     /// The text shows and can be copied, but not changed.
-    read_only: bool = false
-    attach: bool = true
+    pub read_only: bool = false
+    pub attach: bool = true
     /// What goes with the message. A picture is drawn by its `source`, see `ui.Picture`.
-    files: Vec<ui.Parcel> = []
+    pub files: Vec<ui.Parcel> = []
     /// Whether files can be dropped on the panel now. Pasted ones always reach the owner, who says why not.
-    takes_files: bool = false
+    pub takes_files: bool = false
 }
 
 pub struct State {
-    editor: ui.TextArea = ui.TextArea {}
-    access: kit.ComboBox = kit.ComboBox {}
-    harness: kit.ComboBox = kit.ComboBox {}
-    model: kit.ComboBox = kit.ComboBox {}
-    tips: kit.Tips = kit.Tips {}
+    pub editor: ui.TextArea = ui.TextArea {}
+    priv access: kit.ComboBox = kit.ComboBox.new()
+    priv harness: kit.ComboBox = kit.ComboBox.new()
+    priv model: kit.ComboBox = kit.ComboBox.new()
+    priv tips: kit.Tips = kit.Tips.new()
 }
+pub fn State.new() -> State { State {} }
+/// One with `text` in it.
+pub fn State.of(text: str) -> State { State { editor: ui.TextArea.of(text) } }
 
 pub enum Msg {
     Edit(ui.AreaMsg)
@@ -197,11 +201,11 @@ pub fn launch_from(setup: Setup, at: ui.Rect, scroll: f32) -> kit.transcript.Lau
 }
 
 @derive(Copy) pub struct Panel {
-    w: f32
+    pub w: f32
     /// The id of its glass, unique in the window.
-    glass: u32
+    pub glass: u32
     /// The height now, from an owner that moves it. Otherwise the panel does.
-    h: Option<f32> = .None
+    pub h: Option<f32> = .None
 }
 
 /// Draws the composer. Returns the height it has in this frame, for whatever has to make room above it.

@@ -65,7 +65,7 @@ priv const SLOW: f32 = 4.0
 
 /// The motion of one view. With `calm`, for Reduce Motion, nothing travels: things fade where they are.
 @derive(Copy, Eq)
-pub struct Motion { slow: bool = false, calm: bool = false }
+pub struct Motion { pub slow: bool = false, pub calm: bool = false }
 
 priv fn Motion.pace(m: Motion) -> f32 { if m.slow { SLOW } else { 1.0 } }
 

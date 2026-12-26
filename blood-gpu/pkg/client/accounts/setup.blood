@@ -42,7 +42,7 @@ pub struct Setup {
     said: str = ""
     /// What it has not heard yet.
     words: Vec<str> = []
-    tips: kit.Tips = kit.Tips {}
+    tips: kit.Tips = kit.Tips.new()
 }
 
 pub fn Setup.new(move state: model.accounts.AccountSetup) -> Setup {

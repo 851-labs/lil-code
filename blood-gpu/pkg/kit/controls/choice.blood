@@ -4,7 +4,7 @@ namespace kit
 /// How far the pointer can slip and still flip a switch.
 priv const FLIP: f32 = 4.0
 
-@derive(Copy) pub struct Switch { size: Size = .Regular, use: Use = Use {} }
+@derive(Copy) pub struct Switch { pub size: Size = .Regular, pub use: Use = Use {} }
 
 /// `send` gets the value to change to. A click flips it. A drag turns it to the side the pointer is on,
 /// which counts when it is let go. The thumb is a lens while it is held.
@@ -83,8 +83,8 @@ priv fn switch_side<Msg>(mut v: ui.View<Msg>, id: ui.Id, w: f32) -> Option<bool>
 /// How a checkbox or a radio button is drawn.
 @derive(Copy) pub struct Labeled {
     /// The widest it gets, with its title. A longer title goes on in more lines. 0 keeps it on one.
-    max_w: f32 = 0.0
-    use: Use = Use {}
+    pub max_w: f32 = 0.0
+    pub use: Use = Use {}
 }
 
 priv const BOX: f32 = 16.0
@@ -223,7 +223,7 @@ pub fn radios<Msg>(
 }
 
 /// A choice of `explained_radios`. `about` says what it means, in a smaller line under it.
-pub struct RadioChoice { label: str, about: str = "" }
+pub struct RadioChoice { pub label: str, pub about: str = "" }
 
 /// Where the words under a choice start.
 priv const ABOUT_AT: f32 = 20.0

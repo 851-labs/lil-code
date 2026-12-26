@@ -11,7 +11,7 @@ pub fn story() -> pixelbook.Story {
 
 pub enum Msg { Press(u64), Tip(kit.TipMsg) }
 
-pub struct State { variant: u64, tips: kit.Tips = kit.Tips {} }
+pub struct State { variant: u64, tips: kit.Tips = kit.Tips.new() }
 
 pub fn start(variant: u64) -> State { State { variant } }
 

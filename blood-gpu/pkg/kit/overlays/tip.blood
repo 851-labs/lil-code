@@ -24,14 +24,19 @@ pub enum TipMsg {
 
 /// The control under the pointer and whether its tip shows.
 pub struct Tips {
-    over: ui.Id = ui.Id.none()
-    text: str = ""
-    turn: u64 = 0
-    due: bool = false
+    priv over: ui.Id = ui.Id.none()
+    priv text: str = ""
+    priv turn: u64 = 0
+    priv due: bool = false
     /// Where the pointer was when it was due.
-    at: Option<(f32, f32)> = .None
-    hushed: bool = false
+    priv at: Option<(f32, f32)> = .None
+    priv hushed: bool = false
 }
+pub fn Tips.new() -> Tips { Tips {} }
+/// The control under the pointer.
+pub fn Tips.owner(s: Tips) -> ui.Id { s.over }
+/// What the tip says while it shows, or nothing.
+pub fn Tips.shown(s: Tips) -> str { if s.due && !s.hushed { s.text.clone() } else { "" } }
 
 /// What `NSToolTipManager` waits on macOS 27.
 priv const TIP_AFTER_MS: i64 = 1500

@@ -38,7 +38,7 @@ priv struct Sending { key: model.window.DraftKey, typed: str }
 priv const KEPT: u64 = 32
 
 pub struct Composer {
-    field: kit.composer.State = kit.composer.State {}
+    field: kit.composer.State = kit.composer.State.new()
     key: model.window.DraftKey
     fresh: str
     kept: Vec<Kept> = []
@@ -60,7 +60,7 @@ pub struct Composer {
 
 pub fn Composer.new(app: model.window.App) -> Composer {
     Composer {
-        field: kit.composer.State { editor: ui.TextArea.of(app.draft().text) }, key: app.draft_key()
+        field: kit.composer.State.of(app.draft().text), key: app.draft_key()
         fresh: fresh_of(app)
     }
 }
@@ -193,13 +193,6 @@ fn Composer.with_menu(c: Composer, app: model.window.App, which: kit.composer.Pi
     }
     setup
 }
-fn Composer.open_picker(c: Composer) -> Option<kit.composer.Picker> {
-    if c.field.access.is_open() { return .Some(.Access) }
-    if c.field.harness.is_open() { return .Some(.Harness) }
-    if c.field.model.is_open() { return .Some(.Model) }
-    .None
-}
-
 pub fn Composer.on(mut c: Composer, move msg: Msg, app: model.window.App, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
         .Box(m) => return c.on_box(move m, app, mut cmds)

@@ -20,8 +20,8 @@ pub struct Panes {
     slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: client.sidebar.WIDTH })
     /// The last widths of open panes. What slides away keeps them.
     open: kit.panes.Widths = kit.panes.Widths { left: client.sidebar.WIDTH, right: 300.0 }
-    side_grip: kit.panes.Divider = kit.panes.Divider {}
-    info_grip: kit.panes.Divider = kit.panes.Divider {}
+    side_grip: kit.panes.Divider = kit.panes.Divider.new()
+    info_grip: kit.panes.Divider = kit.panes.Divider.new()
 }
 
 priv fn rest(left: f32) -> f32 { left + if left == 0.0 { ALONE } else { BESIDE } }

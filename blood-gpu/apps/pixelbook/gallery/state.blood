@@ -42,9 +42,9 @@ struct State {
     all: Vec<CatalogItem>
     nav: Navigator
     toc: kit.navigation.State = kit.navigation.State.new("Table of Contents", top: CONTENTS_TOP)
-    palette: kit.CommandPalette = kit.CommandPalette {}
+    palette: kit.CommandPalette = kit.CommandPalette.new()
     actions: Vec<kit.PaletteAction> = []
-    tips: kit.Tips = kit.Tips {}
+    tips: kit.Tips = kit.Tips.new()
     seen: Seen = Seen {}
     /// Where the keyboard was before the palette opened.
     focus: ui.Id = ui.Id.none()

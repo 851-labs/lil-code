@@ -68,7 +68,7 @@ pub struct State {
     priv still: bool = false
     /// One row on a page that scrolls by itself.
     priv alone: bool = false
-    priv tips: kit.Tips = kit.Tips {}
+    priv tips: kit.Tips = kit.Tips.new()
     /// Where the pointer took the scroll thumb, from its top, and where it has pulled it, 0 to 1.
     priv grab: Option<(f32, f32)> = .None
     priv nothing: Doc = Doc {}

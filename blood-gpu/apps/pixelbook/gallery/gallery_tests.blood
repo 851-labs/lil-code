@@ -299,14 +299,14 @@ test "no word of the introduction stands alone on the last line" {
     assert with_company("one two three four", 0, 8) == "one two three four"
     assert with_company("a longword", 0, 2) == "a longword"
 }
-fn Desk.tips(d: Desk) -> bool { d.s.tips.due && !d.s.tips.hushed }
+fn Desk.tips(d: Desk) -> bool { !d.s.tips.shown().is_empty() }
 /// What the tooltip says after the pointer rests in the middle of `id`.
 fn Desk.tip_at(mut d: Desk, id: ui.Id) -> str {
     let r = d.scene.rect_of(id) ?? ui.Rect.zero()
     assert r.w > 0.0
     d.send(.Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
     d.wait(110)
-    if d.tips() { d.s.tips.text.clone() } else { "" }
+    d.s.tips.shown()
 }
 /// A button of the toolbar.
 priv fn bar_button(name: str) -> ui.Id {

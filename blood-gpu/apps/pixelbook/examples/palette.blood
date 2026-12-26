@@ -16,7 +16,7 @@ pub struct State {
     variant: u64
     palette: kit.CommandPalette
     demo: client.demo.Demo
-    tips: kit.Tips = kit.Tips {}
+    tips: kit.Tips = kit.Tips.new()
 }
 
 const QUERIES: [str; 3] = ["", "miso", "no-matches"]

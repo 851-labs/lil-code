@@ -13,31 +13,32 @@
 /// ```
 namespace kit
 
-pub struct ComboBox { list: ComboState = ComboState {}, pop: Pop = .Closed }
+pub struct ComboBox { priv list: ComboState = ComboState {}, priv pop: Pop = .Closed }
+pub fn ComboBox.new() -> ComboBox { ComboBox {} }
 
 pub struct Combo {
     /// The id of the menu's Liquid Glass, unique in the window.
-    glass: u32
-    prompt: str
-    at: Placement = Placement {}
+    pub glass: u32
+    pub prompt: str
+    pub at: Placement = Placement {}
     /// The widest the menu gets.
-    max_w: f32 = 300.0
+    pub max_w: f32 = 300.0
     /// The bar over the window's content.
-    top: f32 = TOOLBAR_HEIGHT
+    pub top: f32 = TOOLBAR_HEIGHT
     /// The second shadow of a combo box's menu.
-    shadow: bool = true
+    pub shadow: bool = true
 }
 
 pub struct ComboButton {
     /// What it is for: its name for VoiceOver, and its title while nothing is selected.
-    label: str
+    pub label: str
     /// Shown in place of the selected title.
-    title: str = ""
+    pub title: str = ""
     /// No symbol from the selected option.
-    bare: bool = false
+    pub bare: bool = false
     /// 0 fits the title. A narrower button cuts it.
-    w: f32 = 0.0
-    use: Use = Use {}
+    pub w: f32 = 0.0
+    pub use: Use = Use {}
 }
 
 pub const COMBO_H: f32 = 26.0
@@ -154,7 +155,7 @@ pub fn combo_button<Msg>(
 }
 
 /// What VoiceOver hears of a button that opens a menu.
-pub struct ComboVoice { name: str, value: str, help: str = "", enabled: bool = true }
+pub struct ComboVoice { pub name: str, pub value: str, pub help: str = "", pub enabled: bool = true }
 
 /// Makes the open container a `combo_button` that its owner draws. Call it before the container's contents,
 /// and draw the `combo_menu` as usual.

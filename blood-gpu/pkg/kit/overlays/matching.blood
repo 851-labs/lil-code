@@ -4,17 +4,17 @@ namespace kit
 /// A value of a searchable menu. Ids are unique within a list. `keywords` are searched but never shown.
 @derive(Eq)
 pub struct ComboOption {
-    id: str
-    title: str
-    symbol: Symbol = .None
-    detail: str = ""
-    section: str = ""
-    keywords: str = ""
+    pub id: str
+    pub title: str
+    pub symbol: Symbol = .None
+    pub detail: str = ""
+    pub section: str = ""
+    pub keywords: str = ""
 }
 
 /// A command of a palette. `keywords` are searched but never shown.
 @derive(Eq)
-pub struct PaletteAction { title: str, symbol: Symbol = .None, hint: str = "", keywords: str = "" }
+pub struct PaletteAction { pub title: str, pub symbol: Symbol = .None, pub hint: str = "", pub keywords: str = "" }
 
 /// Accented letters by the letter under the accent.
 const PLAIN: [(str, str); 19] = [

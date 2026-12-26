@@ -14,6 +14,7 @@ scripts/style-allowance.json lets it have:
   bare     a function or constant with neither `pub` nor `priv` that no other file mentions, so it should be
            `priv`, or any such item that another package names in full, so it should be `pub`. A method called
            on a value isn't seen, nor a type that only its file names: others can still hold its values.
+  fields   a field of a `pub struct` in a package with neither `pub` nor `priv`: any package can write it
   engine   a file of pkg/ui or pkg/abi that upstream lacks and docs/ENGINE.md doesn't list, or the other way
            round. Tests don't count.
   docs     a file that docs/ names and that doesn't exist, or a block of Blood code there, which nothing
@@ -161,6 +162,24 @@ def bare_items(sources):
     return wrong
 
 
+def bare_fields(path, code):
+    """The fields of public structs that don't say whether other packages may use them."""
+    code = code.replace("->", "  ")
+    for m in re.finditer(r"\bpub struct (\w+)[^{;\n]*\{", code):
+        depth, start, i = 0, True, m.end()
+        while i < len(code) and (depth or code[i] != "}"):
+            c = code[i]
+            if start and not depth and (c.isalnum() or c == "_"):
+                field = re.match(r"(\w+):", code[i:])
+                if field:
+                    where = f"{path}:{code.count(chr(10), 0, i) + 1}: {m[1]}.{field[1]}"
+                    yield f"{where} is open to every package: make it `pub` or `priv`"
+                start = False
+            depth += {"(": 1, "[": 1, "{": 1, "<": 1, ")": -1, "]": -1, "}": -1, ">": -1}.get(c, 0)
+            start = start or not depth and c in ",\n"
+            i += 1
+
+
 def hidden_cases(path, code):
     """The lines that would hide a new case of an enum."""
     lines = code.split("\n")
@@ -283,6 +302,8 @@ def findings():
                     found[package(path), "long"].append(f"{path}:{n}: {len(line)} characters")
             if not path.endswith("_tests.blood"):
                 found[package(path), "cases"] += hidden_cases(path, code)
+                if path.startswith("pkg/"):
+                    found[package(path), "fields"] += bare_fields(path, code)
             for name, n, count in parameters(code):
                 if count > MOST_PARAMS:
                     found[package(path), "params"].append(f"{path}:{n}: {name} takes {count} parameters")

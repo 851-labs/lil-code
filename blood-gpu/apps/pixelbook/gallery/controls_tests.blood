@@ -124,7 +124,7 @@ priv fn Desk.tip_over(mut d: Desk, i: u64, keys: [str]) -> str {
     assert r.w > 0.0
     d.send(.Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
     d.wait(110)
-    if d.s.page.sections[i].live is .Toolbar(s) { if s.tips.due { return s.tips.text.clone() } }
+    if d.s.page.sections[i].live is .Toolbar(s) { return s.tips.shown() }
     ""
 }
 

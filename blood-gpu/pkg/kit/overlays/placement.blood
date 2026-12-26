@@ -8,10 +8,10 @@ namespace kit
 /// the room kept to the edges of the window.
 @derive(Copy, Eq)
 pub struct Placement {
-    side: Side = .Below
-    along: Along = .Leading
-    gap: f32 = 4.0
-    inset: f32 = 8.0
+    pub side: Side = .Below
+    pub along: Along = .Leading
+    pub gap: f32 = 4.0
+    pub inset: f32 = 8.0
 }
 
 /// The panel's frame in window points, y down. `fit` measures the panel for the room there is: first

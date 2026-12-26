@@ -2,14 +2,15 @@
 /// for the other without squeezing what is between them. After Swift's `PanelMotion`.
 namespace kit.panes
 
-@derive(Copy, Eq) pub struct Widths { left: f32 = 0.0, right: f32 = 0.0 }
+@derive(Copy, Eq) pub struct Widths { pub left: f32 = 0.0, pub right: f32 = 0.0 }
 
 pub struct Slide {
-    from: Widths = Widths {}
-    to: Widths = Widths {}
-    start: u64 = 0
-    long: u64 = 0
+    priv from: Widths = Widths {}
+    priv to: Widths = Widths {}
+    priv start: u64 = 0
+    priv long: u64 = 0
 }
+pub fn Slide.new() -> Slide { Slide {} }
 /// The first slice of a slide is in the frame that answers the click.
 const LEAD_NS: u64 = 8_333_333
 

@@ -5,15 +5,16 @@ namespace kit
 @derive(Copy, Eq) enum SecretGrip { None, Letter, All }
 
 pub struct Secret {
-    text: str = ""
+    priv text: str = ""
     /// The selection, in characters.
-    anchor: u64 = 0
-    head: u64 = 0
-    focused: bool = false
+    priv anchor: u64 = 0
+    priv head: u64 = 0
+    priv focused: bool = false
     /// How often the caret was made to start its blink over.
-    beat: u64 = 0
-    grip: SecretGrip = .None
+    priv beat: u64 = 0
+    priv grip: SecretGrip = .None
 }
+pub fn Secret.new() -> Secret { Secret {} }
 
 /// Don't derive `Show` here: a message can carry what was typed.
 pub enum SecretMsg {

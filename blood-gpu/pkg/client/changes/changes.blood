@@ -21,7 +21,7 @@ pub struct State {
     patch: kit.transcript.State = kit.transcript.State.new()
     /// Which file `patch` shows.
     reads: str = ""
-    tips: kit.Tips = kit.Tips {}
+    tips: kit.Tips = kit.Tips.new()
 }
 pub enum Msg {
     List(kit.navigation.Msg)

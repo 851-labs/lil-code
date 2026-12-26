@@ -13,7 +13,7 @@ pub struct State {
 pub fn start() -> State {
     State {
         slide: kit.panes.Slide.at_rest(kit.panes.Widths { left: LEFT, right: RIGHT }), shows: (true, true)
-        grips: (kit.panes.Divider {}, kit.panes.Divider {})
+        grips: (kit.panes.Divider.new(), kit.panes.Divider.new())
     }
 }
 

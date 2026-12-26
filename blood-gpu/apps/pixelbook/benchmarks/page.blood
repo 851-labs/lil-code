@@ -27,7 +27,7 @@ pub struct Page {
     going: bool = false
     /// The words under the buttons.
     line: str = ""
-    tips: kit.Tips = kit.Tips {}
+    tips: kit.Tips = kit.Tips.new()
 }
 
 pub fn Page.fresh() -> Page {

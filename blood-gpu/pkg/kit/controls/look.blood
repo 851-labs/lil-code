@@ -8,12 +8,12 @@ namespace kit
 /// and the message it sends. How it looks is a struct with a `use` in it, or only this for a control that
 /// has one size and one look.
 @derive(Copy) pub struct Use {
-    enabled: bool = true
-    pose: Pose = .Live
+    pub enabled: bool = true
+    pub pose: Pose = .Live
     /// Tab stops here. Not for a control inside a list that has the keyboard.
-    tab: bool = true
+    pub tab: bool = true
     /// What the control opens and closes is open. VoiceOver says so.
-    expanded: bool = false
+    pub expanded: bool = false
 }
 
 @derive(Copy, Eq) pub enum Size { Mini, Small, Regular, Large, ExtraLarge }

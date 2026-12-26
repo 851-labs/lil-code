@@ -31,10 +31,10 @@ fn glass_capsule<Msg>(mut v: ui.View<Msg>, id: u32, w: f32, h: f32, held: bool, 
 
 pub struct GlassButton {
     /// Unique in the window among glass panes.
-    id: u32
-    w: f32 = 112.0
-    h: f32 = 34.0
-    use: Use = Use {}
+    pub id: u32
+    pub w: f32 = 112.0
+    pub h: f32 = 34.0
+    pub use: Use = Use {}
 }
 
 /// A glass capsule with a title.
@@ -77,12 +77,12 @@ fn glass_shine<Msg>(mut v: ui.View<Msg>, r: ui.Rect, whole: bool, f: Feel, p: Pa
 }
 
 pub struct GlassIcon {
-    id: u32
-    side: f32 = 34.0
-    size: f32 = 13.0
+    pub id: u32
+    pub side: f32 = 34.0
+    pub size: f32 = 13.0
     /// The symbol's weight, one of the `ui.SYMBOL_*`.
-    weight: u8 = 0u8
-    use: Use = Use {}
+    pub weight: u8 = 0u8
+    pub use: Use = Use {}
 }
 
 /// A round glass button with an SF Symbol. `label` is what VoiceOver says.
@@ -106,7 +106,7 @@ pub fn glass_icon_button<Msg>(
 }
 
 /// `id` is the glass, unique in the window.
-@derive(Copy) pub struct ToolbarButton { id: u32, use: Use = Use {} }
+@derive(Copy) pub struct ToolbarButton { pub id: u32, pub use: Use = Use {} }
 
 /// A toolbar's round button, 36 wide: `ToolbarPanelButton` in the Swift app.
 pub fn toolbar_button<Msg>(

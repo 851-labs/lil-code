@@ -2,10 +2,10 @@
 namespace kit
 
 @derive(Copy) pub struct Slider {
-    w: f32 = 180.0
+    pub w: f32 = 180.0
     /// How far an arrow key or VoiceOver moves it.
-    step: f32 = 0.05
-    use: Use = Use {}
+    pub step: f32 = 0.05
+    pub use: Use = Use {}
 }
 
 priv const SLIDER_H: f32 = 16.0

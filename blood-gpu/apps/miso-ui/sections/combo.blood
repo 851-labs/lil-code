@@ -5,8 +5,8 @@ pub enum Msg { Ask(u64), Access(u64), Branch(kit.ComboMsg), Bare(kit.ComboMsg) }
 
 pub struct State {
     access: u64 = 1
-    branch: kit.ComboBox = kit.ComboBox {}
-    bare: kit.ComboBox = kit.ComboBox {}
+    branch: kit.ComboBox = kit.ComboBox.new()
+    bare: kit.ComboBox = kit.ComboBox.new()
     chosen: str = "main"
     sort: str = "recent"
     hide: bool = false

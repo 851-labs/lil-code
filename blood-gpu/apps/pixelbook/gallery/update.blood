@@ -106,7 +106,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             s.palette.present("")
         }
         .Palette(m) => {
-            let query = s.palette.query.clone()
+            let query = s.palette.typed()
             if s.palette.on(
                 move m, s.actions, true, mut cmds, |move m: kit.PaletteMsg| -> Msg { .Palette(move m) }
             ) is .Some(i) {

@@ -20,7 +20,8 @@ fn Edge.pane(e: Edge) -> str { if e is .Leading { "sidebar" } else { "inspector"
 pub fn Edge.tip(e: Edge) -> str { "Drag to resize the ${e.pane()}. Double-click to restore its width." }
 
 /// The pointer that holds the grip: where it took it in the window, and how wide the pane was.
-@derive(Copy, Eq) pub struct Divider { held: Option<(f32, f32)> = .None }
+@derive(Copy, Eq) pub struct Divider { priv held: Option<(f32, f32)> = .None }
+pub fn Divider.new() -> Divider { Divider {} }
 @derive(Copy, Eq) pub enum DividerMsg {
     Take { x: f32, w: f32 }, Drag { x: f32, dir: f32, min: f32, max: f32 }, Drop, Set(f32), Reset
 }
@@ -42,7 +43,7 @@ pub fn Divider.on(mut d: Divider, m: DividerMsg) -> Option<Resize> {
 }
 
 /// The pane a grip resizes: which side it is on, how wide it is now, and how narrow and wide it gets.
-@derive(Copy) pub struct Span { edge: Edge, w: f32, min: f32, max: f32 }
+@derive(Copy) pub struct Span { pub edge: Edge, pub w: f32, pub min: f32, pub max: f32 }
 
 /// The grip, `GRIP` wide and as tall as the open container, with a hairline in its middle. A
 /// double-click brings the usual width back; so does Return.

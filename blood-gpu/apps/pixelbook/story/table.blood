@@ -34,7 +34,7 @@ pub enum TableMsg {
 pub struct Table {
     chosen: Option<u64> = .None
     over: u64 = 0
-    tips: kit.Tips = kit.Tips {}
+    tips: kit.Tips = kit.Tips.new()
     typed: str = ""
     typed_at: u64 = 0
     /// The node with the rows.

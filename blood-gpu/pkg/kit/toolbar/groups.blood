@@ -1,15 +1,15 @@
 /// Actions that share one capsule of glass: search and compose, back and forward.
 namespace kit
 
-pub struct ToolbarAction { symbol: Symbol, name: str, enabled: bool = true }
+pub struct ToolbarAction { pub symbol: Symbol, pub name: str, pub enabled: bool = true }
 
 pub struct ToolbarGroup {
     /// The id of the glass, unique in the window.
-    id: u32
-    w: f32
+    pub id: u32
+    pub w: f32
     /// A line in the middle that goes while the pointer is on an action.
-    divider: bool = false
-    use: Use = Use {}
+    pub divider: bool = false
+    pub use: Use = Use {}
 }
 
 /// The width of the back and forward buttons, and of the sidebar's search and compose.
@@ -79,7 +79,7 @@ pub fn toolbar_group<Msg>(
 }
 
 pub struct History {
-    id: u32, back: str = "Back", forward: str = "Forward", can_back: bool = false, can_forward: bool = false
+    pub id: u32, pub back: str = "Back", pub forward: str = "Forward", pub can_back: bool = false, pub can_forward: bool = false
 }
 
 /// Back and forward. `send` gets -1 or 1.

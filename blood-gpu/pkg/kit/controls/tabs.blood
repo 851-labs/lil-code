@@ -6,12 +6,12 @@ const EDGE: f32 = 2.0
 priv const BETWEEN: f32 = 5.0
 
 @derive(Copy) pub struct Tabs {
-    size: Size = .Large
+    pub size: Size = .Large
     /// The control sits on a glass panel, which is its track.
-    on_glass: bool = false
+    pub on_glass: bool = false
     /// Wider than the titles need: the room is shared out evenly.
-    min_w: f32 = 0.0
-    use: Use = Use {}
+    pub min_w: f32 = 0.0
+    pub use: Use = Use {}
 }
 
 /// The room for a symbol before a title.

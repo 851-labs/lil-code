@@ -5,25 +5,25 @@ namespace kit
 @derive(Copy, Eq) pub enum Role { Plain, Primary, Destructive, Ghost }
 
 pub struct Button {
-    role: Role = .Plain
-    size: Size = .Regular
+    pub role: Role = .Plain
+    pub size: Size = .Regular
     /// An SF Symbol before the title, or after it with `symbol_after`.
-    symbol: Symbol = .None
-    symbol_after: bool = false
+    pub symbol: Symbol = .None
+    pub symbol_after: bool = false
     /// 0 is as wide as the title needs, and as tall as the size.
-    w: f32 = 0.0
-    h: f32 = 0.0
+    pub w: f32 = 0.0
+    pub h: f32 = 0.0
     /// What VoiceOver says when the title alone isn't clear: "Connect Work on This Mac".
-    name: str = ""
+    pub name: str = ""
     /// What VoiceOver adds to the name.
-    help: str = ""
+    pub help: str = ""
     /// Its own type, for a main button larger than any size, such as "Get Started".
-    font: Option<ui.Font> = .None
+    pub font: Option<ui.Font> = .None
     /// At least this wide.
-    min_w: f32 = 0.0
+    pub min_w: f32 = 0.0
     /// At most this wide, if it isn't 0. A title that is too long gets an ellipsis, here and with `w`.
-    max_w: f32 = 0.0
-    use: Use = Use {}
+    pub max_w: f32 = 0.0
+    pub use: Use = Use {}
 }
 
 priv fn button_fill(role: Role, f: Feel, press: f32, enabled: bool, p: Palette) -> ui.Color {
@@ -93,21 +93,21 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Pale
 }
 
 pub struct IconButton {
-    role: Role = .Plain
+    pub role: Role = .Plain
     /// The circle's side.
-    side: f32 = 28.0
-    size: f32 = 13.0
+    pub side: f32 = 28.0
+    pub size: f32 = 13.0
     /// The corner's radius. 0 makes it round.
-    corner: f32 = 0.0
+    pub corner: f32 = 0.0
     /// A toggle that is on keeps its pressed fill.
-    on: bool = false
+    pub on: bool = false
     /// Opens a menu as it goes down. Answer `msg` with `Cmds.pull_down`.
-    menu: bool = false
+    pub menu: bool = false
     /// Only the symbol shows, also under the pointer. A press makes it a little stronger.
-    bare: bool = false
+    pub bare: bool = false
     /// Tab stops here. Not for a button inside another control.
-    tab: bool = true
-    use: Use = Use {}
+    pub tab: bool = true
+    pub use: Use = Use {}
 }
 
 /// A round button with an SF Symbol. `label` is what VoiceOver says.

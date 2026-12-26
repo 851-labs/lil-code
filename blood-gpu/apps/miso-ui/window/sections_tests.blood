@@ -118,5 +118,5 @@ test "a resting pointer brings up the name of a control" {
     let at = d.named(i, "New Thread")
     d.send(.Move { x: at.x + at.w / 2.0, y: at.y + at.h / 2.0 })
     d.wait(200)
-    assert d.s.live.tips.tips.text == "New Thread  ⌘N"
+    assert d.s.live.tips.tips.shown() == "New Thread  ⌘N"
 }

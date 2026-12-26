@@ -11,14 +11,14 @@
 namespace kit
 
 /// What a menu offers. An option with a page of the same id opens that page in its place.
-pub struct ComboMenu { options: Vec<ComboOption>, selected: str = "", pages: Vec<ComboPage> = [] }
+pub struct ComboMenu { pub options: Vec<ComboOption>, pub selected: str = "", pub pages: Vec<ComboPage> = [] }
 
 /// A second level. Choosing there keeps the menu open, so a page can hold several switches.
 /// Close it with `ComboBox.dismiss`. `help` is for VoiceOver.
-pub struct ComboPage { id: str, title: str, options: Vec<ComboOption>, help: str = "" }
+pub struct ComboPage { pub id: str, pub title: str, pub options: Vec<ComboOption>, pub help: str = "" }
 
 /// What was chosen, and on which page.
-@derive(Eq, Show) pub struct ComboPick { id: str, page: str = "" }
+@derive(Eq, Show) pub struct ComboPick { pub id: str, pub page: str = "" }
 
 /// What is done in the list.
 pub enum ComboPanelMsg {
@@ -34,15 +34,18 @@ pub enum ComboPanelMsg {
 
 /// The search, the highlight and the page.
 pub struct ComboState {
-    query: str = ""
-    page: str = ""
+    priv query: str = ""
+    priv page: str = ""
     /// The option the highlight was put on, while the menu was `stamp`. Without one it is on the
     /// selected option, or on the first of a search.
-    at: Option<str> = .None
-    stamp: u64 = 0
+    priv at: Option<str> = .None
+    priv stamp: u64 = 0
 }
+pub fn ComboState.new() -> ComboState { ComboState {} }
+/// One with a search already in its field.
+pub fn ComboState.searching(query: str) -> ComboState { ComboState { query: query.clone() } }
 
-pub struct ComboPanel { glass: u32, prompt: str, max_w: f32 = 300.0 }
+pub struct ComboPanel { pub glass: u32, pub prompt: str, pub max_w: f32 = 300.0 }
 
 priv const COMBO_ROWS: u64 = 10
 

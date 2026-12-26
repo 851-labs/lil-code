@@ -28,13 +28,13 @@ pub enum Msg {
 }
 
 /// One picker, or the list by itself.
-priv struct Choice { box: kit.ComboBox = kit.ComboBox {}, selected: str }
+priv struct Choice { box: kit.ComboBox = kit.ComboBox.new(), selected: str }
 
 pub struct State {
     variant: u64
     choices: Vec<Choice>
-    panel: kit.ComboState = kit.ComboState {}
-    tips: kit.Tips = kit.Tips {}
+    panel: kit.ComboState = kit.ComboState.new()
+    tips: kit.Tips = kit.Tips.new()
 }
 
 pub fn start(variant: u64) -> State {
@@ -48,7 +48,7 @@ pub fn start(variant: u64) -> State {
     let query = match variant { 3 => "m", 4 => "offline", _ => "" }
     State {
         variant, choices: first.map { id => Choice { selected: id.clone() } }
-        panel: kit.ComboState { query: query.clone() }
+        panel: kit.ComboState.searching(query)
     }
 }
 

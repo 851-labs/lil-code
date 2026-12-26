@@ -2,8 +2,9 @@
 namespace client.composer
 
 struct Bar {
-    host: kit.ComboBox = kit.ComboBox {}, project: kit.ComboBox = kit.ComboBox {}
-    location: kit.ComboBox = kit.ComboBox {}, branch: kit.ComboBox = kit.ComboBox {}, tips: kit.Tips = kit.Tips {}
+    host: kit.ComboBox = kit.ComboBox.new(), project: kit.ComboBox = kit.ComboBox.new()
+    location: kit.ComboBox = kit.ComboBox.new(), branch: kit.ComboBox = kit.ComboBox.new()
+    tips: kit.Tips = kit.Tips.new()
 }
 
 /// So many panes of glass `draw_over` numbers, from the one it is given.
@@ -69,7 +70,7 @@ fn Composer.on_place(
 /// Draws the open menu and the tip that is due, of the panel and of the bar. It goes at the end of the
 /// window's root, in every draw. `glass` is the first of `MENUS` numbers.
 pub fn Composer.draw_over(c: Composer, app: model.window.App, p: kit.Palette, glass: u32, mut v: ui.View<Msg>) {
-    let setup = if c.open_picker() is .Some(which) { c.with_menu(app, which) } else { kit.composer.Setup {} }
+    let setup = if c.field.open_picker() is .Some(which) { c.with_menu(app, which) } else { kit.composer.Setup {} }
     v.scope("box over", |move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut v =>
         kit.composer.draw_over(mut v, c.field, setup, glass, p)
     }

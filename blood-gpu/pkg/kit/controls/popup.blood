@@ -2,13 +2,13 @@
 namespace kit
 
 pub struct Popup {
-    w: f32 = 0.0
-    size: Size = .Regular
+    pub w: f32 = 0.0
+    pub size: Size = .Regular
     /// An SF Symbol before the title.
-    symbol: Symbol = .None
+    pub symbol: Symbol = .None
     /// A menu of things to do, under the button. Otherwise it is a choice, and its menu opens over it.
-    pull_down: bool = false
-    use: Use = Use {}
+    pub pull_down: bool = false
+    pub use: Use = Use {}
 }
 
 /// How wide `popup` comes out. AppKit makes room for the longest item of the menu: give that one as `value`.

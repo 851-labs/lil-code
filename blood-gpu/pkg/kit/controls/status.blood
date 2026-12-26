@@ -3,7 +3,7 @@ namespace kit
 
 priv const BAR_H: f32 = 8.0
 
-@derive(Copy) pub struct Progress { w: f32 = 100.0, use: Use = Use {} }
+@derive(Copy) pub struct Progress { pub w: f32 = 100.0, pub use: Use = Use {} }
 
 /// A bar filled to `value`, or a segment that travels along it when there is no telling.
 pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: Option<f32>, o: Progress, p: Palette) {

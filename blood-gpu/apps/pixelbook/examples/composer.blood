@@ -16,7 +16,7 @@ pub fn story() -> pixelbook.Story {
 pub enum Msg { Session(pixelbook.examples.session.Msg), Press(bool, kit.composer.Msg) }
 
 /// The last variant has no composer, only the round button in each of its states.
-pub struct State { variant: u64, session: pixelbook.examples.session.State, tips: kit.Tips = kit.Tips {} }
+pub struct State { variant: u64, session: pixelbook.examples.session.State, tips: kit.Tips = kit.Tips.new() }
 const ALONE: u64 = 8
 /// Only the simulated client takes files.
 priv const WITH_FILES: u64 = 9
