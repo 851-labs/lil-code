@@ -96,7 +96,7 @@ In the feature's folder:
 
 1. What the server or a sample says is a `Block` in `apps/chat/conversation/conversation.blood`. `transcript_plan.blood` beside it decides where the block goes in its turn.
 2. `row_of` in `apps/chat/conversation/screens/rows.blood` turns it into a `kit.transcript.Row`. Use one of the shapes there are, if one fits.
-3. A new look is a `Shape` with a constructor in `kit/transcript/rows/rows.blood`. The compiler then asks for its height in `layout.blood` and its drawing in `view.blood`. `Row.read` has a `_`, so give the row its text there yourself.
+3. A new look is a `Shape` with a constructor in `kit/transcript/rows/rows.blood`. The compiler then asks for its text in `Row.read`, its height in `layout.blood` and its drawing in `view.blood`.
 
 ### A server command
 
