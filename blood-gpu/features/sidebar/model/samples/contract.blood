@@ -19,8 +19,8 @@ pub fn in_words(d: model.sidebar.Directory) -> str {
     std.text.join(parts, "; ")
 }
 
-/// Makes a section, fills it before its real ID is known, and pins a conversation. Returns what was shown after each
-/// step, and at last what the server has. It starts from `three_threads`. `rest` lets the layer work.
+/// Makes a section, fills it before and after its real ID is known, and pins a conversation. Returns what was shown
+/// after each step. It starts from `three_threads`. `rest` lets the layer work.
 pub fn arranging_story(rest: || -> () from { rest }) -> Vec<str> needs { model.sidebar.Service } {
     let lists = model.sidebar.Lists.new()
     for _ in 0..400 {
@@ -38,23 +38,34 @@ pub fn arranging_story(rest: || -> () from { rest }) -> Vec<str> needs { model.s
         if lists.arrange(edit) is .None { told.push("refused at once") }
         told.push(in_words(lists.shown() ?? three_threads()))
     }
-    for _ in 0..400 {
-        for heard in move model.sidebar.Service.take() {
-            if lists.hear(heard) is .Some(_) { told.push("refused") }
-            // Nothing that was asked for may go away in between.
-            if in_words(lists.shown() ?? three_threads()) != ARRANGING_STORY[2] { told.push("flickered") }
-        }
-        if lists.settled() { break }
-        rest()
-    }
+    settle(mut lists, mut told) { => rest() }
+    let late = lists.arrange(.Place { thread: .new("c"), destination: .Section { id: .new("made-up"), spot: .End } })
+    if late is .None { told.push("refused at once") }
+    settle(mut lists, mut told) { => rest() }
     let last = lists.shown() ?? three_threads()
-    told.push(in_words(last))
     let real = !last.sections.view_of().any({ s => s.id.text == "made-up" })
     told.push(if lists.settled() && real { "settled" } else { "open" })
     told
 }
-pub const ARRANGING_STORY: [str; 5] = [
-    "pinned: ; Work: ", "pinned: ; Work: b", "pinned: a; Work: b", "pinned: a; Work: b", "settled"
+/// Waits until the server has every edit, and tells what was shown then.
+priv fn settle(
+    mut lists: model.sidebar.Lists, mut told: Vec<str>, rest: || -> () from { rest }
+) needs { model.sidebar.Service } {
+    let asked = in_words(lists.shown() ?? three_threads())
+    for _ in 0..400 {
+        for heard in move model.sidebar.Service.take() {
+            if lists.hear(heard) is .Some(_) { told.push("refused") }
+            // Nothing that was asked for may go away in between.
+            if in_words(lists.shown() ?? three_threads()) != asked { told.push("flickered") }
+        }
+        if lists.settled() { break }
+        rest()
+    }
+    told.push(in_words(lists.shown() ?? three_threads()))
+}
+pub const ARRANGING_STORY: [str; 6] = [
+    "pinned: ; Work: ", "pinned: ; Work: b", "pinned: a; Work: b", "pinned: a; Work: b", "pinned: a; Work: b c"
+    "settled"
 ]
 
 test "the mock of the sidebar keeps the contract" {
