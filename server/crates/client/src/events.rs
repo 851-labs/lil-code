@@ -2,17 +2,20 @@
 
 use super::{Client, Error, Result, body};
 use bytes::Bytes;
-use miso_protocol::Refresh;
+use miso_protocol::{Refresh, TextDelta};
 use reqwest::{Method, Response, header::CONTENT_TYPE};
 
 const MAX_EVENT: usize = 16 * 1024;
 
-/// The event channel sends invalidations. Read the named resources over HTTP.
+/// A refresh hint or live message text from the server.
 pub enum Event {
     /// Initial connection or reconnection. Refresh all permitted state.
     Ready,
     /// A project or the whole view may have changed.
     Changed(Refresh),
+    /// Append at the message's UTF-8 byte offset. Skip bytes already received
+    /// and read the conversation again on a gap.
+    Text(TextDelta),
 }
 
 /// A stream of raw SSE bytes, including comments and keepalives.
@@ -36,16 +39,23 @@ impl Client {
     /// Subscribe to v1 notifications. On EOF, resubscribe and refresh on
     /// [`Event::Ready`]. No command or cursor is replayed automatically.
     pub async fn events(&self) -> Result<Events> {
-        Ok(Events {
-            stream: self.event_bytes().await?,
-            chunk: Bytes::new(),
-            pending: Vec::new(),
-        })
+        Ok(Events::new(self.event_bytes(false).await?))
     }
 
-    /// Relay raw server-sent events, as in `miso api events`.
-    pub async fn event_bytes(&self) -> Result<EventBytes> {
-        let response = self.endpoint(Method::GET, "events").send().await?;
+    /// Like [`Self::events`], with [`Event::Text`] in place of refresh hints
+    /// for new message text.
+    pub async fn events_with_text(&self) -> Result<Events> {
+        Ok(Events::new(self.event_bytes(true).await?))
+    }
+
+    /// Relay raw server-sent events, including live text when requested
+    /// with `miso api events --text`.
+    pub async fn event_bytes(&self, text: bool) -> Result<EventBytes> {
+        let mut request = self.endpoint(Method::GET, "events");
+        if text {
+            request = request.query(&[("text", true)]);
+        }
+        let response = request.send().await?;
         let status = response.status();
         if !status.is_success() {
             let bytes = body(response, 8192).await?;
@@ -64,6 +74,14 @@ impl Client {
 }
 
 impl Events {
+    fn new(stream: EventBytes) -> Self {
+        Self {
+            stream,
+            chunk: Bytes::new(),
+            pending: Vec::new(),
+        }
+    }
+
     /// Read the next complete notification, skipping keepalives and unknown
     /// event names. Discard a partial event on disconnect.
     pub async fn next(&mut self) -> Result<Option<Event>> {
@@ -115,12 +133,11 @@ fn decode(frame: &[u8]) -> Result<Option<Event>> {
             _ => {}
         }
     }
-    match kind {
-        "ready" => Ok(Some(Event::Ready)),
-        "changed" => {
-            let hint = super::response::decode(data.as_bytes()).map_err(|_| Error::InvalidEvent)?;
-            Ok(Some(Event::Changed(hint)))
-        }
-        _ => Ok(None),
-    }
+    let event = match kind {
+        "ready" => return Ok(Some(Event::Ready)),
+        "changed" => super::response::decode(data.as_bytes()).map(Event::Changed),
+        "text" => super::response::decode(data.as_bytes()).map(Event::Text),
+        _ => return Ok(None),
+    };
+    event.map(Some).map_err(|_| Error::InvalidEvent)
 }

@@ -135,9 +135,35 @@ fn every_registered_method_has_a_lossless_deterministic_operation() {
     let events = &paths["/v1/events"]["get"];
     assert_eq!(events["operationId"], "events");
     assert_eq!(events["x-miso-grant"], "read");
+    let text = &events["parameters"][0];
+    assert_eq!(text["name"], "text");
+    assert_eq!(text["in"], "query");
+    assert_eq!(text["required"], false);
+    assert_eq!(text["schema"], json!({"type":"boolean","default":false}));
+    assert_eq!(
+        events["responses"]["400"]["$ref"],
+        "#/components/responses/Error400"
+    );
     let stream = &events["responses"]["200"];
     assert!(stream["content"]["text/event-stream"].is_object());
     let data = &stream["x-miso-events"];
     assert_eq!(resolve(&doc, &data["ready"])["type"], "object");
     assert!(resolve(&doc, &data["changed"])["properties"]["projectId"].is_object());
+    assert_eq!(data["text"]["$ref"], "#/components/schemas/TextDelta");
+    let delta = resolve(&doc, &data["text"]);
+    assert_eq!(delta["type"], "object");
+    assert_eq!(delta["additionalProperties"], false);
+    let required = delta["required"].as_array().unwrap();
+    assert_eq!(required.len(), 6);
+    for field in ["threadId", "turnId", "itemId", "text"] {
+        assert!(required.contains(&json!(field)));
+        assert_eq!(delta["properties"][field]["type"], "string");
+    }
+    for field in ["position", "offset"] {
+        assert!(required.contains(&json!(field)));
+        let number = &delta["properties"][field];
+        assert_eq!(number["type"], "integer");
+        assert_eq!(number["format"], "uint64");
+        assert_eq!(number["minimum"], 0);
+    }
 }

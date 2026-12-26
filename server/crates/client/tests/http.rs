@@ -5,7 +5,7 @@ mod support;
 
 use miso_client::{Client, Error, Event};
 use miso_protocol::{
-    Empty, StartTurn,
+    Empty, StartTurn, TextDelta,
     methods::{SERVER_HELLO, TURN_START},
 };
 use serde_json::{Value, json};
@@ -167,6 +167,79 @@ async fn events_handle_comments_multiple_frames_and_eof() {
 }
 
 #[tokio::test]
+async fn live_text_decodes_across_http_chunks_inside_a_character() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let client = Client::new(&url, TOKEN.into()).unwrap();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let (head, _) = request(&mut socket).await;
+        assert!(head.starts_with("GET /v1/events?text=true HTTP/"));
+        let headers = concat!(
+            "HTTP/1.1 200 OK\r\n",
+            "Content-Type: text/event-stream\r\n",
+            "Transfer-Encoding: chunked\r\n\r\n",
+        );
+        socket.write_all(headers.as_bytes()).await.unwrap();
+        let frames = concat!(
+            "event: future\ndata: {}\n\n",
+            "event: text\ndata: ",
+            r#"{"threadId":"t","turnId":"u","itemId":"i","position":4,"offset":2,"text":"🙂\n","extra":true}"#,
+            "\n\nevent: changed\ndata: {}\n\n",
+        );
+        let (first, second) = frames.as_bytes().split_at(frames.find('🙂').unwrap() + 1);
+        for chunk in [first, second] {
+            let size = format!("{:x}\r\n", chunk.len());
+            socket.write_all(size.as_bytes()).await.unwrap();
+            socket.write_all(chunk).await.unwrap();
+            socket.write_all(b"\r\n").await.unwrap();
+        }
+        socket.write_all(b"0\r\n\r\n").await.unwrap();
+    });
+    let mut stream = client.events_with_text().await.unwrap();
+    let Some(Event::Text(delta)) = stream.next().await.unwrap() else {
+        panic!("expected text");
+    };
+    assert_eq!(
+        delta,
+        TextDelta {
+            thread_id: "t".into(),
+            turn_id: "u".into(),
+            item_id: "i".into(),
+            position: 4,
+            offset: 2,
+            text: "🙂\n".into(),
+        }
+    );
+    assert!(matches!(
+        stream.next().await.unwrap(),
+        Some(Event::Changed(_))
+    ));
+    assert!(stream.next().await.unwrap().is_none());
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn live_text_limit_counts_the_entire_event() {
+    const LIMIT: usize = 16 * 1024;
+    let prefix = concat!(
+        "event: text\ndata: ",
+        r#"{"threadId":"t","turnId":"u","itemId":"i","position":1,"offset":0,"text":""#,
+    );
+    let suffix = "\"}\n\n";
+    let text = "a".repeat(LIMIT - prefix.len() - suffix.len());
+    let frames = format!("{prefix}{text}{suffix}{prefix}{text}b{suffix}");
+    let (client, server) = peer("200 OK", "Content-Type: text/event-stream\r\n", &frames).await;
+    let mut stream = client.events_with_text().await.unwrap();
+    assert!(matches!(stream.next().await.unwrap(), Some(Event::Text(delta)) if delta.text == text));
+    assert!(matches!(
+        stream.next().await,
+        Err(Error::ResponseTooLarge(LIMIT))
+    ));
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn events_reject_non_streams_incomplete_json_and_unbounded_frames() {
     let (client, server) = peer("200 OK", "Content-Type: text/html\r\n", "not an event").await;
     assert!(matches!(
@@ -178,6 +251,12 @@ async fn events_reject_non_streams_incomplete_json_and_unbounded_frames() {
     let (client, server) = peer("200 OK", event_headers, "event: changed\ndata: {\n\n").await;
     assert!(matches!(
         client.events().await.unwrap().next().await,
+        Err(Error::InvalidEvent)
+    ));
+    server.await.unwrap();
+    let (client, server) = peer("200 OK", event_headers, "event: text\ndata: {}\n\n").await;
+    assert!(matches!(
+        client.events_with_text().await.unwrap().next().await,
         Err(Error::InvalidEvent)
     ));
     server.await.unwrap();
@@ -207,7 +286,7 @@ async fn json_requests_preserve_new_fields_from_a_newer_server() {
 async fn raw_event_relay_preserves_comments_and_partial_frames() {
     let frames = ": ping\r\n\r\nevent: ready\ndata: {}\n\nevent: changed\ndata: {";
     let (client, server) = peer("200 OK", "Content-Type: text/event-stream\r\n", frames).await;
-    let mut stream = client.event_bytes().await.unwrap();
+    let mut stream = client.event_bytes(false).await.unwrap();
     let mut bytes = Vec::new();
     while let Some(chunk) = stream.next_chunk().await.unwrap() {
         bytes.extend_from_slice(&chunk);

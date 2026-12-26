@@ -5,7 +5,7 @@ mod schemas;
 
 use crate::{api_reference, http::status};
 use anyhow::{Result, ensure};
-use miso_protocol::{Empty, Failure, Refresh};
+use miso_protocol::{Empty, Failure, Refresh, TextDelta};
 use miso_runtime::{Kind, MAX_BODY};
 use schemars::schema_for;
 use schemas::Schemas;
@@ -49,17 +49,25 @@ pub fn openapi() -> Result<Value> {
     }
     let ready = schemas.add("Ready", schema_for!(Empty).to_value())?;
     let changed = schemas.add("Refresh", schema_for!(Refresh).to_value())?;
+    let text = schemas.add("TextDelta", schema_for!(TextDelta).to_value())?;
     let stream = json!({
         "description": "Server-sent events with JSON data. On ready, including after reconnect, reload visible state. On changed, reload the named project or all visible state if projectId is absent.",
         "content": {"text/event-stream": {"schema": {"type": "string", "format": "binary"}}},
-        "x-miso-events": {"ready": ready, "changed": changed}
+        "x-miso-events": {"ready": ready, "changed": changed, "text": text}
     });
     paths.insert(
         format!("/v{}/events", reference.version),
         json!({"get": {
             "operationId": "events",
-            "summary": "Subscribe to refresh hints",
+            "summary": "Subscribe to refresh hints and optional live text",
             "x-miso-grant": "read",
+            "parameters": [{
+                "name": "text",
+                "in": "query",
+                "required": false,
+                "schema": {"type": "boolean", "default": false},
+                "description": "With text=true, text events replace changed hints for new message text. Append at the UTF-8 byte offset in the message, skip bytes already received and reread the conversation if there is a gap."
+            }],
             "responses": responses(&errors, stream)
         }}),
     );

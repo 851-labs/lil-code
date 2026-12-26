@@ -609,9 +609,13 @@ struct Events {
 }
 impl Events {
     async fn open(server: &Server, token: &str) -> Self {
+        Self::open_route(server, token, "events").await
+    }
+
+    async fn open_route(server: &Server, token: &str, route: &str) -> Self {
         let response = server
             .client
-            .get(server.route("events"))
+            .get(server.route(route))
             .bearer_auth(token)
             .send()
             .await
@@ -627,7 +631,7 @@ impl Events {
             response,
             buffered: Vec::new(),
         };
-        assert_eq!(stream.next().await.unwrap().0, "ready");
+        assert_eq!(stream.next().await.unwrap(), ("ready".into(), json!({})));
         stream
     }
     async fn next(&mut self) -> Option<(String, Value)> {
@@ -653,6 +657,45 @@ impl Events {
                 .extend_from_slice(&self.response.chunk().await.unwrap()?);
         }
     }
+}
+
+#[tokio::test]
+async fn only_text_subscribers_receive_message_text_in_place_of_hints() {
+    let root = tempdir().unwrap();
+    let mut server = Server::start(&root.path().join("profile")).await;
+    let mut default = Events::open(&server, &server.token).await;
+    let mut disabled = Events::open_route(&server, &server.token, "events?text=false").await;
+    let mut live = Events::open_route(&server, &server.token, "events?text=true").await;
+    let receipt = server
+        .ok(
+            "thread.start",
+            json!({
+                "requestId":"echo", "agent":"fake", "prompt":"π🙂"
+            }),
+        )
+        .await;
+
+    let mut message = String::new();
+    while message != "π🙂" {
+        let (kind, data) = live.next().await.unwrap();
+        for stream in [&mut default, &mut disabled] {
+            assert_eq!(stream.next().await.unwrap(), ("changed".into(), json!({})));
+        }
+        match kind.as_str() {
+            "changed" => assert_eq!(data, json!({})),
+            "text" => {
+                assert_eq!(data["threadId"], receipt["threadId"]);
+                assert_eq!(data["turnId"], receipt["turnId"]);
+                assert!(data["itemId"].is_string());
+                assert!(data["position"].is_u64());
+                assert_eq!(data["offset"], message.len());
+                message.push_str(data["text"].as_str().unwrap());
+                assert!("π🙂".starts_with(&message));
+            }
+            _ => panic!("unexpected event {kind}"),
+        }
+    }
+    server.process.kill().await.unwrap();
 }
 
 #[tokio::test]

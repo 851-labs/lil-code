@@ -3,8 +3,8 @@
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, Path, State},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    extract::{DefaultBodyLimit, Path, Query, State},
+    http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
     response::{
         IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
@@ -12,7 +12,7 @@ use axum::{
     routing::{get, post},
 };
 use miso_protocol::{Failure, Problem};
-use miso_runtime::{Error, Kind, MAX_BODY, Runtime};
+use miso_runtime::{Error, Kind, MAX_BODY, Runtime, Update};
 use serde_json::Value;
 use std::convert::Infallible;
 
@@ -96,18 +96,43 @@ async fn call(
     Ok(Json(runtime.call(token, &method, input).await?))
 }
 
+fn text_requested(uri: &Uri) -> Result<bool, Error> {
+    let Query(params) = Query::<Vec<(String, String)>>::try_from_uri(uri)
+        .map_err(|_| Error::invalid("Invalid event query"))?;
+    let mut values = params
+        .iter()
+        .filter(|(key, _)| key == "text")
+        .map(|(_, value)| value.as_str());
+    match (values.next(), values.next()) {
+        (None | Some("false"), None) => Ok(false),
+        (Some("true"), None) => Ok(true),
+        _ => Err(Error::invalid("Specify text once as true or false")),
+    }
+}
+
 async fn events(
     State(runtime): State<Runtime>,
     headers: HeaderMap,
+    uri: Uri,
 ) -> Result<impl IntoResponse, HttpError> {
-    let mut subscription = runtime.subscribe(bearer(&headers)?).await?;
+    let token = bearer(&headers)?;
+    let text = text_requested(&uri)?;
+    let mut subscription = runtime.subscribe(token).await?;
     let stream = async_stream::stream! {
         yield Ok::<_, Infallible>(Event::default().event("ready").data("{}"));
-        while let Some(refresh) = subscription.recv().await {
-            let Ok(hint) = Event::default().event("changed").json_data(refresh) else {
-                break;
+        loop {
+            let update = if text {
+                subscription.next().await
+            } else {
+                subscription.recv().await.map(Update::Changed)
             };
-            yield Ok(hint);
+            let event = match update {
+                Some(Update::Changed(hint)) => Event::default().event("changed").json_data(hint),
+                Some(Update::Text(delta)) => Event::default().event("text").json_data(delta),
+                None => break,
+            };
+            let Ok(event) = event else { break };
+            yield Ok(event);
         }
     };
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))

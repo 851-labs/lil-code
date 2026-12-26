@@ -180,6 +180,7 @@ async fn commands_and_streams_reject_missing_credentials_and_browser_origins() {
     for request in [
         server.post("server.hello").json(&json!({})),
         server.events(),
+        server.events().query(&[("text", true)]),
     ] {
         let fresh = || request.try_clone().unwrap();
         rejected(fresh(), StatusCode::UNAUTHORIZED, "unauthorized").await;
@@ -199,6 +200,30 @@ async fn commands_and_streams_reject_missing_credentials_and_browser_origins() {
             )
             .await;
         }
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn invalid_text_options_return_the_public_error_envelope() {
+    let server = Server::start().await;
+    for query in [
+        "text",
+        "text=",
+        "text=1",
+        "text=True",
+        "text=private-marker",
+        "text=false&text=true",
+    ] {
+        rejected(
+            server
+                .client
+                .get(format!("{}/events?{query}", server.base))
+                .bearer_auth(&server.owner),
+            StatusCode::BAD_REQUEST,
+            "invalid_params",
+        )
+        .await;
     }
     server.stop().await;
 }

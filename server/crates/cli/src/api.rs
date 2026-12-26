@@ -47,7 +47,11 @@ pub(crate) enum Api {
         params: String,
     },
     /// Stream refresh notifications as server-sent events
-    Events,
+    Events {
+        /// Stream new message text in place of refresh hints for that text
+        #[arg(long)]
+        text: bool,
+    },
 }
 
 pub(crate) fn export() -> Result<()> {
@@ -108,8 +112,8 @@ impl Api {
                 let result = client.call(&method, &input).await?;
                 print_json(&result, false)
             }
-            Self::Events => {
-                let mut stream = client.event_bytes().await?;
+            Self::Events { text } => {
+                let mut stream = client.event_bytes(text).await?;
                 while let Some(chunk) = stream.next_chunk().await? {
                     let mut out = io::stdout().lock();
                     out.write_all(&chunk)?;

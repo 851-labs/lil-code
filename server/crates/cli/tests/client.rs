@@ -127,6 +127,45 @@ async fn typed_discovery_changes_reconnect_and_revocation() {
 }
 
 #[tokio::test]
+async fn cli_requests_live_text_only_with_the_flag() {
+    use axum::{Router, http::Uri, routing::get};
+    use tokio::{net::TcpListener, process::Command};
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new().route(
+        "/v1/events",
+        get(|uri: Uri| async move {
+            (
+                [("content-type", "text/event-stream")],
+                format!(": {uri}\n\nevent: ready\ndata: {{}}\n\n"),
+            )
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    for (flag, path) in [
+        (None, "/v1/events"),
+        (Some("--text"), "/v1/events?text=true"),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_miso"))
+            .env_clear()
+            .env("MISO_URL", &url)
+            .env("MISO_TOKEN", "client-fixture")
+            .args(["api", "events"])
+            .args(flag)
+            .output()
+            .await
+            .unwrap();
+        assert!(out.status.success());
+        assert_eq!(
+            out.stdout,
+            format!(": {path}\n\nevent: ready\ndata: {{}}\n\n").as_bytes()
+        );
+    }
+    server.abort();
+}
+
+#[tokio::test]
 async fn cli_passes_through_discovery_fields_from_newer_servers() {
     use axum::{Json, Router, routing::post};
     use tokio::{net::TcpListener, process::Command};
