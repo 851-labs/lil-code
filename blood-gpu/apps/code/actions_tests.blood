@@ -250,6 +250,58 @@ priv fn Life.settle(mut l: Life) {
         if still && l.disk.asked.is_empty() { return }
     }
 }
+/// A project where `new.txt` was just made and typed into, and the person takes that back and chooses to save it first.
+priv fn taking_back() -> Life {
+    let world = model.project.samples.ProjectWorld.new("/one", [("b.txt", .Text("b\n"))])
+    let l = Life { s: State {}, disk: SlowDisk { folders: [("/one", move world)] } }
+    l.say(.Start)
+    l.say(.OpenFolder("/one"))
+    l.settle()
+    l.say(.Make { path: "new.txt", what: .File })
+    l.settle()
+    l.say(.Edit("new.txt", .Text("typed")))
+    l.say(.Do(.TakeBack))
+    l.say(.Answer(.Save))
+    l
+}
+/// Which of the files are there.
+priv fn Life.names(l: Life) -> str {
+    let all = ["b.txt", "c.txt", "new.txt", "other.txt"]
+    std.text.join([p.clone() for p in all if l.disk.folders[0].1.has(p)], " ")
+}
+test "Undo that waits for a save takes back its own step, though something else is on its way by then" {
+    let l = taking_back()
+    l.say(.Rename { from: "b.txt", to: "c.txt" })
+    // The save is heard while the rename is still on its way.
+    l.disk.work()
+    l.say(.Heard([]))
+    l.settle()
+    assert l.names() == "c.txt"
+    l.say(.Do(.TakeBack))
+    l.settle()
+    assert l.names() == "b.txt" && l.s.project.done.is_empty()
+}
+test "Undo that waits for a save leaves the steps that came after it in the list" {
+    let l = taking_back()
+    l.say(.Rename { from: "b.txt", to: "c.txt" })
+    // Both are done before the window hears of either.
+    l.disk.work()
+    l.disk.work()
+    l.say(.Heard([]))
+    l.settle()
+    assert l.names() == "c.txt"
+    l.say(.Do(.TakeBack))
+    l.settle()
+    assert l.names() == "b.txt" && l.s.project.done.is_empty()
+}
+test "Undo that waits for a save finds its file under a new name" {
+    let l = taking_back()
+    l.say(.Rename { from: "new.txt", to: "other.txt" })
+    l.disk.work()
+    l.say(.Heard([]))
+    l.settle()
+    assert l.names() == "b.txt"
+}
 test "whatever moves while files are saved, no text is lost, doubled or put into another file" {
     verify.property(seed: 4242, trials: 2500) { mut t =>
         let world = model.project.samples.ProjectWorld.new("/one", [

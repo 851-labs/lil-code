@@ -146,6 +146,7 @@ priv fn State.in_project(
         .On(act, path) => s.act_on(act, path, mut cmds)
         .Rename { from, to } => s.rename(from, to, mut cmds)
         .Make { path, what } => s.make(path, what)
+        .Trash { path, undoes } => if !s.is_moving() { s.leave(.Trash { path: move path, undoes }, mut cmds) }
         .Strip(m) => match move s.project.strip.on(mut s.project.carry, move m, mut cmds) {
             .Some(.Select(id)) => {
                 // A second click keeps the file, as on its row.

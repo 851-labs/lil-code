@@ -3,20 +3,28 @@
 namespace code
 
 enum Deed {
-    /// `back` takes back something that was done, and can't be taken back itself.
-    Rename { from: str, to: str, back: bool }
+    /// `undoes` is the step that this takes back. Such a deed can't be taken back itself.
+    Rename { from: str, to: str, undoes: Option<core.Ticket> }
     Make { path: str }
-    Trash { path: str, back: bool }
-    Restore { path: str }
+    Trash { path: str, undoes: Option<core.Ticket> }
+    Restore { path: str, undoes: core.Ticket }
+}
+fn Deed.undoes(d: Deed) -> Option<core.Ticket> {
+    match d {
+        .Rename { undoes, .. } | .Trash { undoes, .. } => undoes
+        .Make { .. } => .None
+        .Restore { undoes, .. } => .Some(undoes)
+    }
 }
 /// On its way. `folders` and `files` are what changed on disk meanwhile.
 struct Doing { ticket: core.Ticket, deed: Deed, folders: Vec<str> = [], files: Vec<str> = [] }
-/// What can be taken back.
-enum Done {
+/// What can be taken back. The ticket of its deed tells it from others, as more can be done while an Undo waits.
+struct Done { ticket: core.Ticket, step: Step }
+enum Step {
     Renamed { from: str, to: str }
     /// The file, or the first folder that was made for it.
     Made(str)
-    Trashed { ticket: core.Ticket, path: str }
+    Trashed(str)
 }
 
 /// Whether the tab of this path may go with it, so that nobody should type there: what is on its way to the Trash, and
@@ -41,7 +49,7 @@ fn Msg.waits(m: Msg) -> bool {
             .Save | .CloseTab | .CloseFolder | .CloseWindow | .Quit | .Delete | .TakeBack | .ReopenTab => true
             _ => false
         }
-        .Rename { .. } | .Make { .. } | .Answer(_) | .OpenFolder(_) | .Close(_) | .CloseOthers(_)
+        .Rename { .. } | .Make { .. } | .Trash { .. } | .Answer(_) | .OpenFolder(_) | .Close(_) | .CloseOthers(_)
         | .SaveAnew(_) | .SaveCopy(_) | .KeepMine(_) | .ReadAgain(_) => true
         _ => false
     }
@@ -54,6 +62,7 @@ priv fn Msg.follow(move m: Msg, from: str, to: str) -> Msg {
         .On(act, path) => .On(act, now_at(path, from, to))
         .Rename { from: one, to: other } => .Rename { from: now_at(one, from, to), to: now_at(other, from, to) }
         .Make { path, what } => .Make { path: now_at(path, from, to), what }
+        .Trash { path, undoes } => .Trash { path: now_at(path, from, to), undoes }
         .Close(path) => .Close(now_at(path, from, to)), .CloseOthers(path) => .CloseOthers(now_at(path, from, to))
         .SaveAnew(path) => .SaveAnew(now_at(path, from, to)), .SaveCopy(path) => .SaveCopy(now_at(path, from, to))
         .KeepMine(path) => .KeepMine(now_at(path, from, to)), .ReadAgain(path) => .ReadAgain(now_at(path, from, to))
@@ -106,7 +115,7 @@ fn State.act_on(
                 s.project.explorer.tree.begin_rename(path, mut c)
             }
         }
-        .Delete => if !path.is_empty() { s.leave(.Trash { path: path.clone(), back: false }, mut cmds) }
+        .Delete => if !path.is_empty() { s.leave(.Trash { path: path.clone(), undoes: .None }, mut cmds) }
         .CopyPath => cmds.copy_text(if path.is_empty() { s.project.root.clone() } else { "${s.project.root}/$path" })
         .CopyRelativePath => cmds.copy_text(path.clone())
         .Reveal => model.project.Service.reveal(s.project.root, path)
@@ -135,7 +144,7 @@ fn State.rename(mut s: State, from: str, to: str, mut cmds: ui.Cmds<Msg>) needs 
         return
     }
     let ticket = model.project.Service.rename(s.project.root, from, to)
-    s.start(ticket, .Rename { from: from.clone(), to: to.clone(), back: false })
+    s.start(ticket, .Rename { from: from.clone(), to: to.clone(), undoes: .None })
 }
 /// Whether an open file, other than those that move, would lose its place to what comes to `to`. Its text can be the
 /// only one there is.
@@ -153,20 +162,21 @@ fn State.make(mut s: State, path: str, what: model.project.New) needs { model.pr
     let ticket = model.project.Service.make(s.project.root, path, what)
     s.start(ticket, .Make { path: path.clone() })
 }
-fn State.trash(mut s: State, path: str, back: bool) needs { model.project.Service } {
+fn State.trash(mut s: State, path: str, undoes: Option<core.Ticket>) needs { model.project.Service } {
     if s.project.doing is .Some(_) {
         // It waited for a save, and something else began meanwhile.
-        s.project.after.push(if back { .Do(.TakeBack) } else { .On(.Delete, path.clone()) })
+        s.project.after.push(.Trash { path: path.clone(), undoes })
         return
     }
     let ticket = model.project.Service.trash(s.project.root, path)
-    s.start(ticket, .Trash { path: path.clone(), back })
+    s.start(ticket, .Trash { path: path.clone(), undoes })
 }
 /// Takes back the last thing that the explorer did.
 fn State.take_back(mut s: State, mut cmds: ui.Cmds<Msg>) needs { model.project.Service, model.settings.Service } {
     let n = s.project.done.len()
     if n == 0 { return }
-    match s.project.done[n - 1].clone() {
+    let last = s.project.done[n - 1].clone()
+    match last.step {
         .Renamed { from, to } => {
             if s.keeps_text_at(from, to) {
                 cmds.alert(sorry(
@@ -176,15 +186,19 @@ fn State.take_back(mut s: State, mut cmds: ui.Cmds<Msg>) needs { model.project.S
                 return
             }
             let ticket = model.project.Service.rename(s.project.root, to, from)
-            s.start(ticket, .Rename { from: to.clone(), to: from.clone(), back: true })
+            s.start(ticket, .Rename { from: to.clone(), to: from.clone(), undoes: .Some(last.ticket) })
         }
         // It may have been written since, so it isn't removed for good.
-        .Made(path) => s.leave(.Trash { path: path.clone(), back: true }, mut cmds)
-        .Trashed { ticket: old, path } => {
-            let ticket = model.project.Service.restore(s.project.root, old)
-            s.start(ticket, .Restore { path: path.clone() })
+        .Made(path) => s.leave(.Trash { path: path.clone(), undoes: .Some(last.ticket) }, mut cmds)
+        .Trashed(path) => {
+            let ticket = model.project.Service.restore(s.project.root, last.ticket)
+            s.start(ticket, .Restore { path: path.clone(), undoes: last.ticket })
         }
     }
+}
+
+priv fn State.did(mut s: State, ticket: core.Ticket, move step: Step) {
+    s.project.done.push(Done { ticket, step: move step })
 }
 
 /// The answer to what is on its way.
@@ -193,31 +207,28 @@ fn State.finish(
 ) needs { model.project.Service, model.settings.Service } {
     let .Some(d) = std.mem.replace(mut s.project.doing, .None) else { return }
     let after = std.mem.replace(mut s.project.after, [])
-    let back = match d.deed {
-        .Rename { back, .. } | .Trash { back, .. } => back
-        .Make { .. } => false
-        .Restore { .. } => true
-    }
+    let undoes = d.deed.undoes()
+    let back = undoes is .Some(_)
     // It worked, or it never will.
-    if back { let _ = s.project.done.pop() catch { std.NotFound {} => return } }
+    if undoes is .Some(step) { s.project.done.retain({ e => e.ticket != step }) }
     let (old, new) = if event is .Moved { from, to } { (from.clone(), to.clone()) } else { ("", "") }
     match move event {
         .Moved { from, to } => {
             s.follow(from, to)
             if back {
                 let _ = s.project.explorer.tree.choose(to, cmds.now())
-            } else { s.project.done.push(.Renamed { from, to }) }
+            } else { s.did(d.ticket, .Renamed { from, to }) }
         }
         .Made { path, what, top } => {
             s.project.explorer.welcome(path, top, cmds.now())
             for f in mut s.project.files { if f.path == path { f.ask() } }
             if what is .File { s.show(path, true, mut cmds) }
-            s.project.done.push(.Made(top))
+            s.did(d.ticket, .Made(top))
         }
         .Trashed { path } => {
             s.close_gone(path)
             s.project.explorer.drop(path)
-            if !back { s.project.done.push(.Trashed { ticket: d.ticket, path }) }
+            if !back { s.did(d.ticket, .Trashed(path)) }
         }
         .Restored { path } => {
             s.project.explorer.welcome(path, path, cmds.now())
@@ -247,7 +258,7 @@ priv fn State.follow(mut s: State, from: str, to: str) needs { model.project.Ser
     if std.mem.replace(mut s.leaving, .None) is .Some(l) {
         let what: Leaving = match l.what {
             .Tab(path) => .Tab(now_at(path, from, to))
-            .Trash { path, back } => .Trash { path: now_at(path, from, to), back }
+            .Trash { path, undoes } => .Trash { path: now_at(path, from, to), undoes }
             .Open(root) => .Open(root.clone()), .Folder => .Folder, .App => .App
         }
         s.leaving = .Some(Leave {
@@ -270,12 +281,13 @@ priv fn State.close_gone(mut s: State, path: str) {
 }
 priv fn State.fail(mut s: State, deed: Deed, why: model.project.Fault, mut cmds: ui.Cmds<Msg>) {
     let (path, what): (str, str) = match deed {
-        .Rename { from, back, .. } => {
+        .Rename { from, undoes, .. } => {
+            let back = undoes is .Some(_)
             if !back { s.name_back(from) }
             (from.clone(), if back { "couldn’t get its old name back" } else { "couldn’t be renamed" })
         }
         .Make { path } => (path.clone(), "couldn’t be made"), .Trash { path, .. } => (path.clone(), "couldn’t be deleted")
-        .Restore { path } => (path.clone(), "couldn’t be put back")
+        .Restore { path, .. } => (path.clone(), "couldn’t be put back")
     }
     let text = match why {
         .Exists => "Something with that name is already there."

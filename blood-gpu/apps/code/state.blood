@@ -32,6 +32,8 @@ pub enum Msg {
     /// A command for this file or folder. "" is the project.
     On(Act, str)
     Rename { from: str, to: str }, Make { path: str, what: model.project.New }
+    /// To the Trash, once what is on its way is done. `undoes` is the step that this takes back.
+    Trash { path: str, undoes: Option<core.Ticket> }
     Grip(kit.panes.DividerMsg)
     Strip(kit.strip.TabMsg), Carry(kit.reorder.CarryMsg), Nowhere
     Path(kit.bars.BarMsg), Reveal(str)

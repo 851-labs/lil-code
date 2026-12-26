@@ -3,8 +3,8 @@ namespace code
 
 @derive(Eq) enum Leaving {
     Tab(str), Open(str), Folder, App
-    /// The file or folder goes to the Trash. `back` takes back that it was made.
-    Trash { path: str, back: bool }
+    /// The file or folder goes to the Trash. `undoes` is the step that made it, if that is taken back.
+    Trash { path: str, undoes: Option<core.Ticket> }
 }
 /// `saving` is once the person chose Save. It goes on when everything is on disk.
 /// The question was about `asked`.
@@ -113,6 +113,6 @@ priv fn State.go(
             let _ = model.project.Service.recents()
         }
         .App => cmds.quit()
-        .Trash { path, back } => s.trash(path, back)
+        .Trash { path, undoes } => s.trash(path, undoes)
     }
 }
