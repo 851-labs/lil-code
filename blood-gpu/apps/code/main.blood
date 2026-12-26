@@ -46,10 +46,15 @@ pub fn main() -> u8 {
         if s.tools.album.on {
             // They show a project that isn't on any disk.
             s.tools.album.begin()
-            let held = std.sync.Mutex.new(sample_world())
+            let world = sample_world()
+            let named = std.sync.Mutex.new(code.definitions.samples.NamesWorld.new(world.texts()))
+            let held = std.sync.Mutex.new(move world)
             let kept = std.sync.Mutex.new(settings.samples.SettingsWorld.new())
             let r = ui.app.Runner.headless<WinId, Msg>(.Scale1x)
-            provide { code.project.samples.ProjectMock(held), settings.samples.SettingsMock(kept) } {
+            provide {
+                code.project.samples.ProjectMock(held), settings.samples.SettingsMock(kept)
+                code.definitions.samples.NamesMock(named)
+            } {
                 while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
                     turn(id, mut s, mut sh, mut w, t)
                 }) {}
@@ -57,6 +62,7 @@ pub fn main() -> u8 {
             }
             let _ = std.sync.Mutex.into_inner(move held)
             let _ = std.sync.Mutex.into_inner(move kept)
+            let _ = std.sync.Mutex.into_inner(move named)
             return s.tools.album.finish([p.name().to_owned() for p in Pose.values()])
         }
         if s.tools.open_unseen(std.sys.Env.var("TMPDIR") ?? "/tmp") is .Some(why) {
@@ -70,6 +76,8 @@ pub fn main() -> u8 {
         let held = std.sync.Mutex.new(code.project.live.ProjectLink.new(line))
         let (kept_line, kept_way) = settings.files.line()
         let kept = std.sync.Mutex.new(settings.files.SettingsLink.new(kept_line))
+        let (names_line, names_way) = code.definitions.live.line()
+        let named = std.sync.Mutex.new(code.definitions.live.NamesLink.new(names_line))
         for heard in settings.files.read_now(data) { s.hear_first(heard) }
         let r = if s.tools.unseen.on {
             ui.app.Runner.headless<WinId, Msg>(s.tools.unseen.scale)
@@ -83,7 +91,11 @@ pub fn main() -> u8 {
                 defer std.tasks.Task.cancel(move work)
                 let keeping = fork { settings.files.serve(kept_way, data) }
                 defer std.tasks.Task.cancel(move keeping)
-                provide { code.project.live.Files(held), settings.files.Settings(kept) } {
+                let naming = fork { code.definitions.live.serve(names_way) }
+                defer std.tasks.Task.cancel(move naming)
+                provide {
+                    code.project.live.Files(held), settings.files.Settings(kept), code.definitions.live.Names(named)
+                } {
                     while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
                         s.tools.awaits = held.with { mut a => a.awaits() }
                         turn(id, mut s, mut sh, mut w, t)
@@ -98,14 +110,17 @@ pub fn main() -> u8 {
         }
         line.close(move way)
         kept_line.close(move kept_way)
+        names_line.close(move names_way)
         let _ = std.sync.Mutex.into_inner(move held)
         let _ = std.sync.Mutex.into_inner(move kept)
+        let _ = std.sync.Mutex.into_inner(move named)
         0
     }
 }
 priv fn turn(id: WinId, mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs {
-        code.project.Service, settings.Service, ui.WindowHost, ui.ProbeHost, replay.drive.Socket
+        code.project.Service, settings.Service, code.definitions.Service, ui.WindowHost, ui.ProbeHost
+        replay.drive.Socket
         std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } {
     let news = code.project.Service.take()
@@ -116,6 +131,11 @@ priv fn turn(id: WinId, mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t
     let chosen = settings.Service.take()
     if !chosen.is_empty() {
         ui.dispatch_with(mut w, mut s, .Settings(move chosen), |s, mut v| draw_window(id, s, mut v), on)
+        return (false, 0)
+    }
+    let names = code.definitions.Service.take()
+    if !names.is_empty() {
+        ui.dispatch_with(mut w, mut s, .Names(.Heard(move names)), |s, mut v| draw_window(id, s, mut v), on)
         return (false, 0)
     }
     if id is .Settings {

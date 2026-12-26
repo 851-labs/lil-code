@@ -121,7 +121,12 @@ layer SlowMock(held: view Mutex<SlowDisk>): code.project.Service {
 
 /// Words that a person typed, or that another program wrote.
 struct Words { root: str, path: str, text: str, theirs: bool = false, seen: bool = false, over: bool = false }
-struct Life { s: State, disk: SlowDisk, words: Vec<Words> = [], made: u64 = 0, ended: bool = false }
+struct Life {
+    s: State
+    disk: SlowDisk
+    names: code.definitions.samples.NamesWorld = code.definitions.samples.NamesWorld.new([])
+    words: Vec<Words> = [], made: u64 = 0, ended: bool = false
+}
 
 priv const ROOTS: [str; 2] = ["/one", "/two"]
 priv const PATHS: [str; 3] = ["a.txt", "b.txt", "in/a.txt"]
@@ -147,12 +152,16 @@ fn Life.say(mut l: Life, move msg: Msg) {
     let held = std.sync.Mutex.new(std.mem.replace(mut l.disk, SlowDisk { folders: [] }))
     // Nobody chooses a setting here.
     let kept = std.sync.Mutex.new(settings.samples.SettingsWorld.new())
-    provide { SlowMock(held), settings.samples.SettingsMock(kept) } {
+    let named = std.sync.Mutex.new(std.mem.replace(mut l.names, code.definitions.samples.NamesWorld.new([])))
+    provide {
+        SlowMock(held), settings.samples.SettingsMock(kept), code.definitions.samples.NamesMock(named)
+    } {
         let done = on(mut l.s, move msg, ui.Cmds.new<Msg>())
         while done.pop() is .Some(effect) { if effect is .Quit { l.ended = true } }
     }
     l.disk = std.sync.Mutex.into_inner(move held)
     let _ = std.sync.Mutex.into_inner(move kept)
+    l.names = std.sync.Mutex.into_inner(move named)
     l.look()
 }
 /// One click in the explorer.
@@ -276,7 +285,7 @@ test "what is typed is on the disk, in a tab, or given up in so many words" {
         for _ in 0..t.pick(60) + 5 {
             let path = PATHS[t.pick(PATHS.len())].clone()
             let root = ROOTS[t.pick(ROOTS.len())].clone()
-            let what = match t.pick(32) {
+            let what = match t.pick(34) {
                 0 | 1 | 2 | 3 | 4 | 5 => { l.type_in(path); "type $path" }
                 6 | 7 => { l.say(.Show(path.clone())); "show $path" }
                 8 => { l.preview(path); "look at $path" }
@@ -301,6 +310,8 @@ test "what is typed is on the disk, in a tab, or given up in so many words" {
                 }
                 27 => { l.calm(); "calm" }
                 28 | 29 => { l.undo(path); "undo $path" }
+                30 => { l.say(.Do(.Back)); "back" }
+                31 => { l.say(.Do(.Forward)); "forward" }
                 _ => { l.disk.work(); "work" }
             }
             log.push(move what)

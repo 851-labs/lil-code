@@ -92,6 +92,7 @@ fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         s.project.strip.draw_carried(mut v, s.project.carry, tabs, p)
         s.project.carry.finish(mut v, .Nowhere) { move m => .Carry(move m) }
     }
+    s.draw_names(p, mut v)
     s.quick.draw(p, mut v)
 }
 

@@ -26,7 +26,9 @@ priv fn posed(s: State, mut v: ui.View<Msg>) { draw_window(.Main, s, mut v) }
 /// Goes on to the next picture when the last one is there, and quits after the last.
 fn State.next_picture(
     mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>
-) needs { ui.WindowHost, ui.ProbeHost, code.project.Service, settings.Service } {
+) needs {
+    ui.WindowHost, ui.ProbeHost, code.project.Service, settings.Service, code.definitions.Service
+} {
     if !s.tools.photographed() { return }
     // Without what the last picture edited, so that nothing asks to be saved.
     ui.dispatch_with(mut w, mut s, .Desk(.Close), posed, on)

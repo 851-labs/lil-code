@@ -1,0 +1,317 @@
+/// Going to where a name comes from, and back. `code.definitions` knows the places. This asks it, and shows them.
+namespace code
+
+/// A place in a file, both from 0. `col` counts bytes.
+@derive(Eq) struct Stop { path: str, line: u64 = 0, col: u64 = 0 }
+
+pub enum NamesMsg {
+    Heard(Vec<code.definitions.Heard>)
+    /// The answer to this question takes long enough to say so.
+    Slow(core.Ticket)
+    /// The quiet words have been there long enough, unless there are others now.
+    Hush(u64)
+    List(kit.list.Msg), Pop(kit.PopMsg)
+}
+
+/// A question, and what the window looked like. After anything else happened, the answer is of no use.
+priv struct Seek { ticket: core.Ticket, from: Stop, word: str, edits: u64, of: Of = .Name }
+@derive(Copy, Eq) priv enum Of { Name, Uses }
+
+struct Names {
+    /// The project whose code is being read.
+    root: str = ""
+    /// The texts that the service has from us, with their versions: those that aren't saved.
+    kept: Vec<(str, u64, str)> = []
+    versions: u64 = 0
+    /// The person wants to see where the name at the caret comes from.
+    asks: bool = false
+    news: Vec<code.definitions.Heard> = []
+    seek: Option<Seek> = .None
+    /// The panel under a name: some places, or a few words.
+    pop: kit.Pop = .Closed
+    title: str = ""
+    places: Vec<code.definitions.Place> = []
+    list: kit.list.State = kit.list.State.new("Places", kit.list.Options { opens: .Once })
+    /// The list gets the keyboard once it is there.
+    is_new: bool = false
+    /// Counts what was said.
+    said: u64 = 0
+    /// The name that the panel is under.
+    under: Stop = Stop { path: "" }
+    wide: u64 = 0
+    /// Where the window was, and where it went back from. The last one is the next.
+    back: Vec<Stop> = []
+    ahead: Vec<Stop> = []
+    here: Option<Stop> = .None
+    /// It went along these, so it isn't a new place.
+    steps: bool = false
+}
+/// Most answers are there sooner, and words that only flash would be in the way.
+priv const LATE_MS: i64 = 400
+priv const HUSH_MS: i64 = 1800
+priv const STOPS: u64 = 100
+
+/// The caret of the file on screen.
+priv fn State.stop(s: State) -> Option<Stop> {
+    let f = s.shown()?
+    if !(f.body is .Code) { return .Some(f.goal.clone() ?? Stop { path: f.path.clone() }) }
+    let at = f.text.here()
+    let line = f.text.buffer.line_of(at)
+    .Some(Stop { path: f.path.clone(), line, col: at - f.text.buffer.line_start(line) })
+}
+/// Whether the names in this file can be looked up.
+fn File.has_names(f: File) -> bool { f.body is .Code && f.own is .None && code.definitions.is_code(f.path) }
+
+/// Shows a place. A file that isn't open yet goes there once it is read.
+priv fn State.go_to_stop(mut s: State, to: Stop, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+    s.show(to.path, false, mut cmds)
+    if s.project.at(to.path) is .Some(i) { s.project.files[i].goal = .Some(to.clone()) }
+    s.names.steps = true
+    s.wants = .Some(code_id(to.path))
+}
+priv fn State.jump(mut s: State, to: Stop, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+    if s.stop() is .Some(from) && from != to {
+        s.names.back.push(move from)
+        s.names.ahead = []
+    }
+    s.go_to_stop(to, mut cmds)
+}
+/// Back to where the window was before, or forward again.
+fn State.travel(mut s: State, back: bool, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+    let from = s.stop()
+    loop {
+        let next = if back { try s.names.back.pop() } else { try s.names.ahead.pop() }
+        let .Ok(to) = next else { return }
+        if from is .Some(here) && here == to { continue }
+        if from is .Some(here) { if back { s.names.ahead.push(here.clone()) } else { s.names.back.push(here.clone()) } }
+        s.go_to_stop(to, mut cmds)
+        return
+    }
+}
+
+fn State.on_names(mut s: State, move m: NamesMsg, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+    match move m {
+        .Heard(all) => s.names.news.append_move(move all)
+        .Slow(t) => if s.names.seek is .Some(q) && q.ticket == t && s.is_waiting(q) {
+            s.say_names("Reading the project…", .None, mut cmds)
+        }
+        .Hush(n) => if s.names.said == n { s.close_names(mut cmds) }
+        .Pop(m) => cmds.scope(|move m: kit.PopMsg| -> Msg { .Names(.Pop(m)) }) { mut c => s.names.pop.on(m, mut c) }
+        .List(m) => {
+            let out = cmds.scope(|move m: kit.list.Msg| -> Msg { .Names(.List(move m)) }) { mut c =>
+                s.names.list.on(move m, mut c)
+            }
+            let .Some(.Opened(id)) = move out else { return }
+            let i = std.num.parse_u64(id) ?? return
+            if i >= s.names.places.len() { return }
+            let to = stop_at(s.names.places[i])
+            s.names.pop = .Closed
+            s.jump(to, mut cmds)
+        }
+    }
+}
+priv fn stop_at(p: code.definitions.Place) -> Stop {
+    Stop { path: p.path.clone(), line: p.span.line.to_u64(), col: p.span.start.to_u64() }
+}
+
+/// Nothing else happened since the question.
+priv fn State.is_waiting(s: State, q: Seek) -> bool {
+    s.stop() is .Some(now) && now == q.from && s.edits == q.edits && !s.quick.palette.is_open()
+        && s.front is .Main && !s.is_moving()
+}
+/// The caret is still where the words are about it.
+priv fn State.is_under(s: State) -> bool {
+    let u: view Stop = s.names.under
+    s.stop() is .Some(now) && now.path == u.path && now.line == u.line && now.col >= u.col
+        && now.col <= u.col + s.names.wide
+}
+/// Asks and hears, once everything else of a message is done.
+fn State.run_names(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.project.Service, code.definitions.Service } {
+    if s.names.root != s.project.root {
+        s.names = Names { root: s.project.root.clone(), said: s.names.said, versions: s.names.versions }
+        code.definitions.Service.follow(s.project.root)
+    }
+    if std.mem.replace(mut s.names.asks, false) { s.ask_name(mut cmds) }
+    loop {
+        let news = std.mem.replace(mut s.names.news, [])
+        news.append_move(code.definitions.Service.take())
+        if news.is_empty() { break }
+        for heard in news { s.hear_name(heard, mut cmds) }
+    }
+    for f in mut s.project.files {
+        if f.body is .Code && std.mem.replace(mut f.goal, .None) is .Some(to) {
+            f.text.show(to.line, to.col, cmds.now())
+        }
+        f.text.options.links = f.has_names()
+    }
+    // Words about a name that isn't at the caret any more.
+    if s.names.pop.is_open() && s.names.places.is_empty() && !s.is_under() { s.close_names(mut cmds) }
+    if s.names.pop.is_open() && s.names.is_new { s.wants = .Some(places_id()) }
+    s.note_stop()
+}
+/// Another file came to the front in some way, such as with the explorer.
+priv fn State.note_stop(mut s: State) {
+    let now = s.stop()
+    let here = std.mem.replace(mut s.names.here, now.clone())
+    let steps = std.mem.replace(mut s.names.steps, false)
+    if here is .Some(old) && !steps && !(now is .Some(new) && new.path == old.path) {
+        s.names.back.push(old.clone())
+        s.names.ahead = []
+    }
+    let n = s.names.back.len()
+    if n > STOPS { s.names.back = s.names.back[n - STOPS..].to_vec() }
+}
+/// The names of paths have changed, or files are gone.
+fn Names.follow(mut n: Names, to: |str| -> Option<str>) {
+    n.back = [Stop { path, ..stop } for stop in n.back if to(stop.path) is .Some(path)]
+    n.ahead = [Stop { path, ..stop } for stop in n.ahead if to(stop.path) is .Some(path)]
+}
+
+priv fn State.ask_name(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.definitions.Service } {
+    let .Some(from) = s.stop() else { return }
+    let .Some((_, i)) = s.shown_at() else { return }
+    if !s.project.files[i].has_names() { return }
+    s.keep_texts()
+    let word = ""
+    let at = s.project.files[i].text.here()
+    s.names.under = from.clone()
+    s.names.wide = 1
+    if s.project.files[i].text.name_at(at) is .Some((lo, hi)) {
+        word = s.project.files[i].text.buffer.slice(lo, hi)
+        s.names.under.col = from.col - (at - lo)
+        s.names.wide = hi - lo
+    }
+    let version = if s.names.kept.find_index({ k => k.0 == from.path }) is .Some(k) { s.names.kept[k].1 } else { 0 }
+    let ticket = code.definitions.Service.find(code.definitions.Spot { path: from.path.clone(), version, at })
+    s.names.seek = .Some(Seek { ticket, from: move from, word: move word, edits: s.edits })
+    cmds.after(std.time.millis(LATE_MS), .Names(.Slow(ticket)))
+}
+/// Gives the service the texts that aren't those on the disk, and takes back those that are again.
+priv fn State.keep_texts(mut s: State) needs { code.definitions.Service } {
+    let kept: Vec<(str, u64, str)> = []
+    for f in s.project.files {
+        if !f.has_names() { continue }
+        let words = f.text.buffer.to_str()
+        // One with other line ends has its names at other bytes, too.
+        if !f.is_changed() && f.text.buffer.saved().len() == words.len() { continue }
+        if s.names.kept.find_index({ k => k.0 == f.path && k.2 == words }) is .Some(k) {
+            kept.push(s.names.kept[k].clone())
+            continue
+        }
+        s.names.versions += 1
+        code.definitions.Service.keep(f.path, s.names.versions, words)
+        kept.push((f.path.clone(), s.names.versions, words))
+    }
+    for old in s.names.kept { if !kept.any({ k => k.0 == old.0 }) { code.definitions.Service.let_go(old.0) } }
+    s.names.kept = move kept
+}
+
+priv fn State.hear_name(
+    mut s: State, heard: code.definitions.Heard, mut cmds: ui.Cmds<Msg>
+) needs { code.project.Service, code.definitions.Service } {
+    if !(s.names.seek is .Some(q) && q.ticket == heard.ticket) { return }
+    let .Some(q) = std.mem.replace(mut s.names.seek, .None) else { return }
+    if !s.is_waiting(q) { return }
+    match heard.event {
+        .Outdated => s.close_names(mut cmds)
+        .Found(a) => {
+            if a.places.is_empty() || a.word != q.word {
+                let words = if q.word.is_empty() { "No name here" } else { "No definition found for “${q.word}”" }
+                s.say_names(words, .Some(HUSH_MS), mut cmds)
+            } else if a.is_home {
+                let ticket = code.definitions.Service.uses(a.word, a.places[0])
+                s.names.seek = .Some(Seek { ticket, of: .Uses, ..q })
+                cmds.after(std.time.millis(LATE_MS), .Names(.Slow(ticket)))
+            } else if a.places.len() == 1 && a.is_sure {
+                s.names.pop = .Closed
+                s.jump(stop_at(a.places[0]), mut cmds)
+            } else { s.list_places(counted(a.places.len(), "definition", q.word), a.places, mut cmds) }
+        }
+        .Uses { places, more } => if places.is_empty() { s.close_names(mut cmds) } else {
+            let n = places.len()
+            s.list_places(if more { "The first $n uses of “${q.word}”" } else { counted(n, "use", q.word) }, places, mut cmds)
+        }
+    }
+}
+priv fn counted(n: u64, what: str, word: str) -> str { "$n $what${if n == 1 { "" } else { "s" }} of “$word”" }
+
+/// Opens the panel under the name. One that is there stays where it is.
+priv fn State.open_names(mut s: State) {
+    if !s.names.pop.is_open() { s.names.pop = .Opening { anchor: under_id() } }
+    s.names.said += 1
+}
+priv fn State.say_names(mut s: State, words: str, hush: Option<i64>, mut cmds: ui.Cmds<Msg>) {
+    s.open_names()
+    s.names.title = words.clone()
+    s.names.places = []
+    s.names.is_new = false
+    if hush is .Some(ms) { cmds.after(std.time.millis(ms), .Names(.Hush(s.names.said))) }
+}
+priv fn State.list_places(
+    mut s: State, title: str, places: Vec<code.definitions.Place>, mut cmds: ui.Cmds<Msg>
+) {
+    s.open_names()
+    s.names.title = title.clone()
+    s.names.places = places.clone()
+    s.names.is_new = true
+    s.names.list.show([
+        kit.list.Item {
+            id: "$i", title: "${code.project.name_of(places[i].path)}:${places[i].span.line + 1}"
+            detail: code.project.folder_of(places[i].path), note: places[i].text.clone()
+            symbol: icon_of(code.project.name_of(places[i].path))
+        } for i in 0..places.len()
+    ])
+    s.names.list.choose("0", cmds.now())
+}
+priv fn State.close_names(mut s: State, mut cmds: ui.Cmds<Msg>) { s.names.pop.dismiss(mut cmds) }
+
+/// What the panel is beside, over the name.
+priv fn under_id() -> ui.Id { ui.key("window").child("under").child("at") }
+/// What takes the keyboard in the list. The list itself knows it only once it was drawn.
+fn places_id() -> ui.Id {
+    let panel = ui.key("window").child("names").child("side").child("panel").child("on")
+    panel.child("all").child("list").child("at").child("places").child("box").child("rows")
+}
+priv const PANEL: f32 = 460.0
+priv const TITLE: f32 = 28.0
+/// So many places show without a scroll.
+priv const ROWS: u64 = 7
+priv const ROW: f32 = 40.0
+
+fn State.draw_names(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let n: view Names = s.names
+    let at: Option<ui.Rect> = .None
+    // The first draw that asks doesn't know where the text is. A panel without a name to be under would close.
+    let pop: kit.Pop = .Closed
+    if n.pop.is_open() && s.shown() is .Some(f) && f.path == n.under.path && f.body is .Code {
+        let lo = f.text.buffer.line_start(n.under.line) + n.under.col
+        let text = v.place_of(code_id(f.path))
+        if text is .Some(_) { pop = n.pop }
+        if text is .Some(text) && f.text.place_of(lo, lo + n.wide, v.now_ns) is .Some(r) {
+            at = .Some(ui.Rect.new(text.rect.x + r.x, text.rect.y + r.y, r.w, r.h))
+        }
+    }
+    if at is .Some(r) {
+        kit.place_styled(mut v, "under", r, ui.Style { blocks_input: false }) { mut _v => }
+    }
+    let is_list = !n.places.is_empty()
+    let words = kit.shorten(mut v, n.title, p.font(.Callout), PANEL - 24.0, .End)
+    let size = if is_list {
+        ui.Size { w: PANEL, h: TITLE + std.num.min(n.places.len(), ROWS).to_f32() * ROW + 12.0 }
+    } else { ui.Size { w: std.f32.ceil(v.measure_text(words, p.font(.Callout))) + 24.0, h: TITLE } }
+    let look = kit.Popper { top: 0.0, focus: if is_list { places_id() } else { .none() } }
+    kit.popper(mut v, "names", pop, size, look, p, |m: kit.PopMsg| -> Msg { .Names(.Pop(m)) }) { mut v, w, h =>
+        v.stack("all", ui.Box { h: .Fill }) { mut v =>
+            let line = p.line(.Callout)
+            let at = ui.Rect.new(12.0, (TITLE - line) / 2.0, w - 24.0, line)
+            kit.place_text(mut v, "title", words, at, p.font(.Callout), p.secondary)
+            if is_list {
+                kit.place(mut v, "list", ui.Rect.new(0.0, TITLE, w, h - TITLE)) { mut v =>
+                    v.scope("places", |move m: kit.list.Msg| -> Msg { .Names(.List(move m)) }) { mut v =>
+                        n.list.draw(p, mut v, w, h - TITLE)
+                    }
+                }
+            }
+        }
+    }
+}

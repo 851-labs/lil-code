@@ -37,6 +37,7 @@ pub enum Msg {
     Grip(kit.panes.DividerMsg)
     Strip(kit.strip.TabMsg), Carry(kit.reorder.CarryMsg), Nowhere
     Path(kit.bars.BarMsg), Reveal(str)
+    Names(NamesMsg)
     Quick(kit.PaletteMsg), Show(str), Keep(str), Close(str), CloseOthers(str), Copy(str)
     /// For the open file with this path.
     Edit(str, kit.editor.Msg), Find(str, kit.FindMsg), Zoom(str, kit.viewer.ZoomMsg)
@@ -98,6 +99,7 @@ pub struct State {
     slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { right: SIDE_WIDTH })
     grip: kit.panes.Divider = kit.panes.Divider.new()
 
+    names: Names = Names {}
     quick: Quick = Quick {}
     leaving: Option<Leave> = .None
     ending: Option<Ending> = .None

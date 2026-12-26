@@ -6,14 +6,19 @@ priv fn State.told(
 ) -> bool {
     let held = std.sync.Mutex.new(code.project.samples.ProjectWorld.new("", []))
     let kept = std.sync.Mutex.new(std.mem.replace(mut w, .new()))
+    let named = std.sync.Mutex.new(code.definitions.samples.NamesWorld.new([]))
     let quits = false
-    provide { code.project.samples.ProjectMock(held), settings.samples.SettingsMock(kept) } {
+    provide {
+        code.project.samples.ProjectMock(held), settings.samples.SettingsMock(kept)
+        code.definitions.samples.NamesMock(named)
+    } {
         let cmds = ui.Cmds.new<Msg>()
         if heard { cmds = on(mut s, move msg, move cmds) } else { s.handle(move msg, mut cmds) }
         while cmds.pop() is .Some(effect) { if effect is .Quit { quits = true } }
     }
     w = std.sync.Mutex.into_inner(move kept)
     let _ = std.sync.Mutex.into_inner(move held)
+    let _ = std.sync.Mutex.into_inner(move named)
     quits
 }
 /// A window whose last choice is on its way to the disk.

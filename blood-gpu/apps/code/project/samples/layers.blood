@@ -157,6 +157,12 @@ priv fn ProjectWorld.tell_folders(mut w: ProjectWorld, all: Vec<str>) {
     if folders.is_empty() { return }
     w.coming.push(code.project.Heard { event: .Changed { folders: move folders, files: [] } })
 }
+/// Every file that has a text, with it.
+pub fn ProjectWorld.texts(w: ProjectWorld) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for (path, item) in w.items { if item is .Text(words) { out.push((path.clone(), words.clone())) } }
+    out
+}
 /// The text of a file as it is on the mock's disk.
 pub fn ProjectWorld.text(w: ProjectWorld, path: str) -> Option<str> {
     match w.find(path) { .Some(.Text(words)) => .Some(words.clone()), _ => .None }

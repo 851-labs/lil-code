@@ -12,6 +12,8 @@ struct File {
     /// The version that the text comes from.
     stamp: Option<code.project.Stamp> = .None
     encoding: code.project.Encoding = .Utf8
+    /// Where the caret goes once it can.
+    goal: Option<Stop> = .None
     disk: Disk = .Same
     /// The person kept a text that the disk doesn't have, so it is unsaved even without an edit.
     kept: bool = false

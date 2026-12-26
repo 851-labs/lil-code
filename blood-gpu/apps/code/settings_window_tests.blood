@@ -173,7 +173,7 @@ test "the project's file is one of the project's" {
 }
 
 priv fn after(id: WinId, mut s: State, mut w: ui.Scene<Msg>) -> (bool, u64) needs {
-    ui.WindowHost, ui.ProbeHost, code.project.Service, settings.Service
+    ui.WindowHost, ui.ProbeHost, code.project.Service, settings.Service, code.definitions.Service
 } {
     if id is .Settings && s.seen(w) is .Some(m) {
         ui.dispatch_with(mut w, mut s, move m, |s, mut v| draw_window(id, s, mut v), on)
@@ -186,8 +186,10 @@ priv fn chord(r: ui.app.Runner<WinId, Msg>, id: WinId, code: i64) needs { ui.Win
 test "Command-comma opens one window beside the project's, and Command-W closes only that" {
     let held = std.sync.Mutex.new(code.project.samples.ProjectWorld.sample())
     let kept = std.sync.Mutex.new(settings.samples.SettingsWorld.new())
+    let named = std.sync.Mutex.new(code.definitions.samples.NamesWorld.new([]))
     provide {
         ui.WindowHost, ui.ProbeHost, code.project.samples.ProjectMock(held), settings.samples.SettingsMock(kept)
+        code.definitions.samples.NamesMock(named)
     } {
         let s = State { first: SAMPLE.clone() }
         let r = ui.app.Runner.headless<WinId, Msg>()
@@ -215,5 +217,6 @@ test "Command-comma opens one window beside the project's, and Command-W closes 
         r.close()
     }
     let _ = std.sync.Mutex.into_inner(move held)
+    let _ = std.sync.Mutex.into_inner(move named)
     let _ = std.sync.Mutex.into_inner(move kept)
 }

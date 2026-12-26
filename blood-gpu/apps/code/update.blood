@@ -4,7 +4,7 @@ namespace code
 /// The mock has its answers at once. The live service rings for them, and `turn` brings them.
 pub fn on(
     mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>
-) -> ui.Cmds<Msg> needs { code.project.Service, settings.Service } {
+) -> ui.Cmds<Msg> needs { code.project.Service, settings.Service, code.definitions.Service } {
     s.handle(move msg, mut cmds)
     loop {
         for heard in settings.Service.take() { s.hear_settings(heard, mut cmds) }
@@ -13,6 +13,7 @@ pub fn on(
         for heard in move news { s.hear(move heard, mut cmds) }
     }
     s.feed_own()
+    s.run_names(mut cmds)
     if s.desk.open { s.fill_desk(cmds.now()) } else { s.front = .Main }
     let locked = s.is_moving()
     for i in 0..s.project.files.len() {
@@ -68,7 +69,11 @@ fn State.handle(
             .Some(.Command(act)) => s.handle(.Do(act), mut cmds)
             .None => {}
         }
-        .Take => if std.mem.replace(mut s.wants, .None) is .Some(id) { cmds.focus(id) }
+        .Take => if std.mem.replace(mut s.wants, .None) is .Some(id) {
+            if id == places_id() { s.names.is_new = false }
+            cmds.focus(id)
+        }
+        .Names(m) => s.on_names(move m, mut cmds)
         .Slow(t) => if s.waits_for(.Some(t)) && std.mem.replace(mut s.opening, .None) is .Some(o) {
             s.opening = .Some(Opening { slow: true, ..o })
         }
@@ -160,7 +165,7 @@ priv fn Msg.needs_project(m: Msg) -> bool {
         .Start | .Size(_) | .Settings(_) | .Desk(_) | .InFront(_) | .SaveSoon(_) | .Awake(_) | .Heard(_) | .Do(_)
         | .Key(_) | .Take | .Slow(_) | .Recents(_) | .Picked | .OpenFolder(_) | .Forget(_) | .Grip(_) | .Quick(_)
         | .Show(_) | .Close(_) | .Copy(_) | .Edit(_, _) | .Find(_, _) | .Answer(_) | .Look(_) | .ToggleHud
-        | .End(_) => false
+        | .End(_) | .Names(_) => false
     }
 }
 priv fn State.on_tree(
@@ -239,6 +244,9 @@ fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { code.projec
             ui.FilePanel { message: "Choose a folder to work in", prompt: "Open", files: false, folders: true }, .Picked
         )
         .CloseFolder => s.leave(.Folder, mut cmds)
+        .Definition => s.names.asks = true
+        .Back => s.travel(true, mut cmds)
+        .Forward => s.travel(false, mut cmds)
         .Search => s.look_up(.All, mut cmds)
         .GoToFile => s.look_up(.Files, mut cmds)
         .Commands => s.look_up(.Commands, mut cmds)
@@ -383,6 +391,7 @@ priv fn State.edit(mut s: State, path: str, move m: kit.editor.Msg, mut cmds: ui
     let out = cmds.scope(|move m: kit.editor.Msg| -> Msg { .Edit(path.clone(), move m) }) { mut c =>
         s.project.files[i].edit(mut s.vim, move m, mut c)
     }
+    if out is .Follow(_) { s.names.asks = true }
     if out is .Edited {
         s.project.files[i].preview = false
         s.plan_save(mut cmds)

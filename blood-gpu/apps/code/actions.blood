@@ -47,16 +47,17 @@ fn Msg.waits(m: Msg) -> bool {
     match m {
         .Do(act) | .On(act, _) => match act {
             .Save | .CloseTab | .CloseFolder | .CloseWindow | .Quit | .Delete | .TakeBack | .ReopenTab => true
-            .OpenFolder | .Search | .GoToFile | .Commands | .Find | .Replace | .FindNext | .FindPrevious | .Sidebar
-            | .Explorer | .NextTab | .PreviousTab | .NewFile | .NewFolder | .Rename | .CopyPath | .CopyRelativePath
-            | .Reveal | .Settings | .Shortcuts | .SettingsFile | .ShortcutsFile => false
+            .OpenFolder | .Search | .GoToFile | .Commands | .Find | .Replace | .FindNext | .FindPrevious
+            | .Definition | .Back | .Forward | .Sidebar | .Explorer | .NextTab | .PreviousTab | .NewFile | .NewFolder
+            | .Rename | .CopyPath | .CopyRelativePath | .Reveal | .Settings | .Shortcuts | .SettingsFile
+            | .ShortcutsFile => false
         }
         .Rename { .. } | .Make { .. } | .Trash { .. } | .Answer(_) | .OpenFolder(_) | .Close(_) | .CloseOthers(_)
         | .SaveAnew(_) | .SaveCopy(_) | .KeepMine(_) | .ReadAgain(_) => true
         .Start | .Size(_) | .Settings(_) | .Desk(_) | .InFront(_) | .SaveSoon(_) | .Awake(_) | .Heard(_) | .Key(_)
         | .Take | .Slow(_) | .Recents(_) | .Picked | .Forget(_) | .Tree(_) | .Front(_) | .Grip(_) | .Strip(_)
         | .Carry(_) | .Nowhere | .Path(_) | .Reveal(_) | .Quick(_) | .Show(_) | .Keep(_) | .Copy(_) | .Edit(_, _)
-        | .Find(_, _) | .Zoom(_, _) | .Retry(_) | .Look(_) | .ToggleHud | .End(_) => false
+        | .Find(_, _) | .Zoom(_, _) | .Retry(_) | .Look(_) | .ToggleHud | .End(_) | .Names(_) => false
     }
 }
 /// Where a path is after `from` became `to`.
@@ -127,7 +128,8 @@ fn State.act_on(
         // Those are about no path.
         .OpenFolder | .CloseFolder | .Search | .GoToFile | .Commands | .Save | .CloseTab | .ReopenTab | .CloseWindow
         | .Quit | .Find | .Replace | .FindNext | .FindPrevious | .Sidebar | .Explorer | .NextTab | .PreviousTab
-        | .TakeBack | .Settings | .Shortcuts | .SettingsFile | .ShortcutsFile => s.act(act, mut cmds)
+        | .TakeBack | .Definition | .Back | .Forward | .Settings | .Shortcuts | .SettingsFile
+        | .ShortcutsFile => s.act(act, mut cmds)
     }
 }
 /// Something new goes into a folder, or beside a file. The top level has no name.
@@ -262,6 +264,7 @@ priv fn State.follow(mut s: State, from: str, to: str) needs { code.project.Serv
     s.project.shown = now_at(s.project.shown, from, to)
     s.project.visited = [now_at(path, from, to) for path in s.project.visited]
     s.project.closed = [(now_at(path, from, to), i) for (path, i) in s.project.closed]
+    s.names.follow { path => .Some(now_at(path, from, to)) }
     if s.pressed is .Some((path, when)) { s.pressed = .Some((now_at(path, from, to), when)) }
     // It waits for a save.
     if std.mem.replace(mut s.leaving, .None) is .Some(l) {
@@ -284,6 +287,7 @@ priv fn State.close_gone(mut s: State, path: str) {
     s.project.files.retain({ f => !code.project.is_in(f.path, path) })
     s.project.visited.retain({ one => !code.project.is_in(one, path) })
     s.project.closed.retain({ one => !code.project.is_in(one.0, path) })
+    s.names.follow { one => if code.project.is_in(one, path) { .None } else { .Some(one.clone()) } }
     if s.project.at(s.project.shown) is .Some(_) { return }
     let n = s.project.files.len()
     s.project.shown = if n == 0 { "" } else { s.project.files[std.num.min(before, n - 1)].path.clone() }

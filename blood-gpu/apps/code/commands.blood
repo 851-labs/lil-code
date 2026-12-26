@@ -4,6 +4,7 @@ namespace code
 @derive(Copy, Eq, std.Variants) enum Act {
     OpenFolder, CloseFolder, Search, GoToFile, Commands, Save, CloseTab, ReopenTab, CloseWindow, Quit
     Find, Replace, FindNext, FindPrevious
+    Definition, Back, Forward
     Sidebar, Explorer, NextTab, PreviousTab
     NewFile, NewFolder, Rename, Delete, TakeBack, CopyPath, CopyRelativePath, Reveal
     Settings, Shortcuts, SettingsFile, ShortcutsFile
@@ -20,6 +21,8 @@ fn Act.facts(a: Act) -> (view str, view str, view str) {
         .Find => ("find", "Find…", "cmd+f"), .Replace => ("replace", "Replace…", "opt+cmd+f")
         .FindNext => ("find-next", "Find Next", "cmd+g")
         .FindPrevious => ("find-previous", "Find Previous", "shift+cmd+g")
+        .Definition => ("definition", "Go to Definition", "f12")
+        .Back => ("back", "Back", "ctrl+-"), .Forward => ("forward", "Forward", "ctrl+shift+-")
         .Sidebar => ("sidebar", "Toggle Sidebar", "cmd+b"), .Explorer => ("explorer", "Show Explorer", "shift+cmd+e")
         .NextTab => ("next-tab", "Show Next Tab", "ctrl+tab, shift+cmd+], opt+cmd+right")
         .PreviousTab => ("previous-tab", "Show Previous Tab", "ctrl+shift+tab, shift+cmd+[, opt+cmd+left")
@@ -65,6 +68,7 @@ priv fn Act.symbol(a: Act) -> kit.Symbol {
         .OpenFolder | .CloseFolder => .Folder, .Search | .Commands | .Find => .Magnifyingglass, .GoToFile => .Doc
         .Save => .ArrowDownToLine, .CloseTab | .CloseWindow | .Quit => .Xmark, .ReopenTab => .ArrowUturnBackward
         .Replace => .Pencil, .FindNext => .ArrowDown, .FindPrevious => .ArrowUp
+        .Definition => .ArrowUpRight, .Back => .ChevronBackward, .Forward => .ChevronForward
         .Sidebar => .SidebarRight, .Explorer => .ListBullet
         .NextTab => .ChevronForward, .PreviousTab => .ChevronBackward
         .NewFile => .Doc, .NewFolder | .Reveal => .Folder, .Rename => .Pencil, .Delete => .Trash
@@ -103,6 +107,9 @@ fn State.can(s: State, a: Act) -> bool {
         .Save => !s.is_moving() && s.shown() is .Some(f) && f.may_save()
         .Find | .Replace => s.shown() is .Some(f) && f.body is .Code
         .FindNext | .FindPrevious => s.shown() is .Some(f) && f.finding
+        .Definition => !s.is_moving() && s.shown() is .Some(f) && f.has_names()
+        .Back => !s.names.back.is_empty()
+        .Forward => !s.names.ahead.is_empty()
         .NextTab | .PreviousTab => s.project.files.len() > 1
         .NewFile | .NewFolder => s.has_project() && !s.is_moving()
         .Rename | .Delete => !s.is_moving() && !s.target().is_empty()
@@ -163,7 +170,6 @@ fn Bar.menus(b: Bar, map: kit.commands.Keymap) -> ui.Menu<Msg> {
                 r.enabled(false)
             }
         }
-        b.item(mut f, map, .GoToFile)
         f.line()
         b.item(mut f, map, .Save)
         f.line()
@@ -204,6 +210,13 @@ fn Bar.menus(b: Bar, map: kit.commands.Keymap) -> ui.Menu<Msg> {
         }
         w.line()
         w.standard(.FullScreen)
+    }
+    m.menu("Go") { mut g =>
+        b.item(mut g, map, .Back)
+        b.item(mut g, map, .Forward)
+        g.line()
+        b.item(mut g, map, .GoToFile)
+        b.item(mut g, map, .Definition)
     }
     m.menu("Window") { mut w =>
         w.standard(.Minimize)

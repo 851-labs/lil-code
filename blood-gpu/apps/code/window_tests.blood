@@ -7,6 +7,7 @@ struct Page {
     window: WinId = .Main
     world: code.project.samples.ProjectWorld
     kept: settings.samples.SettingsWorld = settings.samples.SettingsWorld.new()
+    names: code.definitions.samples.NamesWorld = code.definitions.samples.NamesWorld.new([])
 }
 impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) { draw_window(s.window, s.inner, mut v) }
@@ -15,17 +16,26 @@ impl ui.App<Msg> for Page {
             std.mem.replace(mut s.world, code.project.samples.ProjectWorld.new("", []))
         )
         let kept = std.sync.Mutex.new(std.mem.replace(mut s.kept, settings.samples.SettingsWorld.new()))
-        provide { code.project.samples.ProjectMock(held), settings.samples.SettingsMock(kept) } {
+        let named = std.sync.Mutex.new(
+            std.mem.replace(mut s.names, code.definitions.samples.NamesWorld.new([]))
+        )
+        provide {
+            code.project.samples.ProjectMock(held), settings.samples.SettingsMock(kept)
+            code.definitions.samples.NamesMock(named)
+        } {
             let done = on(mut s.inner, msg.clone(), std.mem.replace(mut cmds, ui.Cmds.new<Msg>()))
             cmds = move done
         }
         s.world = std.sync.Mutex.into_inner(move held)
         s.kept = std.sync.Mutex.into_inner(move kept)
+        s.names = std.sync.Mutex.into_inner(move named)
     }
 }
 /// The chooser, before anything is open.
 fn started() -> kit.testing.Desk<Page, Msg> {
-    let page = Page { inner: State { home: "/Projects" }, world: code.project.samples.ProjectWorld.sample() }
+    let world = code.project.samples.ProjectWorld.sample()
+    let names = code.definitions.samples.NamesWorld.new(world.texts())
+    let page = Page { inner: State { home: "/Projects" }, world: move world, names: move names }
     let d = kit.testing.Desk.open(1100.0, 700.0, move page)
     d.say(.Start)
     d.frames(30)

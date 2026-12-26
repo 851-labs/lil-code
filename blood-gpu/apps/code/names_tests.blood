@@ -1,0 +1,168 @@
+/// Going to where a name comes from, as a person does it.
+namespace code
+
+priv const LAMP_CODE: str = "/// A lamp.\npub struct Lamp { pub on: bool }\n\nimpl Lamp {\n    pub fn flip(&mut self) {}\n}\npub fn glow() {}\n"
+priv const DESK_CODE: str = "use crate::lamp;\n\nfn main() {\n    let mut l = lamp::Lamp { on: true };\n    lamp::glow();\n    helper();\n    nowhere();\n}\nfn helper() {}\n"
+
+/// A project with some code, and `src/desk.rs` of it open.
+fn coded() -> kit.testing.Desk<Page, Msg> {
+    let d = opened()
+    for (path, words) in [("src/lamp.rs", LAMP_CODE), ("src/desk.rs", DESK_CODE)] {
+        d.page.world.write(path, words)
+        d.page.names.write(path, words)
+    }
+    news(mut d)
+    d.say(.Show("src/desk.rs"))
+    pause(mut d)
+    d
+}
+fn editor_of(d: kit.testing.Desk<Page, Msg>) -> kit.editor.State {
+    let p: view Project = d.page.inner.project
+    p.files[p.at(p.shown) ?? 0].text.clone()
+}
+/// Where the caret is: the file, and what follows there.
+fn at_caret(d: kit.testing.Desk<Page, Msg>) -> str {
+    let t = editor_of(d)
+    let rest = t.buffer.to_str()[t.here()..]
+    "${shown(d)}: ${rest[..rest.find("\n") ?? rest.len()]}"
+}
+/// Puts the caret in the first of these words and asks.
+fn ask(mut d: kit.testing.Desk<Page, Msg>, word: str) {
+    let all = editor_of(d).buffer.to_str()
+    let at = all.find(word) ?? 0
+    let i = d.page.inner.project.at(shown(d)) ?? 0
+    let line = d.page.inner.project.files[i].text.buffer.line_of(at)
+    let start = d.page.inner.project.files[i].text.buffer.line_start(line)
+    d.page.inner.project.files[i].text.show(line, at - start + 1, d.scene.now_ns)
+    d.say(.Do(.Definition))
+    d.frames(8)
+}
+
+test "a name leads to its definition, in the same file or in a tab that only looks" {
+    let d = coded()
+    ask(mut d, "helper")
+    assert at_caret(d) == "src/desk.rs: helper() {}"
+    ask(mut d, "glow")
+    assert at_caret(d) == "src/lamp.rs: glow() {}"
+    assert d.page.inner.project.files[d.page.inner.project.files.len() - 1].preview
+    assert d.scene.focused() == code_id("src/lamp.rs")
+}
+test "back and forward go along the places" {
+    let d = coded()
+    ask(mut d, "helper")
+    ask(mut d, "glow")
+    d.say(.Show("README.md"))
+    pause(mut d)
+    d.say(.Do(.Back))
+    pause(mut d)
+    assert at_caret(d) == "src/lamp.rs: glow() {}"
+    d.say(.Do(.Back))
+    pause(mut d)
+    assert at_caret(d) == "src/desk.rs: low();"
+    d.say(.Do(.Back))
+    pause(mut d)
+    assert at_caret(d) == "src/desk.rs: elper();"
+    d.say(.Do(.Forward))
+    d.say(.Do(.Forward))
+    pause(mut d)
+    assert at_caret(d) == "src/lamp.rs: glow() {}"
+    d.say(.Do(.Forward))
+    pause(mut d)
+    assert shown(d) == "README.md" && !d.page.inner.can(.Forward)
+}
+test "a definition lists its uses, and the arrows and Return go to one" {
+    let d = coded()
+    ask(mut d, "helper")
+    ask(mut d, "helper() {}")
+    pause(mut d)
+    assert d.shows("Places") && d.page.inner.names.title == "1 use of “helper”"
+    assert d.scene.focused() == places_id() && d.page.inner.names.list.focus_id() == places_id()
+    d.key(.Enter)
+    pause(mut d)
+    assert !d.shows("Places") && at_caret(d) == "src/desk.rs: helper();"
+    assert d.scene.focused() == code_id("src/desk.rs")
+}
+/// A click on a row of the list, from 0.
+fn click_place(mut d: kit.testing.Desk<Page, Msg>, row: u64) {
+    let r = d.scene.rect_of(places_id()) ?? ui.Rect.zero()
+    d.click_at(r.x + 60.0, r.y + 24.0 + row.to_f32() * 40.0)
+    pause(mut d)
+}
+test "a name that several places have shows them all, and one click goes to one" {
+    let d = coded()
+    let words = "struct Shade;\nimpl Shade {\n    pub fn flip(&self) {}\n}\n"
+    d.page.names.write("src/other.rs", words)
+    d.page.world.write("src/other.rs", words)
+    d.page.names.write("src/third.rs", "fn run(x: Unknown) { x.flip(); }\n")
+    d.page.world.write("src/third.rs", "fn run(x: Unknown) { x.flip(); }\n")
+    news(mut d)
+    d.say(.Show("src/third.rs"))
+    pause(mut d)
+    ask(mut d, "flip")
+    assert d.page.inner.names.title == "2 definitions of “flip”"
+    let first = d.page.inner.names.places[0].path.clone()
+    click_place(mut d, 0)
+    assert at_caret(d).starts_with("$first: flip(") && !d.shows("Places")
+    // Escape gives the keyboard back.
+    d.say(.Do(.Back))
+    pause(mut d)
+    d.say(.Do(.Definition))
+    d.frames(8)
+    d.key(.Escape)
+    d.frames(30)
+    assert !d.shows("Places") && d.scene.focused() == code_id("src/third.rs")
+}
+test "what can't be found is said in a few words that go away" {
+    let d = coded()
+    ask(mut d, "nowhere")
+    assert d.page.inner.names.title == "No definition found for “nowhere”" && d.page.inner.names.pop.is_open()
+    assert d.scene.focused() == code_id("src/desk.rs") && at_caret(d) == "src/desk.rs: owhere();"
+    d.wait(2500)
+    assert !d.page.inner.names.pop.is_open()
+    // Or once the caret goes somewhere else.
+    ask(mut d, "nowhere")
+    d.key(.Up)
+    assert !d.page.inner.names.pop.is_open()
+}
+test "a slow answer says so, and is dropped once something else happened" {
+    let d = coded()
+    d.page.names.is_busy = true
+    ask(mut d, "helper")
+    assert !d.page.inner.names.pop.is_open()
+    d.wait(500)
+    assert d.page.inner.names.title == "Reading the project…" && d.page.inner.names.pop.is_open()
+    d.page.names.is_busy = false
+    d.say(.Names(.Heard([])))
+    d.frames(8)
+    assert at_caret(d) == "src/desk.rs: helper() {}" && !d.page.inner.names.pop.is_open()
+    for i in 0..2 {
+        d.page.names.is_busy = true
+        ask(mut d, "glow")
+        if i == 0 { d.key(.Down) } else { d.kind("x") }
+        let was = at_caret(d)
+        d.page.names.is_busy = false
+        d.say(.Names(.Heard([])))
+        d.frames(8)
+        assert at_caret(d) == was
+    }
+}
+test "names lead to where they are now, also in text that isn't saved" {
+    let d = coded()
+    ask(mut d, "use crate")
+    d.key(.Home)
+    d.kind("fn zed() {} ")
+    d.key(.Enter)
+    ask(mut d, "helper")
+    assert at_caret(d) == "src/desk.rs: helper() {}"
+    d.say(.Do(.Save))
+    // The two mocks have a disk each.
+    d.page.names.write("src/desk.rs", d.page.world.text("src/desk.rs") ?? "")
+    pause(mut d)
+    ask(mut d, "Lamp {")
+    assert shown(d) == "src/lamp.rs"
+}
+test "the places follow a file to its new name, and forget one that is gone" {
+    let n = Names { back: [Stop { path: "a.rs", line: 2 }, Stop { path: "b.rs" }], ahead: [Stop { path: "b.rs" }] }
+    n.follow({ path => if path == "a.rs" { .Some("c.rs") } else { .None } })
+    assert n.back == [Stop { path: "c.rs", line: 2 }] && n.ahead.is_empty()
+}
