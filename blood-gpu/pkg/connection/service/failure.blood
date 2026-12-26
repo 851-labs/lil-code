@@ -166,6 +166,9 @@ fn Failure.answers_command(f: Failure) -> bool {
     !f.uncertain()
 }
 
+/// Nobody answered, so asking the same again may help.
+fn Failure.is_silence(f: Failure) -> bool { f is .Offline | .Unconfirmed }
+
 /// No later attempt with this token can succeed.
 fn Failure.denied(f: Failure) -> bool { f is .Rejected { status, .. } && (status == 401 || status == 403) }
 

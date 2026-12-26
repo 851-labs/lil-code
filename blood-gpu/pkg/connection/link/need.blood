@@ -1,9 +1,9 @@
-/// One read of the server. It asks for what isn't known yet and can't come as a change.
+/// What the reader asks the server for, because it isn't known yet and can't come as a change.
 namespace connection.link
 
 /// What the next read has to cover.
 struct Need {
-    /// Everything that is visible: the lists, the sidebar, each open conversation and the branches.
+    /// Everything that is visible: the lists, the sidebar and each open conversation.
     everything: bool = false
     /// Which folders this app added. It keeps that itself.
     known: bool = false
@@ -11,17 +11,76 @@ struct Need {
     threads: Vec<core.ThreadId> = []
     /// Conversations whose next older page someone scrolled to.
     older: Vec<core.ThreadId> = []
-    /// Conversations whose last turn moved on, so that there may be files to review.
-    reviews: Vec<core.ThreadId> = []
-    /// A project whose branches weren't read yet.
-    branches: bool = false
 }
 fn Need.is_empty(n: Need) -> bool {
-    !n.everything && !n.known && !n.branches
-        && n.threads.is_empty() && n.older.is_empty() && n.reviews.is_empty()
+    !n.everything && !n.known && n.threads.is_empty() && n.older.is_empty()
 }
-/// Adds a conversation that isn't in the list yet.
-fn want(mut list: Vec<core.ThreadId>, id: core.ThreadId) { if !list.contains(id) { list.push(id.clone()) } }
+/// Adds what isn't in the list yet.
+fn want<T: std.Eq + std.Clone>(mut list: Vec<T>, id: T) { if !list.contains(id) { list.push(id.clone()) } }
+
+/// What the windows can do without for a while. It is asked for one by one after everything else, so that a slow
+/// repository holds up no conversation.
+struct Extras {
+    /// Conversations whose last turn may have files to review.
+    reviews: Vec<core.ThreadId> = []
+    /// Projects whose branches may have changed.
+    branches: Vec<core.ProjectId> = []
+    /// When to ask, in the clock's milliseconds. It is put off after nobody answered.
+    due: u64 = 0
+    retry: u64 = FIRST_RETRY_MS
+}
+fn Extras.is_empty(e: Extras) -> bool { e.reviews.is_empty() && e.branches.is_empty() }
+
+/// Asks for one of them. What nobody answers stays wanted, behind the others.
+fn Reader.ask_for_extra(mut r: Reader, a: connection.sync.Api) needs { connection.sync.Host } {
+    let answered = if r.extras.reviews.try_remove(0) is .Some(id) {
+        r.ask_for_review(a, id)
+    } else if r.extras.branches.try_remove(0) is .Some(id) {
+        r.ask_for_branches(a, id)
+    } else {
+        true
+    }
+    if answered {
+        r.extras.retry = FIRST_RETRY_MS
+        return
+    }
+    r.extras.due = clock_millis() + r.extras.retry
+    r.extras.retry = std.num.min(r.extras.retry * 2, LONGEST_RETRY_MS)
+}
+priv fn Reader.ask_for_review(
+    mut r: Reader, a: connection.sync.Api, id: core.ThreadId
+) -> bool needs { connection.sync.Host } {
+    let .Some(open) = r.mirror.history(id) else { return true }
+    if !r.lacks_review(open) { return true }
+    match move (try a.changes(open.thread)) {
+        .Ok(.Some(patch)) => {
+            r.view.changes.insert(id.clone(), patch)
+            r.unseen = true
+        }
+        .Ok(.None) => ()
+        .Err(_) => {
+            want(mut r.extras.reviews, id)
+            return false
+        }
+    }
+    true
+}
+priv fn Reader.ask_for_branches(
+    mut r: Reader, a: connection.sync.Api, id: core.ProjectId
+) -> bool needs { connection.sync.Host } {
+    if !r.shown.projects.contains(id) { return true }
+    match move (try a.branches(id)) {
+        .Ok(names) => {
+            if !(r.view.branches.get_view(id) is .Some(old) && old.to_owned() == names) { r.unseen = true }
+            r.view.branches.insert(id.clone(), names)
+        }
+        .Err(_) => {
+            want(mut r.extras.branches, id)
+            return false
+        }
+    }
+    true
+}
 
 /// What one read brought. It counts only when all of it is there.
 struct News {
@@ -31,8 +90,6 @@ struct News {
     pages: Vec<protocol.History> = []
     gone: Vec<core.ThreadId> = []
     older: Vec<OlderPage> = []
-    patches: Vec<connection.sync.PatchRecord> = []
-    branches: Vec<(core.ProjectId, Vec<str>)> = []
 }
 /// `end` is where it was asked to end.
 struct OlderPage { end: u64, page: protocol.History }
@@ -47,23 +104,15 @@ fn Reader.read(
         let open = r.mirror.history(id)
         if r.need.everything || open is .None || r.need.threads.contains(id) {
             match move (a.newest_page(id)?) {
-                .Some(page) => {
-                    if r.lacks_review(page) && a.changes(page.thread) is .Some(patch) { news.patches.push(patch) }
-                    news.pages.push(move page)
-                }
+                .Some(page) => news.pages.push(move page)
                 .None => news.gone.push(id.clone())
             }
-        } else if r.need.reviews.contains(id) && open is .Some(h) && r.lacks_review(h) {
-            if a.changes(h.thread) is .Some(patch) { news.patches.push(patch) }
         }
     }
     for id in r.need.older {
         if r.mirror.history(id) is .Some(h) && h.before is .Some(end) {
             news.older.push(OlderPage { end, page: a.transcript(id, .Some(end))? })
         }
-    }
-    for id in r.shown.projects {
-        if r.need.everything || !r.view.branches.contains(id) { news.branches.push((id.clone(), a.branches(id))) }
     }
     news
 }
@@ -100,11 +149,13 @@ fn Reader.adopt(mut r: Reader, move news: News, pass: u64) {
         r.view.pass = pass
     }
     if move news.known is .Some(k) { r.view.known = k }
-    for page in news.pages { r.mirror.show(page.clone()) }
+    if r.need.everything { for id in r.shown.projects { want(mut r.extras.branches, id) } }
+    for page in news.pages {
+        want(mut r.extras.reviews, page.thread.thread_id)
+        r.mirror.show(page.clone())
+    }
     for id in news.gone { r.mirror.close(id) }
     for o in news.older { r.mirror.lengthen(o.page, o.end) }
-    for p in news.patches { r.view.changes.insert(p.thread_id.clone(), p.clone()) }
-    for (id, names) in news.branches { r.view.branches.insert(id.clone(), names.clone()) }
     r.need = Need {}
     r.view.phase = .Ready
 }

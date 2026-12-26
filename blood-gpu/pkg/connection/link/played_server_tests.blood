@@ -20,6 +20,12 @@ struct World {
     cuts: u64 = 0
     /// Why no new stream opens, until the next connection.
     refusal: Option<connection.service.Failure> = .None
+    /// Whether the conversation's turn has ended, with a file to review.
+    ended: bool = false
+    branches: Vec<str> = []
+    /// How many of the next questions about branches and files nobody answers, and when each was asked.
+    silent: u64 = 0
+    extras: Vec<u64> = []
     /// How many of the next reads fail.
     failing: u64 = 0
     /// How long each call takes.
@@ -50,6 +56,13 @@ layer Played: Play, connection.sync.Transport, connection.service.Helper needs {
             if args[0] == "ensure" { w.started = true }
             w.clone()
         }
+        if args.contains("git.branch.list") {
+            let answer = held.with_mutex() { w =>
+                w.extras.push(clock_millis())
+                w.answer("git.branch.list")
+            }
+            match answer { .Ok(text) => return text.clone(), .Err(f) => fail f.clone() }
+        }
         if args[0] == "api" { return "{\"token\":\"t\"}" }
         if !w.started { return "{\"state\":\"vacant\"}" }
         "{\"state\":\"ready\",\"deviceId\":\"${connection.service.DEVICE}\",\"instanceId\":\"i${w.instance}\",\"url\":\"http://127.0.0.1:4000\",\"version\":1,\"started\":true}"
@@ -59,6 +72,7 @@ layer Played: Play, connection.sync.Transport, connection.service.Helper needs {
             w.running += 1
             w.busiest = std.num.max(w.busiest, w.running)
             if method == "client.current" { w.refusal = .None }
+            if is_extra(method) { w.extras.push(clock_millis()) }
             if method == "workspace.read" { w.passes.push(clock_millis()) }
             w.delay_ms
         }
@@ -101,6 +115,10 @@ priv fn World.answer(mut w: World, method: str) -> Result<str, connection.servic
         w.failing -= 1
         return .Err(.Offline)
     }
+    if is_extra(method) && w.silent > 0 {
+        w.silent -= 1
+        return .Err(.Offline)
+    }
     if method == "section.create" {
         w.made += 1
         w.say([change("sidebar", "\"sidebar\":${std.json.encode(w.sidebar())}")])
@@ -115,14 +133,24 @@ priv fn World.answer(mut w: World, method: str) -> Result<str, connection.servic
             sidebar: .Some(w.sidebar())
         }))
         "thread.read" => .Ok(protocol.page_json(page))
+        "git.branch.list" => {
+            let names = [connection.sync.BranchRecord { name: n.clone() } for n in w.branches]
+            .Ok(std.json.encode(connection.sync.Branches { branches: names }))
+        }
+        "changes.diff" => .Ok(std.json.encode(connection.sync.PatchRecord {
+            thread_id: page.thread.thread_id.clone(), turn_id: page.thread.turn_id.clone()
+            owner_id: page.thread.owner_id.clone(), files: [], preexisting: [], available: true
+        }))
         "section.create" => .Ok("{\"sectionId\":\"s${w.made}\"}")
         _ => .Err(.Missing(method.clone()))
     }
 }
+priv fn is_extra(method: str) -> bool { method == "git.branch.list" || method == "changes.diff" }
 priv fn methods() -> Vec<connection.sync.Method> {
-    let reads = ["workspace.read", "thread.read"]
+    let reads = ["workspace.read", "thread.read", "changes.diff"]
     let all = [connection.sync.read(name) for name in reads]
     all.push(connection.sync.Method { name: "client.current", grant: "discover", mutation: false })
+    all.push(connection.sync.Method { name: "git.branch.list", grant: "git", mutation: false })
     all.push(connection.sync.Command.CreateSection.method())
     all
 }
@@ -171,6 +199,12 @@ fn World.step(mut w: World) {
         change("turn", "\"turn\":${std.json.encode(page.turns[0].turn)}")
     ])
 }
+/// The turn ends, after it made a branch.
+fn World.finish(mut w: World, branch: str) {
+    w.ended = true
+    w.branches.push(branch.clone())
+    w.step()
+}
 /// Says the last group once more.
 fn World.repeat(mut w: World) {
     let again = [s.data.clone() for s in w.said if s.group == w.groups]
@@ -190,6 +224,12 @@ fn World.page(w: World) -> protocol.History fails { std.json.Bad } {
     let page = protocol.page(1, 1, .None, "")?
     page.thread.title = "${w.revision}"
     page.thread.project_id = .Some(core.ProjectId.new("p"))
+    if w.ended {
+        page.thread.status = "completed"
+        page.thread.access = "read"
+        page.thread.turn_id = page.turns[0].turn.turn_id.clone()
+        page.turns[0].turn.access = "read"
+    }
     if !w.reply.is_empty() {
         page.turns[0].entries.push(protocol.Entry {
             thread_id: .new("t"), turn_id: .new("u1"), entry_id: "reply", position: 2, block: .Reply(w.reply.clone())

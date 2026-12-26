@@ -253,6 +253,39 @@ test "whatever happens to the connection, every request gets exactly one answer"
     }
 }
 
+/// Lets a turn end while nobody answers questions about branches and files. Returns the snapshot that has both.
+priv fn end_a_turn(l: Ends) -> Snapshot needs { std.tasks.Tasks, Play } fails { connection.service.Failure } {
+    let (thread, project) = (core.ThreadId.new("t"), core.ProjectId.new("p"))
+    Play.change() { w => {
+        w.branches = ["main"]
+        w.silent = 2
+    } }
+    tell(l.notes, Note.Opened { shown: Shown { threads: [thread.clone()], projects: [project.clone()] } })
+    tell(l.notes, Note.Connect)
+    // The conversation is there before anybody answered about its project.
+    let first = l.soon() { w => shows(w, 1) }?
+    if first[first.len() - 1].branches.contains(project) { fail .Unreadable }
+    let _ = l.soon() { w => w.branches.get_cloned(project) is .Some(names) && names == ["main"] }?
+    Play.change() { w => {
+        w.silent = 3
+        w.finish("topic")
+    } }
+    let seen = l.soon() { w =>
+        w.changes.contains(thread) && w.branches.get_cloned(project) is .Some(names) && names.len() == 2
+    }?
+    seen[seen.len() - 1].clone()
+}
+test "branches and changed files are asked for until somebody answers, and again when a turn ends" (seed: u64) {
+    provide { Rehearsal } {
+        let last = rehearse<Snapshot>(seed) { l => try end_a_turn(l) }?
+        assert last.phase is .Ready && last.changes.len() == 1
+        // The first two get no answer, then the branches come. After the turn it is three, then both come.
+        let asked = Play.look().extras
+        assert asked.len() == 8
+        for i in 0..3 { assert asked[4 + i] - asked[3 + i] >= FIRST_RETRY_MS << i }
+    }
+}
+
 /// Leaves while a read that takes a minute has just begun.
 priv fn leave_a_read(
     l: Ends

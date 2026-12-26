@@ -40,6 +40,7 @@ struct Reader {
     mirror: protocol.Mirror = protocol.Mirror.new()
     shown: Shown = Shown {}
     need: Need = Need {}
+    extras: Extras = Extras {}
     feed: Feed = Feed.Unplaced
     /// When to read, in the clock's milliseconds.
     due: u64 = 0
@@ -66,6 +67,7 @@ fn Reader.catch_up(mut r: Reader, notes: std.sync.Channel<Note>) needs { std.sys
     }
 }
 
+priv fn Reader.asks_for_extras(r: Reader) -> bool { r.feed == .Open && !r.extras.is_empty() }
 fn Reader.wants(r: Reader) -> bool { (r.feed == .Unplaced || r.feed == .Open) && !r.need.is_empty() }
 
 /// Takes one note. Whatever has to be read is read by `run`.
@@ -80,6 +82,8 @@ fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
             // The server is back, so the wait after earlier failures is over.
             r.retry = FIRST_RETRY_MS
             r.due = now
+            r.extras.retry = FIRST_RETRY_MS
+            r.extras.due = now
             if r.need.is_empty() && r.view.phase != .Ready {
                 r.view.phase = .Ready
                 r.show_now()
@@ -104,15 +108,19 @@ fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
     .None
 }
 
-/// Applies one step of the server, and notes what it leaves to read.
+/// Applies one step of the server, and notes what it leaves to read. The end of a turn may leave files to review and
+/// new branches.
 priv fn Reader.apply(mut r: Reader, group: Vec<protocol.Change>) {
     for id in r.mirror.apply(group) { want(mut r.need.threads, id) }
     for change in group {
+        if change is .Thread(t) && !t.is_active() && t.project_id is .Some(p) && r.shown.projects.contains(p) {
+            want(mut r.extras.branches, p)
+        }
         match change {
             .Thread(protocol.Thread { thread_id: id, .. }) | .Turn(protocol.Turn { thread_id: id, .. }) => {
                 if !r.shown.threads.contains(id) { continue }
                 match r.mirror.history(id) {
-                    .Some(h) => if can_have_review(h) { want(mut r.need.reviews, id) }
+                    .Some(h) => if can_have_review(h) { want(mut r.extras.reviews, id) }
                     .None => want(mut r.need.threads, id)
                 }
             }
@@ -134,7 +142,7 @@ priv fn Reader.open(mut r: Reader, move shown: Shown) {
     }
     r.view.branches.retain { id, _ => shown.projects.contains(id) }
     for id in shown.threads { if r.mirror.history(id) is .None { want(mut r.need.threads, id) } }
-    for id in shown.projects { if !r.view.branches.contains(id) { r.need.branches = true } }
+    for id in shown.projects { if !r.shown.projects.contains(id) { want(mut r.extras.branches, id) } }
     r.shown = shown
 }
 
@@ -206,6 +214,10 @@ fn Reader.run(
             publish(r.next())
             r.next_look = now + GATHER_MS
         }
+        if r.asks_for_extras() && r.extras.due <= now {
+            r.ask_for_extra(a)
+            continue
+        }
         let next = match r.wakes() {
             .Some(at) => notes.recv_timeout((at - std.num.min(at, now)) * 1_000_000)
             .None => waited(try notes.recv())
@@ -224,8 +236,13 @@ fn Reader.next(mut r: Reader) -> Snapshot {
 }
 /// When there is something to do, even if nobody says anything.
 priv fn Reader.wakes(r: Reader) -> Option<u64> {
-    if r.wants() && r.unseen { return .Some(std.num.min(r.due, r.next_look)) }
-    if r.wants() { .Some(r.due) } else if r.unseen { .Some(r.next_look) } else { .None }
+    let times: Vec<u64> = []
+    if r.wants() { times.push(r.due) }
+    if r.unseen { times.push(r.next_look) }
+    if r.asks_for_extras() { times.push(r.extras.due) }
+    if times.is_empty() { return .None }
+    times.sort()
+    .Some(times[0])
 }
 priv fn waited(move r: Result<Note, std.sync.ChannelClosed>) -> Result<Note, std.sync.RecvTimeoutError> {
     match move r {
