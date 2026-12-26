@@ -83,7 +83,7 @@ fn Code.draw(c: Code, title: str, w: f32, glass: u32, p: kit.Palette, mut v: ui.
     let wide = w - inset * 2.0
     let full: f32 = 0.0
     v.scope("lines", |move m: kit.markdown.Msg| -> SectionMsg { .Code(.Text(move m)) }) { mut v =>
-        full = c.text.height(mut v, wide)
+        full = c.text.height(mut v, wide, p.m)
     }
     let h = if c.source.folds { EXCERPT + ((full - EXCERPT) * shown).round() } else { full }
     let foot = if c.source.folds { (CODE_FOOT * shown).round() } else { 14.0 }

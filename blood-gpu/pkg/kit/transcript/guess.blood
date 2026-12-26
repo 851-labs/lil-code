@@ -2,9 +2,10 @@
 /// Markdown line by line, as far as its height goes, and measures no text.
 namespace kit.transcript
 
-/// Characters in a line of the reading column, on average.
+/// Characters in a line of the reading column, on average. Guesses are for the Mac's type, whatever the theme: a row
+/// is measured as soon as it comes near.
 const ACROSS: u64 = 104
-const TEXT_LINE: f32 = 23.0
+priv const TEXT_LINE: f32 = 23.0
 
 @derive(Copy, Eq) enum Part { Nothing, Text, Item, Heading, Table, Code }
 

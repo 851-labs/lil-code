@@ -49,7 +49,7 @@ priv struct LineArt {
 }
 /// Where byte `at` of the piece is.
 priv fn LineArt.x_of<Msg>(t: LineArt, mut v: ui.View<Msg>, at: u32) -> f32 {
-    t.left + v.rich_x(t.b.text, t.value, t.piece.spans, t.line, at)
+    t.left + v.rich_x(t.b.text, t.value, t.b.spans(t.piece)[0..], t.line, at)
 }
 
 /// The bytes of the piece that are selected. One past the end is its line break.
@@ -98,7 +98,7 @@ priv fn paint_selection<Msg>(mut v: ui.View<Msg>, a: Art, t: LineArt, edge: f32,
 }
 
 priv fn paint_run<Msg>(mut v: ui.View<Msg>, a: Art, t: LineArt, run: ui.RichRun) {
-    let span = t.piece.spans[run.span.to_u64()]
+    let span = t.b.spans(t.piece)[run.span.to_u64()]
     let x = t.left + run.x
     let ink = ink_of(span.mark).color(a.p)
     let color = if t.seen < 1.0 { ink.scale_alpha(t.seen) } else { ink }
@@ -106,12 +106,13 @@ priv fn paint_run<Msg>(mut v: ui.View<Msg>, a: Art, t: LineArt, run: ui.RichRun)
     let settled = !a.full || has_settled(a.births, end, a.now)
     if span.mark & MARK_CHIP != 0 {
         // The chip is as tall as the code font, whatever is around it.
-        let up = std.f32.ceil(kit.BODY * kit.ASCENT)
+        let size = a.p.size(.Body)
+        let up = std.f32.ceil(size * kit.ASCENT)
         let shade = if settled { t.seen } else { t.seen * shade_at(a.births, end - 1, a.now) }
         let on = t.picked is .Some((from, z)) && from <= run.start && z >= run.end
         let under = if on { a.select } else { a.p.content }
-        let at = ui.Rect.new(x - 2.0, t.exact - up, run.w + 4.0, 16.0)
-        kit.fill(mut v, at, ui.Color.over_srgb(under, a.p.ink(1.0), 0.09 * shade), 5.0)
+        let at = ui.Rect.new(x - 2.0, t.exact - up, run.w + 4.0, std.f32.ceil(size * (kit.ASCENT + kit.DESCENT)))
+        kit.fill(mut v, at, ui.Color.over_srgb(under, a.p.ink(1.0), 0.09 * shade), a.p.corner(5.0))
     }
     let line = std.f32.round(t.base)
     if span.mark & MARK_STRIKE != 0 { kit.fill(mut v, ui.Rect.new(x, line - 4.0, run.w, 1.0), color) }

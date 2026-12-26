@@ -103,9 +103,9 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: S
     // All of the row is the button, also beside its words.
     let head = v.open_stack("head", ui.Box { w: .Fixed(w), h: .Fixed(spot.h) })
     let x: f32 = if line.symbol.is_none() { 0.0 } else { 24.0 }
-    let base = row_baseline(spot.h)
+    let base = g.row_baseline(spot.h)
     let words = if line.file.is_empty() {
-        put_title(mut v, line.title, x, base, w - x - 4.0 - if has { 18.0 } else { 0.0 }, ink)
+        put_title(mut v, g, line.title, x, base, w - x - 4.0 - if has { 18.0 } else { 0.0 })
     } else {
         put_file(mut v, g, line.file, x, base, w)
     }
@@ -117,7 +117,7 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: S
         let look: Chevron = if lit || line.symbol.is_none() { .Behind } else { .Quiet }
         let arrow = std.num.min(w - 13.0, words.1 + 7.5)
         look.draw(mut v, spot.open, ink, arrow, spot.h / 2.0 - 6.0)
-        if lit { draw_ring(mut v, arrow + 13.0, spot.h) }
+        if lit { draw_ring(mut v, g, arrow + 13.0, spot.h) }
         kit.name_it(mut v, line.title)
     }
     v.end(move head)
@@ -137,8 +137,8 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: S
 }
 /// The focus ring of a head goes around its words and arrow. It stays within the line's height, since the
 /// section above and below may be cut off right there.
-priv fn draw_ring(mut v: ui.View<Msg>, w: f32, h: f32) {
-    let style = v.style(ui.Style { radius: 5.0, focus_for: v.scope_id() })
+priv fn draw_ring(mut v: ui.View<Msg>, g: Ground, w: f32, h: f32) {
+    let style = v.style(ui.Style { radius: g.p.corner(5.0), focus_for: v.scope_id() })
     let reach: f32 = 3.0
     kit.place_at(mut v, "ring", 0.0, reach) { mut v =>
         v.rect("around", ui.Box { w: .Fixed(w), h: .Fixed(h - reach * 2.0), style })
@@ -146,8 +146,9 @@ priv fn draw_ring(mut v: ui.View<Msg>, w: f32, h: f32) {
     }
 }
 /// Draws the title of a line, and answers where it starts and ends.
-priv fn put_title(mut v: ui.View<Msg>, title: str, x: f32, base: f32, room: f32, ink: ui.Color) -> (f32, f32) {
-    let font = kit.markdown.plain_font()
+priv fn put_title(mut v: ui.View<Msg>, g: Ground, title: str, x: f32, base: f32, room: f32) -> (f32, f32) {
+    let ink = kit.markdown.Ink.Secondary.color(g.p)
+    let font = g.p.font(.Body)
     let short = kit.cut_to(mut v, title, font, room, .End)
     let words = kit.or_whole(short, title)
     let wide = v.measure_text(words, font)
@@ -156,7 +157,7 @@ priv fn put_title(mut v: ui.View<Msg>, title: str, x: f32, base: f32, room: f32,
 }
 /// The same for "Read" and the name of the file, with a quiet dashed line under the name.
 priv fn put_file(mut v: ui.View<Msg>, g: Ground, file: str, x: f32, base: f32, w: f32) -> (f32, f32) {
-    let font = kit.markdown.plain_font()
+    let font = g.p.font(.Body)
     let ink = kit.markdown.Ink.Secondary.color(g.p)
     let start = x + v.measure_text(READ, font)
     let whole = file_name(file).to_owned()
@@ -195,17 +196,17 @@ priv fn opens(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: Spot)
 
 /// A line of activity: its arrow in front of a title, in the color of a button without a border.
 priv fn draw_leading(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: Spot, y: f32) {
-    let font = kit.markdown.plain_font()
+    let font = g.p.font(.Body)
     // A closed arrow is narrower.
     let x = 12.25 + 4.25 * std.num.clamp(spot.open, 0.0, 1.0)
     let short = kit.cut_to(mut v, line.title, font, g.plan.f.column - 20.0, .End)
     let title = kit.or_whole(short, line.title)
     let wide = v.measure_text(title, font)
     let at = kit.open_at(mut v, "line${spot.line}", r.x, y)
-    let style = v.style(ui.Style { radius: 5.0, focus_for: v.scope_id().child("head") })
+    let style = v.style(ui.Style { radius: g.p.corner(5.0), focus_for: v.scope_id().child("head") })
     let head = v.open_stack("head", ui.Box { w: .Fixed(wide + 22.0), h: .Fixed(spot.h), style })
     let ink = g.p.tone(if g.p.dark { 0.8 } else { 0.75 })
-    kit.put_text(mut v, title, x, row_baseline(spot.h) + 0.5, wide, font, ink)
+    kit.put_text(mut v, title, x, g.row_baseline(spot.h) + 0.5, wide, font, ink)
     let has = line.end > spot.line + 1
     if has {
         Chevron.Front.draw(mut v, spot.open, kit.markdown.Ink.Secondary.color(g.p), spot.open, spot.h / 2.0 - 6.0)

@@ -201,11 +201,11 @@ fn Doc.code_in(d: Doc, block: u64) -> Option<str> {
 }
 
 /// Lays it out `w` wide, and answers how tall it is.
-priv fn State.lay<Msg>(s: State, mut v: ui.View<Msg>, w: f32) -> (Laid, f32) {
+priv fn State.lay<Msg>(s: State, mut v: ui.View<Msg>, w: f32, m: kit.Metrics) -> (Laid, f32) {
     let laid = Laid {}
     // Wrapped text goes by its words and width, so texts that say the same may share it.
     let set = Setting { id: 0, wrapped: s.wrapped, slid: s.slid }
-    let end = lay_blocks(mut v, set, mut laid, Column { doc: s.doc, w }, 0, s.doc.blocks.len(), 0.0)
+    let end = lay_blocks(mut v, set, mut laid, Column { doc: s.doc, w, print: Print.of(m) }, 0, s.doc.blocks.len(), 0.0)
     if s.doc.blocks.len() == 1 && s.doc.blocks[0].kind is .Detail {
         // Code alone has no space around it.
         laid.bodies[0].y = 0.0
@@ -213,9 +213,9 @@ priv fn State.lay<Msg>(s: State, mut v: ui.View<Msg>, w: f32) -> (Laid, f32) {
     }
     (move laid, std.f32.ceil(end))
 }
-/// How tall `draw` comes out.
-pub fn State.height(s: State, mut v: ui.View<Msg>, w: f32) -> f32 {
-    let (laid, h) = s.lay(mut v, w)
+/// How tall `draw` comes out with the theme's type, `p.m`.
+pub fn State.height(s: State, mut v: ui.View<Msg>, w: f32, m: kit.Metrics) -> f32 {
+    let (laid, h) = s.lay(mut v, w, m)
     laid.give_back(mut v)
     h
 }
@@ -223,7 +223,7 @@ pub fn State.height(s: State, mut v: ui.View<Msg>, w: f32) -> f32 {
 /// Draws the text `w` wide at the top left of the open stack and answers how tall it is. `name` is what VoiceOver
 /// calls it.
 pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str, w: f32) -> f32 {
-    let (laid, h) = s.lay(mut v, w)
+    let (laid, h) = s.lay(mut v, w, p.m)
     let a = Art {
         doc: s.doc, laid, x: 0.0, y: 0.0, low: 0.0 - 1.0e9, high: 1.0e9, w, p, now: v.now_ns, full: false
         picked: match s.selection { .Some(chosen) => chosen.bytes(0), .None => .None }

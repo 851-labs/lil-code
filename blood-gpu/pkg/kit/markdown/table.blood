@@ -5,24 +5,26 @@ namespace kit.markdown
 priv const WIDEST: f32 = 736.0
 
 /// The narrowest and the best width of each column, in pairs.
-priv fn measure_columns<Msg>(mut v: ui.View<Msg>, doc: Doc, b: Block, n: u64) -> ui.RichText {
+priv fn measure_columns<Msg>(mut v: ui.View<Msg>, doc: Doc, b: Block, n: u64, print: Print) -> ui.RichText {
     let kept = ui.RichText { extra: Vec.filled(n * 2, 44.0) }
     for c in 0..n { kept.extra[c * 2 + 1] = 80.0 }
     for p in b.first..b.last {
         let c = (p - b.first) % n
         let piece = doc.pieces[p]
         let value = doc.piece_text(piece)
-        let line = v.wrap_rich(value, piece.spans, 1.0e8)
+        let own = print.spans(piece.spans)
+        let spans: view [ui.RichSpan] = if own.is_empty() { piece.spans[0..] } else { own[0..] }
+        let line = v.wrap_rich(value, spans, 1.0e8)
         if !line.exact { kept.exact = false }
         let wide = std.f32.ceil(line.width) + 1.0
         kept.extra[c * 2 + 1] = std.num.max(kept.extra[c * 2 + 1], std.num.min(WIDEST, wide))
         let short = wide
         if p >= b.first + n && value.contains(" ") {
             // The longest word has to fit.
-            let words = v.wrap_rich(value, piece.spans, 1.0)
+            let words = v.wrap_rich(value, spans, 1.0)
             let longest: f32 = 0.0
             for word in std.text.split_whitespace(value) {
-                longest = std.num.max(longest, v.measure_text(word, piece.spans[0].font))
+                longest = std.num.max(longest, v.measure_text(word, spans[0].font))
             }
             if !words.exact { kept.exact = false }
             short = std.f32.ceil(longest) + 2.0
@@ -92,14 +94,15 @@ fn lay_table<Msg>(
     let b = c.doc.blocks[i]
     let n = columns.len()
     if n == 0 { return y }
-    let hash = key
+    let hash = c.print.key(key)
     for p in b.first..b.last { hash = mix(hash, c.doc.pieces[p].hash) }
-    let sizes = match v.take_rich(hash) { .Some(t) => move t, .None => measure_columns(mut v, c.doc, b, n) }
+    let sizes = match v.take_rich(hash) { .Some(t) => move t, .None => measure_columns(mut v, c.doc, b, n, c.print) }
     let wide = if set.tables is .Slide { width_for(sizes.extra.view_of(), c.w) } else { c.w }
     let fit = fit_columns(sizes.extra.view_of(), wide)
     v.keep_rich(hash, move sizes)
     let rows = (b.last - b.first) / n
-    let pitch = line_height(kit.BODY)
+    let size = c.print.size(kit.BODY)
+    let pitch = c.print.line(size)
     let most = wide - c.w
     let slide = std.num.min(most, set.slid.lookup(key) ?? 0.0)
     let start = laid.bodies.len()
@@ -112,16 +115,16 @@ fn lay_table<Msg>(
         let tall = pitch
         for k in 0..n {
             let (piece, w) = (first + k, fit[k * 2])
-            let (cell, t) = text_for(mut v, c.doc, mix(key, piece), piece, w)
+            let (cell, t) = text_for(mut v, c.doc, mix(key, piece), piece, w, c.print)
             let align: f32 = match columns[k] { .Center => 0.5, .Right => 1.0, _ => 0.0 }
             // The first row and the first column are headings.
             let weight: Weight = if r == 0 || k == 0 { .Heading } else { .Plain }
             let lines = t.lines.len()
             let body = Body {
-                block: i, piece, key: cell, x: left, y: at, w, pitch, baseline: prose_baseline(kit.BODY), align
+                block: i, piece, key: cell, x: left, y: at, w, pitch, baseline: c.print.baseline(size), align
                 clip: most > 0.0
-                tall: taller_lines(t, c.doc.pieces[piece], lines, weight), more: rounded_more(kit.BODY)
-                lines, text: move t
+                tall: taller_lines(t, c.doc.pieces[piece], lines, weight, c.print), more: rounded_more(size)
+                lines, text: move t, own: c.print.spans(c.doc.pieces[piece].spans)
             }
             tall = std.num.max(tall, body.height())
             laid.bodies.push(move body)

@@ -133,10 +133,10 @@ priv fn Access.report(a: Access, p: kit.Palette, mut v: ui.View<Msg>) {
         a.button("check", a.check_title(), look, p, .Check, mut v)
     }
     let words = v.style(ui.Style {
-        font: kit.Text.Body.font(), color: .Some(p.secondary), pad: ui.Insets.xy(WORDS, 0.0)
+        font: p.font(.Body), color: .Some(p.secondary), pad: ui.Insets.xy(WORDS, 0.0)
     })
     // Room for three lines.
-    v.text_box("detail", a.detail(), .Fill, .Fixed(kit.Text.Body.line() * 3.0), words)
+    v.text_box("detail", a.detail(), .Fill, .Fixed(p.line(.Body) * 3.0), words)
 }
 priv const BUTTON: f32 = 30.0
 /// Where the words under a symbol start.

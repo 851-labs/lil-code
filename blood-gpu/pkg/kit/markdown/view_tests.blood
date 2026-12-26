@@ -55,11 +55,11 @@ test "code in a text copies from its button, and its long lines move sideways or
     let d = desk_of(State.new("Before\n\n```\n$long\n```"))
     d.click("Copy code")
     assert d.scene.clipboard == long
-    let one = d.page.view.height(mut d.scene.slab.v, 600.0)
+    let one = d.page.view.height(mut d.scene.slab.v, 600.0, kit.Metrics {})
     d.send(.Wheel { x: 100.0, y: 110.0, dx: 90.0, dy: 0.0, precise: true })
     assert d.page.view.slid.values().any({ x => x == 90.0 })
     d.click("Wrap lines")
-    assert d.page.view.slid.is_empty() && d.page.view.height(mut d.scene.slab.v, 600.0) > one
+    assert d.page.view.slid.is_empty() && d.page.view.height(mut d.scene.slab.v, 600.0, kit.Metrics {}) > one
 }
 
 test "a table that is too wide moves sideways under the wheel, and one that fits does not" {
@@ -150,4 +150,15 @@ test "an answer draws, selects and copies after every letter of it" {
         d.say(.Copy(.Markdown))
         d.redraw()
     }
+}
+
+test "a text is set in the theme's type, and Mac type is left as the document has it" {
+    let d = desk_of(State.new("One line\n\n```\nlet a = 1\n```"))
+    let mac = d.page.view.height(mut d.scene.slab.v, 600.0, kit.MAC.metrics)
+    let small = d.page.view.height(mut d.scene.slab.v, 600.0, kit.GRID.metrics)
+    let large = d.page.view.height(mut d.scene.slab.v, 600.0, kit.CLAY.metrics)
+    assert small < mac && mac < large
+    let spans: Vec<ui.RichSpan> = [ui.RichSpan { end: 8, font: plain_font() }]
+    assert Print.of(kit.MAC.metrics).spans(spans).is_empty()
+    assert Print.of(kit.CLAY.metrics).spans(spans)[0].font == kit.CLAY.metrics.font(.Body)
 }

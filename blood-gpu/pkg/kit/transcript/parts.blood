@@ -26,7 +26,7 @@ fn draw_actions(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
 /// The line under an answer that is on its way.
 fn draw_status(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
     let ink = kit.markdown.Ink.Secondary.color(g.p)
-    kit.put_text(mut v, r.row.source, r.x + 25.0, r.y + 19.0, 500.0, kit.markdown.plain_font(), ink)
+    kit.put_text(mut v, r.row.source, r.x + 25.0, r.y + 19.0 + g.p.size(.Body) - kit.BODY, 500.0, g.p.font(.Body), ink)
     kit.place_at(mut v, "spinner", r.x, r.y + 6.0) { mut v => kit.spinner(mut v, "spokes", "Working", 16.0, g.p) }
 }
 

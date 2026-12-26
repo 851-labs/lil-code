@@ -6,12 +6,11 @@ const HANG: f32 = 24.0
 /// AppKit's metrics for San Francisco, per point of size.
 const CAP: f32 = 0.704_589_84
 const X_HEIGHT: f32 = 0.526_367_2
-/// Added under every line of prose.
 const SEPARATOR: f32 = 0.1
 const FILL: f32 = 0.05
-const LEADING: f32 = 7.0
+/// The Mac's, for guesses before anything is laid out.
 const CODE_LINE: f32 = 20.0
-/// The same in an alert: 11 points without extra space.
+/// A line of code in an alert: 11 points without extra space.
 const SMALL_LINE: f32 = 13.0
 const SMALL_BASE: f32 = 11.0
 /// What a stretch of text is drawn as. It travels in `RichSpan.mark` with the flags and link below.
@@ -46,9 +45,37 @@ fn heading_size(level: u64) -> f32 {
     kit.BODY + (match level { 1 => 6.0, 2 => 3.0, 3 => 2.0, 4 => 1.0, _ => 0.0 })
 }
 
+/// The theme's type for a text. A document is made before anything draws it, so its spans have the Mac's fonts, and
+/// the layout puts the theme's in their place.
+@derive(Copy) struct Print {
+    m: kit.Metrics
+    /// The theme has type of its own.
+    own: bool
+}
+fn Print.of(m: kit.Metrics) -> Print { Print { m, own: m.type != kit.Type {} } }
+/// How much larger than the Mac's the text is.
+fn Print.more(t: Print) -> f32 { t.m.type.body - kit.BODY }
+/// What is `mac` points large on the Mac.
+fn Print.size(t: Print, mac: f32) -> f32 { mac + t.more() }
+/// The theme's spans, or none where the document's own will do.
+fn Print.spans(t: Print, spans: [ui.RichSpan]) -> Vec<ui.RichSpan> {
+    if !t.own { return [] }
+    [ui.RichSpan {
+        font: ui.Font.aligned(t.size(s.font.size_pt), t.m.type.face(s.font.face), s.font.align), ..s
+    } for s in spans]
+}
+/// Tells its layouts from those of another theme.
+fn Print.key(t: Print, key: u64) -> u64 {
+    if !t.own { return key }
+    let y = t.m.type
+    let faces = y.regular.to_u64() | y.semibold.to_u64() << 8 | y.bold.to_u64() << 16 | y.mono.to_u64() << 24
+    let sizes = y.body.to_bits().to_u64() | y.leading.to_bits().to_u64() << 32
+    mix(mix(key, faces | y.medium.to_u64() << 32), sizes)
+}
+
 /// How tall a line of prose is, and where its baseline sits from the top.
-fn line_height(size: f32) -> f32 { size * (kit.ASCENT + kit.DESCENT) + LEADING }
-fn prose_baseline(size: f32) -> f32 { line_height(size) / 2.0 + size * (CAP + X_HEIGHT) / 4.0 }
+fn Print.line(t: Print, size: f32) -> f32 { size * (kit.ASCENT + kit.DESCENT) + t.m.type.leading }
+fn Print.baseline(t: Print, size: f32) -> f32 { t.line(size) / 2.0 + size * (CAP + X_HEIGHT) / 4.0 }
 /// How much taller TextKit makes a line with the code font or a heading's font in it: those come without
 /// a leading of their own, and it rounds their height to whole points.
 fn rounded_more(size: f32) -> f32 {
@@ -56,4 +83,4 @@ fn rounded_more(size: f32) -> f32 {
     std.num.max(0.0, std.f32.round(up) + std.f32.round(down) - (up + down))
 }
 /// Code lines keep their extra space above the glyphs.
-fn code_baseline() -> f32 { CODE_LINE - 3.0 }
+fn Print.code_baseline(t: Print) -> f32 { t.m.type.code_line - 3.0 }

@@ -26,8 +26,13 @@ struct Body {
     /// How many of its lines are written so far.
     lines: u64
     text: ui.RichText
+    /// The theme's fonts for the spans of its piece, if they are others than the document's.
+    own: Vec<ui.RichSpan> = []
 }
 /// Where line `l` of it starts, from its left edge.
+fn Body.spans(b: Body, piece: Piece) -> view Vec<ui.RichSpan> from { b, piece } {
+    if b.own.is_empty() { piece.spans } else { b.own }
+}
 fn Body.inset(b: Body, l: u64) -> f32 { if l > 0 { b.hang } else { 0.0 } + (b.w - b.text.lines[l].w) * b.align }
 fn Body.height(b: Body) -> f32 { b.line_top(b.lines) }
 fn Body.exact_base(b: Body, l: u64) -> f32 { b.line_top(l) + b.line_base(l) }

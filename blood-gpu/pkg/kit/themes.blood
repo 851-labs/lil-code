@@ -37,7 +37,7 @@ pub const GRID: Theme = Theme {
         radii: Radii { small: 1.0, check: 1.0, field: 2.0, control: 2.0, row: 2.0, group: 2.0, panel: 4.0, pill: 2.0 }
         type: Type {
             large_title: 22.0, title: 18.0, title2: 15.0, title3: 14.0, large: 13.0, body: 12.0, callout: 11.0
-            subheadline: 10.5
+            subheadline: 10.5, leading: 5.0, code_line: 18.0
         }
         heights: Steps { mini: 14.0, small: 18.0, regular: 21.0, large: 24.0, extra_large: 30.0 }
         pads: Steps { mini: 6.0, small: 7.0, regular: 9.0, large: 10.0, extra_large: 14.0 }
@@ -85,8 +85,8 @@ pub const CLAY: Theme = Theme {
         radii: Radii { small: 7.0, check: 6.5, field: 11.0, control: 12.0, row: 13.0, group: 20.0, panel: 22.0 }
         type: Type {
             large_title: 28.0, title: 24.0, title2: 19.0, title3: 16.0, large: 15.0, body: 14.0, callout: 13.0
-            subheadline: 12.0, caption: 11.0, regular: FACE_ROUND, medium: FACE_ROUND_MEDIUM
-            semibold: FACE_ROUND_SEMIBOLD, bold: FACE_ROUND_BOLD
+            subheadline: 12.0, caption: 11.0, leading: 8.5, code_line: 22.0
+            regular: FACE_ROUND, medium: FACE_ROUND_MEDIUM, semibold: FACE_ROUND_SEMIBOLD, bold: FACE_ROUND_BOLD
         }
         heights: Steps { mini: 18.0, small: 24.0, regular: 30.0, large: 34.0, extra_large: 42.0 }
         pads: Steps { mini: 9.0, small: 12.0, regular: 16.0, large: 18.0, extra_large: 22.0 }

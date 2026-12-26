@@ -7,7 +7,7 @@
 namespace kit.transcript
 
 /// How much of the row's last line sits under a group, beside its rule, while that folds.
-fn Row.tail<Msg>(row: Row, mut v: ui.View<Msg>) -> f32 {
+fn Row.tail<Msg>(row: Row, mut v: ui.View<Msg>, m: kit.Metrics) -> f32 {
     let n = row.lines.len()
     if !(row.shape is .Work) || n < 2 || !row.lines[n - 1].child { return 0.0 }
     // The last line that shows. One that is closed hides the lines up to its end.
@@ -18,7 +18,7 @@ fn Row.tail<Msg>(row: Row, mut v: ui.View<Msg>) -> f32 {
         i = if row.lines[i].open { i + 1 } else { std.num.max(row.lines[i].end, i + 1) }
     }
     let shut = !row.lines[last].child
-    std.num.clamp(v.spring("tail${row.id.raw}", if shut { 0.0 } else { 1.0 }, ui.motion.REFLOW), 0.0, 1.0)
+    std.num.clamp(v.spring("tail${row.id.raw}", if shut { 0.0 } else { 1.0 }, m.moves(ui.motion.REFLOW)), 0.0, 1.0)
 }
 /// What is above a line of work: nothing, the title of its section, or a line that sits beside the rule of a
 /// group by this much, which is less than 1 while that group folds.
@@ -61,8 +61,8 @@ priv fn lay_section<Msg>(
             above = .Line(0.0)
         } else {
             y += line.space(above)
-            let h: f32 = if line.leads { 26.0 } else if line.child { 33.0 } else { 23.0 }
-            let open = fold(mut v, s, mut shown, i)
+            let h = c.print.size(if line.leads { 26.0 } else if line.child { 33.0 } else { 23.0 })
+            let open = fold(mut v, s, mut shown, i, c.print.m)
             let at = shown.spots.len()
             shown.spots.push(Spot { line: i, y, h, open })
             y += h
@@ -90,7 +90,7 @@ priv fn lay_section<Msg>(
 }
 
 /// How far line `i` has opened by its clock, 0 to 1.
-priv fn fold<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, i: u64) -> f32 {
+priv fn fold<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, i: u64, m: kit.Metrics) -> f32 {
     let row = s.rows[shown.row]
     let line = row.lines[i]
     if line.end <= i + 1 { return 0.0 }
@@ -98,7 +98,7 @@ priv fn fold<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, i: u64) -> f3
     if s.still { return goal }
     // A step that lasts keeps its clock while the rows around it change.
     let clock = match line.id { .Some(id) => "open${id.raw}", .None => "open${row.id.raw}-$i" }
-    let open = v.spring(clock, goal, ui.motion.REFLOW)
+    let open = v.spring(clock, goal, m.moves(ui.motion.REFLOW))
     if (open - goal).abs() > 0.001 { shown.laid.busy = true }
     open
 }

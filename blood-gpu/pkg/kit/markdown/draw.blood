@@ -15,7 +15,7 @@ fn Art.paint<Msg>(a: Art, mut v: ui.View<Msg>) {
         kit.fill(mut v, ui.Rect.new(a.x + m.x, a.y + m.y, m.w, m.h), color)
     }
     for panel in a.laid.panels {
-        kit.fill(mut v, ui.Rect.new(a.x, a.y + panel.y, a.w, panel.h), a.p.ink(FILL), 20.0)
+        kit.fill(mut v, ui.Rect.new(a.x, a.y + panel.y, a.w, panel.h), a.p.ink(FILL), a.p.corner(20.0))
     }
     draw_margins(mut v, a)
     for b in a.laid.bodies { if !b.clip { paint_body(mut v, a, b, a.x + b.x, a.y + b.y) } }
@@ -109,7 +109,7 @@ priv fn draw_margins<Msg>(mut v: ui.View<Msg>, a: Art) {
         let ink = if block.quote > 0 || block.note > 0 { Ink.Secondary } else { Ink.Label }
         if !block.marker.is_empty() {
             kit.put_text(
-                mut v, block.marker, a.x + block.marker_x, a.y + b.y + b.base(0), 28.0, plain_font(), ink.color(a.p),
+                mut v, block.marker, a.x + block.marker_x, a.y + b.y + b.base(0), 28.0, a.p.font(.Body), ink.color(a.p),
             )
         }
         let above: u64 = if b.block > 0 { a.doc.blocks[b.block - 1].quote } else { 0 }

@@ -132,7 +132,7 @@ pub struct Radii {
 }
 
 /// Sizes in points, and the face for each weight.
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Type {
     pub large_title: f32 = 26.0
     pub title: f32 = 22.0
@@ -143,6 +143,9 @@ pub struct Type {
     pub callout: f32 = 12.0
     pub subheadline: f32 = 11.0
     pub caption: f32 = 10.0
+    /// Added under every line of a text for reading, and the height of a line of code in it.
+    pub leading: f32 = 7.0
+    pub code_line: f32 = 20.0
     pub regular: u8 = ui.FACE_REGULAR
     pub medium: u8 = ui.FACE_MEDIUM
     pub semibold: u8 = ui.FACE_SEMIBOLD

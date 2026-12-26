@@ -31,7 +31,7 @@ fn Laid.touch<Msg>(laid: Laid, mut v: ui.View<Msg>, doc: Doc, i: u64, l: u64, x:
     let piece = doc.pieces[b.piece]
     let line = b.text.lines[l]
     let left = b.x - b.slide + b.inset(l)
-    let at = v.rich_offset(b.text, doc.piece_text(piece), piece.spans, line, x - left)
+    let at = v.rich_offset(b.text, doc.piece_text(piece), b.spans(piece)[0..], line, x - left)
     let top = b.y + b.line_top(l)
     let inside = y >= top && y < top + b.line_tall(l) && x >= left - 2.0 && x <= left + line.w + 2.0
     let over: Over = if inside { .Text } else { .Nothing }

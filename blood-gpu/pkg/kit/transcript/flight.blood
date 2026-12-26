@@ -101,7 +101,7 @@ fn draw_flights(mut v: ui.View<Msg>, g: Ground) {
 }
 
 priv fn draw_flight(mut v: ui.View<Msg>, g: Ground, shown: Shown, f: Flight) {
-    let flow = v.text_flow(f.typed, kit.markdown.plain_font(), f.from.line_h, f.from.w)
+    let flow = v.text_flow(f.typed, g.p.font(.Body), f.from.line_h, f.from.w)
     let x = f.swing.sample(g.now).x
     let y = f.rise.sample(g.now).x
     // Everything here counts from below the bars.
@@ -127,7 +127,7 @@ priv fn draw_flight(mut v: ui.View<Msg>, g: Ground, shown: Shown, f: Flight) {
         v.rect("bubble", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: v.style(bubble) })
     }
     let words = v.open_stack("words", ui.Box { w: .Fill, h: .Fill })
-    Way { f, flow, from, to, hull: r, left, top, x, y }.draw_words(mut v, g, shown)
+    Way { f, flow, from, to, hull: r, left, top, size: g.p.size(.Body), x, y }.draw_words(mut v, g, shown)
     v.end(move words)
     v.end(move hold)
 }
@@ -143,6 +143,7 @@ priv struct Way {
     /// Where the typed text starts.
     left: f32
     top: f32
+    size: f32
     /// How far across and up the message is.
     x: f32
     y: f32
@@ -179,13 +180,13 @@ priv fn Way.draw_words(w: Way, mut v: ui.View<Msg>, g: Ground, shown: Shown) {
         while i < end {
             while l + 1 < w.flow.lines.len() && w.flow.lines[l + 1].start <= i + skip { l += 1 }
             let typed_end = w.flow.lines[l].end - skip
-            let far = edge + v.rich_x(b.text, value, piece.spans, line, i.to_u32())
+            let far = edge + v.rich_x(b.text, value, b.spans(piece)[0..], line, i.to_u32())
             let near_x = w.left + w.flow.x_on(l, i + skip)
             let z = word_end(bytes, i, end, typed_end)
             loop {
                 let next = after_blanks(bytes, z, end)
                 if next == z || next >= end || next >= typed_end { break }
-                let far_next = edge + v.rich_x(b.text, value, piece.spans, line, next.to_u32())
+                let far_next = edge + v.rich_x(b.text, value, b.spans(piece)[0..], line, next.to_u32())
                 let shift = far_next - w.left - w.flow.x_on(l, next + skip)
                 if (shift - (far - near_x)).abs() > 0.5 { break }
                 z = word_end(bytes, next, end, typed_end)
@@ -210,14 +211,14 @@ priv fn Way.draw_words(w: Way, mut v: ui.View<Msg>, g: Ground, shown: Shown) {
             let .Joins { near_x, far } = c.line else { continue }
             let x = w.line_x(near_x, far, true) - (far - c.far) - w.hull.x
             let base = between(w.start_y(c.k), w.end_y(b, c.k), w.y) - w.hull.y
-            kit.put_text(mut v, value[c.i..c.z], x, base, 1200.0, kit.markdown.plain_font(), ink)
+            kit.put_text(mut v, value[c.i..c.z], x, base, 1200.0, g.p.font(.Body), ink)
         }
     }
 }
 /// The baseline of line `l` as typed, and of line `k` in the bubble.
 priv fn Way.start_y(w: Way, l: u64) -> f32 {
     let h = w.f.from.line_h
-    w.top + std.num.clamp(l.to_f32() * h - w.f.from.scroll, 0.0 - h, w.f.from.room) + typed_baseline(h)
+    w.top + std.num.clamp(l.to_f32() * h - w.f.from.scroll, 0.0 - h, w.f.from.room) + typed_baseline(h, w.size)
 }
 priv fn Way.end_y(w: Way, b: kit.markdown.Body, k: u64) -> f32 { w.to.y + b.y + b.base(k) }
 /// Where words that stay on their line are. A line is in place early. One that `takes` words in waits for them
@@ -241,7 +242,7 @@ priv fn Way.draw_chunk(w: Way, mut v: ui.View<Msg>, g: Ground, b: kit.markdown.B
     let (start_y, end_y) = (w.start_y(c.l), w.end_y(b, c.k))
     let color = kit.markdown.Ink.Label.color(g.p)
     let words: view str = value[c.i..c.z]
-    let font = kit.markdown.plain_font()
+    let font = g.p.font(.Body)
     if c.l == c.k {
         let x = w.line_x(c.near_x, c.far, c.line is .Takes)
         kit.put_text(mut v, words, x, between(start_y, end_y, w.y), 1200.0, font, color.scale_alpha(seen))
@@ -265,7 +266,7 @@ priv const LEAVES: f32 = 0.13
 /// How much of a word that changes lines shows at its old place, and at its new one, at `x` of the way.
 fn trade(x: f32) -> (f32, f32) { (ui.clamp01(1.0 - x / LEAVES), ui.clamp01((x - 0.48) / 0.32)) }
 /// Where the composer's own text sits in a line of `h`.
-priv fn typed_baseline(h: f32) -> f32 { (h + kit.BODY * (kit.ASCENT - kit.DESCENT)) / 2.0 }
+priv fn typed_baseline(h: f32, size: f32) -> f32 { (h + size * (kit.ASCENT - kit.DESCENT)) / 2.0 }
 
 /// The end of the word at `i`, cut where either layout breaks its line.
 priv fn word_end(b: [u8], i: u64, end: u64, other: u64) -> u64 {

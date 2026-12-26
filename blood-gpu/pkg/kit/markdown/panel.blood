@@ -15,7 +15,7 @@ struct Tool { key: str, label: str, symbol: kit.Symbol, side: f32, ink: ui.Color
 fn Tool.draw<Msg: std.Clone>(
     t: Tool, mut v: ui.View<Msg>, p: kit.Palette, tips: kit.Tips, move msg: Msg, tip: |move kit.TipMsg| -> Msg,
 ) {
-    let look = kit.IconButton { role: .Ghost, side: t.side, corner: 7.0, menu: t.menu, bare: true }
+    let look = kit.IconButton { role: .Ghost, side: t.side, corner: p.corner(7.0), menu: t.menu, bare: true }
     let inks = kit.Palette { label: t.ink, secondary: t.ink, ..p }
     kit.icon_button(mut v, t.key, t.label, t.symbol, look, inks, move msg)
     kit.tip(mut v, t.key, tips, t.label, tip)
@@ -51,7 +51,7 @@ priv fn draw_panel_bar(mut v: ui.View<Act>, a: Art, panel: Panel) {
     let ink = a.p.tone(0.85)
     if a.doc.blocks[panel.block].kind is .Code { title, .. } && !title.is_empty() {
         let at = a.title_at(panel)
-        let font = ui.Font.sized(kit.BODY, ui.FACE_MEDIUM)
+        let font = a.p.weight(.Body, ui.FACE_MEDIUM)
         let short = kit.cut_to(mut v, title, font, at.w - 4.0, .Middle)
         let words = kit.or_whole(short, title)
         kit.put_text(mut v, words, at.x + 2.0, top + 28.0, at.w - 4.0, font, Ink.Label.color(a.p))

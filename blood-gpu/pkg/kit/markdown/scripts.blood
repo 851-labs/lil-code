@@ -29,7 +29,7 @@ priv fn borrowed(c: u32) -> Option<Metrics> {
 }
 
 /// Notes in `t` where each line starts and has its baseline, when they aren't all alike.
-fn even_out(mut t: ui.RichText, value: str, spans: [ui.RichSpan]) {
+fn even_out(mut t: ui.RichText, value: str, spans: [ui.RichSpan], leading: f32) {
     if spans.is_empty() || spans[0].font.face == ui.FACE_MONO { return }
     // Latin, Greek and Cyrillic are in the font itself, and start with smaller bytes.
     if !has_byte(value, 0xD6) { return }
@@ -52,9 +52,9 @@ fn even_out(mut t: ui.RichText, value: str, spans: [ui.RichSpan]) {
             descent = std.num.max(descent, std.f32.round(m.descent * size))
         }
         let m = first.unwrap_or(PLAIN)
-        let own = (m.ascent + m.descent) * size + LEADING
+        let own = (m.ascent + m.descent) * size + leading
         // The space between lines counts towards a line that another follows.
-        let tall = if lent && l + 1 < n { std.num.max(own, ascent + descent + LEADING) } else { own }
+        let tall = if lent && l + 1 < n { std.num.max(own, ascent + descent + leading) } else { own }
         if lent { plain = false }
         t.extra.push(top)
         t.extra.push(tall / 2.0 + m.mark * size)

@@ -15,8 +15,8 @@ const BEYOND: f32 = 40.0
     pub column: f32 = COLUMN, pub gutter: f32 = GUTTER, pub top: f32 = TOP, pub small: bool = false
 }
 
-/// The baseline of a line of work or a status, in a row `h` tall.
-fn row_baseline(h: f32) -> f32 { h / 2.0 + 4.5 }
+/// The baseline of a line of work, in a row `h` tall.
+fn Ground.row_baseline(g: Ground, h: f32) -> f32 { h / 2.0 + 4.5 * g.p.size(.Body) / kit.BODY }
 
 /// Space before a row, between it and the one above.
 fn gap_between(above: Shape, row: Shape) -> f32 {
