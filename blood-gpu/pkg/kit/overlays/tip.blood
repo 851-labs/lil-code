@@ -34,13 +34,13 @@ pub struct Tips {
 }
 
 /// What `NSToolTipManager` waits on macOS 27.
-const TIP_AFTER_MS: i64 = 1500
-const TIP_PAD_X: f32 = 6.0
-const TIP_PAD_Y: f32 = SPACE_XXS
+priv const TIP_AFTER_MS: i64 = 1500
+priv const TIP_PAD_X: f32 = 6.0
+priv const TIP_PAD_Y: f32 = SPACE_XXS
 /// Below the pointer's arrow.
-const TIP_DROP: f32 = 18.0
-const TIP_W: f32 = 300.0
-const TIP_LINE: f32 = 14.0
+priv const TIP_DROP: f32 = 18.0
+priv const TIP_W: f32 = 300.0
+priv const TIP_LINE: f32 = 14.0
 
 pub fn Tips.on<Msg>(mut s: Tips, move m: TipMsg, mut c: ui.Cmds<Msg>, send: |move TipMsg| -> Msg) {
     match move m {
@@ -96,7 +96,7 @@ pub fn tip_area<Msg>(mut v: ui.View<Msg>, s: Tips, text: str, move none: Msg, se
     tip_for(mut v, id, s, text, send)
 }
 
-fn tip_while<Msg>(mut v: ui.View<Msg>, over: bool, id: ui.Id, s: Tips, text: str, send: |move TipMsg| -> Msg) {
+priv fn tip_while<Msg>(mut v: ui.View<Msg>, over: bool, id: ui.Id, s: Tips, text: str, send: |move TipMsg| -> Msg) {
     if over && (s.over != id || s.text != text) { v.tell(send(.Enter { id, text: text.clone() })) }
     if !over && s.over == id { v.tell(send(.Leave(id))) }
     if !over || s.over != id || s.hushed { return }
@@ -129,7 +129,7 @@ pub fn tip_layer<Msg>(mut v: ui.View<Msg>, s: Tips, p: Palette, send: |move TipM
     }
 }
 
-fn tip_box<Msg>(mut v: ui.View<Msg>, text: str, pointer: (f32, f32), p: Palette) {
+priv fn tip_box<Msg>(mut v: ui.View<Msg>, text: str, pointer: (f32, f32), p: Palette) {
     let font = Text.Subheadline.font()
     let window = ui.Size { w: v.width(), h: v.height() }
     let room = std.num.min<f32>(TIP_W, window.w - SPACE_S - TIP_PAD_X * 2.0)

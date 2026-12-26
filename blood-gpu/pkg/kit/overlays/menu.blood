@@ -3,7 +3,7 @@ namespace kit
 
 /// The room between the glass and what is on it.
 const MENU_INSET: f32 = 6.0
-const MENU_FIELD: f32 = 28.0
+priv const MENU_FIELD: f32 = 28.0
 /// The field's part of the panel. The glass is round enough that both share a center in the corners.
 const MENU_HEADER: f32 = MENU_FIELD + 2.0 * MENU_INSET
 const MENU_RADIUS: f32 = MENU_HEADER / 2.0
@@ -104,7 +104,7 @@ fn menu_row<Msg: std.Clone>(
     v.skip_tab()
 }
 
-fn menu_face<Msg>(mut v: ui.View<Msg>, r: MenuRow, w: f32, lit: bool, p: Palette) {
+priv fn menu_face<Msg>(mut v: ui.View<Msg>, r: MenuRow, w: f32, lit: bool, p: Palette) {
     // Words mix with the glass under them, symbols don't.
     let words = p.on_glass()
     let quiet = if lit { p.on_accent } else { words.secondary }

@@ -3,11 +3,11 @@ namespace kit.composer
 
 /// The controls keep this far from the panel's sides, and their row this far from its lower edge.
 const EDGE: f32 = 12.0
-const FOOT: f32 = 11.0
+priv const FOOT: f32 = 11.0
 /// The height of a picker, and of the attach button.
-const FACE_H: f32 = 26.0
+priv const FACE_H: f32 = 26.0
 /// The side of the round button.
-const ROUND: f32 = 30.0
+priv const ROUND: f32 = 30.0
 
 /// How wide each control is, and the space between them. A picker that isn't there is 0 wide.
 @derive(Copy) struct Row { access: f32, harness: f32, model: f32, gap: f32 }
@@ -102,7 +102,7 @@ fn Tones.quiet(t: Tones, on: bool) -> kit.Quiet {
 }
 
 /// The same on a page, where the round button is one like any other.
-fn page_tones(p: kit.Palette) -> Tones {
+priv fn page_tones(p: kit.Palette) -> Tones {
     Tones {
         full: p.words(true), off: p.words(false), plate: p.ink(kit.CONTROL), plate_off: p.ink(kit.CONTROL_OFF)
         down: p.ink(kit.CONTROL_PRESSED), ..tones(p)

@@ -8,10 +8,10 @@ pub const REST: f32 = 104.0
 pub const MOST: f32 = 212.0
 pub const LINE: f32 = 16.0
 /// Where the text starts in the panel.
-const TEXT_X: f32 = 16.0
-const TEXT_Y: f32 = 14.0
+priv const TEXT_X: f32 = 16.0
+priv const TEXT_Y: f32 = 14.0
 /// Everything in the panel that is not the editor: 14 above it, the controls below.
-const AROUND: f32 = 64.0
+priv const AROUND: f32 = 64.0
 /// Narrower than this, short names and small gaps.
 const TIGHT: f32 = 490.0
 
@@ -153,7 +153,9 @@ pub fn focus_id(at: ui.Id, key: str) -> ui.Id {
     at.child(key).child("on").child("edit").child("edit").child("area").child("text")
 }
 
-fn notice_h(setup: Setup) -> f32 { match setup.notice { .Some(n) => if n.inline { 20.0 } else { 28.0 }, .None => 0.0 } }
+priv fn notice_h(setup: Setup) -> f32 {
+    match setup.notice { .Some(n) => if n.inline { 20.0 } else { 28.0 }, .None => 0.0 }
+}
 
 /// The height the panel settles at for `lines` lines of text.
 pub fn height(lines: u64, setup: Setup) -> f32 {

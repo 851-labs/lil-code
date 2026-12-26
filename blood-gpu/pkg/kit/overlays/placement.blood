@@ -47,4 +47,6 @@ pub fn Placement.frame(
     .Some(ui.Rect.new(x, if on_top { anchor.y - gap - h } else { anchor.y + anchor.h + gap }, w, h))
 }
 
-fn overlap(a: ui.Rect, b: ui.Rect) -> bool { a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }
+priv fn overlap(a: ui.Rect, b: ui.Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}

@@ -5,14 +5,14 @@
 namespace kit.composer
 
 const FILE_H: f32 = 44.0
-const FILE_GAP: f32 = 8.0
+priv const FILE_GAP: f32 = 8.0
 /// Between the files and the text.
-const FILES_BELOW: f32 = 10.0
-const FILE_RADIUS: f32 = 9.0
-const PICTURE_LEAST: f32 = 30.0
-const CHIP_W: f32 = 150.0
+priv const FILES_BELOW: f32 = 10.0
+priv const FILE_RADIUS: f32 = 9.0
+priv const PICTURE_LEAST: f32 = 30.0
+priv const CHIP_W: f32 = 150.0
 /// The cross in the corner of a tile.
-const CROSS: f32 = 16.0
+priv const CROSS: f32 = 16.0
 
 @derive(Copy) pub enum FileAct {
     /// `next` has the keyboard afterwards, if it is some.

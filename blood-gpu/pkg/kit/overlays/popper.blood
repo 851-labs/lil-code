@@ -67,7 +67,7 @@ pub fn Pop.dismiss<Msg>(mut s: Pop, mut c: ui.Cmds<Msg>) {
 }
 
 /// Panels in one `ui.Style.exit_group`: when one opens, the last one is gone at once.
-const POPPERS: u8 = 1
+priv const POPPERS: u8 = 1
 
 /// Where an open panel is in this draw. `place` is `.None` until the window knows where its anchor is.
 @derive(Copy) struct PopAt { at: Option<ui.Rect> = .None, place: Option<ui.Place> = .None }

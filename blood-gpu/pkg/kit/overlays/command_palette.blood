@@ -54,11 +54,11 @@ pub struct PaletteLook {
     scrim: f32 = 0.0
 }
 
-const PALETTE_ROW: f32 = 31.0
-const PALETTE_ROWS: f32 = 8.0
-const PALETTE_W: f32 = 400.0
+priv const PALETTE_ROW: f32 = 31.0
+priv const PALETTE_ROWS: f32 = 8.0
+priv const PALETTE_W: f32 = 400.0
 /// How long to wait for a list to start coasting after the fingers lift.
-const LIFT_MS: i64 = 50
+priv const LIFT_MS: i64 = 50
 
 /// One that is open from the start as part of a page, and leaves the keyboard where it is.
 pub fn CommandPalette.embedded(query: str) -> CommandPalette {
@@ -135,7 +135,7 @@ fn CommandPalette.run<Msg>(
 }
 
 /// Where the panel is in a space of `room`, and how tall its list is. Filtering never moves the field.
-fn palette_frame(room: ui.Size, count: u64) -> (ui.Rect, f32) {
+priv fn palette_frame(room: ui.Size, count: u64) -> (ui.Rect, f32) {
     let w = std.num.min<f32>(PALETTE_W, std.num.max<f32>(1.0, room.w - 28.0))
     let full = MENU_HEADER + PALETTE_ROWS * PALETTE_ROW + MENU_INSET
     let y = std.f32.round(std.num.max<f32>(12.0, std.num.min<f32>(room.h * 0.19, room.h - full - 12.0)))
@@ -220,7 +220,7 @@ pub fn command_palette<Msg: std.Clone>(
     if !s.shown { v.tell(send(.Shown { back: v.focused_id(), focus: field, list })) }
 }
 
-fn palette_head<Msg: std.Clone>(
+priv fn palette_head<Msg: std.Clone>(
     mut v: ui.View<Msg>, query: str, o: PaletteLook, w: f32, list: ui.Id, p: Palette, send: |move PaletteMsg| -> Msg
 ) {
     let spec = menu_field(mut v, query, w, o.glass, p)
@@ -231,7 +231,7 @@ fn palette_head<Msg: std.Clone>(
     )
 }
 
-fn palette_list<Msg: std.Clone>(
+priv fn palette_list<Msg: std.Clone>(
     mut v: ui.View<Msg>, s: CommandPalette, actions: Vec<PaletteAction>, found: Vec<u64>, label: str, size: ui.Size,
     p: Palette, send: |move PaletteMsg| -> Msg
 ) {
