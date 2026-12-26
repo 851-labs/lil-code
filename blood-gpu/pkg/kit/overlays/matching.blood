@@ -12,13 +12,15 @@ pub struct ComboOption {
     pub keywords: str = ""
 }
 
-/// A command of a palette. Ids are unique within a list. `keywords` are searched but never shown.
+/// A command of a palette. Ids are unique within a list. `keywords` are searched but never shown. Those of one
+/// `section` are together under its name.
 @derive(Eq)
 pub struct PaletteAction {
     pub id: str
     pub title: str
     pub symbol: Symbol = .None
     pub hint: str = ""
+    pub section: str = ""
     pub keywords: str = ""
 }
 
@@ -69,18 +71,36 @@ fn matching_options(options: Vec<ComboOption>, query: str) -> Vec<u64> {
 
 /// The positions of the actions that a search finds, the closest titles first. An action has every word of `query` in
 /// its text, or the letters of `query` in its title, in that order: "nt" finds "New Thread". Of those that are as
-/// close, and before there is a search, the ones in `recent` come first, and the rest keep their order.
+/// close, and before there is a search, the ones in `recent` come first, and the rest keep their order. The section
+/// with the closest title is the first one. Without a search, sections keep their order.
 fn matching_actions(actions: [PaletteAction], query: str, recent: [str]) -> Vec<u64> {
     let all = recent_first(actions, recent)
     let terms = std.text.split_whitespace(plain(query))
-    if terms.is_empty() { return all }
+    if terms.is_empty() { return by_section(actions, all, [a.section.clone() for a in actions]) }
     let name = std.text.join(terms, " ")
     let ranks: Vec<(u64, u64)> = []
     for at in 0..all.len() {
         if action_rank(actions[all[at]], terms, name) is .Some(rank) { ranks.push((rank, at)) }
     }
     ranks.sort()
-    [all[r.1] for r in ranks]
+    let found = [all[r.1] for r in ranks]
+    by_section(actions, found, [actions[i].section.clone() for i in found])
+}
+/// `found` with the actions of each section together, in the order in which `names` has the sections first.
+priv fn by_section(actions: [PaletteAction], found: Vec<u64>, names: Vec<str>) -> Vec<u64> {
+    let seen: Vec<str> = []
+    let out: Vec<u64> = []
+    for name in names {
+        if seen.contains(name) { continue }
+        seen.push(name.clone())
+        for i in found { if actions[i].section == name { out.push(i) } }
+    }
+    out
+}
+/// Whether a heading comes before the action at `at` of `found`.
+fn heads_section(actions: [PaletteAction], found: [u64], at: u64) -> bool {
+    let name: view str = actions[found[at]].section
+    !name.is_empty() && (at == 0 || actions[found[at - 1]].section != name)
 }
 priv fn recent_first(actions: [PaletteAction], recent: [str]) -> Vec<u64> {
     let all: Vec<u64> = []

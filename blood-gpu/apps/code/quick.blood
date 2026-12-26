@@ -1,10 +1,20 @@
-/// Going to a file by a part of its name.
+/// The palette: files by a part of their name, commands, or both.
 namespace code
+
+@derive(Copy, Eq) enum Scope { All, Files, Commands }
+/// What someone chose.
+enum Pick { File(str), Command(Act) }
 
 struct Quick {
     palette: kit.CommandPalette = kit.CommandPalette.new()
+    scope: Scope = .All
+    /// The project that it was opened in.
+    root: str = ""
     /// Every file of the project, and the same in lowercase.
     names: Vec<(str, str)> = []
+    /// The files that come first, and what can be done, from when it opened.
+    recent: Vec<str> = []
+    commands: Vec<kit.PaletteAction> = []
     /// The ones that the palette gets for its search. It looks at each of its rows in every frame.
     few: Vec<kit.PaletteAction> = []
     asked: Option<core.Ticket> = .None
@@ -13,48 +23,90 @@ struct Quick {
 }
 /// Nobody scrolls further than this. Another letter is quicker.
 priv const FEW: u64 = 60
+/// So many recent files leave the first commands in sight.
+priv const FEW_RECENT: u64 = 5
+/// Begins the id of a command. No path in a project begins with it.
+priv const COMMAND: str = "/"
 
-/// The names of the last time are there until the new ones come.
-fn Quick.open(mut q: Quick) needs { model.project.Service } {
-    if q.palette.is_open() { return }
-    q.asked = .Some(model.project.Service.names())
-    q.narrow("")
-    q.palette.present("")
+/// Opens it, or goes on with the same words in another scope. The names of the last time are there until the new ones
+/// come.
+fn Quick.open(
+    mut q: Quick, scope: Scope, root: str, move recent: Vec<str>, move commands: Vec<kit.PaletteAction>
+    mut cmds: ui.Cmds<Msg>
+) needs { model.project.Service } {
+    if q.root != root {
+        q.root = root.clone()
+        q.names = []
+        q.more = false
+    }
+    q.scope = scope
+    q.recent = move recent
+    q.commands = move commands
+    q.asked = if scope is .Commands || root.is_empty() { .None } else { .Some(model.project.Service.names()) }
+    let words = q.palette.typed()
+    q.narrow(words)
+    q.start(words, mut cmds)
 }
-fn Quick.fill(mut q: Quick, files: Vec<str>, more: bool) {
+/// Highlights the first of what there is now.
+priv fn Quick.start(mut q: Quick, words: str, mut cmds: ui.Cmds<Msg>) {
+    let _ = q.palette.on(.Open { query: words.clone() }, q.few, mut cmds) { move m => .Quick(move m) }
+}
+fn Quick.close(mut q: Quick, mut cmds: ui.Cmds<Msg>) { if q.palette.is_open() { q.palette.dismiss(mut cmds) } }
+fn Quick.fill(mut q: Quick, files: Vec<str>, more: bool, mut cmds: ui.Cmds<Msg>) {
     q.more = more
     q.names = [(path.clone(), std.text.lower(path)) for path in files]
-    q.narrow(q.palette.typed())
+    if !q.palette.is_open() { return }
+    let first = if q.few.is_empty() { "" } else { q.few[0].id.clone() }
+    let words = q.palette.typed()
+    q.narrow(words)
+    // A command was the closest only because the files weren't there yet.
+    if !q.few.is_empty() && q.few[0].id != first { q.start(words, mut cmds) }
 }
-/// Takes the names that may fit, the likely ones first. The palette puts them in order.
+/// Takes what may fit, the likely files first. The palette puts them in order.
 priv fn Quick.narrow(mut q: Quick, words: str) {
     let terms = std.text.split_whitespace(std.text.lower(words))
-    let kinds: [Vec<u64>; 3] = [[], [], []]
-    if terms.is_empty() {
-        for path in q.palette.recent() {
-            if q.names.find_index({ n => n.0 == path }) is .Some(i) { kinds[0].push(i) }
-        }
+    q.few = []
+    if !(q.scope is .Commands) {
+        let all = q.scope is .All
+        if terms.is_empty() { q.add_recent(if all { "Recent Files" } else { "" }, if all { FEW_RECENT } else { FEW }) }
+        if !all || !terms.is_empty() { q.add_files(terms, if all { "Files" } else { "" }) }
     }
-    let last = kinds[0].len()
+    if q.scope is .Files { return }
+    for c in q.commands {
+        let section = if q.scope is .All { "Commands" } else { "" }
+        q.few.push(kit.PaletteAction { id: "$COMMAND${c.id}", section, ..c.clone() })
+    }
+}
+priv fn Quick.add(mut q: Quick, path: str, section: str) {
+    let name = model.project.name_of(path)
+    q.few.push(kit.PaletteAction {
+        id: path.clone(), symbol: icon_of(name), title: move name, section: section.clone()
+        hint: model.project.folder_of(path), keywords: path.clone()
+    })
+}
+priv fn Quick.add_recent(mut q: Quick, section: str, most: u64) {
+    // One that was deleted is no help, but not every name may be known.
+    let sure = !q.names.is_empty() && !q.more
+    for path in q.recent.clone() {
+        if q.few.len() == most { return }
+        if !sure || q.names.any({ n => n.0 == path }) { q.add(path, section) }
+    }
+}
+priv fn Quick.add_files(mut q: Quick, terms: Vec<str>, section: str) {
+    let kinds: [Vec<str>; 3] = [[], [], []]
     let letters = std.text.join(terms, "")
-    for i in 0..q.names.len() {
-        let low = q.names[i].1
+    let before = [a.id.clone() for a in q.few]
+    for (path, low) in q.names {
         let name = low[low.len() - model.project.name_of(low).len()..low.len()]
         let at: Option<u64> = if terms.all({ t => name.contains(t) }) { .Some(0) }
             else if terms.all({ t => low.contains(t) }) { .Some(1) }
             else if has_letters(name, letters) { .Some(2) } else { .None }
-        if at is .Some(k) && kinds[k].len() < FEW && !(last > 0 && kinds[0].contains(i)) { kinds[k].push(i) }
+        if at is .Some(k) && kinds[k].len() < FEW && !before.contains(path) { kinds[k].push(path.clone()) }
     }
-    q.few = []
     for kind in kinds {
-        for i in kind {
+        for path in kind {
             if q.few.len() == FEW { return }
-            let path = q.names[i].0
-            let name = model.project.name_of(path)
-            q.few.push(kit.PaletteAction {
-                id: path.clone(), symbol: icon_of(name), title: move name
-                hint: model.project.folder_of(path), keywords: path.clone()
-            })
+            q.add(path, section)
         }
     }
 }
@@ -64,17 +116,32 @@ priv fn has_letters(name: str, letters: str) -> bool {
     for i in 0..name.len() { if at < letters.len() && name.byte(i) == letters.byte(at) { at += 1 } }
     at == letters.len()
 }
-/// Gives the file to go to.
-fn Quick.on(mut q: Quick, move m: kit.PaletteMsg, mut cmds: ui.Cmds<Msg>) -> Option<str> {
+fn Quick.on(mut q: Quick, move m: kit.PaletteMsg, mut cmds: ui.Cmds<Msg>) -> Option<Pick> {
     if m is .Query { text, .. } { q.narrow(text) }
-    q.palette.on(move m, q.few, mut cmds) { move m => .Quick(move m) }
+    let ran = q.palette.on(move m, q.few, mut cmds) { move m => .Quick(move m) }
+    let .Some(id) = move ran else { return .None }
+    if !id.starts_with(COMMAND) {
+        // The window knows better which files were on screen lately.
+        let commands = [one.clone() for one in q.palette.recent() if one.starts_with(COMMAND)]
+        q.palette.remember(commands)
+        return .Some(.File(move id))
+    }
+    if act_called(id[COMMAND.len()..id.len()]) is .Some(act) { .Some(.Command(act)) } else { .None }
 }
 fn Quick.look(q: Quick) -> kit.PaletteLook {
     let count = q.names.len()
-    kit.PaletteLook {
-        prompt: if q.more { "Go to one of the first $count files" } else { "Go to file" }, label: "Files"
-        empty: if q.asked is .Some(_) && q.names.is_empty() { "Reading the names…" }
-            else if q.more { "Not among the first $count files" } else { "No matching files" }
+    let waits = q.asked is .Some(_) && q.names.is_empty()
+    match q.scope {
+        .All => kit.PaletteLook {
+            prompt: "Search files and commands", label: "Files and Commands"
+            empty: if waits { "Reading the names…" } else { "No matching files or commands" }
+        }
+        .Commands => kit.PaletteLook { prompt: "Search commands" }
+        .Files => kit.PaletteLook {
+            prompt: if q.more { "Go to one of the first $count files" } else { "Go to file" }, label: "Files"
+            empty: if waits { "Reading the names…" }
+                else if q.more { "Not among the first $count files" } else { "No matching files" }
+        }
     }
 }
 fn Quick.draw(q: Quick, p: kit.Palette, mut v: ui.View<Msg>) {

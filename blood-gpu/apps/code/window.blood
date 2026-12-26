@@ -65,8 +65,8 @@ fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         let tabs = s.project.tabs()
         s.project.strip.draw_carried(mut v, s.project.carry, tabs, p)
         s.project.carry.finish(mut v, .Nowhere) { move m => .Carry(move m) }
-        s.project.quick.draw(p, mut v)
     }
+    s.quick.draw(p, mut v)
 }
 
 priv fn State.draw_project(s: State, pr: Project, p: kit.Palette, mut v: ui.View<Msg>) {

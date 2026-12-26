@@ -337,15 +337,15 @@ test "a folder that takes its time says so, and the project stays if it can't be
     assert l.s.project.files[0].is_changed()
 }
 test "going to a file says when not every file is known, and stops waiting for names that don't come" {
-    let q = Quick {}
-    q.fill(["a.txt"], true)
+    let q = Quick { scope: .Files }
+    q.fill(["a.txt"], true, mut ui.Cmds.new<Msg>())
     assert q.look().prompt == "Go to one of the first 1 files" && q.look().empty == "Not among the first 1 files"
     let l = life()
     l.say(.Do(.GoToFile))
-    assert l.s.project.quick.look().empty == "Reading the names…"
-    let t = l.s.project.quick.asked
+    assert l.s.quick.look().empty == "Reading the names…"
+    let t = l.s.quick.asked
     l.say(.Heard([model.project.Heard { ticket: t, event: .Failed { path: "", why: .Missing } }]))
-    assert l.s.project.quick.look().empty == "No matching files"
+    assert l.s.quick.look().empty == "No matching files"
 }
 test "a text whose file can't be read any more is saved to a copy" {
     let l = life()

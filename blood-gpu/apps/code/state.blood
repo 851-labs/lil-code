@@ -63,6 +63,7 @@ pub struct State {
     slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { right: SIDE_WIDTH })
     grip: kit.panes.Divider = kit.panes.Divider.new()
 
+    quick: Quick = Quick {}
     leaving: Option<Leave> = .None
     /// Gets the keyboard once it is on screen.
     wants: Option<ui.Id> = .None
@@ -80,13 +81,14 @@ struct Project {
     root: str = ""
     name: str = ""
     explorer: Explorer = Explorer {}
-    quick: Quick = Quick {}
     strip: kit.strip.Strip = kit.strip.Strip.new()
     carry: kit.reorder.Carry = kit.reorder.Carry.new()
     /// The open files in the order of their tabs.
     files: Vec<File> = []
     /// The path of the one on screen, or empty.
     shown: str = ""
+    /// The files that were on screen, the last one first.
+    visited: Vec<str> = []
     /// The tabs that were closed and where they were, the last one last.
     closed: Vec<(str, u64)> = []
 }

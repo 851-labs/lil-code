@@ -131,7 +131,10 @@ pub fn CommandPalette.on<Msg>(
             }
             let id = actions[found[to]].id.clone()
             s.turn += 1
-            c.scroll(list.child("rows").child(action_key(id)), .Reveal, false)
+            // The first one with the heading above it.
+            if to == 0 { c.scroll(list, .Start, false) } else {
+                c.scroll(list.child("rows").child(action_key(id)), .Reveal, false)
+            }
             s.at = .Some(move id)
         }
         .Point(id) => { s.at = .Some(move id) }
@@ -176,7 +179,7 @@ priv fn CommandPalette.lit(s: CommandPalette, actions: Vec<PaletteAction>, found
 /// The key of a command's row, for `Cmds.scroll`.
 priv fn action_key(id: str) -> str { "action:$id" }
 
-/// Where the panel is in a space of `room`, and how tall its list is. Filtering never moves the field.
+/// Where the panel is in a space of `room`, and how tall its list of `count` rows is. Filtering never moves the field.
 priv fn palette_frame(room: ui.Size, count: u64, row: f32) -> (ui.Rect, f32) {
     let w = std.num.min(PALETTE_W, std.num.max(1.0, room.w - 28.0))
     let full = MENU_HEADER + PALETTE_ROWS * row + MENU_INSET
@@ -198,7 +201,9 @@ pub fn command_palette<Msg: std.Clone>(
 ) {
     if !s.is_open() { return }
     let found = matching_actions(actions, s.query, s.recent.view_of())
-    let (r, list_h) = palette_frame(room, found.len(), p.m.palette_row())
+    let headings: u64 = 0
+    for i in 0..found.len() { if heads_section(actions, found, i) { headings += 1 } }
+    let (r, list_h) = palette_frame(room, found.len() + headings, p.m.palette_row())
     let all = v.open_stack(key, ui.Box { w: .Fixed(room.w), h: .Fixed(room.h) })
     if o.scrim > 0.0 {
         let dim = v.style(ui.Style { bg: .Some(p.scrim.with_alpha(o.scrim)), overlay: true })
@@ -275,6 +280,11 @@ priv fn palette_list<Msg: std.Clone>(
             let lit = s.lit(actions, found)
             for i in 0..found.len() {
                 let a = actions[found[i]]
+                if heads_section(actions, found, i) {
+                    // As tall as a row, so that the list still comes to rest on whole ones.
+                    let row = MenuRow { title: a.section.clone(), heading: true, h: p.m.palette_row() }
+                    menu_row(mut v, "heading:${a.section}", row, w, false, p, send(.Coast), send(.Coast))
+                }
                 let spoken = if a.hint.is_empty() { a.title.clone() } else if is_shortcut(a.hint) {
                     tip_text(a.title, a.hint)
                 } else { "${a.title}, ${a.hint}" }

@@ -2,7 +2,7 @@
 namespace code
 
 @derive(Copy, Eq, std.Variants) enum Act {
-    OpenFolder, CloseFolder, GoToFile, Save, CloseTab, ReopenTab, CloseWindow, Quit
+    OpenFolder, CloseFolder, Search, GoToFile, Commands, Save, CloseTab, ReopenTab, CloseWindow, Quit
     Find, Replace, FindNext, FindPrevious
     Sidebar, Explorer, NextTab, PreviousTab
 }
@@ -10,7 +10,8 @@ namespace code
 fn Act.facts(a: Act) -> (view str, view str, view str) {
     match a {
         .OpenFolder => ("open", "Open Folder…", "cmd+o"), .CloseFolder => ("close-folder", "Close Folder", "")
-        .GoToFile => ("go-to-file", "Go to File…", "cmd+p")
+        .Search => ("search", "Search Files and Commands…", "cmd+k")
+        .GoToFile => ("go-to-file", "Go to File…", "cmd+p"), .Commands => ("commands", "Commands…", "shift+cmd+p")
         .Save => ("save", "Save", "cmd+s"), .CloseTab => ("close", "Close Tab", "cmd+w")
         .ReopenTab => ("reopen-tab", "Reopen Closed Tab", "shift+cmd+t")
         .CloseWindow => ("close-window", "Close Window", "shift+cmd+w"), .Quit => ("quit", "Quit Miso Code", "cmd+q")
@@ -37,6 +38,26 @@ fn commands() -> Vec<kit.commands.Command> {
     all.push(move tab)
     all
 }
+priv fn Act.symbol(a: Act) -> kit.Symbol {
+    match a {
+        .OpenFolder | .CloseFolder => .Folder, .Search | .Commands | .Find => .Magnifyingglass, .GoToFile => .Doc
+        .Save => .ArrowDownToLine, .CloseTab | .CloseWindow | .Quit => .Xmark, .ReopenTab => .ArrowUturnBackward
+        .Replace => .Pencil, .FindNext => .ArrowDown, .FindPrevious => .ArrowUp
+        .Sidebar => .SidebarRight, .Explorer => .ListBullet
+        .NextTab => .ChevronForward, .PreviousTab => .ChevronBackward
+    }
+}
+/// What can be done now, for the palette. Not the commands that open it.
+fn State.offers(s: State) -> Vec<kit.PaletteAction> {
+    let all: Vec<kit.commands.Command> = []
+    for a in Act.values() {
+        if a is .Search | .Commands || !s.can(a) { continue }
+        let c = a.command()
+        c.symbol = a.symbol()
+        all.push(move c)
+    }
+    kit.commands.palette_actions(all, s.map)
+}
 fn act_called(id: str) -> Option<Act> {
     for a in Act.values() { if a.facts().0 == id { return .Some(a) } }
     .None
@@ -45,7 +66,7 @@ fn act_called(id: str) -> Option<Act> {
 /// Whether it can be done now.
 fn State.can(s: State, a: Act) -> bool {
     match a {
-        .OpenFolder | .CloseWindow | .Quit => true
+        .OpenFolder | .Search | .Commands | .CloseWindow | .Quit => true
         .CloseTab => true
         .ReopenTab => s.project.closed.any({ c => s.project.at(c.0) is .None })
         .CloseFolder | .GoToFile | .Sidebar | .Explorer => s.has_project()
@@ -120,6 +141,9 @@ fn Bar.menus(b: Bar, map: kit.commands.Keymap) -> ui.Menu<Msg> {
     m.menu("View") { mut w =>
         b.item(mut w, map, .Sidebar)
         b.item(mut w, map, .Explorer)
+        w.line()
+        b.item(mut w, map, .Search)
+        b.item(mut w, map, .Commands)
         w.line()
         w.menu("Appearance") { mut a =>
             for (look, title) in [

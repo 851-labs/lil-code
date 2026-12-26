@@ -12,6 +12,8 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
     let locked = s.is_moving()
     for f in mut s.project.files { f.text.options.read_only = locked }
     s.project.explorer.tree.mark_current(s.project.shown)
+    // What it has is of another folder.
+    if s.quick.root != s.project.root { s.quick.close(mut cmds) }
     s.show_bar(mut cmds)
     move cmds
 }
@@ -35,6 +37,11 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs 
                 if r.command == TAB_BY_NUMBER { s.go_to_tab(r.nth, mut cmds) }
                 if act_called(r.command) is .Some(act) { s.act(act, mut cmds) }
             }
+        }
+        .Quick(m) => match move s.quick.on(move m, mut cmds) {
+            .Some(.File(path)) => s.show(path, true, mut cmds)
+            .Some(.Command(act)) => s.act(act, mut cmds)
+            .None => {}
         }
         .Take => if std.mem.replace(mut s.wants, .None) is .Some(id) { cmds.focus(id) }
         .Slow(t) => if s.waits_for(.Some(t)) && std.mem.replace(mut s.opening, .None) is .Some(o) {
@@ -93,7 +100,6 @@ priv fn State.in_project(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) ne
                 _ => {}
             }
         }
-        .Quick(m) => if s.project.quick.on(move m, mut cmds) is .Some(path) { s.show(path, true, mut cmds) }
         .Strip(m) => match move s.project.strip.on(mut s.project.carry, move m, mut cmds) {
             .Some(.Select(id)) => {
                 // A second click keeps the file, as on its row.
@@ -162,7 +168,9 @@ fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { model.proje
             ui.FilePanel { message: "Choose a folder to work in", prompt: "Open", files: false, folders: true }, .Picked
         )
         .CloseFolder => s.leave(.Folder, mut cmds)
-        .GoToFile => s.project.quick.open()
+        .Search => s.look_up(.All, mut cmds)
+        .GoToFile => s.look_up(.Files, mut cmds)
+        .Commands => s.look_up(.Commands, mut cmds)
         .Save => if s.shown_at() is .Some((_, i)) { s.project.files[i].save(s.project.root) }
         // Without a tab it is the window's, as in other apps with tabs.
         .CloseTab => {
@@ -184,6 +192,20 @@ fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { model.proje
         .NextTab => s.step_tab(true, mut cmds)
         .PreviousTab => s.step_tab(false, mut cmds)
     }
+}
+/// Opens the palette. The same keys again close it.
+priv fn State.look_up(mut s: State, what: Scope, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    if s.quick.palette.is_open() && s.quick.scope == what {
+        s.quick.close(mut cmds)
+        return
+    }
+    let open = [f.path.clone() for f in s.project.files]
+    let recent = [path.clone() for path in s.project.visited]
+    // Return goes back to the file before this one.
+    recent.retain({ path => path != s.project.shown && open.contains(path) })
+    if s.shown() is .Some(f) { recent.push(f.path.clone()) }
+    for path in s.project.visited { if !open.contains(path) { recent.push(path.clone()) } }
+    s.quick.open(what, s.project.root, move recent, s.offers(), mut cmds)
 }
 priv fn State.toggle_side(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.side = !s.side
@@ -243,6 +265,8 @@ fn State.show(mut s: State, path: str, keep: bool, mut cmds: ui.Cmds<Msg>) needs
         } else { kit.reorder.put_item(mut s.project.files, after, move f) }
     }
     s.project.shown = path.clone()
+    s.project.visited.retain({ one => one != path })
+    kit.reorder.put_item(mut s.project.visited, 0, path.clone())
     s.project.explorer.reveal(path, cmds.now())
     if keep { s.wants = .Some(code_id(path)) }
 }
@@ -339,9 +363,9 @@ priv fn State.hear(mut s: State, move heard: model.project.Heard, mut cmds: ui.C
         }
         return
     }
-    if s.project.quick.asked == .Some(t) {
-        s.project.quick.asked = .None
-        if event is .Names { files, more } { s.project.quick.fill(files, more) }
+    if s.quick.asked == .Some(t) {
+        s.quick.asked = .None
+        if event is .Names { files, more } { s.quick.fill(files, more, mut cmds) }
         return
     }
     if s.project.explorer.hears(t) {
