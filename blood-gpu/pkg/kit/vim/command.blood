@@ -597,8 +597,8 @@ priv fn State.put_register(
     mut s: State, b: text.Buffer, see: Sight, mut m: Memory, after: bool, past: bool, mut step: Step
 ) {
     let .Some(r) = m.get(s.pending.register) else { return step.failed = true }
-    if see.locked { return step.failed = true }
     let n = s.cursors.len()
+    if see.locked || is_too_much(r.size() * n, s.pending.n()) { return step.failed = true }
     let how = Put { count: s.pending.n(), after, past, tab: see.tab }
     s.combine([put(b, s.cursors[i].at, r.part(i, n), r.shape, how) for i in 0..n], mut step)
     s.done(mut m, true)
@@ -609,10 +609,12 @@ priv fn State.put_register(
 priv fn State.put_over(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, keeps: bool, mut step: Step) {
     let name = s.pending.register
     let r = m.get(name) ?? Register { parts: [""], shape: .Letters }
-    if see.locked { return step.failed = true }
     let mode = s.mode
     let n = s.cursors.len()
     let count = s.pending.n()
+    // Each line of a block can get all of it.
+    let times = if mode == .VisualBlock { s.stretch(b, see).lines } else { n }
+    if see.locked || is_too_much(r.size() * times, count) { return step.failed = true }
     let parts: Vec<Part> = []
     let olds: Vec<str> = []
     let shape: Shape = .Letters

@@ -108,7 +108,7 @@ fn Pending.times(p: Pending) -> Option<u64> {
     .Some(std.num.min(std.num.max(p.count, 1) * std.num.max(p.before, 1), MOST))
 }
 fn Pending.n(p: Pending) -> u64 { p.times() ?? 1 }
-priv const MOST: u64 = 1_000_000
+const MOST: u64 = 1_000_000
 
 pub struct State {
     pub mode: Mode = .Normal

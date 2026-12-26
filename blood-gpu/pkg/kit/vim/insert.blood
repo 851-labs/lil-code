@@ -145,7 +145,7 @@ priv fn State.end_typing(mut s: State, b: text.Buffer, mut m: Memory, mut step: 
         let typed = s.typed_keys()
         let _ = typed.try_pop()
         let all: Vec<Key> = []
-        for _ in 1..s.times {
+        for _ in 0..std.num.min(s.times - 1, MOST / (typed.len() + 1)) {
             if s.opened { all.push(.Enter) }
             all.append_cloned(typed)
         }

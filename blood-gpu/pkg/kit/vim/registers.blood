@@ -8,6 +8,11 @@ namespace kit.vim
 pub struct Register { pub parts: Vec<str>, pub shape: Shape }
 
 fn Register.text(r: Register) -> str { std.text.join(r.parts, if r.shape == .Lines { "" } else { "\n" }) }
+/// How many bytes one put adds, with the spaces that fill a block.
+fn Register.size(r: Register) -> u64 {
+    let words = r.text()
+    if r.shape is .Block(wide) { words.len() + wide * (std.bytes.count_byte(words, '\n') + 1) } else { words.len() }
+}
 /// The text for caret `i` of `n`.
 fn Register.part(r: Register, i: u64, n: u64) -> str {
     if n > 1 && r.parts.len() == n { r.parts[i].clone() } else { r.text() }

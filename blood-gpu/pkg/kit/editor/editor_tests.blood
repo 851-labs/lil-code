@@ -294,6 +294,12 @@ test "lines go in comments and out again" {
     assert all(css) == "/* a { } */"
     css.key(.Char { ch: '/' }, CMD)
     assert all(css) == "a { }"
+    // A space that is no indentation stands before the marks.
+    let wide = swift("\u{3000}// a")
+    wide.key(.Char { ch: '/' }, CMD)
+    assert all(wide) == "// \u{3000}// a"
+    wide.key(.Char { ch: '/' }, CMD)
+    assert all(wide) == "\u{3000}// a"
     let plain = desk("a", Options {})
     plain.key(.Char { ch: '/' }, CMD)
     assert all(plain) == "a"

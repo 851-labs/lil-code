@@ -151,6 +151,7 @@ test "operators" {
         ("|a\nb", "2>>", "    |a\n    b"), ("|foo bar", "gUw", "|FOO bar"), ("|Foo bar", "guw", "|foo bar"), ("|fOo bar", "g~w", "|FoO bar")
         ("fo|o bar", "gUU", "|FOO BAR"), ("FO|O BAR", "guu", "|foo bar"), ("f|oo bar", "g~~", "|FOO BAR"), ("foo b|ar", "gUiw", "foo |BAR")
         ("|7", "<C-a>", "|8"), ("a |7", "5<C-a>", "a 1|2"), ("|a 7", "<C-x>", "a |6"), ("|0", "<C-x>", "-|1"), ("|-1", "<C-a>", "|0")
+        ("|0xfffffffffffffffe", "<C-a>", "0xfffffffffffffff|f"), ("|0xfffffffffffffffe", "5<C-a>", "|0xfffffffffffffffe")
         ("|0x0f", "<C-a>", "0x1|0"), ("|a", "<C-a>", "|a"), ("x|\n1", "<C-a>", "|x\n1")
     ])
 }
@@ -184,6 +185,30 @@ test "marks, jumps, changes and macros" {
         ("|a\nb\nc\nd", "qqddq@q@@", "|d"), ("|1\n1\n1", "qq<C-a>jq@q", "2\n2\n|1"), ("|a a a", "qqxwq5@q", "|"), ("|ab", "ix<Esc>$$gix<Esc>", "x|xab")
         ("|a\nb", "maOx<Esc>'a", "x\n|a\nb"), ("|a\nb\nc", "jmbggdG`b", "|")
     ])
+}
+test "a count can't ask for more text than there is memory for" {
+    let line = std.text.repeat("a", 80)
+    let lines = std.text.join(["a" for _ in 0..20], "\n")
+    hold([
+        ("|$line", "yy1000000p", "|$line"), ("|$line", "yyV1000000p<Esc>", "|$line")
+        ("|$lines", "VG1000000><Esc>", "${lines[0..lines.len() - 1]}|a"), ("$line\n|$line", "yy<C-v>k1000000p<Esc>", "|$line\n$line")
+    ])
+}
+test "lines go in comments and out again" {
+    let wrong: Vec<str> = []
+    for (language, before, commented) in [
+        ("swift", "a\n\n    b", "// a\n\n//     b"), ("swift", "\u{3000}// a", "// \u{3000}// a")
+        ("css", "a { }", "/* a { } */"), ("css", "/*/", "/* /*/ */"), ("html", "<p>é</p> ", "<!-- <p>é</p>  -->")
+    ] {
+        let b = Bench.of("")
+        b.e = kit.editor.State.open(before.clone(), kit.editor.Options { language: language.clone() })
+        b.keys("gcG")
+        let once = b.e.buffer.to_str()
+        b.keys("gggcG")
+        let twice = b.e.buffer.to_str()
+        if once != commented || twice != before { wrong.push("$before: $once, $twice") }
+    }
+    assert std.text.join(wrong, "\n") == ""
 }
 test "letters of more than one byte stay whole" {
     hold([

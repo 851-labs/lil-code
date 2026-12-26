@@ -20,7 +20,8 @@ fn State.toggle_comment(mut s: State) {
     for line in lines {
         let words = s.buffer.line(line)
         least = std.num.min(least, kit.cells.indent_bytes(words))
-        let code = words.trim()
+        // Only what the marks are taken out after counts as indentation.
+        let code = words[kit.cells.indent_bytes(words)..].trim_end()
         // `/*/` only starts one.
         let whole = code.len() >= open.len() + close.len()
         if !(whole && code.starts_with(open) && code.ends_with(close)) { commented = false }

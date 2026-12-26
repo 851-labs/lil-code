@@ -442,6 +442,11 @@ fn State.operate(
     if op != .Yank && see.locked { return step.failed = true }
     if op == .Surround { return s.surround(b, all, visual) }
     let first = all[0]
+    let times = if visual { s.pending.n() } else { 1 }
+    if op == .Right {
+        let lines = all.fold(0u64) { sum, areas => sum + areas[areas.len() - 1].last(b) + 1 - areas[0].first(b) }
+        if is_too_much(lines * std.num.max(see.step.len(), see.tab), times) { return step.failed = true }
+    }
     if op == .Delete || op == .Change || op == .Yank {
         let shape: Shape = if first[0].lines {
             .Lines
@@ -460,7 +465,6 @@ fn State.operate(
             if op == .Yank { m.yank(name, move r) } else { m.keep_deleted(name, move r, large) }
         }
     }
-    let times = if visual { s.pending.n() } else { 1 }
     let parts: Vec<Part> = []
     for i in 0..all.len() {
         let areas = all[i]

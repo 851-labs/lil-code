@@ -79,6 +79,10 @@ fn clear(b: text.Buffer, areas: Vec<Area>, keeps: bool) -> Part {
     Part { edits: [cut(from, b.line_end(a.last(b)))], at: from }
 }
 
+/// A count can be a million. No command makes more text than this with it, or the app would run out of memory.
+priv const MOST_NEW: u64 = 64 * 1024 * 1024
+fn is_too_much(bytes: u64, times: u64) -> bool { bytes > MOST_NEW / std.num.max(times, 1) }
+
 /// Moves lines in or out by `times` steps. Empty lines stay empty.
 fn shift(b: text.Buffer, see: Sight, a: Area, times: u64, right: bool) -> Part {
     let edits: Vec<text.Edit> = []
@@ -192,7 +196,8 @@ fn comment(b: text.Buffer, see: Sight, a: Area, caret: u64) -> Part {
     for l in lines {
         let words = b.line(l)
         least = std.num.min(least, kit.cells.indent_bytes(words))
-        let code = words.trim()
+        // Only what the marks are taken out after counts as indentation.
+        let code = words[kit.cells.indent_bytes(words)..].trim_end()
         if !(code.len() >= open.len() + close.len() && code.starts_with(open) && code.ends_with(close)) { all = false }
     }
     for l in lines {
@@ -373,9 +378,10 @@ fn add(b: text.Buffer, at: u64, by: i64) -> Option<Part> {
     for i in lo..hi {
         let d = bytes[i]
         if d >= 'A' && d <= 'F' { upper = true } else if d >= 'a' && d <= 'f' { upper = false }
-        if value > std.u64.MAX / base - 1 { return .None }
+        if value > std.u64.MAX / base { return .None }
         value = value * base + digit(d)
     }
+    if by > 0 && value > std.u64.MAX - by.to_u64() { return .None }
     let next = if by >= 0 { value + by.to_u64() } else { value - std.num.min(value, (0i64 - by).to_u64()) }
     let out = ""
     let left = next
