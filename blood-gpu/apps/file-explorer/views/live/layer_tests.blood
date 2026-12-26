@@ -13,11 +13,10 @@ priv fn start(folder: str, again: bool) -> Vec<str> needs {
     std.sys.Fs, std.sys.Clock, std.tasks.Tasks, worker.Wake, worker.Bell
 } {
     let (line, way) = line()
-    let held = std.sync.Mutex.new(ViewsLink.new(line))
     let wrong = scope {
         let work = fork { serve(way, folder) }
         defer std.tasks.Task.cancel(move work)
-        provide { Views(held) } {
+        provide { Views(ViewsLink.new(line)) } {
             // The first story may begin before the file is read.
             let is_read = !again || hear(.Loaded)
             let wrong = if again { file_explorer.views.samples.views_again() } else {
@@ -25,12 +24,11 @@ priv fn start(folder: str, again: bool) -> Vec<str> needs {
             }
             if !is_read || !again && !hear(.Loaded) { wrong.push("the file was not read") }
             let until = worker.clock_millis() + 5_000
-            if !held.with({ mut a => a.settle(until) }) { wrong.push("it was not saved") }
+            if !Works.settle(until) { wrong.push("it was not saved") }
             wrong
         }
     }
     line.close(move way)
-    let _ = std.sync.Mutex.into_inner(move held)
     wrong
 }
 
@@ -70,11 +68,10 @@ test "a save that failed is known until it worked after all" {
         // A file stands where the folder has to be.
         std.sys.Fs.write(own, [120u8])?
         let (line, way) = line()
-        let held = std.sync.Mutex.new(ViewsLink.new(line))
         let ends: Vec<file_explorer.views.Saving> = scope {
             let work = fork { serve(way, own) }
             defer std.tasks.Task.cancel(move work)
-            provide { Views(held) } {
+            provide { Views(ViewsLink.new(line)) } {
                 let ends: Vec<file_explorer.views.Saving> = [file_explorer.views.Service.saving()]
                 file_explorer.views.Service.keep(.Folder("/a"), file_explorer.views.View { look: .List })
                 ends.push(file_explorer.views.Service.saving())
@@ -89,7 +86,6 @@ test "a save that failed is known until it worked after all" {
             }
         }
         line.close(move way)
-        let _ = std.sync.Mutex.into_inner(move held)
         assert ends == [.Done, .Waits, .Failed, .Done]
     }
 }

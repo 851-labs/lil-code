@@ -1,8 +1,7 @@
 /// The service of views with a file behind it. Provide it on the thread that has the windows:
 ///
 ///     let (line, way) = file_explorer.views.live.line()
-///     let held = std.sync.Mutex.new(file_explorer.views.live.ViewsLink.new(line))
-///     provide { file_explorer.views.live.Views(held) } { .. }
+///     provide { file_explorer.views.live.Views(file_explorer.views.live.ViewsLink.new(line)) } { .. }
 ///
 /// `file_explorer.views.live.serve(way, folder)` runs in the background meanwhile. `line.close(move way)` ends it.
 namespace file_explorer.views.live
@@ -76,11 +75,10 @@ priv fn ViewsLink.take(mut a: ViewsLink) -> Vec<file_explorer.views.News> {
     a.save()
     out
 }
-pub fn ViewsLink.saving(a: ViewsLink) -> file_explorer.views.Saving {
+priv fn ViewsLink.saving(a: ViewsLink) -> file_explorer.views.Saving {
     if a.changed || a.saves { .Waits } else if a.failed { .Failed } else { .Done }
 }
-/// Waits until every change so far is saved, but not after `until`, in the clock's milliseconds.
-pub fn ViewsLink.settle(mut a: ViewsLink, until: u64) -> bool needs { std.sys.Clock } {
+priv fn ViewsLink.settle(mut a: ViewsLink, until: u64) -> bool needs { std.sys.Clock } {
     if !a.line.settle(until, { round => .Settle { round } }) { return false }
     // What was read or written until now is in, and what changed meanwhile goes out. Nobody is left to hear the news.
     let _ = a.take()
@@ -91,7 +89,15 @@ pub fn ViewsLink.settle(mut a: ViewsLink, until: u64) -> bool needs { std.sys.Cl
     a.saving() is .Done
 }
 
-pub layer Views(held: view Mutex<ViewsLink>): file_explorer.views.Service {
+/// For whoever runs the app, and for no window.
+pub service Works {
+    /// Waits until every change so far is saved, but not after `until`, in the clock's milliseconds. Returns whether it
+    /// is.
+    fn settle(until: u64) -> bool
+}
+
+pub layer Views(move start: ViewsLink): file_explorer.views.Service, Works needs { std.sys.Clock } {
+    let held: Mutex<ViewsLink> = std.sync.Mutex.new(move start)
     fn of(at: file_explorer.browser.Spot) -> Option<file_explorer.views.View> { held.with { mut a => a.kept.of(at) } }
     fn usual() -> file_explorer.views.View { held.with { mut a => a.kept.usual.clone() } }
     fn keep(at: file_explorer.browser.Spot, view: file_explorer.views.View) {
@@ -117,4 +123,5 @@ pub layer Views(held: view Mutex<ViewsLink>): file_explorer.views.Service {
     fn take() -> Vec<file_explorer.views.News> { held.with { mut a => a.take() } }
     fn saving() -> file_explorer.views.Saving { held.with { mut a => a.saving() } }
     fn save_again() { held.with { mut a => if a.failed { a.changed = true } } }
+    fn settle(until: u64) -> bool { held.with { mut a => a.settle(until) } }
 }
