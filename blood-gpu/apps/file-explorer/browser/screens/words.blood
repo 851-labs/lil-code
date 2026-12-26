@@ -1,50 +1,31 @@
 /// Dates and names as the Finder writes them.
 namespace file_explorer.browser.screens
 
-priv const DAY: i64 = 86_400
-priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
 /// "Today at 14:02", "Yesterday at 9:15" or "26 Dec 2026 at 14:02".
 fn date_words(t: file_explorer.browser.Time, clock: file_explorer.browser.Clock) -> str {
     if !t.is_known() { return "--" }
-    let ago = floor_div(clock.now.seconds + clock.ahead, DAY) - floor_div(t.seconds + clock.ahead, DAY)
-    if ago == 0 { return "Today at ${time_words(t, clock)}" }
-    if ago == 1 { return "Yesterday at ${time_words(t, clock)}" }
+    let (today, _) = clock.day_of(clock.now)
+    let (day, second) = clock.day_of(t)
+    if day == today { return "Today at ${time_words(second)}" }
+    if day == today - 1 { return "Yesterday at ${time_words(second)}" }
     full_date(t, clock)
 }
 /// "26 Dec 2026 at 14:02", also today.
 fn full_date(t: file_explorer.browser.Time, clock: file_explorer.browser.Clock) -> str {
     if !t.is_known() { return "--" }
-    let (year, month, date) = civil(floor_div(t.seconds + clock.ahead, DAY))
-    "$date ${MONTHS[(month - 1).to_u64()]} $year at ${time_words(t, clock)}"
+    let (day, second) = clock.day_of(t)
+    let date = std.time.civil_from_days(day)
+    let month = file_explorer.browser.MONTHS[date.month.to_u64() - 1][0..3]
+    "${date.day.to_u64()} $month ${date.year} at ${time_words(second)}"
 }
-priv fn time_words(t: file_explorer.browser.Time, clock: file_explorer.browser.Clock) -> str {
-    let local = t.seconds + clock.ahead
-    let minute = (local - floor_div(local, DAY) * DAY) / 60
-    "${minute / 60}:${two(minute % 60)}"
-}
+/// The time of a day that began so many seconds ago.
+priv fn time_words(second: i64) -> str { "${second / 3600}:${two(second / 60 % 60)}" }
 /// "2026-12-24 at 9.05", which sorts by itself and has nothing that a name can't have.
 fn name_date(t: file_explorer.browser.Time, clock: file_explorer.browser.Clock) -> str {
-    let local = t.seconds + clock.ahead
-    let day = floor_div(local, DAY)
-    let minute = (local - day * DAY) / 60
-    let (year, month, date) = civil(day)
-    "$year-${two(month)}-${two(date)} at ${minute / 60}.${two(minute % 60)}"
+    let (day, second) = clock.day_of(t)
+    "${std.time.civil_from_days(day)} at ${second / 3600}.${two(second / 60 % 60)}"
 }
 priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
-priv fn floor_div(a: i64, b: i64) -> i64 { if a >= 0 { a / b } else { (a - b + 1) / b } }
-/// The year, the month and the day of a day since 1970. Years begin in March here, so the leap day is their last.
-priv fn civil(day: i64) -> (i64, i64, i64) {
-    let z = day + 719_468
-    let era = floor_div(z, 146_097)
-    let of_era = z - era * 146_097
-    let year = (of_era - of_era / 1_460 + of_era / 36_524 - of_era / 146_096) / 365
-    let of_year = of_era - (365 * year + year / 4 - year / 100)
-    let m = (5 * of_year + 2) / 153
-    let date = of_year - (153 * m + 2) / 5 + 1
-    let month = if m < 10 { m + 3 } else { m - 9 }
-    (year + era * 400 + (if month <= 2 { 1 } else { 0 }), month, date)
-}
 
 /// "“a.txt”" or "3 items", for menus and alerts.
 fn named(paths: [str]) -> str {
@@ -105,4 +86,12 @@ test "dates near today have names" {
         file_explorer.browser.Time.at(1_798_286_400), file_explorer.browser.Clock { ahead: 43_200, ..c }
     ) == "Today at 0:00"
     assert full_date(file_explorer.browser.Time.at(1_798_286_400), c) == "26 Dec 2026 at 12:00"
+    assert name_date(file_explorer.browser.Time.at(951_782_700), c) == "2000-02-29 at 0.05"
+}
+test "a date that no calendar has is still written" {
+    let c = file_explorer.browser.Clock { now: file_explorer.browser.Time.at(1_798_286_400), ahead: 3600 }
+    for seconds in [std.i64.MAX, std.i64.MIN] {
+        let t = file_explorer.browser.Time.at(seconds)
+        assert date_words(t, c).contains(" at ") && name_date(t, c).contains(" at ")
+    }
 }

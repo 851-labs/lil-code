@@ -9,37 +9,29 @@ priv const LAST_YEAR: i64 = 9999
 const FIRST: Date = Date { year: 1, month: 1, day: 1 }
 const LAST: Date = Date { year: LAST_YEAR, month: 12, day: 31 }
 
-fn is_leap(year: i64) -> bool { year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) }
-fn days_in(year: i64, month: i64) -> i64 {
-    match month { 2 => if is_leap(year) { 29 } else { 28 }, 4 | 6 | 9 | 11 => 30, _ => 31 }
-}
-
 /// `.None` for a day that isn't in the calendar, such as 30 February.
 fn Date.of(year: i64, month: i64, day: i64) -> Option<Date> {
-    if year < 1 || year > LAST_YEAR || month < 1 || month > 12 || day < 1 || day > days_in(year, month) { return .None }
-    .Some(Date { year, month, day })
+    if year < 1 || year > LAST_YEAR || month < 1 || month > 12 || day < 1 || day > 31 { return .None }
+    let day = try std.time.date(year.to_i32(), std.time.Month(month.to_u8()), std.time.Day(day.to_u8()))
+    if day is .Ok(d) { .Some(Date.from_civil(d)) } else { .None }
+}
+priv fn Date.civil(d: Date) -> std.time.Date {
+    std.time.Date {
+        year: d.year.to_i32(), month: std.time.Month(d.month.to_u8()), day: std.time.Day(d.day.to_u8())
+    }
+}
+priv fn Date.from_civil(d: std.time.Date) -> Date {
+    Date { year: d.year.to_i64(), month: d.month.to_i64(), day: d.day.to_i64() }
 }
 
-/// The days since 1 January of the year 1, which was a Monday.
-fn Date.number(d: Date) -> i64 {
-    let y = d.year - 1
-    let sum = y * 365 + y / 4 - y / 100 + y / 400 + d.day - 1
-    for m in 1..d.month { sum += days_in(d.year, m) }
-    sum
-}
+/// The days from `FIRST` to 1 January 1970, where the days of the system begin.
+priv const TO_1970: i64 = 719_162
+/// The days since `FIRST`, which was a Monday.
+fn Date.number(d: Date) -> i64 { std.time.days_from_civil(d.civil()) + TO_1970 }
 fn Date.from_number(n: i64) -> Date {
     if n <= 0 { return FIRST }
     if n >= LAST.number() { return LAST }
-    // At most a year too early, since no year has more than 366 days.
-    let year = n / 366 + 1
-    while (Date { year: year + 1, month: 1, day: 1 }).number() <= n { year += 1 }
-    let left = n - (Date { year, month: 1, day: 1 }).number()
-    let month: i64 = 1
-    while left >= days_in(year, month) {
-        left -= days_in(year, month)
-        month += 1
-    }
-    Date { year, month, day: left + 1 }
+    Date.from_civil(std.time.civil_from_days(n - TO_1970))
 }
 
 fn Date.add_days(d: Date, n: i64) -> Date { Date.from_number(d.number() + n) }
@@ -47,9 +39,8 @@ fn Date.add_days(d: Date, n: i64) -> Date { Date.from_number(d.number() + n) }
 pub fn Date.add_months(d: Date, n: i64) -> Date {
     let all = d.year * 12 + d.month - 1 + n
     if all < 12 { return FIRST }
-    let (year, month) = (all / 12, all % 12 + 1)
-    if year > LAST_YEAR { return LAST }
-    Date { year, month, day: std.num.min(d.day, days_in(year, month)) }
+    if all / 12 > LAST_YEAR { return LAST }
+    Date.from_civil(std.time.add_months(d.civil(), n))
 }
 /// 0 is Sunday.
 fn Date.weekday(d: Date) -> i64 { (d.number() + 1) % 7 }

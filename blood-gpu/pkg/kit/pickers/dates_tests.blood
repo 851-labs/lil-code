@@ -9,9 +9,11 @@ priv fn german() -> kit.Calendar {
 priv fn american() -> kit.Calendar { kit.Calendar { today: date(2026, 12, 25) } }
 
 test "leap years" {
-    assert kit.is_leap(2024) && kit.is_leap(2000) && !kit.is_leap(1900) && !kit.is_leap(2026)
-    assert kit.days_in(2024, 2) == 29 && kit.days_in(2100, 2) == 28
-    assert kit.Date.of(2023, 2, 29) is .None && kit.Date.of(2024, 2, 29) is .Some(_)
+    let all: [(i64, bool); 5] = [(2024, true), (2000, true), (1900, false), (2026, false), (2100, false)]
+    for (year, leaps) in all {
+        assert kit.Date.of(year, 2, 29).is_some() == leaps
+    }
+    assert kit.Date.of(2026, 13, 1) is .None && kit.Date.of(2026, 1, 32) is .None && kit.Date.of(0, 1, 1) is .None
 }
 
 test "days go on across months, leap days and years" {
