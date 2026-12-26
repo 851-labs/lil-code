@@ -64,6 +64,12 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, f:
         return
     }
     v.describe_name(item.spoken())
+    let carried = s.carries() && s.drag is .Some(d) && d.id == item.id
+    if carried || s.drags && item.role is .Item && !item.fixed && !editing {
+        // A press left over from a drag whose list went away.
+        let stale = s.let_go || s.carries()
+        v.on_drag(|e: ui.DragEvent| -> Option<Msg> { dragged(item.id, e, stale) })
+    }
     if item.is_label() {
         v.describe_heading(2)
         // The pointer has to find it for its tooltip.
@@ -79,14 +85,11 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, f:
     v.on_click(.Press(item.id.clone()))
     v.skip_tab()
     v.keep_focus()
-    if s.drags && item.role is .Item && !item.fixed {
-        v.on_drag(|e: ui.DragEvent| -> Option<Msg> { dragged(item.id, e) })
-    }
 }
 
 /// What a press that moves on the row `id` asks for.
-priv fn dragged(id: str, e: ui.DragEvent) -> Option<Msg> {
-    if e.kind is .Cancel { return .Some(.DragOff { keys: false }) }
+priv fn dragged(id: str, e: ui.DragEvent, stale: bool) -> Option<Msg> {
+    if e.kind is .Cancel || e.kind is .Start && stale { return .Some(.DragOff { keys: false }) }
     if e.strayed < DRAG_FROM {
         // The engine leaves the click of a row that can be dragged to it.
         let across = e.x >= e.rect.x && e.x <= e.rect.right()

@@ -240,6 +240,36 @@ test "a short slip still clicks, a drag doesn't choose, and a release outside do
     assert d.page.events.len() == 2
 }
 
+test "a row is carried to the end of a long list, and still held when it moves or becomes a group" {
+    let s = listed(rows_of(100, 27.0), "")
+    s.drags = true
+    let d = desk(move s)
+    d.send(.Down { x: 120.0, y: 12.0 })
+    d.send(.Move { x: 120.0, y: H - 20.0 })
+    d.frames(1200)
+    assert d.page.list.offset(d.scene.now_ns) > 1000.0
+    d.send(.Up { x: 120.0, y: H - 20.0 })
+    assert !d.page.list.carries() && d.page.events.len() == 1
+    assert d.page.events[0] is .Dropped { id, .. } && id == "0"
+    // The rows change under the hand.
+    show(mut d, "0")
+    d.send(.Down { x: 120.0, y: 12.0 })
+    d.send(.Move { x: 120.0, y: 100.0 })
+    let items = rows_of(100, 27.0)
+    let first = items.try_remove(0) ?? return
+    items.insert(5, move first)?
+    give(mut d, items.clone(), "")
+    d.frames(3)
+    items[5].role = .Group
+    items[5].expanded = .Some(true)
+    give(mut d, items.clone(), "")
+    d.frames(40)
+    d.send(.Move { x: 120.0, y: 90.0 })
+    assert d.page.list.carries()
+    d.send(.Up { x: 120.0, y: 90.0 })
+    assert !d.page.list.carries() && d.page.events.len() == 2
+}
+
 test "a row dropped on a folder goes to its start, and beside another row to that place" {
     let s = listed(folders(true), "")
     s.drags = true

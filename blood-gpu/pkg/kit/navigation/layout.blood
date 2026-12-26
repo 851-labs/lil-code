@@ -59,6 +59,8 @@ struct Layout {
     serial: u64 = 0
     /// How much taller than its item says each row is in this theme.
     more: f32 = 0.0
+    /// The row under the hand. It keeps its key wherever it goes, since the engine ends a drag whose node goes.
+    held: Option<str> = .None
 }
 fn Layout.height(l: Layout) -> f32 { if l.slots.is_empty() { 0.0 } else { l.slots[l.slots.len() - 1].bottom() } }
 
@@ -138,6 +140,8 @@ priv fn first_tail(tails: Vec<Tail>, row: u64) -> u64 {
 
 priv fn Layout.reorder(mut l: Layout, items: Vec<Item>, animated: bool) {
     let matches = l.retained_slots(items)
+    let held: Option<u64> = .None
+    if l.held is .Some(id) && l.index.lookup(id) is .Some(i) { held = .Some(l.slots[i].key) }
     let result: Vec<Slot> = []
     let old: u64 = 0
     let next: u64 = 0
@@ -145,7 +149,13 @@ priv fn Layout.reorder(mut l: Layout, items: Vec<Item>, animated: bool) {
         if next == items.len() || (matches[next] != NOWHERE && matches[next] > old) {
             if animated && l.slots[old].current.height > 0.0 {
                 let from = l.slots[old].current
-                result.push(Slot { from, target: from.collapsed(), begins: 0.0, ends: 1.0, ..l.slots[old].clone() })
+                let key = l.slots[old].key
+                if l.held == .Some(l.slots[old].item.id.clone()) {
+                    l.serial += 1
+                    key = l.serial
+                }
+                let gone = l.slots[old].clone()
+                result.push(Slot { key, from, target: from.collapsed(), begins: 0.0, ends: 1.0, ..gone })
             }
             old += 1
             continue
@@ -154,7 +164,7 @@ priv fn Layout.reorder(mut l: Layout, items: Vec<Item>, animated: bool) {
         let start = end.collapsed()
         let key = l.serial + 1
         if matches[next] == NOWHERE {
-            l.serial += 1
+            if held is .Some(k) && l.held == .Some(items[next].id.clone()) { key = k } else { l.serial += 1 }
         } else {
             key = l.slots[old].key
             start = l.slots[old].current

@@ -170,6 +170,7 @@ priv fn State.change(
         let anchor = s.anchor(at, view)
         if animated { s.keep_old(items, now) } else { s.mixes = [] }
         s.items = move items
+        s.layout.held = s.carried()
         s.layout.set(s.items, animated, at, view)
         s.start = if animated && s.layout.is_moving() {
             .Some(if now > LEAD_NS { now - LEAD_NS } else { 0 })

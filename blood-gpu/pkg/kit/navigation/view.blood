@@ -36,11 +36,17 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     )
     let first = if rows.is_empty() { 0 } else { rows[0].slot }
     let y0 = if rows.is_empty() { 0.0 } else { ui.engine.on_pixels(rows[0].y) }
+    // The row under the hand stays, however far the list scrolls: the engine ends a drag whose node goes.
+    let far = s.held_beyond(rows, now)
+    let sticky: Option<ui.Sticky> = match far {
+        .Some(row) => .Some(ui.Sticky { row: row.slot, y: row.y - at + s.top }), .None => .None
+    }
     let shown = ui.ListAt {
-        first, end: first + rows.len(), anchor: first, top: y0 - at + s.top, sticky: .None, count: s.layout.slots.len()
+        first, end: first + rows.len(), anchor: first, top: y0 - at + s.top, sticky, count: s.layout.slots.len()
     }
     v.list("rows", ui.Box { w: .Fill, h: .Fill }, shown) { mut v =>
         for row in rows { s.draw_row(mut v, p, row, Frame { w, now, calm }) }
+        if far is .Some(row) { s.draw_row(mut v, p, row, Frame { w, now, calm }) }
     }
     v.describe_name(s.name)
     v.on_input { move e => s.reply(move e, now) }
@@ -64,6 +70,16 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
         s.held.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> Msg { .Roll(m) })
     }
     v.end(move g)
+}
+
+/// The row under the hand, when it isn't one of `rows`.
+priv fn State.held_beyond(s: State, rows: [Placed], now: u64) -> Option<Placed> {
+    if !s.carries() { return .None }
+    let .Some(d) = s.drag else { return .None }
+    let slot = s.layout.index.lookup(d.id)?
+    if rows.any({ row => row.slot == slot }) { return .None }
+    let r = s.rect(d.id, now)?
+    .Some(Placed { slot, y: r.y - s.top + s.offset(now), m: s.layout.slots[slot].at(s.progress(now)) })
 }
 
 /// The row under `y` of the list's box that isn't on its way out.
