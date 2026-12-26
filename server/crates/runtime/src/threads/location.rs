@@ -90,11 +90,11 @@ impl Target {
         let id = &thread.thread_id;
         // Bind an initially text-only conversation on first access. Keep
         // this identity across downgrades, even if a worktree is removed.
-        let pinned = db.read_local(kinds::SOURCE, id)?;
+        let pinned = db.local(kinds::SOURCE, id)?;
         let first_binding =
             start == Start::New || (pinned.is_none() && matches!(thread.location, Location::Local));
         if first_binding {
-            db.write_local(kinds::SOURCE, id, &source)?;
+            db.remember(kinds::SOURCE, id, &source)?;
         } else if pinned != Some(source) || (start != Start::Branch && base.is_some()) {
             return Err(absent());
         }
@@ -108,7 +108,7 @@ impl Target {
                 }),
             }
         } else if first_binding {
-            db.write_local(kinds::CHECKOUT_IDENTITY, id, &source)?;
+            db.remember(kinds::CHECKOUT_IDENTITY, id, &source)?;
             Self {
                 start,
                 folder: root,
@@ -139,7 +139,7 @@ impl Target {
         }
         for other in active.into_iter().filter(|t| t.access == Access::Edit) {
             let other_path = db
-                .read_local(kinds::CHECKOUT, &other.thread_id)?
+                .local(kinds::CHECKOUT, &other.thread_id)?
                 .ok_or_else(busy)?;
             if Some(path) == other_path.to_str() {
                 return Err(busy());

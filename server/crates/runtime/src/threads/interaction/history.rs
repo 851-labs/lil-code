@@ -32,7 +32,7 @@ pub(crate) struct History {
 
 impl History {
     pub(super) fn load(db: &Db, turn: &Turn) -> Result<Self> {
-        let history = match db.read(INTERACTION, &turn.turn_id) {
+        let history = match db.get(INTERACTION, &turn.turn_id) {
             Ok(history) => history,
             Err(error) if error.code == "not_found" => Self {
                 thread_id: turn.thread_id.clone(),
@@ -55,7 +55,7 @@ impl History {
         let mut history = Self::load(db, turn)?;
         history.events.push(event);
         history.validate()?;
-        db.write(INTERACTION, &turn.turn_id, &history)
+        db.put(INTERACTION, &turn.turn_id, &history)
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -139,5 +139,5 @@ pub(crate) fn finish(db: &Db, turn: &Turn) -> Result<()> {
             outcome: ToolOutcome::Interrupted,
         });
     }
-    db.write(INTERACTION, &turn.turn_id, &history)
+    db.put(INTERACTION, &turn.turn_id, &history)
 }

@@ -33,9 +33,9 @@ fn uncertain_steering_and_the_queue_checkpoint_commit_together() {
         "state":{"turnId":"current","steerId":"input","status":"sending"},
         "author":"owner","access":"read","prompt":null
     });
-    db.write_local(QUEUE, &thread.thread_id, &queue).unwrap();
-    db.write_local(STEER, &thread.thread_id, &steer).unwrap();
-    let saved = |kind| db.read_local(kind, &thread.thread_id).unwrap().unwrap();
+    db.remember(QUEUE, &thread.thread_id, &queue).unwrap();
+    db.remember(STEER, &thread.thread_id, &steer).unwrap();
+    let saved = |kind| db.local(kind, &thread.thread_id).unwrap().unwrap();
 
     // A stale worker cannot withdraw another turn's instruction.
     let mut old_turn = thread.clone();
@@ -66,7 +66,7 @@ fn uncertain_steering_and_the_queue_checkpoint_commit_together() {
         "stale_turn"
     );
     assert_eq!(
-        db.read(fixtures::ITEM, "input").unwrap_err().code,
+        db.get(fixtures::ITEM, "input").unwrap_err().code,
         "not_found"
     );
 }
@@ -115,7 +115,7 @@ async fn permission_change_rejects_pending_steering_and_preserves_the_paused_hea
     let db = Db::open(&root.path().join("profile"), "synthetic queue fixture").unwrap();
     let mut thread = fixture(&db.id());
     thread.status = Status::Running;
-    db.write(kinds::THREAD, &thread.thread_id, &thread).unwrap();
+    db.put(kinds::THREAD, &thread.thread_id, &thread).unwrap();
     let app = App::new(db, Providers::default(), None, [0; 32]);
     for method in ["turn.steer", "queue.add"] {
         app.execute(
@@ -134,17 +134,17 @@ async fn permission_change_rejects_pending_steering_and_preserves_the_paused_hea
     thread.access = Access::Edit;
     app.lock()
         .unwrap()
-        .write(kinds::THREAD, &thread.thread_id, &thread)
+        .put(kinds::THREAD, &thread.thread_id, &thread)
         .unwrap();
     let mut inbox = Inbox::new(&app, &thread);
     assert!(inbox.next().now_or_never().is_none());
     let db = app.lock().unwrap();
-    let steer = db.read_local(STEER, &thread.thread_id).unwrap().unwrap();
+    let steer = db.local(STEER, &thread.thread_id).unwrap().unwrap();
     assert_eq!(steer["state"]["status"], "rejected");
     assert!(steer["prompt"].is_null());
 
     thread.status = Status::Completed;
-    db.write(kinds::THREAD, &thread.thread_id, &thread).unwrap();
+    db.put(kinds::THREAD, &thread.thread_id, &thread).unwrap();
     assert!(settle(&db, &thread).unwrap());
     advance(&app, &db, &thread);
     let queue = Queue::get(&db, &thread.thread_id).unwrap();

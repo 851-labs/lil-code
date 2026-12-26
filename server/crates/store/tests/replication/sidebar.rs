@@ -18,7 +18,7 @@ fn layout(db: &Db) -> Value {
 }
 
 fn chat(db: &Db, id: &str) {
-    db.write(
+    db.put(
         THREAD,
         id,
         &json!({
@@ -135,7 +135,7 @@ fn no_orphan_ids_and_repeated_insertions_keep_their_exact_order() {
     let db = Db::open(&root.path().join("profile"), "temporary fixture").unwrap();
     db.create_section("work", "Work").unwrap();
     place(&db, "a", "work", None);
-    db.write(kinds::PIN, "b", &true).unwrap();
+    db.put(kinds::PIN, "b", &true).unwrap();
     let early = layout(&db);
     assert_eq!(early["pinnedThreadIds"], json!([]));
     assert_eq!(early["sections"][0]["threadIds"], json!([]));
@@ -194,9 +194,9 @@ fn invalid_signed_layout_values_reject_the_whole_page() {
         (fixture(kinds::wire::GROUPING), "unknown", json!("project")),
     ] {
         let cursor = a.revision().unwrap();
-        a.write(kinds::PIN, "first", &true).unwrap();
+        a.put(kinds::PIN, "first", &true).unwrap();
         let name = kind.name();
-        a.write(kind, id, &value).unwrap();
+        a.put(kind, id, &value).unwrap();
         let page = export_allowed(&a, cursor, &roster, &RULES).unwrap();
         let tx = b.transaction().unwrap();
         assert_eq!(

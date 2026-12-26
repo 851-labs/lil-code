@@ -8,6 +8,7 @@ mod recovery;
 use super::{App, Outcome, Sink};
 use crate::{Providers, uid};
 use miso_protocol::{Status, Thread};
+use miso_store::kinds;
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc};
 
@@ -99,7 +100,7 @@ async fn withdrawing_an_answered_approval_preserves_the_next_request() {
         client_id: "owner".into(),
         provider: super::Provider::Fake,
         app: app.clone(),
-        thread: app.lock().unwrap().get("thread", id).unwrap(),
+        thread: app.lock().unwrap().get(kinds::THREAD, id).unwrap(),
         folder: Default::default(),
     };
     let pending = || {
@@ -133,7 +134,7 @@ async fn withdrawing_an_answered_approval_preserves_the_next_request() {
     let decision = app
         .lock()
         .unwrap()
-        .local::<(String, bool)>("decision", &sink.thread.turn_id)
+        .local(kinds::DECISION, &sink.thread.turn_id)
         .unwrap();
     assert_eq!(decision, None);
     reply(&second_id, "deny");
@@ -201,7 +202,7 @@ async fn cancellation_during_setup_keeps_the_completed_worktree_identity() {
             client_id: "owner".into(),
             provider: super::Provider::Fake,
             app: app.clone(),
-            thread: db.get("thread", id).unwrap(),
+            thread: db.get(kinds::THREAD, id).unwrap(),
             folder: db.profile().join("worktrees").join(id),
         }
     };
@@ -248,7 +249,7 @@ async fn cancellation_during_setup_keeps_the_completed_worktree_identity() {
     // authorize removal without the independent cleanup checks.
     assert!(list["worktrees"][0]["expectedState"].is_null());
     let db = app.lock().unwrap();
-    let thread: Thread = db.get("thread", id).unwrap();
+    let thread: Thread = db.get(kinds::THREAD, id).unwrap();
     assert!(thread.status == Status::Cancelled);
     assert_eq!(thread.base_commit.as_ref(), Some(&sha));
     let (root, _) =

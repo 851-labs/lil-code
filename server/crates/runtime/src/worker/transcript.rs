@@ -10,6 +10,7 @@ use futures_util::{
 };
 use miso_agents::{Delivery, Event, ProjectResult, ProjectTool, Runtime};
 use miso_protocol::{Access, Item, QuestionAnswer, QuestionField};
+use miso_store::kinds;
 use serde_json::Value;
 
 const TURN_BYTES: usize = 2 * 1024 * 1024;
@@ -145,7 +146,7 @@ impl Transcript {
                     text,
                     attachments: Vec::new(),
                 };
-                db.put("item", &item.item_id, &item)
+                db.put(kinds::ITEM, &item.item_id, &item)
             })
             .map_err(|_| Interrupted)?;
         self.position = position;

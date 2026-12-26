@@ -39,16 +39,14 @@ pub(crate) struct Draft {
 }
 
 fn trusted_project(db: &Db, id: &str) -> Result<BoundProject> {
-    db.read(kinds::PROJECT, id)?;
-    let binding = db
-        .read_local(kinds::BINDING, id)?
-        .ok_or_else(project_error)?;
+    db.get(kinds::PROJECT, id)?;
+    let binding = db.local(kinds::BINDING, id)?.ok_or_else(project_error)?;
     if !binding.trusted {
         return Err(Error::conflict("untrusted", "Project requires local trust"));
     }
     let path = Path::new(&binding.path);
     let source = identity(path)?;
-    if db.read_local(kinds::BINDING_IDENTITY, id)? != Some(source)
+    if db.local(kinds::BINDING_IDENTITY, id)? != Some(source)
         || path.canonicalize().ok().as_deref() != Some(path)
     {
         return Err(project_error());

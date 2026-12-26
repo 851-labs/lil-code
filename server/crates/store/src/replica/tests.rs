@@ -56,13 +56,13 @@ fn large_records_page_without_losing_changes_between_pages() {
     const PATCH: kinds::Shared<serde_json::Value> = kinds::Shared::new(kinds::wire::PATCH);
     let patch = |id: &str, text: &str| json!({"ownerId":db.id(),"turnId":id,"threadId":"t","files":[{"path":"fixture.txt","status":"modified","patch":text,"truncated":false}],"preexisting":[],"available":true});
     for id in ["a", "b"] {
-        db.write(PATCH, id, &patch(id, &text)).unwrap();
+        db.put(PATCH, id, &patch(id, &text)).unwrap();
     }
     let page = export(&db, 0, &allowed).unwrap();
     assert!(page.more);
     assert_eq!(page.records.len(), 1);
     assert!(serde_json::to_vec(&page).unwrap().len() < 8 * 1024 * 1024);
-    db.write(PATCH, "a", &patch("a", "updated")).unwrap();
+    db.put(PATCH, "a", &patch("a", "updated")).unwrap();
     let tail = export(&db, page.through, &allowed).unwrap();
     assert!(!tail.more);
     assert_eq!(tail.records.len(), 2);
@@ -80,7 +80,7 @@ fn duplicate_page_keys_and_same_writer_forks_leave_the_original_unchanged() {
     let receiver = open(&dir, "receiver");
     let id = author.id();
     let allowed = active(&id, &[&author, &receiver]);
-    author.write(kinds::PIN, "thread", &true).unwrap();
+    author.put(kinds::PIN, "thread", &true).unwrap();
     let mut page = export(&author, 0, &allowed).unwrap();
     let mut duplicate = page.clone();
     duplicate.records.push(page.records[0].clone());
@@ -104,6 +104,6 @@ fn duplicate_page_keys_and_same_writer_forks_leave_the_original_unchanged() {
         incoming(&receiver, page, &allowed).unwrap_err().code,
         "record_fork"
     );
-    assert!(receiver.read(kinds::PIN, "thread").unwrap());
+    assert!(receiver.get(kinds::PIN, "thread").unwrap());
     assert_eq!(receiver.revision().unwrap(), 1);
 }

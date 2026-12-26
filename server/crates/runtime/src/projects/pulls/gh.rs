@@ -93,7 +93,7 @@ pub(super) fn executable(app: &App, db: &Db) -> Result<PathBuf> {
     // An executable writable via another project's grant would let that
     // project run code as the owner's authenticated GitHub CLI.
     for project in db.list(kinds::PROJECT)? {
-        if let Some(b) = db.read_local(kinds::BINDING, &project.project_id)? {
+        if let Some(b) = db.local(kinds::BINDING, &project.project_id)? {
             let folder = Path::new(&b.path);
             if path.starts_with(folder)
                 || (b.trusted

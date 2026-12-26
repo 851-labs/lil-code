@@ -41,7 +41,7 @@ fn detach(db: &Db, path: &Path, users: Vec<String>) -> Result<Vec<Alias>> {
     let mut aliases = Vec::with_capacity(users.len());
     for id in users {
         let identity = db
-            .read_local(kinds::CHECKOUT_IDENTITY, &id)?
+            .local(kinds::CHECKOUT_IDENTITY, &id)?
             .ok_or(Error::WorktreeUnavailable)?;
         db.forget_checkout(&id)?;
         aliases.push(Alias {

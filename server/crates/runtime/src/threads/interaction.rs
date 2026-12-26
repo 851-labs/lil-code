@@ -34,7 +34,7 @@ impl super::Scope<'_> {
     pub(crate) fn interactions(&self, query: InteractionQuery) -> Result<InteractionSnapshot> {
         let thread = self.thread(&query.thread_id)?;
         let turn_id = query.turn_id.as_ref().unwrap_or(&thread.turn_id);
-        let turn: Turn = self.db.read(kinds::TURN, turn_id)?;
+        let turn: Turn = self.db.get(kinds::TURN, turn_id)?;
         if turn.thread_id != thread.thread_id
             || turn.owner_id != thread.owner_id
             || turn.turn_id != *turn_id
@@ -105,7 +105,7 @@ impl super::Scope<'_> {
             if thread.agent != "fake"
                 && !self
                     .db
-                    .read_local(kinds::NATIVE_SESSION, thread_id)?
+                    .local(kinds::NATIVE_SESSION, thread_id)?
                     .unwrap_or(false)
             {
                 let account = thread.account_id.as_deref().ok_or_else(Error::forbidden)?;
@@ -116,7 +116,7 @@ impl super::Scope<'_> {
             }
         }
 
-        let mut turn = self.db.read(kinds::TURN, turn_id)?;
+        let mut turn = self.db.get(kinds::TURN, turn_id)?;
         if answers.is_none() {
             History::append(
                 self.db,

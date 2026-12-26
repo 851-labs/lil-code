@@ -10,6 +10,7 @@ use crate::{
 };
 use futures_util::StreamExt;
 use miso_agents::{Event, Runtime};
+use miso_store::kinds;
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 use tokio::time::{self, timeout};
@@ -271,7 +272,7 @@ async fn stalled_provider_saves_once_without_another_event() {
         )
         .unwrap();
     let id = start["threadId"].as_str().unwrap();
-    let thread = app.lock().unwrap().get("thread", id).unwrap();
+    let thread = app.lock().unwrap().get(kinds::THREAD, id).unwrap();
     time::pause();
     while app.live.current(&thread).is_none() {
         changes.recv().await.unwrap();

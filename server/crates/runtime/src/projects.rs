@@ -35,7 +35,7 @@ pub(crate) fn register(db: &Db, p: Register) -> Result<Pending<ProjectId>> {
     }
     for project in db.list(kinds::PROJECT)? {
         if db
-            .read_local(kinds::BINDING, &project.project_id)?
+            .local(kinds::BINDING, &project.project_id)?
             .is_some_and(|b| b.path == path)
         {
             return Err(Error::conflict(
@@ -45,7 +45,7 @@ pub(crate) fn register(db: &Db, p: Register) -> Result<Pending<ProjectId>> {
         }
     }
     let project_id = uid();
-    db.write(
+    db.put(
         kinds::PROJECT,
         &project_id,
         &Project {
@@ -57,17 +57,17 @@ pub(crate) fn register(db: &Db, p: Register) -> Result<Pending<ProjectId>> {
 }
 
 pub(crate) fn bind(db: &Db, p: Bind) -> Result<Pending<ProjectId>> {
-    db.read(kinds::PROJECT, &p.project_id)?;
+    db.get(kinds::PROJECT, &p.project_id)?;
     crate::threads::ensure_idle(db, &p.project_id)?;
     set_binding(db, p.project_id, folder(db.profile(), &p.path)?, p.trusted)
 }
 
 pub(crate) fn rename(db: &Db, p: ProjectUpdate) -> Result<Pending<ProjectId>> {
-    db.read(kinds::PROJECT, &p.project_id)?;
+    db.get(kinds::PROJECT, &p.project_id)?;
     if p.name.trim().is_empty() || p.name.len() > 200 {
         return Err(Error::invalid("Invalid project name"));
     }
-    db.write(
+    db.put(
         kinds::PROJECT,
         &p.project_id,
         &Project {
@@ -114,15 +114,15 @@ fn set_binding(
     trusted: bool,
 ) -> Result<Pending<ProjectId>> {
     let identity = checkout::identity(Path::new(&path))?;
-    let previous = db.read_local(kinds::BINDING, &project_id)?;
+    let previous = db.local(kinds::BINDING, &project_id)?;
     let existing = previous.is_some();
     let rebind = previous.is_some_and(|b| b.trusted != trusted || b.path != path)
-        || db.read_local(kinds::BINDING_IDENTITY, &project_id)? != Some(identity);
+        || db.local(kinds::BINDING_IDENTITY, &project_id)? != Some(identity);
     if rebind {
         db.revoke_checkout_grants(&project_id)?;
     }
-    db.write_local(kinds::BINDING_IDENTITY, &project_id, &identity)?;
-    db.write_local(kinds::BINDING, &project_id, &Binding { path, trusted })?;
+    db.remember(kinds::BINDING_IDENTITY, &project_id, &identity)?;
+    db.remember(kinds::BINDING, &project_id, &Binding { path, trusted })?;
     // An unchanged binding still refreshes the project. Only an authority
     // change invalidates the project's running terminals after commit.
     if rebind {
@@ -143,7 +143,7 @@ pub(crate) fn list(db: &Db, grant: &Grant, _: Empty) -> Result<Projects> {
         if !grant.permits(&p.project_id) {
             continue;
         }
-        let b = db.read_local(kinds::BINDING, &p.project_id)?;
+        let b = db.local(kinds::BINDING, &p.project_id)?;
         projects.push(ProjectView {
             project_id: p.project_id,
             name: p.name,

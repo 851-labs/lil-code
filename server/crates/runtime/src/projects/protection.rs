@@ -11,11 +11,11 @@ pub(crate) fn safe_patch(db: &Db, patch: &Patch) -> Result<bool> {
     // that never had it. Do not resolve a remote author's paths locally.
     let mut root = None;
     if patch.owner_id == db.id()
-        && let Some(path) = db.read_local(kinds::CHECKOUT, &patch.thread_id)?
+        && let Some(path) = db.local(kinds::CHECKOUT, &patch.thread_id)?
     {
         match path.symlink_metadata() {
             Ok(_) => {
-                let Some(id) = db.read_local(kinds::CHECKOUT_IDENTITY, &patch.thread_id)? else {
+                let Some(id) = db.local(kinds::CHECKOUT_IDENTITY, &patch.thread_id)? else {
                     return Ok(false);
                 };
                 let Ok(checkout) = Checkout::open(path, id) else {

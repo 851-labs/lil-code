@@ -48,7 +48,7 @@ pub(crate) fn pending(db: &Db, thread: &Thread) -> Result<Option<Approval>> {
         return Ok(None);
     }
     Ok(db
-        .read_local(kinds::APPROVAL, &thread.turn_id)?
+        .local(kinds::APPROVAL, &thread.turn_id)?
         .filter(|action| {
             action.thread_id == thread.thread_id
                 && action.turn_id == thread.turn_id
@@ -62,7 +62,7 @@ pub(crate) fn recover(db: &Db) -> Result<()> {
         if thread.owner_id != db.id() || !thread.status.active() {
             continue;
         }
-        let mut turn: Turn = db.read(kinds::TURN, &thread.turn_id)?;
+        let mut turn: Turn = db.get(kinds::TURN, &thread.turn_id)?;
         turn.error = Some("worker_lost".into());
         set_status(db, &mut thread, &mut turn, Status::Interrupted)?;
         queue::settle(db, &thread)?;
@@ -90,8 +90,8 @@ pub(crate) fn set_status(
     turn.status = status;
     thread.status = status;
     thread.updated_at = now();
-    db.write(kinds::TURN, &turn.turn_id, turn)?;
-    db.write(kinds::THREAD, &thread.thread_id, thread)?;
+    db.put(kinds::TURN, &turn.turn_id, turn)?;
+    db.put(kinds::THREAD, &thread.thread_id, thread)?;
     Ok(())
 }
 
@@ -133,7 +133,7 @@ impl Scope<'_> {
         targets.push(thread);
         let mut ids = Vec::with_capacity(targets.len());
         for mut target in targets {
-            let mut turn = self.db.read(kinds::TURN, &target.turn_id)?;
+            let mut turn = self.db.get(kinds::TURN, &target.turn_id)?;
             set_status(self.db, &mut target, &mut turn, Status::Stopping)?;
             self.db.clear_prompts(&target.turn_id)?;
             ids.push(target.turn_id);
@@ -149,7 +149,7 @@ impl Scope<'_> {
         if !self.grant.allows("pairedRun")
             && self
                 .db
-                .read_local(kinds::NATIVE_SESSION, &thread.thread_id)?
+                .local(kinds::NATIVE_SESSION, &thread.thread_id)?
                 .unwrap_or(false)
         {
             return Err(Error::forbidden());
@@ -157,9 +157,9 @@ impl Scope<'_> {
         pending(self.db, &thread)?
             .filter(|a| a.turn_id == input.turn_id && a.approval_id == input.approval_id)
             .ok_or_else(stale)?;
-        let mut turn = self.db.read(kinds::TURN, &input.turn_id)?;
-        self.db.remove_local(kinds::APPROVAL, &input.turn_id)?;
-        self.db.write_local(
+        let mut turn = self.db.get(kinds::TURN, &input.turn_id)?;
+        self.db.forget(kinds::APPROVAL, &input.turn_id)?;
+        self.db.remember(
             kinds::DECISION,
             &input.turn_id,
             &(

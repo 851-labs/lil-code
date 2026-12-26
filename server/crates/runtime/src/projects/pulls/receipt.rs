@@ -13,8 +13,8 @@ use miso_store::kinds;
 // under the profile lock and commit the reservation before contacting GitHub.
 pub(super) fn reserve(key: &ReceiptKey<'_>, db: &Db) -> Result<Option<PublishedPull>> {
     let conflict = || Error::conflict("request_conflict", "Request ID already reserved");
-    if db.read_local(kinds::JOINING, &key.request)?.is_some()
-        || db.read_local(kinds::FORWARDED, &key.request)?.is_some()
+    if db.local(kinds::JOINING, &key.request)?.is_some()
+        || db.local(kinds::FORWARDED, &key.request)?.is_some()
     {
         return Err(conflict());
     }
@@ -50,7 +50,7 @@ mod tests {
 
         for kind in [kinds::JOINING, kinds::FORWARDED] {
             let request = kind.name().to_owned();
-            db.write_local(kind, &request, key.fingerprint.as_bytes())
+            db.remember(kind, &request, key.fingerprint.as_bytes())
                 .unwrap();
             let competing = ReceiptKey { request, ..key };
             assert!(matches!(reserve(&competing, &db), Err(e) if e.code == "request_conflict"));

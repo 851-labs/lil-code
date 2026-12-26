@@ -40,14 +40,14 @@ pub(crate) fn directory(raw: &str) -> Result<PathBuf> {
 }
 
 pub(crate) fn root(db: &Db, project: &str) -> Result<(PathBuf, Identity)> {
-    db.read(kinds::PROJECT, project)?;
-    let binding = db.read_local(kinds::BINDING, project)?.ok_or_else(absent)?;
+    db.get(kinds::PROJECT, project)?;
+    let binding = db.local(kinds::BINDING, project)?.ok_or_else(absent)?;
     if !binding.trusted {
         return Err(Error::conflict("untrusted", "Project requires local trust"));
     }
     let path = directory(&binding.path)?;
     let key = identity(&path)?;
-    if db.read_local(kinds::BINDING_IDENTITY, project)? != Some(key)
+    if db.local(kinds::BINDING_IDENTITY, project)? != Some(key)
         || sandbox::overlaps(&path, db.profile()).unwrap_or(true)
     {
         return Err(absent());
@@ -91,17 +91,17 @@ pub(crate) fn current(db: &Db, thread: &Thread, root: &Path) -> Result<PathBuf> 
         return Err(Error::forbidden());
     }
     let source = identity(root)?;
-    if db.read_local(kinds::SOURCE, id)? != Some(source) {
+    if db.local(kinds::SOURCE, id)? != Some(source) {
         return Err(absent());
     }
     let path = directory(
-        db.read_local(kinds::CHECKOUT, id)?
+        db.local(kinds::CHECKOUT, id)?
             .ok_or_else(absent)?
             .to_str()
             .ok_or_else(absent)?,
     )?;
     let key = identity(&path)?;
-    if db.read_local(kinds::CHECKOUT_IDENTITY, id)? != Some(key) {
+    if db.local(kinds::CHECKOUT_IDENTITY, id)? != Some(key) {
         return Err(absent());
     }
     match thread.location {
@@ -117,18 +117,18 @@ pub(crate) fn current(db: &Db, thread: &Thread, root: &Path) -> Result<PathBuf> 
             {
                 return Err(absent());
             }
-            let original = db.read(kinds::THREAD, owner)?;
+            let original = db.get(kinds::THREAD, owner)?;
             if original.project_id != thread.project_id
                 || original.account_id != thread.account_id
                 || original.owner_id != db.id()
                 || !matches!(original.location, Location::NewWorktree { .. })
                 || db
-                    .read_local(kinds::CHECKOUT, owner)?
+                    .local(kinds::CHECKOUT, owner)?
                     .as_deref()
                     .and_then(Path::to_str)
                     != path.to_str()
-                || db.read_local(kinds::CHECKOUT_IDENTITY, owner)? != Some(key)
-                || db.read_local(kinds::SOURCE, owner)? != Some(source)
+                || db.local(kinds::CHECKOUT_IDENTITY, owner)? != Some(key)
+                || db.local(kinds::SOURCE, owner)? != Some(source)
             {
                 return Err(absent());
             }
@@ -151,7 +151,7 @@ pub(crate) fn resolve(
     }
     let (root, _) = root(access.db, project)?;
     let path = if let Some(id) = thread {
-        let t = access.db.read(kinds::THREAD, id)?;
+        let t = access.db.get(kinds::THREAD, id)?;
         if !access.permits_thread(project, &t) {
             return Err(Error::forbidden());
         }
@@ -174,7 +174,7 @@ pub(crate) fn resolve(
             }
             let active = access
                 .db
-                .read_local(kinds::CHECKOUT, &other.thread_id)?
+                .local(kinds::CHECKOUT, &other.thread_id)?
                 .ok_or_else(busy)?;
             // Setup can have an exclusive, reserved worktree name before
             // there is a directory to compare. Its source Git metadata is busy.
@@ -210,8 +210,8 @@ pub(crate) fn bound(
     thread: Option<&str>,
 ) -> Result<Checkout> {
     let expected = match thread {
-        Some(id) => db.read_local(kinds::CHECKOUT_IDENTITY, id)?,
-        None => db.read_local(kinds::BINDING_IDENTITY, project)?,
+        Some(id) => db.local(kinds::CHECKOUT_IDENTITY, id)?,
+        None => db.local(kinds::BINDING_IDENTITY, project)?,
     }
     .ok_or(ProjectError::FileUnavailable)?;
     Ok(Checkout::open(path, expected)?)

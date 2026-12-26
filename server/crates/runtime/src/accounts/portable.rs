@@ -98,7 +98,7 @@ pub(super) fn take_key(input: &mut SaveAccount) -> Result<Option<ApiKey>> {
 pub(super) fn write(db: &Db, id: &str, key: Option<ApiKey>) -> Result<()> {
     let id = key_id(id);
     match key {
-        Some(key) => db.write(CREDENTIAL, &id, &key),
+        Some(key) => db.put(CREDENTIAL, &id, &key),
         None => db.tombstone(CREDENTIAL, &id),
     }
 }
@@ -124,7 +124,7 @@ pub(crate) fn credential(db: &Db, account_id: &str, agent: &str) -> Result<Zeroi
     if native_bound(db, account_id, agent)? {
         return Err(account_mismatch());
     }
-    let mut key = match db.read(CREDENTIAL, &key_id(account_id)) {
+    let mut key = match db.get(CREDENTIAL, &key_id(account_id)) {
         Ok(key) => key,
         Err(e) if e.code == "not_found" => {
             return Err(Error::conflict(

@@ -38,7 +38,7 @@ impl checkout::Access<'_> {
                 || !matches!(thread.location, Location::NewWorktree { .. })
                 || self
                     .db
-                    .read_local(kinds::CHECKOUT, &thread.thread_id)?
+                    .local(kinds::CHECKOUT, &thread.thread_id)?
                     .as_deref()
                     .and_then(std::path::Path::to_str)
                     != self.managed_path(&thread).to_str()
@@ -68,7 +68,7 @@ impl checkout::Access<'_> {
 
     pub(crate) fn remove_tree(&self, request: RemoveTree, write: HostWrite<'_>) -> Result<Ack> {
         let root = checkout::trusted(self, &request.project_id, None, false)?;
-        let thread: Thread = self.db.read(kinds::THREAD, &request.thread_id)?;
+        let thread: Thread = self.db.get(kinds::THREAD, &request.thread_id)?;
         if !self.permits_thread(&request.project_id, &thread) || thread.owner_id != self.db.id() {
             return Err(Error::forbidden());
         }
@@ -99,7 +99,7 @@ impl checkout::Access<'_> {
         let ids = self.db.checkout_users(&self.managed_path(thread))?;
         let mut users = Vec::with_capacity(ids.len());
         for id in ids {
-            let user: Thread = self.db.read(kinds::THREAD, &id)?;
+            let user: Thread = self.db.get(kinds::THREAD, &id)?;
             if !self.permits_thread(project, &user)
                 || user.owner_id != self.db.id()
                 || user.thread_id != id

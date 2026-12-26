@@ -124,7 +124,7 @@ async fn incompatible_device_cannot_start_or_replicate_and_local_work_continues(
         assert!(!db.has_receipt(&namespace, "start").unwrap());
         assert!(db.list(kinds::THREAD).unwrap().is_empty());
         assert!(db.list(fixtures::PREFERENCE).unwrap().is_empty());
-        assert_eq!(db.read_local(kinds::CURSOR, &peer).unwrap(), None);
+        assert_eq!(db.local(kinds::CURSOR, &peer).unwrap(), None);
         assert!(events.is_empty());
     }
     start["requestId"] = json!("local");
@@ -149,9 +149,9 @@ async fn incompatible_device_cannot_start_or_replicate_and_local_work_continues(
     {
         let db = host.lock().unwrap();
         assert!(db.has_receipt(&namespace, "start").unwrap());
-        assert_eq!(db.read_local(kinds::CURSOR, &peer).unwrap(), Some(through));
+        assert_eq!(db.local(kinds::CURSOR, &peer).unwrap(), Some(through));
         assert_eq!(
-            db.read(fixtures::PREFERENCE, "theme").unwrap()["value"],
+            db.get(fixtures::PREFERENCE, "theme").unwrap()["value"],
             "dark"
         );
     }

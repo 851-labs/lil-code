@@ -268,7 +268,7 @@ fn paired_accounts_and_preferences_merge_offline() {
     assert!(!prefs.shortcuts.contains_key("run"));
     assert_eq!(prefs.shortcuts["stop"], "Esc");
     assert!(matches!(
-        b.read(CREDENTIAL, &key_id(&id)),
+        b.get(CREDENTIAL, &key_id(&id)),
         Err(e) if e.code == "not_found"
     ));
 }

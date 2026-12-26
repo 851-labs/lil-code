@@ -12,13 +12,13 @@ use std::{borrow::Cow, marker::PhantomData, path::PathBuf};
 /// ```compile_fail
 /// use miso_store::{Db, kinds};
 /// fn wrong_table(db: &Db) {
-///     let _ = db.read(kinds::CHECKOUT, "id");
+///     let _ = db.get(kinds::CHECKOUT, "id");
 /// }
 /// ```
 /// ```compile_fail
 /// use miso_store::{Db, kinds};
 /// fn wrong_body(db: &Db) {
-///     let _ = db.write(kinds::THREAD, "id", &true);
+///     let _ = db.put(kinds::THREAD, "id", &true);
 /// }
 /// ```
 pub struct Shared<T>(&'static str, PhantomData<fn() -> T>);

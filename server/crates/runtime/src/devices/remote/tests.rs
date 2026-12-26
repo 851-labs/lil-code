@@ -242,7 +242,7 @@ async fn an_expired_action_is_neither_listed_nor_answerable_on_its_owner() {
     action["expiresAt"] = json!(0);
     {
         let db = app.lock().unwrap();
-        db.write_local(
+        db.remember(
             kinds::APPROVAL.json_fixture(),
             turn["turnId"].as_str().unwrap(),
             &action,

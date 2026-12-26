@@ -22,7 +22,7 @@ const DEFAULT_WAIT: u64 = 10_000;
 const MAX_WAIT: u64 = 30_000;
 
 pub(crate) fn is_child(db: &Db, id: &str) -> Result<bool> {
-    Ok(db.read_local(kinds::SUBAGENT, id)?.is_some())
+    Ok(db.local(kinds::SUBAGENT, id)?.is_some())
 }
 
 pub(crate) fn single_turn() -> Error {
@@ -30,7 +30,7 @@ pub(crate) fn single_turn() -> Error {
 }
 
 fn links(db: &Db, turn: &str) -> Result<Vec<Receipt>> {
-    Ok(db.read_local(kinds::SUBAGENTS, turn)?.unwrap_or_default())
+    Ok(db.local(kinds::SUBAGENTS, turn)?.unwrap_or_default())
 }
 
 fn child_access(parent: &Thread) -> Access {
@@ -64,8 +64,8 @@ pub(crate) fn attach(db: &Db, parent: &Thread, child: &Thread) -> Result<()> {
         thread_id: child.thread_id.clone(),
         turn_id: child.turn_id.clone(),
     });
-    db.write_local(kinds::SUBAGENTS, &parent.turn_id, &children)?;
-    db.write_local(
+    db.remember(kinds::SUBAGENTS, &parent.turn_id, &children)?;
+    db.remember(
         kinds::SUBAGENT,
         &child.thread_id,
         &ListSubagents {
@@ -76,8 +76,8 @@ pub(crate) fn attach(db: &Db, parent: &Thread, child: &Thread) -> Result<()> {
     if child.access == Access::None {
         // A downgraded parent can retain a worktree for a future turn. A
         // single-turn child with no project access must never pin it.
-        if db.read_local(kinds::NATIVE_SESSION, &parent.thread_id)? == Some(true) {
-            db.write_local(kinds::NATIVE_SESSION, &child.thread_id, &true)?;
+        if db.local(kinds::NATIVE_SESSION, &parent.thread_id)? == Some(true) {
+            db.remember(kinds::NATIVE_SESSION, &child.thread_id, &true)?;
         }
         return Ok(());
     }
@@ -88,9 +88,9 @@ fn children(db: &Db, parent: &Thread, turn_id: &str) -> Result<Vec<Thread>> {
     links(db, turn_id)?
         .into_iter()
         .map(|link| {
-            let child: Thread = db.read(kinds::THREAD, &link.thread_id)?;
+            let child: Thread = db.get(kinds::THREAD, &link.thread_id)?;
             let target: ListSubagents = db
-                .read_local(kinds::SUBAGENT, &link.thread_id)?
+                .local(kinds::SUBAGENT, &link.thread_id)?
                 .ok_or_else(Error::missing)?;
             if child.owner_id != parent.owner_id
                 || child.project_id != parent.project_id
@@ -123,7 +123,7 @@ impl super::Scope<'_> {
                 "A delegated child cannot delegate",
             ));
         }
-        let turn: Turn = self.db.read(kinds::TURN, turn_id)?;
+        let turn: Turn = self.db.get(kinds::TURN, turn_id)?;
         if turn.owner_id != parent.owner_id
             || turn.thread_id != thread_id
             || turn.turn_id != turn_id
@@ -179,7 +179,7 @@ impl super::Scope<'_> {
 }
 
 fn outcome(db: &Db, child: Thread) -> Result<SubagentOutcome> {
-    let turn: Turn = db.read(kinds::TURN, &child.turn_id)?;
+    let turn: Turn = db.get(kinds::TURN, &child.turn_id)?;
     if turn.thread_id != child.thread_id
         || turn.owner_id != child.owner_id
         || turn.turn_id != child.turn_id
@@ -266,7 +266,7 @@ impl App {
             }
             let next = async {
                 loop {
-                    match events.recv().await {
+                    match Change::recv_non_text(&mut events).await {
                         Ok(Change::Project(id)) if snapshot["projectId"] != id => continue,
                         Ok(Change::Thread { project, .. })
                             if snapshot["projectId"].as_str() != project.as_deref() =>

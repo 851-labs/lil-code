@@ -10,6 +10,7 @@ use crate::{
     threads::{queue, set_status, stale},
 };
 use miso_protocol::{Access, Location, Status, Thread, Turn};
+use miso_store::kinds;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::time::sleep;
 
@@ -35,14 +36,14 @@ impl Sink {
 
     /// Read the live records. The launch snapshot is only an identity fence.
     pub(crate) fn current(&self, db: &Db) -> Result<(Thread, Turn)> {
-        let thread: Thread = db.get("thread", &self.thread.thread_id)?;
+        let thread: Thread = db.get(kinds::THREAD, &self.thread.thread_id)?;
         if thread.turn_id != self.thread.turn_id
             || thread.owner_id != db.id()
             || !thread.status.active()
         {
             return Err(stale());
         }
-        let turn = db.get("turn", &thread.turn_id)?;
+        let turn = db.get(kinds::TURN, &thread.turn_id)?;
         Ok((thread, turn))
     }
 
@@ -154,13 +155,13 @@ impl Sink {
         if !matches!(thread.location, Location::NewWorktree { .. })
             || thread.base_commit.is_some()
             || self.folder != db.profile().join("worktrees").join(id)
-            || db.local::<PathBuf>("checkout", id)?.as_ref() != Some(&self.folder)
+            || db.local(kinds::CHECKOUT, id)?.as_ref() != Some(&self.folder)
         {
             return Err(absent());
         }
-        db.remember("checkoutIdentity", id, &identity(&self.folder)?)?;
+        db.remember(kinds::CHECKOUT_IDENTITY, id, &identity(&self.folder)?)?;
         thread.base_commit = Some(sha);
-        db.put("thread", id, &thread)?;
+        db.put(kinds::THREAD, id, &thread)?;
         tx.commit()?;
         self.app.notify(Change::thread(&thread));
         Ok(())

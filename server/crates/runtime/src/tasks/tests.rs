@@ -21,13 +21,13 @@ fn saved_definitions_and_receipts_keep_their_storage_format() {
             "paused": true, "nextDueAt": null, "runCount": 1
         }
     });
-    db.write_local(TASK, "t", &saved).unwrap();
+    db.remember(TASK, "t", &saved).unwrap();
     let task = StoredTask::get(&db, "t").unwrap();
     task.save(&db).unwrap();
-    assert_eq!(db.read_local(TASK, "t").unwrap(), Some(saved));
+    assert_eq!(db.local(TASK, "t").unwrap(), Some(saved));
 
     let receipt = json!({"taskId":"t","runNumber":1,"threadId":"thread","turnId":"turn"});
-    db.write_local(EVENT, "42", &receipt).unwrap();
+    db.remember(EVENT, "42", &receipt).unwrap();
     let event = serde_json::from_value(json!({
         "taskId":"t","eventType":"build.done","eventId":"42","requestId":"retry"
     }))
@@ -99,16 +99,13 @@ async fn replayed_ticks_rollback_and_coalesce_with_a_finite_attempt_cap() {
         let due = DUE + 47 * STEP;
         let slot_key = kinds::task_slot(id);
         assert_eq!(slot_key.name(), format!("taskSlot:{id}"));
-        let slot = db.read_local(slot_key, &due.to_string()).unwrap();
+        let slot = db.local(slot_key, &due.to_string()).unwrap();
         assert_eq!(slot, Some(1));
-        assert_eq!(
-            db.read_local(kinds::TASK_DUE, id).unwrap(),
-            Some(due + STEP)
-        );
+        assert_eq!(db.local(kinds::TASK_DUE, id).unwrap(), Some(due + STEP));
         let run_key = kinds::task_run(id);
         assert_eq!(run_key.name(), format!("taskRun:{id}"));
         let run = db
-            .read_local(run_key.json_fixture(), "00000000000000000001")
+            .local(run_key.json_fixture(), "00000000000000000001")
             .unwrap();
         assert_eq!(run, Some(runs[0].clone()));
     }

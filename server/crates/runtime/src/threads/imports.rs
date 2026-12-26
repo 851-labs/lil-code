@@ -152,7 +152,7 @@ fn store_thread(
         imported: Some(origin.clone()),
         path: None,
     };
-    db.write(kinds::THREAD, &thread.thread_id, &thread)?;
+    db.put(kinds::THREAD, &thread.thread_id, &thread)?;
     Ok(thread)
 }
 
@@ -178,7 +178,7 @@ fn store_turn(
         },
         error: None,
     };
-    db.write(kinds::TURN, &turn.turn_id, &turn)?;
+    db.put(kinds::TURN, &turn.turn_id, &turn)?;
     for (position, message) in (1..).zip(messages) {
         let item = Item {
             thread_id: thread_id.into(),
@@ -190,7 +190,7 @@ fn store_turn(
             position,
             attachments: vec![],
         };
-        db.write(kinds::ITEM, &item.item_id, &item)?;
+        db.put(kinds::ITEM, &item.item_id, &item)?;
     }
     Ok(turn)
 }

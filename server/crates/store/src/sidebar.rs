@@ -41,18 +41,18 @@ impl Db {
 
     /// This preference has no effect on stored placement or routing.
     pub fn group_threads(&self, group_by: Grouping) -> Result<()> {
-        self.write(kinds::GROUPING, "sidebar", &group_by)
+        self.put(kinds::GROUPING, "sidebar", &group_by)
     }
 
     fn require_section(&self, id: &str) -> Result<()> {
-        self.read(kinds::SECTION, id).map(|_| ())
+        self.get(kinds::SECTION, id).map(|_| ())
     }
 
     fn write_name(&self, id: &str, name: &str) -> Result<()> {
         if !valid_label(name, 120) || self.contains_credential(name, None)? {
             return Err(Error::invalid("Choose a valid section name"));
         }
-        self.write(kinds::SECTION, id, &name.to_owned())
+        self.put(kinds::SECTION, id, &name.to_owned())
     }
 
     /// Append a section with a newly generated ID inside the request transaction.
@@ -76,7 +76,7 @@ impl Db {
     fn order_section(&self, id: &str, before: Option<&str>) -> Result<()> {
         let rows = self.sections()?.into_iter().map(|(row, _)| row).collect();
         place(rows, id, before, |key, position| {
-            self.write(kinds::SECTION_ORDER, key, &position)
+            self.put(kinds::SECTION_ORDER, key, &position)
         })
     }
 
@@ -91,7 +91,7 @@ impl Db {
     /// An unchanged flag must not change that order or overwrite an offline pin.
     pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<()> {
         if self.find(kinds::PIN, id)?.unwrap_or(false) != pinned {
-            self.write(kinds::PIN, id, &pinned)?;
+            self.put(kinds::PIN, id, &pinned)?;
         }
         Ok(())
     }
@@ -111,7 +111,7 @@ impl Db {
                     self.pins()?,
                     id,
                     before_thread_id.as_deref(),
-                    |key, position| self.write(kinds::PIN_ORDER, key, &position),
+                    |key, position| self.put(kinds::PIN_ORDER, key, &position),
                 )?;
                 self.set_pinned(id, true)
             }
@@ -127,10 +127,10 @@ impl Db {
                 // Re-spacing a crowded list must never move a neighbor back
                 // from a section it joined on another device while offline.
                 place(rows, id, before_thread_id.as_deref(), |key, position| {
-                    self.write(kinds::MEMBER_ORDER, key, &position)
+                    self.put(kinds::MEMBER_ORDER, key, &position)
                 })?;
                 if self.find(kinds::SECTION_MEMBER, id)?.as_ref() != Some(&section_id) {
-                    self.write(kinds::SECTION_MEMBER, id, &section_id)?;
+                    self.put(kinds::SECTION_MEMBER, id, &section_id)?;
                 }
                 self.set_pinned(id, false)
             }

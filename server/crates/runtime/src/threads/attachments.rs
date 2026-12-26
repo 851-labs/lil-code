@@ -35,7 +35,7 @@ impl super::Scope<'_> {
         if !self.grant.permits(&input.project_id) {
             return Err(Error::forbidden());
         }
-        self.db.read(kinds::PROJECT, &input.project_id)?;
+        self.db.get(kinds::PROJECT, &input.project_id)?;
         if !validation::valid_name(&input.name) {
             return Err(invalid());
         }
@@ -45,12 +45,12 @@ impl super::Scope<'_> {
         let id = &meta.attachment_id;
         let created = !self.db.has_attachment(id)?;
         if created {
-            self.db.write(kinds::ATTACHMENT, id, &file)?;
+            self.db.put(kinds::ATTACHMENT, id, &file)?;
         }
         // An upload can precede its first history reference. Remember the
         // uploader even on deduplication, without granting a new read scope.
         if !self.grant.allows("read") || self.grant.account_id.is_some() {
-            self.db.write_local(
+            self.db.remember(
                 kinds::UPLOAD,
                 &format!("{}:{id}", self.grant.client_id),
                 &true,
@@ -101,7 +101,7 @@ impl super::Scope<'_> {
         }
         let uploaded_here = || {
             self.db
-                .read_local(kinds::UPLOAD, &format!("{}:{id}", self.grant.client_id))
+                .local(kinds::UPLOAD, &format!("{}:{id}", self.grant.client_id))
         };
         // A full member can use replicated input on a paired turn. A run-only
         // client can only supply attachments it uploaded on this device.
@@ -112,7 +112,7 @@ impl super::Scope<'_> {
         {
             return Err(Error::forbidden());
         }
-        let file: Attachment = self.db.read(kinds::ATTACHMENT, id)?;
+        let file: Attachment = self.db.get(kinds::ATTACHMENT, id)?;
         let meta = &file.attachment;
         if !self.grant.permits(&meta.project_id)
             || turn_project.is_some_and(|project| project != meta.project_id)

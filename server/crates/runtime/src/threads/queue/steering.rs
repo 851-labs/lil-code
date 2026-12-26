@@ -12,9 +12,12 @@ use crate::{
 };
 use miso_agents::Delivery;
 use miso_protocol::{Access, Item, Status, SteerReceipt, SteerStatus, SteerTurn, Steering, Thread};
+use miso_store::kinds;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::broadcast;
+
+const STEER: kinds::Local<Instruction> = kinds::Local::new(kinds::private::STEER);
 
 #[derive(Serialize, Deserialize)]
 struct Instruction {
@@ -83,11 +86,11 @@ impl Scope<'_> {
 
 impl Instruction {
     fn load(db: &Db, thread_id: &str) -> Result<Option<Self>> {
-        db.local("steer", thread_id)
+        db.local(STEER, thread_id)
     }
 
     fn save(&self, db: &Db, thread_id: &str) -> Result<()> {
-        db.remember("steer", thread_id, self)
+        db.remember(STEER, thread_id, self)
     }
 
     fn pending(&self) -> bool {
@@ -140,8 +143,7 @@ impl Inbox {
                     return Ok(value);
                 }
             }
-            match self.changes.recv().await {
-                Ok(Change::Thread { text: Some(_), .. }) => continue,
+            match Change::recv_non_text(&mut self.changes).await {
                 Ok(Change::Project(id)) if self.project_id.as_ref() != Some(&id) => continue,
                 Ok(Change::Thread { project, .. }) if self.project_id != project => continue,
                 Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => self.inspect = true,
@@ -160,7 +162,7 @@ impl Inbox {
         {
             return Ok(None);
         }
-        let thread: Thread = db.get("thread", &self.thread_id)?;
+        let thread: Thread = db.get(kinds::THREAD, &self.thread_id)?;
         if thread.turn_id != self.turn_id
             || thread.status != Status::Running
             || self.app.shutdown.is_cancelled()
@@ -215,7 +217,7 @@ pub(crate) fn resolve(
             text: prompt,
             attachments: vec![],
         };
-        db.put("item", id, &item)?;
+        db.put(kinds::ITEM, id, &item)?;
         SteerStatus::Applied
     } else {
         SteerStatus::Rejected

@@ -15,47 +15,44 @@ fn thread_ids_and_child_records_belong_to_their_original_owner() {
     let founder = a.id();
     let allowed = active(&founder, &[&a, &b]);
     let thread = |owner: String| json!({"threadId":"t","ownerId":owner,"projectId":"p","title":"Test","turnId":"u","agent":"fake","location":{"kind":"local"},"access":"read","status":"completed","updatedAt":1});
-    a.write(fixtures::THREAD, "t", &thread(a.id())).unwrap();
-    a.write(
+    a.put(fixtures::THREAD, "t", &thread(a.id())).unwrap();
+    a.put(
         fixtures::TURN,
         "u",
         &json!({"threadId":"t","turnId":"u","ownerId":a.id(),"number":1,"access":"read","status":"completed"}),
     )
     .unwrap();
-    a.write(fixtures::ITEM, "m", &json!({"threadId":"t","turnId":"u","ownerId":a.id(),"itemId":"m","position":1,"role":"tool","text":"result"})).unwrap();
-    a.write(fixtures::PATCH, "u", &json!({"threadId":"t","turnId":"u","ownerId":a.id(),"files":[],"preexisting":[],"available":true})).unwrap();
-    a.write(kinds::PIN, "t", &true).unwrap();
-    a.write(kinds::ORGANIZATION, "t", &false).unwrap();
+    a.put(fixtures::ITEM, "m", &json!({"threadId":"t","turnId":"u","ownerId":a.id(),"itemId":"m","position":1,"role":"tool","text":"result"})).unwrap();
+    a.put(fixtures::PATCH, "u", &json!({"threadId":"t","turnId":"u","ownerId":a.id(),"files":[],"preexisting":[],"available":true})).unwrap();
+    a.put(kinds::PIN, "t", &true).unwrap();
+    a.put(kinds::ORGANIZATION, "t", &false).unwrap();
     assert_eq!(
         incoming(&b, export_allowed(&a, 0, &allowed).unwrap(), &allowed).unwrap(),
         6
     );
-    assert_eq!(b.read(kinds::ITEM, "m").unwrap().text, "result");
+    assert_eq!(b.get(kinds::ITEM, "m").unwrap().text, "result");
     let after = b.revision().unwrap();
-    b.write(kinds::TITLE, "t", &"Renamed on another host".to_owned())
+    b.put(kinds::TITLE, "t", &"Renamed on another host".to_owned())
         .unwrap();
     incoming(&a, export_allowed(&b, after, &allowed).unwrap(), &allowed).unwrap();
-    assert_eq!(
-        a.read(kinds::TITLE, "t").unwrap(),
-        "Renamed on another host"
-    );
-    assert_eq!(a.read(fixtures::THREAD, "t").unwrap(), thread(a.id()));
-    b.write(fixtures::THREAD, "t", &thread(a.id())).unwrap();
+    assert_eq!(a.get(kinds::TITLE, "t").unwrap(), "Renamed on another host");
+    assert_eq!(a.get(fixtures::THREAD, "t").unwrap(), thread(a.id()));
+    b.put(fixtures::THREAD, "t", &thread(a.id())).unwrap();
     assert!(incoming(&a, export_allowed(&b, 0, &allowed).unwrap(), &allowed).is_err());
-    b.write(fixtures::THREAD, "t", &thread(b.id())).unwrap();
+    b.put(fixtures::THREAD, "t", &thread(b.id())).unwrap();
     assert!(incoming(&a, export_allowed(&b, 0, &allowed).unwrap(), &allowed).is_err());
     let after = b.revision().unwrap();
-    b.write(
+    b.put(
         fixtures::TURN,
         "u2",
         &json!({"threadId":"t","turnId":"u2","ownerId":b.id(),"number":2,"access":"read","status":"completed"}),
     )
     .unwrap();
     assert!(incoming(&a, export_allowed(&b, after, &allowed).unwrap(), &allowed).is_err());
-    assert!(a.read(fixtures::TURN, "u2").is_err());
+    assert!(a.get(fixtures::TURN, "u2").is_err());
     let mut local = thread(b.id());
     local["path"] = json!("/private/fixture");
-    b.write(fixtures::THREAD, "t", &local).unwrap();
+    b.put(fixtures::THREAD, "t", &local).unwrap();
     assert!(export_allowed(&b, 0, &allowed).is_err());
 }
 
@@ -70,7 +67,7 @@ fn legacy_private_patches_cannot_be_sent_or_forwarded_and_do_not_stall_sync() {
         let patch = json!({"ownerId":founder,"threadId":"thread","turnId":id,
             "files":[{"path":path,"status":"modified","patch":"fake-private-value","truncated":false}],
             "preexisting":[],"available":true});
-        a.write(fixtures::PATCH, id, &patch).unwrap();
+        a.put(fixtures::PATCH, id, &patch).unwrap();
     };
     export_old("old", ".env");
     // Emulate a legacy sender that allowed this particular sensitive file.
@@ -84,8 +81,8 @@ fn legacy_private_patches_cannot_be_sent_or_forwarded_and_do_not_stall_sync() {
     std::fs::create_dir(&root).unwrap();
     std::fs::write(root.join("single"), "test").unwrap();
     std::fs::hard_link(root.join("single"), temp.path().join("alias")).unwrap();
-    a.write_local(kinds::CHECKOUT, "thread", &root).unwrap();
-    a.write_local(
+    a.remember(kinds::CHECKOUT, "thread", &root).unwrap();
+    a.remember(
         kinds::CHECKOUT_IDENTITY,
         "thread",
         &crate::projects::checkout::identity(&root).unwrap(),
@@ -100,7 +97,7 @@ fn legacy_private_patches_cannot_be_sent_or_forwarded_and_do_not_stall_sync() {
     // Simulate an older client that still exports a signed sensitive patch.
     let page = edit(&page, |records| records.insert(0, legacy));
     assert_eq!(incoming(&b, page, &allowed).unwrap(), 1);
-    assert!(b.read(kinds::PATCH, "old").is_err());
+    assert!(b.get(kinds::PATCH, "old").is_err());
     assert_eq!(preference(&b, "theme"), "dark");
     assert_eq!(rows(&export_allowed(&b, 0, &allowed).unwrap()).len(), 1);
 }
@@ -112,9 +109,9 @@ fn interaction_events_and_their_claimed_signer_are_checked_independently() {
     let b = open(&dir, "reader");
     let founder = a.id();
     let allowed = active(&founder, &[&a, &b]);
-    a.write(kinds::PIN, "thread", &true).unwrap();
+    a.put(kinds::PIN, "thread", &true).unwrap();
     let send = |owner: &str, events: Value| {
-        a.write(
+        a.put(
             fixtures::INTERACTION,
             "turn",
             &json!({
@@ -150,7 +147,7 @@ fn a_signed_item_cannot_attach_files_to_an_assistant_response() {
         "name":"input.txt","mediaType":"text/plain","byteLength":4,
     });
     let send = |role: &str| {
-        a.write(
+        a.put(
             fixtures::ITEM,
             "item",
             &json!({

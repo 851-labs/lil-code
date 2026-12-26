@@ -12,18 +12,21 @@ use miso_protocol::{
     Access, Ack, Grant, Patch, Review, Snapshot, Thread, ThreadQuery, ThreadUpdate, Threads,
     ThreadsQuery,
 };
+use miso_store::kinds;
 
 fn view(db: &Db, mut thread: Thread) -> Result<Thread> {
     if thread.access != Access::None && thread.project_id.is_some() && thread.owner_id == db.id() {
-        thread.path = db.local::<String>("checkout", &thread.thread_id)?;
+        thread.path = db
+            .local(kinds::CHECKOUT, &thread.thread_id)?
+            .map(|path| path.display().to_string());
     } else {
         thread.path = None;
     }
-    thread.pinned = db.optional("pin", &thread.thread_id)?.unwrap_or(false);
+    thread.pinned = db.find(kinds::PIN, &thread.thread_id)?.unwrap_or(false);
     thread.archived = db
-        .optional("organization", &thread.thread_id)?
+        .find(kinds::ORGANIZATION, &thread.thread_id)?
         .unwrap_or(false);
-    if let Some(title) = db.optional("title", &thread.thread_id)? {
+    if let Some(title) = db.find(kinds::TITLE, &thread.thread_id)? {
         thread.title = title;
     }
     Ok(thread)
@@ -36,7 +39,7 @@ impl super::Scope<'_> {
     }
 
     pub(super) fn thread(&self, id: &str) -> Result<Thread> {
-        let thread: Thread = self.db.get("thread", id)?;
+        let thread: Thread = self.db.get(kinds::THREAD, id)?;
         if !self.visible(&thread) {
             return Err(Error::forbidden());
         }
@@ -65,13 +68,14 @@ impl super::Scope<'_> {
             {
                 return Err(Error::invalid("Choose a valid conversation title"));
             }
-            self.db.put("title", &input.thread_id, &title)?;
+            self.db.put(kinds::TITLE, &input.thread_id, &title)?;
         }
         if let Some(pinned) = input.pinned {
             self.db.set_pinned(&input.thread_id, pinned)?;
         }
         if let Some(archived) = input.archived {
-            self.db.put("organization", &input.thread_id, &archived)?;
+            self.db
+                .put(kinds::ORGANIZATION, &input.thread_id, &archived)?;
         }
         Ok(Pending::new(Ack { ok: true }).notify(Change::thread(&thread)))
     }
@@ -125,7 +129,7 @@ impl super::Scope<'_> {
 pub(crate) fn review(db: &Db, grant: &Grant, input: Review) -> Result<Patch> {
     let thread = super::Scope { db, grant }.thread(&input.thread_id)?;
     let id = input.turn_id.as_ref().unwrap_or(&thread.turn_id);
-    let patch = db.get::<Patch>("patch", id)?;
+    let patch = db.get(kinds::PATCH, id)?;
     if patch.thread_id != thread.thread_id
         || patch.owner_id != thread.owner_id
         || &patch.turn_id != id

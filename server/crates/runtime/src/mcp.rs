@@ -32,7 +32,7 @@ struct Registration {
 }
 
 fn registrations(db: &Db, project: &str) -> Result<Vec<Registration>> {
-    Ok(db.read_local(KIND, project)?.unwrap_or_default())
+    Ok(db.local(KIND, project)?.unwrap_or_default())
 }
 
 fn valid_symbol(s: &str) -> bool {
@@ -80,7 +80,7 @@ impl checkout::Access<'_> {
         if entries.len() > 16 || serde_json::to_vec(&entries)?.len() > 512 * 1024 {
             return Err(Error::invalid("Too many local MCP registrations"));
         }
-        self.db.write_local(KIND, &project, &entries)?;
+        self.db.remember(KIND, &project, &entries)?;
         Ok(Pending::new(output).notify(Change::Project(project)))
     }
 
@@ -183,11 +183,9 @@ impl App {
         }
         if grant.client_id != "owner" {
             let key = db
-                .read_local(kinds::CLIENT_ID, &grant.client_id)?
+                .local(kinds::CLIENT_ID, &grant.client_id)?
                 .ok_or_else(Error::auth)?;
-            let current = db
-                .read_local(kinds::CLIENT, &key)?
-                .ok_or_else(Error::auth)?;
+            let current = db.local(kinds::CLIENT, &key)?.ok_or_else(Error::auth)?;
             if request.is_none()
                 || !current.allows("mcp")
                 || current.project_id.as_deref() != Some(project)

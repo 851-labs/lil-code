@@ -39,7 +39,7 @@ fn a_profile_stays_private_encrypted_and_exclusive_across_restart() {
     assert!(Db::open(&path, PASSWORD).is_err());
 
     let marker = "storage-fixture-private-value";
-    db.write_local(
+    db.remember(
         kinds::BINDING,
         "sample",
         &miso_protocol::Binding {
@@ -60,7 +60,7 @@ fn a_profile_stays_private_encrypted_and_exclusive_across_restart() {
     let db = Db::open(&path, PASSWORD).unwrap();
     assert_eq!(db.id(), identity);
     assert_eq!(
-        db.read_local(kinds::BINDING, "sample")
+        db.local(kinds::BINDING, "sample")
             .unwrap()
             .map(|b| b.path)
             .as_deref(),
@@ -110,7 +110,7 @@ fn changes_private_rows_and_client_receipts_commit_or_roll_back_together() {
     };
     let result = json!({"projectId":"p"});
     let save = || {
-        db.write(kinds::PIN, "p", &true).unwrap();
+        db.put(kinds::PIN, "p", &true).unwrap();
         db.insert_once(LOCAL, "p", &"fixture".to_owned()).unwrap();
         key.insert(&db, &result).unwrap();
     };
@@ -127,7 +127,7 @@ fn changes_private_rows_and_client_receipts_commit_or_roll_back_together() {
     }
     assert_eq!(db.revision().unwrap(), 0);
     assert!(db.list(kinds::PIN).unwrap().is_empty());
-    assert!(db.read_local(LOCAL, "p").unwrap().is_none());
+    assert!(db.local(LOCAL, "p").unwrap().is_none());
     assert!(matches!(key.lookup::<Value>(&db).unwrap(), Lookup::Vacant));
 
     let tx = db.transaction().unwrap();
@@ -136,12 +136,9 @@ fn changes_private_rows_and_client_receipts_commit_or_roll_back_together() {
     drop(db);
 
     let db = Db::open(&path, PASSWORD).unwrap();
-    assert!(db.read(kinds::PIN, "p").unwrap());
+    assert!(db.get(kinds::PIN, "p").unwrap());
     assert_eq!(db.revision().unwrap(), 1);
-    assert_eq!(
-        db.read_local(LOCAL, "p").unwrap().as_deref(),
-        Some("fixture")
-    );
+    assert_eq!(db.local(LOCAL, "p").unwrap().as_deref(), Some("fixture"));
     assert!(key.release_pending(&db).is_err());
     assert!(key.complete(&db, &json!({})).is_err());
     assert!(matches!(key.lookup::<Value>(&db).unwrap(), Lookup::Replay(saved) if saved == result));

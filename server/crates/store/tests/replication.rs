@@ -39,7 +39,7 @@ fn replicated_threads_preserve_project_and_account_boundaries() {
     let send = |thread: &Value| {
         let cursor = author.revision().unwrap();
         author
-            .write(THREAD, thread["threadId"].as_str().unwrap(), thread)
+            .put(THREAD, thread["threadId"].as_str().unwrap(), thread)
             .unwrap();
         let page = export_allowed(&author, cursor, &roster, &RULES)?;
         let tx = reader.transaction().unwrap();
@@ -81,7 +81,7 @@ fn replicated_threads_preserve_project_and_account_boundaries() {
         bad[field] = value;
         assert_eq!(send(&bad).unwrap_err().code, "forbidden");
     }
-    assert_eq!(reader.read(THREAD, "t").unwrap(), chat);
+    assert_eq!(reader.get(THREAD, "t").unwrap(), chat);
 
     // Changing the permission of a project thread must not detach its history.
     chat["threadId"] = json!("bound");
@@ -93,7 +93,7 @@ fn replicated_threads_preserve_project_and_account_boundaries() {
     assert_eq!(send(&chat).unwrap(), 1);
     chat["projectId"] = Value::Null;
     assert_eq!(send(&chat).unwrap_err().code, "forbidden");
-    let stored = reader.read(THREAD, "bound").unwrap();
+    let stored = reader.get(THREAD, "bound").unwrap();
     assert_eq!(stored["projectId"], "p");
     assert_eq!(stored["access"], "none");
 }
@@ -111,7 +111,7 @@ fn a_peer_page_and_its_cursor_survive_restart_only_after_commit() {
         removed: &BTreeSet::new(),
     };
     author
-        .write_local(
+        .remember(
             kinds::BINDING,
             "p",
             &miso_protocol::Binding {
@@ -120,25 +120,21 @@ fn a_peer_page_and_its_cursor_survive_restart_only_after_commit() {
             },
         )
         .unwrap();
-    author.write(kinds::PIN, "p", &true).unwrap();
-    author
-        .write(UNKNOWN, "p", &"unreviewed".to_owned())
-        .unwrap();
+    author.put(kinds::PIN, "p", &true).unwrap();
+    author.put(UNKNOWN, "p", &"unreviewed".to_owned()).unwrap();
     let batch = export_allowed(&author, 0, &roster, &RULES).unwrap();
     assert!(batch.continues_from(0));
     assert!(!batch.more);
     assert_eq!(batch.through, author.revision().unwrap());
     let install = || {
         assert_eq!(apply(&reader, batch.clone(), &roster, &RULES).unwrap(), 1);
-        reader
-            .write_local(kinds::CURSOR, &id, &batch.through)
-            .unwrap();
+        reader.remember(kinds::CURSOR, &id, &batch.through).unwrap();
     };
     let tx = reader.transaction().unwrap();
     install();
     tx.rollback().unwrap();
     assert_eq!(reader.revision().unwrap(), 0);
-    assert_eq!(reader.read_local(kinds::CURSOR, &id).unwrap(), None);
+    assert_eq!(reader.local(kinds::CURSOR, &id).unwrap(), None);
 
     let tx = reader.transaction().unwrap();
     install();
@@ -146,12 +142,12 @@ fn a_peer_page_and_its_cursor_survive_restart_only_after_commit() {
     drop(reader);
     let reader = Db::open(&path, "temporary reader").unwrap();
     assert_eq!(
-        reader.read_local(kinds::CURSOR, &id).unwrap(),
+        reader.local(kinds::CURSOR, &id).unwrap(),
         Some(batch.through)
     );
-    assert!(reader.read(kinds::PIN, "p").unwrap());
-    assert!(reader.read_local(kinds::BINDING, "p").unwrap().is_none());
-    assert_eq!(reader.read(UNKNOWN, "p").unwrap_err().code, "not_found");
+    assert!(reader.get(kinds::PIN, "p").unwrap());
+    assert!(reader.local(kinds::BINDING, "p").unwrap().is_none());
+    assert_eq!(reader.get(UNKNOWN, "p").unwrap_err().code, "not_found");
     let tx = reader.transaction().unwrap();
     assert_eq!(apply(&reader, batch, &roster, &RULES).unwrap(), 0);
     tx.commit().unwrap();
@@ -169,11 +165,11 @@ fn all_signatures_are_verified_before_validation_and_installation() {
         active: BTreeSet::from([id.clone(), reader.id()]),
         removed: &BTreeSet::new(),
     };
-    author.write(kinds::PIN, "p", &true).unwrap();
+    author.put(kinds::PIN, "p", &true).unwrap();
     author
-        .write(PREFERENCE, "theme", &json!({"key":"theme","value":"dark"}))
+        .put(PREFERENCE, "theme", &json!({"key":"theme","value":"dark"}))
         .unwrap();
-    author.write(kinds::PIN, "q", &true).unwrap();
+    author.put(kinds::PIN, "q", &true).unwrap();
     let good = export_allowed(&author, 0, &roster, &RULES).unwrap();
     let mut wire = serde_json::to_value(&good).unwrap();
     wire["records"][2]["sig"] = Value::String("invalid".into());
@@ -207,7 +203,7 @@ fn v1_pin_bytes_and_retention_proof_survive_forwarding() {
         active: BTreeSet::from([founder_id.clone(), id.clone()]),
         removed: &BTreeSet::new(),
     };
-    author.write(kinds::PIN, "thread", &true).unwrap();
+    author.put(kinds::PIN, "thread", &true).unwrap();
     let page = export_allowed(&author, 0, &before, &RULES).unwrap();
     // Pin each protocol byte independently of the serializer and signing helper.
     let body = format!(r#"["lil-code/record/1","pin","thread",1,"{id}","true"]"#);

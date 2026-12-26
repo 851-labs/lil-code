@@ -29,7 +29,7 @@ impl checkout::Access<'_> {
     // reconstruct the selected file from the saved review on this device.
     fn restore_plan(&self, request: PreviewRestore) -> Result<RestorePlan> {
         let root = checkout::trusted(self, &request.project_id, Some(&request.thread_id), true)?;
-        let thread: Thread = self.db.read(kinds::THREAD, &request.thread_id)?;
+        let thread: Thread = self.db.get(kinds::THREAD, &request.thread_id)?;
         if thread.status.active() {
             return Err(busy());
         }
@@ -40,7 +40,7 @@ impl checkout::Access<'_> {
             return Err(Error::forbidden());
         }
         // Today's permission cannot retroactively authorize a read-only turn.
-        let turn: Turn = self.db.read(kinds::TURN, &request.turn_id)?;
+        let turn: Turn = self.db.get(kinds::TURN, &request.turn_id)?;
         if turn.thread_id != thread.thread_id
             || turn.owner_id != thread.owner_id
             || turn.turn_id != request.turn_id
@@ -68,7 +68,7 @@ impl checkout::Access<'_> {
             .ok_or_else(unsupported)?;
         let saved = self
             .db
-            .read_local(RESTORE, &request.turn_id)?
+            .local(RESTORE, &request.turn_id)?
             .ok_or_else(unsupported)?;
         Ok(saved.plan(root, &request, &thread.turn_id, change)?)
     }

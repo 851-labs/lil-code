@@ -25,11 +25,9 @@ fn snapshot(app: &Arc<App>, grant: &Grant, project: &str) -> Result<Local> {
     let db = app.lock()?;
     if grant.client_id != "owner" {
         let key = db
-            .read_local(kinds::CLIENT_ID, &grant.client_id)?
+            .local(kinds::CLIENT_ID, &grant.client_id)?
             .ok_or_else(Error::auth)?;
-        let current = db
-            .read_local(kinds::CLIENT, &key)?
-            .ok_or_else(Error::auth)?;
+        let current = db.local(kinds::CLIENT, &key)?.ok_or_else(Error::auth)?;
         if !current.allows("extension") || current.project_id.as_deref() != Some(project) {
             return Err(Error::forbidden());
         }
@@ -71,7 +69,7 @@ impl Local {
         let root = checkout::resolve(access, project, None, false)?;
         let identity = access
             .db
-            .read_local(kinds::BINDING_IDENTITY, project)?
+            .local(kinds::BINDING_IDENTITY, project)?
             .ok_or_else(stale)?;
         let dir = File::from(
             open(
@@ -88,7 +86,7 @@ impl Local {
         Ok(Self {
             dir,
             identity,
-            approved: access.db.read_local(KIND, project)?.unwrap_or_default(),
+            approved: access.db.local(KIND, project)?.unwrap_or_default(),
             owner: access.grant.allows("admin"),
         })
     }

@@ -3,6 +3,7 @@ use super::{App, Outcome, Sink, Thread, json, offline, register};
 use crate::worker::{PROVIDER_TIMEOUT, Review, Transcript};
 use miso_agents::{Event, Runtime};
 use miso_protocol::{Status, Turn};
+use miso_store::kinds;
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 use tokio::time;
@@ -145,11 +146,11 @@ async fn a_failed_review_write_does_not_hide_a_known_provider_failure() {
     };
     app.lock()
         .unwrap()
-        .put("thread", &thread.thread_id, &thread)
+        .put(kinds::THREAD, &thread.thread_id, &thread)
         .unwrap();
     app.lock()
         .unwrap()
-        .put("turn", &thread.turn_id, &turn)
+        .put(kinds::TURN, &thread.turn_id, &turn)
         .unwrap();
     let sink = Sink {
         client_id: "owner".into(),
@@ -167,10 +168,14 @@ async fn a_failed_review_write_does_not_hide_a_known_provider_failure() {
     oversized.owner_id = "x".repeat(4 * 1024 * 1024);
     let review = Review::unavailable(&oversized);
     sink.finish(Outcome::Failed("rate_limited"), review).await;
-    let recorded: Turn = app.lock().unwrap().get("turn", "turn").unwrap();
+    let recorded: Turn = app.lock().unwrap().get(kinds::TURN, "turn").unwrap();
     assert!(recorded.status == Status::Failed);
     assert_eq!(recorded.error.as_deref(), Some("rate_limited"));
-    let patch: Value = app.lock().unwrap().get("patch", "turn").unwrap();
+    let patch = app
+        .lock()
+        .unwrap()
+        .get(crate::db::fixtures::PATCH, "turn")
+        .unwrap();
     let page = app.lock().unwrap().page(&sink.thread, None, 1).unwrap();
     assert_eq!(page.items.len(), 1);
     assert_eq!(page.items[0].text, "before failure");

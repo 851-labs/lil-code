@@ -136,7 +136,7 @@ impl Record {
     // Changing the project would expose earlier messages to another grant.
     // A permission change within a thread must also keep its billing identity.
     fn check_thread_scope(&self, db: &Db, thread: &Thread) -> Result<()> {
-        let current = match db.read(crate::kinds::THREAD, &self.id) {
+        let current = match db.get(crate::kinds::THREAD, &self.id) {
             Ok(current) => current,
             Err(error) if error.kind == Kind::NotFound => return Ok(()),
             Err(error) => return Err(error),

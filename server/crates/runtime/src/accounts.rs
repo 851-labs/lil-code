@@ -166,7 +166,7 @@ fn profile(db: &Db, id: &str) -> Result<Profile> {
     if !valid_id(id) {
         return Err(Error::invalid("Invalid accountId"));
     }
-    db.read(PROFILE, id)
+    db.get(PROFILE, id)
 }
 
 pub(crate) fn agent(db: &Db, id: &str) -> Result<String> {
@@ -220,7 +220,7 @@ fn write_profile(db: &Db, profile: &Profile) -> Result<()> {
             "This agent already has an account with that name",
         ));
     }
-    db.write(PROFILE, &profile.account_id, profile)
+    db.put(PROFILE, &profile.account_id, profile)
 }
 
 fn save(db: &Db, mut input: SaveAccount) -> Result<Account> {

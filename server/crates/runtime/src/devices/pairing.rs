@@ -22,7 +22,7 @@ const INVITE: kinds::Local<PendingInvite> = kinds::Local::new(kinds::private::IN
 
 fn can_join(db: &Db) -> Result<()> {
     let group = load(db)?;
-    let pending = db.read_local(INVITE, "active")?;
+    let pending = db.local(INVITE, "active")?;
     Ok(group.can_join(pending.as_ref(), now())?)
 }
 
@@ -36,7 +36,7 @@ pub(crate) fn invite(app: &App, db: &Db, _: Invite) -> Result<Invitation> {
         .render::<svg::Color>()
         .min_dimensions(360, 360)
         .build();
-    db.write_local(INVITE, "active", &pending)?;
+    db.remember(INVITE, "active", &pending)?;
     Ok(Invitation {
         code,
         qr_svg,
@@ -57,7 +57,7 @@ pub(crate) fn join(
     let _pairing = app.pairing.try_lock().map_err(|_| crate::threads::busy())?;
     can_join(&db)?;
     let id = db.id();
-    db.write_local(kinds::JOINING, &key.request, key.fingerprint.as_bytes())?;
+    db.remember(kinds::JOINING, &key.request, key.fingerprint.as_bytes())?;
     drop(db);
 
     let welcome = tokio::runtime::Handle::current().block_on(app.redeem(&id, &code))?;
@@ -66,7 +66,7 @@ pub(crate) fn join(
     let tx = db.transaction()?;
     can_join(&db)?;
     install(&db, &welcome)?;
-    db.remove_local(kinds::JOINING, &key.request)?;
+    db.forget(kinds::JOINING, &key.request)?;
     let ack = Ack { ok: true };
     key.insert(&db, &ack)?;
     tx.commit()?;
@@ -79,11 +79,11 @@ pub(crate) fn join(
 /// Replaying a lost welcome leaves the stored roster and cursors untouched.
 pub(super) fn admit(db: &Db, peer: &str, request: PeerJoin) -> Result<Signed> {
     let active = db
-        .read_local(INVITE, "active")?
+        .local(INVITE, "active")?
         .ok_or(SyncError::PairingFailed)?;
     let admission = load(db)?.admit(&db.transport_key(), active, peer, request, now())?;
     if let Some(consumed) = admission.consumed {
-        db.write_local(INVITE, "active", &consumed)?;
+        db.remember(INVITE, "active", &consumed)?;
         install(db, &admission.group)?;
     }
     Ok(admission.group.into_signed())

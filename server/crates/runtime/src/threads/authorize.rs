@@ -84,9 +84,9 @@ impl Turns<'_> {
         let native = auth == AccountAuth::Subscription;
         // A prior turn or a branch can already have pinned the billing
         // method. Never overwrite that decision on a later admission.
-        match db.read_local(kinds::NATIVE_SESSION, &thread.thread_id)? {
+        match db.local(kinds::NATIVE_SESSION, &thread.thread_id)? {
             Some(original) if original != native => return Err(accounts::account_mismatch()),
-            None => db.write_local(kinds::NATIVE_SESSION, &thread.thread_id, &native)?,
+            None => db.remember(kinds::NATIVE_SESSION, &thread.thread_id, &native)?,
             Some(_) => {}
         }
         match auth {

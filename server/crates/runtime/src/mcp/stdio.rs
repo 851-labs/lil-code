@@ -185,7 +185,7 @@ pub(super) fn run(
                 out = &mut task => break out.map_err(|_| {
                     Error::conflict("mcp_timeout", "The MCP server did not finish in time")
                 })?,
-                change = events.recv() => {
+                change = Change::recv_non_text(&mut events) => {
                     // Revocation also interrupts a slow or unresponsive peer.
                     match change {
                         Ok(Change::Thread { project, .. }) if project.as_ref() != Some(&ctx.project) => {}

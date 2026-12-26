@@ -80,9 +80,9 @@ impl super::Turns<'_> {
             ));
         }
         if let Some(project_id) = &source.project_id {
-            db.read(kinds::PROJECT, project_id)?;
+            db.get(kinds::PROJECT, project_id)?;
         }
-        let selected: Turn = db.read(kinds::TURN, &turn_id)?;
+        let selected: Turn = db.get(kinds::TURN, &turn_id)?;
         if selected.thread_id != thread_id
             || selected.owner_id != source.owner_id
             || selected.turn_id != turn_id
@@ -138,9 +138,9 @@ impl super::Turns<'_> {
         };
         copy_prefix(db, &source, &branch, &origin)?;
         if !retry {
-            db.write(kinds::THREAD, &branch.thread_id, &branch)?;
+            db.put(kinds::THREAD, &branch.thread_id, &branch)?;
             if operation == BranchKind::Rewind {
-                db.write(kinds::ORGANIZATION, &source.thread_id, &true)?;
+                db.put(kinds::ORGANIZATION, &source.thread_id, &true)?;
             }
         }
         let result = Pending::new(HistoryReceipt {
@@ -193,8 +193,8 @@ fn copy_prefix(db: &Db, source: &Thread, branch: &Thread, origin: &HistoryOrigin
                     uid()
                 };
             turn.thread_id.clone_from(&branch.thread_id);
-            db.write(kinds::TURN, &turn.turn_id, &turn)?;
-            match db.read(super::interaction::INTERACTION, &old) {
+            db.put(kinds::TURN, &turn.turn_id, &turn)?;
+            match db.get(super::interaction::INTERACTION, &old) {
                 Ok(mut log) => {
                     if log.thread_id != source.thread_id
                         || log.turn_id != old
@@ -205,12 +205,12 @@ fn copy_prefix(db: &Db, source: &Thread, branch: &Thread, origin: &HistoryOrigin
                     log.thread_id.clone_from(&branch.thread_id);
                     log.turn_id.clone_from(&turn.turn_id);
                     log.validate()?;
-                    db.write(super::interaction::INTERACTION, &turn.turn_id, &log)?;
+                    db.put(super::interaction::INTERACTION, &turn.turn_id, &log)?;
                 }
                 Err(e) if e.code == "not_found" => {}
                 Err(e) => return Err(e),
             }
-            match db.read(kinds::PATCH, &old) {
+            match db.get(kinds::PATCH, &old) {
                 Ok(mut patch) => {
                     if patch.thread_id != source.thread_id
                         || patch.owner_id != source.owner_id
@@ -220,7 +220,7 @@ fn copy_prefix(db: &Db, source: &Thread, branch: &Thread, origin: &HistoryOrigin
                     }
                     patch.thread_id.clone_from(&branch.thread_id);
                     patch.turn_id.clone_from(&turn.turn_id);
-                    db.write(kinds::PATCH, &patch.turn_id, &patch)?;
+                    db.put(kinds::PATCH, &patch.turn_id, &patch)?;
                 }
                 // An interrupted turn can legitimately have no saved review.
                 Err(e) if e.code == "not_found" => {}
@@ -233,7 +233,7 @@ fn copy_prefix(db: &Db, source: &Thread, branch: &Thread, origin: &HistoryOrigin
             item.thread_id.clone_from(&branch.thread_id);
             item.turn_id = ids.get(&item.turn_id).ok_or_else(incomplete)?.clone();
             item.item_id = uid();
-            db.write(kinds::ITEM, &item.item_id, &item)?;
+            db.put(kinds::ITEM, &item.item_id, &item)?;
         }
     }
     Ok(())

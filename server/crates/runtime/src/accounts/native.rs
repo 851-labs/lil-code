@@ -13,12 +13,12 @@ use crate::{
 /// A binding points at the local CLI's managed login, never at a token. The
 /// CLI currently has one active login per provider on this device.
 pub(crate) fn native_bound(db: &Db, account_id: &str, agent: &str) -> Result<bool> {
-    Ok(db.read_local(NATIVE_LOGIN, agent)?.as_deref() == Some(account_id))
+    Ok(db.local(NATIVE_LOGIN, agent)?.as_deref() == Some(account_id))
 }
 
 pub(super) fn unbind(db: &Db, profile: &Profile) -> Result<()> {
     if native_bound(db, &profile.account_id, &profile.agent)? {
-        db.remove_local(NATIVE_LOGIN, &profile.agent)?;
+        db.forget(NATIVE_LOGIN, &profile.agent)?;
     }
     Ok(())
 }
@@ -30,7 +30,7 @@ pub(crate) fn check_binding(db: &Db, account: &str, agent: &str) -> Result<()> {
     }
     // Replication can retire an account without touching this local binding.
     // A tombstoned profile no longer reserves the device's login.
-    if let Some(other) = db.read_local(NATIVE_LOGIN, agent)?
+    if let Some(other) = db.local(NATIVE_LOGIN, agent)?
         && other != account
         && db.account_exists(&other)?
     {
@@ -52,7 +52,7 @@ pub(super) fn bind_login(db: &Db, input: BindAccount) -> Result<Account> {
     }
     if input.connected {
         check_binding(db, &p.account_id, &p.agent)?;
-        db.write_local(NATIVE_LOGIN, &p.agent, &p.account_id)?;
+        db.remember(NATIVE_LOGIN, &p.agent, &p.account_id)?;
     } else {
         unbind(db, &p)?;
     }

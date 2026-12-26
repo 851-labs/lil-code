@@ -3,12 +3,13 @@
 
 use super::{Interrupted, Provider, Sink};
 use crate::{
-    now,
+    Change, now,
     threads::{set_status, stale},
     uid,
 };
 use anyhow::{Result, ensure};
 use miso_protocol::{Access, Approval, Status};
+use miso_store::kinds;
 use serde_json::Value;
 use std::time::Duration;
 use tokio::time::timeout;
@@ -35,9 +36,7 @@ impl Sink {
         let pending = Pending::request(self, action)?;
         let poll = async {
             loop {
-                // A notification only prompts a fresh read. Even lagged
-                // subscribers can consume a decision that was committed.
-                let _ = events.recv().await;
+                let _ = Change::recv_non_text(&mut events).await;
                 if now() >= pending.expires_at {
                     return Ok(false);
                 }
@@ -93,7 +92,7 @@ impl Pending {
                 choices: vec!["allowOnce".into(), "deny".into()],
                 expires_at,
             };
-            db.remember("approval", &thread.turn_id, &approval)?;
+            db.remember(kinds::APPROVAL, &thread.turn_id, &approval)?;
             set_status(db, thread, turn, Status::Waiting)
         })
         .map_err(|_| Interrupted)?;
@@ -113,7 +112,7 @@ impl Pending {
             _ => return Err(Interrupted.into()),
         }
         let (id, allow) = db
-            .local::<(String, bool)>("decision", &thread.turn_id)
+            .local(kinds::DECISION, &thread.turn_id)
             .map_err(|_| Interrupted)?
             .ok_or(Interrupted)?;
         if id != self.id {
@@ -122,7 +121,7 @@ impl Pending {
         if !matches!(self.sink.provider, Provider::Fake) {
             self.sink.authorize_turn(&db).map_err(|_| Interrupted)?;
         }
-        db.forget("decision", &thread.turn_id)?;
+        db.forget(kinds::DECISION, &thread.turn_id)?;
         Ok(Some(allow && now() < self.expires_at))
     }
 }
@@ -131,17 +130,17 @@ impl Drop for Pending {
     fn drop(&mut self) {
         let _ = self.sink.change(|db, thread, turn| {
             if db
-                .local::<(String, bool)>("decision", &thread.turn_id)?
+                .local(kinds::DECISION, &thread.turn_id)?
                 .is_some_and(|(id, _)| id == self.id)
             {
-                db.forget("decision", &thread.turn_id)?;
+                db.forget(kinds::DECISION, &thread.turn_id)?;
             }
             if thread.status == Status::Waiting
                 && db
-                    .local::<Approval>("approval", &thread.turn_id)?
+                    .local(kinds::APPROVAL, &thread.turn_id)?
                     .is_some_and(|a| a.approval_id == self.id)
             {
-                db.forget("approval", &thread.turn_id)?;
+                db.forget(kinds::APPROVAL, &thread.turn_id)?;
                 set_status(db, thread, turn, Status::Running)?;
             }
             Ok(())

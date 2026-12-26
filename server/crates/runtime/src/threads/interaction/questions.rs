@@ -60,7 +60,7 @@ pub(super) fn answer_text(answers: &[QuestionAnswer]) -> Zeroizing<String> {
 }
 
 pub(super) fn pending(db: &Db, thread_id: &str, turn_id: &str) -> Result<Option<Question>> {
-    Ok(db.read_local(kinds::QUESTION, turn_id)?.filter(|question| {
+    Ok(db.local(kinds::QUESTION, turn_id)?.filter(|question| {
         question.thread_id == thread_id
             && question.turn_id == turn_id
             && question.expires_at > now()
@@ -73,8 +73,8 @@ pub(super) fn reply(
     question_id: String,
     answers: Vec<QuestionAnswer>,
 ) -> Result<()> {
-    db.remove_local(kinds::QUESTION, turn_id)?;
-    db.write_local(kinds::ANSWER, turn_id, &(question_id, answers))
+    db.forget(kinds::QUESTION, turn_id)?;
+    db.remember(kinds::ANSWER, turn_id, &(question_id, answers))
 }
 
 impl Sink {
@@ -106,7 +106,7 @@ impl Sink {
                 fields: fields.clone(),
                 expires_at,
             };
-            db.write_local(kinds::QUESTION, &thread.turn_id, &question)?;
+            db.remember(kinds::QUESTION, &thread.turn_id, &question)?;
             set_status(db, thread, turn, Status::Waiting)
         })
         .map_err(|_| Interrupted)?;
@@ -137,8 +137,7 @@ impl Pending {
         provider: &Provider,
     ) -> anyhow::Result<Option<Vec<QuestionAnswer>>> {
         loop {
-            // A notification (including lag) only prompts a fresh read.
-            let _ = events.recv().await;
+            let _ = Change::recv_non_text(&mut events).await;
             if now() >= self.expires_at {
                 return Ok(None);
             }
@@ -150,7 +149,7 @@ impl Pending {
                 _ => return Err(Interrupted.into()),
             }
             let (id, answers) = db
-                .read_local(kinds::ANSWER, &turn.turn_id)
+                .local(kinds::ANSWER, &turn.turn_id)
                 .map_err(|_| Interrupted)?
                 .ok_or(Interrupted)?;
             // Only question.dismiss can write the empty reply. The provider
@@ -165,7 +164,7 @@ impl Pending {
             }
 
             let tx = db.transaction()?;
-            db.remove_local(kinds::ANSWER, &turn.turn_id)?;
+            db.forget(kinds::ANSWER, &turn.turn_id)?;
             History::append(
                 &db,
                 &turn,
@@ -189,17 +188,17 @@ impl Drop for Pending {
         // and reply. A replacement question may already be visible.
         let _ = self.sink.change(|db, thread, turn| {
             if db
-                .read_local(kinds::ANSWER, &thread.turn_id)?
+                .local(kinds::ANSWER, &thread.turn_id)?
                 .is_some_and(|(id, _)| id == self.id)
             {
-                db.remove_local(kinds::ANSWER, &thread.turn_id)?;
+                db.forget(kinds::ANSWER, &thread.turn_id)?;
             }
             if thread.status == Status::Waiting
                 && db
-                    .read_local(kinds::QUESTION, &thread.turn_id)?
+                    .local(kinds::QUESTION, &thread.turn_id)?
                     .is_some_and(|question| question.question_id == self.id)
             {
-                db.remove_local(kinds::QUESTION, &thread.turn_id)?;
+                db.forget(kinds::QUESTION, &thread.turn_id)?;
                 set_status(db, thread, turn, Status::Running)?;
             }
             Ok(())

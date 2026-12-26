@@ -5,10 +5,11 @@ use super::{Job, Provider, Sink, Worktree};
 use crate::{
     db::Db,
     error::{Error, Result},
-    projects::{checkout, protection},
+    projects::{checkout, protection, restore::RESTORE},
 };
 use miso_projects::{Baseline, Checkpoint};
 use miso_protocol::{Access, Patch, Thread};
+use miso_store::kinds;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
@@ -150,13 +151,13 @@ impl Review {
     /// Recheck links inside the final transaction, including on each retry.
     pub(super) fn save(&self, db: &Db, turn_id: &str) -> Result<()> {
         if self.patch.available && !protection::safe_patch(db, &self.patch)? {
-            return db.put("patch", turn_id, &protection::unavailable(&self.patch));
+            return db.put(kinds::PATCH, turn_id, &protection::unavailable(&self.patch));
         }
-        db.put("patch", turn_id, &self.patch)?;
+        db.put(kinds::PATCH, turn_id, &self.patch)?;
         if self.patch.available
             && let Some(checkpoint) = &self.checkpoint
         {
-            db.remember("restore", turn_id, checkpoint)?;
+            db.remember(RESTORE, turn_id, checkpoint)?;
             db.prune_checkpoints(128)?;
         }
         Ok(())

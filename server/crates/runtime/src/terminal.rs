@@ -82,7 +82,7 @@ pub(crate) fn open(access: &checkout::Access<'_>, p: OpenTerminal) -> Result<Pen
         if t.owner_id == access.db.id() && t.status.active() && t.access == Access::Edit {
             let folder = access
                 .db
-                .read_local(kinds::CHECKOUT, &t.thread_id)?
+                .local(kinds::CHECKOUT, &t.thread_id)?
                 .ok_or_else(threads::busy)?;
             if folder.exists() && sandbox::overlaps(&folder, &directory).unwrap_or(true) {
                 return Err(threads::busy());
@@ -95,7 +95,7 @@ pub(crate) fn open(access: &checkout::Access<'_>, p: OpenTerminal) -> Result<Pen
     };
     let identity = access
         .db
-        .read_local(kind, id)?
+        .local(kind, id)?
         .ok_or(TerminalError::Unavailable)?;
     let origin = Origin {
         client_id: access.grant.client_id.clone(),
@@ -118,7 +118,7 @@ fn visible(access: &checkout::Access<'_>, origin: &Origin) -> Result<bool> {
     if grant.account_id.is_some()
         && let Some(id) = &origin.thread_id
     {
-        let thread = access.db.read(kinds::THREAD, id)?;
+        let thread = access.db.get(kinds::THREAD, id)?;
         return Ok(access.permits_thread(&origin.project_id, &thread));
     }
     Ok(true)

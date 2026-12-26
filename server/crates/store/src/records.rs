@@ -11,39 +11,17 @@ pub(crate) const MAX_STAMP: i64 = (1 << 53) - 1;
 
 impl Db {
     /// Decode the current signed value, treating a tombstone as missing.
-    pub fn read<T: DeserializeOwned>(&self, key: Shared<T>, id: &str) -> Result<T> {
+    pub fn get<T: DeserializeOwned>(&self, key: Shared<T>, id: &str) -> Result<T> {
         self.find(key, id)?.ok_or_else(Error::missing)
     }
 
     /// Read an optional signed value without masking decode or storage failures.
     pub fn find<T: DeserializeOwned>(&self, key: Shared<T>, id: &str) -> Result<Option<T>> {
-        self.optional(key.name(), id)
-    }
-
-    /// Sign and replace a shared record in the caller's transaction.
-    pub fn write<T: Serialize>(&self, key: Shared<T>, id: &str, value: &T) -> Result<()> {
-        self.put(key.name(), id, value)
-    }
-
-    /// Sign a JSON null for a kind that supports deletion.
-    pub fn tombstone<T>(&self, key: Shared<T>, id: &str) -> Result<()> {
-        self.put(key.name(), id, &())
-    }
-
-    /// Temporary string API for worker, views and steering during the streaming rewrite.
-    #[doc(hidden)]
-    pub fn get<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<T> {
-        self.optional(kind, id)?.ok_or_else(Error::missing)
-    }
-
-    /// Temporary string API for views.
-    #[doc(hidden)]
-    pub fn optional<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<Option<T>> {
         let body: Option<String> = self
             .conn
             .query_row(
                 "SELECT body FROM records WHERE kind=? AND id=? AND body != 'null'",
-                [kind, id],
+                [key.name(), id],
                 |r| r.get(0),
             )
             .optional()
@@ -95,10 +73,19 @@ impl Db {
         Ok(())
     }
 
-    /// Temporary string API for worker, views and steering.
-    #[doc(hidden)]
-    pub fn put(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
-        let body = Zeroizing::new(serde_json::to_string(value)?);
+    /// Sign and replace a shared record in the caller's transaction.
+    pub fn put<T: Serialize>(&self, key: Shared<T>, id: &str, value: &T) -> Result<()> {
+        self.save_record(key, id, serde_json::to_string(value)?)
+    }
+
+    /// Sign a JSON null for a kind that supports deletion.
+    pub fn tombstone<T>(&self, key: Shared<T>, id: &str) -> Result<()> {
+        self.save_record(key, id, "null".to_owned())
+    }
+
+    fn save_record<T>(&self, key: Shared<T>, id: &str, body: String) -> Result<()> {
+        let kind = key.name();
+        let body = Zeroizing::new(body);
         if body.len() > 4 * 1024 * 1024 {
             return Err(Error::invalid("Record exceeds 4 MiB"));
         }
@@ -157,13 +144,13 @@ mod tests {
         let password = "temporary test profile";
         let db = Db::open(&path, password).unwrap();
         db.observe(100).unwrap();
-        db.write(kinds::PIN, "first", &true).unwrap();
+        db.put(kinds::PIN, "first", &true).unwrap();
         let seq = db.revision().unwrap();
         db.conn.execute("DELETE FROM records", []).unwrap();
         assert_eq!(db.revision().unwrap(), seq);
         drop(db);
         let db = Db::open(&path, password).unwrap();
-        db.write(kinds::PIN, "first", &false).unwrap();
+        db.put(kinds::PIN, "first", &false).unwrap();
         assert!(db.revision().unwrap() > seq);
         let stamp: i64 = db
             .conn

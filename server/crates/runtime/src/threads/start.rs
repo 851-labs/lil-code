@@ -65,7 +65,7 @@ impl Turns<'_> {
             return Err(Error::forbidden());
         }
         if let Some(project) = &input.project_id {
-            db.read(kinds::PROJECT, project)?;
+            db.get(kinds::PROJECT, project)?;
         }
         // Resolve the caller's choice before consulting defaults. Choosing
         // one account must never pick a different agent or a saved model
@@ -187,7 +187,7 @@ impl Turns<'_> {
         attachment_ids: Vec<String>,
         turn_id: String,
     ) -> Result<PreparedTurn> {
-        let last: Turn = self.scope.db.read(kinds::TURN, &thread.turn_id)?;
+        let last: Turn = self.scope.db.get(kinds::TURN, &thread.turn_id)?;
         thread.turn_id = turn_id;
         self.begin(thread, prompt, attachment_ids, last.number + 1)
     }
@@ -209,7 +209,7 @@ impl Turns<'_> {
             Start::Resume if thread.agent == "fake" => None,
             Start::Resume => {
                 let db = self.scope.db;
-                let previous = db.read(kinds::THREAD, &thread.thread_id)?;
+                let previous = db.get(kinds::THREAD, &thread.thread_id)?;
                 if previous.access == thread.access {
                     db.resume_session(&thread.thread_id, number)?
                 } else {
@@ -228,7 +228,7 @@ impl Turns<'_> {
                 .ok_or_else(crate::projects::checkout::absent)?;
             self.scope
                 .db
-                .write_local(kinds::CHECKOUT, &thread.thread_id, &target.folder)?;
+                .remember(kinds::CHECKOUT, &thread.thread_id, &target.folder)?;
         }
         let mut turn = Turn {
             access: thread.access,
@@ -250,7 +250,7 @@ impl Turns<'_> {
             text: prompt,
             attachments: inputs.refs,
         };
-        self.scope.db.write(kinds::ITEM, &user.item_id, &user)?;
+        self.scope.db.put(kinds::ITEM, &user.item_id, &user)?;
         let receipt = Receipt {
             thread_id: thread.thread_id.clone(),
             turn_id: thread.turn_id.clone(),

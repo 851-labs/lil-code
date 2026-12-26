@@ -45,7 +45,7 @@ impl miso_sync::Page for Page {
 }
 
 fn cursor(db: &Db, peer: &str) -> Result<i64> {
-    Ok(db.read_local(kinds::CURSOR, peer)?.unwrap_or_default())
+    Ok(db.local(kinds::CURSOR, peer)?.unwrap_or_default())
 }
 
 pub(super) fn pull(db: &Db, peer: &str, membership: Signed, after: i64) -> Result<Update<Reply>> {
@@ -111,7 +111,7 @@ pub(super) fn receive(
     });
     let count = replica::apply(db, batch.0, &authority(&group))?;
     if let Some(through) = advance {
-        db.write_local(kinds::CURSOR, peer, &through)?;
+        db.remember(kinds::CURSOR, peer, &through)?;
     }
     let impact = if count == 0 {
         Impact::None
@@ -189,9 +189,9 @@ impl App {
                 load(&db)?.check_generation(id, generation)?;
                 // Only acknowledge successful exchanges. Coalesce idle writes
                 // to avoid one FULL WAL sync per peer every second.
-                let last = db.read_local(kinds::SYNC_TIME, id)?.unwrap_or_default();
+                let last = db.local(kinds::SYNC_TIME, id)?.unwrap_or_default();
                 if now().saturating_sub(last) >= LAST_SYNC_INTERVAL_MS {
-                    db.write_local(kinds::SYNC_TIME, id, &now())?;
+                    db.remember(kinds::SYNC_TIME, id, &now())?;
                 }
                 break;
             }

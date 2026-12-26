@@ -11,28 +11,12 @@ use zeroize::Zeroizing;
 
 impl Db {
     /// Decode one device-private value, if any.
-    pub fn read_local<T: DeserializeOwned>(&self, key: Local<T>, id: &str) -> Result<Option<T>> {
-        self.local(key.name(), id)
-    }
-
-    /// Insert or replace a device-private value.
-    pub fn write_local<T: Serialize>(&self, key: Local<T>, id: &str, value: &T) -> Result<()> {
-        self.remember(key.name(), id, value)
-    }
-
-    /// Remove one device-private value, if present.
-    pub fn remove_local<T>(&self, key: Local<T>, id: &str) -> Result<()> {
-        self.forget(key.name(), id)
-    }
-
-    /// Temporary string API for worker, views and steering during the streaming rewrite.
-    #[doc(hidden)]
-    pub fn local<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<Option<T>> {
+    pub fn local<T: DeserializeOwned>(&self, key: Local<T>, id: &str) -> Result<Option<T>> {
         let value: Option<String> = self
             .conn
             .query_row(
                 "SELECT body FROM private WHERE kind=? AND id=?",
-                [kind, id],
+                [key.name(), id],
                 |r| r.get(0),
             )
             .optional()
@@ -42,21 +26,20 @@ impl Db {
             .transpose()?)
     }
 
-    /// Temporary string API for worker and steering.
-    #[doc(hidden)]
-    pub fn remember(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
+    /// Insert or replace a device-private value.
+    pub fn remember<T: Serialize>(&self, key: Local<T>, id: &str, value: &T) -> Result<()> {
         let body = Zeroizing::new(serde_json::to_string(value)?);
         self.conn
             .execute(
                 "INSERT OR REPLACE INTO private VALUES(?,?,?)",
-                params![kind, id, body.as_str()],
+                params![key.name(), id, body.as_str()],
             )
             .safe()?;
         Ok(())
     }
 
     /// The private table's primary key must reject reused slots, events and
-    /// run numbers. Use write_local only when overwriting is intentional.
+    /// run numbers. Use remember only when overwriting is intentional.
     pub fn insert_once<T: Serialize>(&self, key: Local<T>, id: &str, value: &T) -> Result<()> {
         let body = Zeroizing::new(serde_json::to_string(value)?);
         self.conn
@@ -87,11 +70,13 @@ impl Db {
         Ok(())
     }
 
-    /// Temporary string API for worker approval cleanup.
-    #[doc(hidden)]
-    pub fn forget(&self, kind: &str, id: &str) -> Result<()> {
+    /// Remove one device-private value, if present.
+    pub fn forget<T>(&self, key: Local<T>, id: &str) -> Result<()> {
         self.conn
-            .execute("DELETE FROM private WHERE kind=? AND id=?", [kind, id])
+            .execute(
+                "DELETE FROM private WHERE kind=? AND id=?",
+                [key.name(), id],
+            )
             .safe()?;
         Ok(())
     }

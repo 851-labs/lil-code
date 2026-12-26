@@ -118,7 +118,7 @@ mod tests {
             assert!(
                 app.lock()
                     .unwrap()
-                    .read_local(kinds::CHECKOUT, thread.as_str().unwrap())
+                    .local(kinds::CHECKOUT, thread.as_str().unwrap())
                     .unwrap()
                     .is_none()
             );

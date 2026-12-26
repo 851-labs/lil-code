@@ -54,7 +54,7 @@ pub(super) fn validate_record(id: &str, body: &str) -> Result<()> {
 }
 
 pub(super) fn clear_default(db: &Db, id: &str) -> Result<()> {
-    match db.read(PREFERENCE, "defaultAccountId") {
+    match db.get(PREFERENCE, "defaultAccountId") {
         Ok(p) if p.value == id => db.tombstone(PREFERENCE, "defaultAccountId"),
         Err(e) if e.code != "not_found" => Err(e),
         _ => Ok(()),
@@ -99,7 +99,7 @@ pub(super) fn set(db: &Db, p: SetPreference) -> Result<Preferences> {
         value,
     });
     match value {
-        Some(value) => db.write(PREFERENCE, &p.key, &value)?,
+        Some(value) => db.put(PREFERENCE, &p.key, &value)?,
         None => db.tombstone(PREFERENCE, &p.key)?,
     }
     read_preferences(db)

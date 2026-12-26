@@ -236,7 +236,7 @@ impl App {
         }
         let (address, roster) = devices::route(&db, &owner)?;
         if let Some(key) = reservation {
-            db.write_local(kinds::FORWARDED, &key.request, key.fingerprint.as_bytes())?;
+            db.remember(kinds::FORWARDED, &key.request, key.fingerprint.as_bytes())?;
         }
         drop(db);
         let expected = match &command {
@@ -300,7 +300,7 @@ impl App {
 }
 
 fn live(db: &Db, input: ListApprovals) -> Result<LiveApprovals> {
-    let thread: Thread = db.read(kinds::THREAD, &input.thread_id)?;
+    let thread: Thread = db.get(kinds::THREAD, &input.thread_id)?;
     threads::require_owner(db, &thread)?;
     let pending = threads::pending(db, &thread)?.into_iter().collect();
     Ok(LiveApprovals {

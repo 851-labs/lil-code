@@ -16,9 +16,7 @@ const ROSTER: kinds::Local<Signed> = kinds::Local::new(kinds::private::GROUP);
 const LISTEN: kinds::Local<SocketAddr> = kinds::Local::new(kinds::private::GROUP);
 
 pub(super) fn load(db: &Db) -> Result<Group> {
-    let signed = db
-        .read_local(ROSTER, "current")?
-        .ok_or_else(Error::internal)?;
+    let signed = db.local(ROSTER, "current")?.ok_or_else(Error::internal)?;
     Ok(Group::restore(signed, db.id())?)
 }
 
@@ -35,7 +33,7 @@ pub(super) fn install(db: &Db, group: &Group) -> Result<()> {
         replica::prune(db, id)?;
     }
     db.reset_sync_cursors()?;
-    db.write_local(ROSTER, "current", group.signed())
+    db.remember(ROSTER, "current", group.signed())
 }
 
 /// Live commands check this pin again after network I/O.
@@ -46,13 +44,13 @@ pub(crate) fn route(db: &Db, peer: &str) -> Result<(SocketAddr, String)> {
 }
 
 pub(crate) fn address(db: &Db, requested: Option<SocketAddr>) -> Result<SocketAddr> {
-    Ok(listen_address(db.read_local(LISTEN, "listen")?, requested))
+    Ok(listen_address(db.local(LISTEN, "listen")?, requested))
 }
 
 pub(crate) fn init(db: &Db, addr: SocketAddr) -> Result<()> {
     let tx = db.transaction()?;
     let key = db.transport_key();
-    if let Some(signed) = db.read_local(ROSTER, "current")? {
+    if let Some(signed) = db.local(ROSTER, "current")? {
         if let Some(group) = Group::restore(signed, db.id())?.rebind(&key, addr)? {
             install(db, &group)?;
             db.clear_invites()?;
@@ -60,7 +58,7 @@ pub(crate) fn init(db: &Db, addr: SocketAddr) -> Result<()> {
     } else {
         install(db, &Group::new(&key, addr)?)?;
     }
-    db.write_local(LISTEN, "listen", &addr)?;
+    db.remember(LISTEN, "listen", &addr)?;
     tx.commit()?;
     Ok(())
 }
@@ -72,7 +70,7 @@ pub(crate) fn list(db: &Db) -> Result<Devices> {
         devices.push(Device {
             device_id: id.clone(),
             address: address.to_string(),
-            last_sync: db.read_local(kinds::SYNC_TIME, id)?,
+            last_sync: db.local(kinds::SYNC_TIME, id)?,
         });
     }
     Ok(Devices {

@@ -32,7 +32,7 @@ fn expired_invites_and_modified_rosters_are_rejected() {
     let secret = code.rsplit(':').next().unwrap();
     let peer = iroh_base::SecretKey::generate().public().to_string();
     const INVITE: kinds::Local<serde_json::Value> = kinds::Local::new(kinds::private::INVITE);
-    db.write_local(
+    db.remember(
         INVITE,
         "active",
         &serde_json::json!({
@@ -107,7 +107,7 @@ async fn failed_pull_rolls_back_membership_and_cursor_before_any_notification() 
     let db = Db::open(&path, password).unwrap();
     init(&db, ([127, 0, 0, 1], 12345).into()).unwrap();
     let peer = iroh_base::SecretKey::generate().public().to_string();
-    db.write_local(kinds::CURSOR, &peer, &7_i64).unwrap();
+    db.remember(kinds::CURSOR, &peer, &7_i64).unwrap();
     let membership = admitted(&db, &peer, ([127, 0, 0, 1], 12346).into()).into_signed();
     drop(db);
 
@@ -130,7 +130,7 @@ async fn failed_pull_rolls_back_membership_and_cursor_before_any_notification() 
     {
         let db = app.lock().unwrap();
         assert_eq!(load(&db).unwrap().generation(), 0);
-        assert_eq!(db.read_local(kinds::CURSOR, &peer).unwrap(), Some(7));
+        assert_eq!(db.local(kinds::CURSOR, &peer).unwrap(), Some(7));
     }
     assert!(events.is_empty());
     let reply = pull(0).unwrap();
@@ -146,7 +146,7 @@ async fn failed_pull_rolls_back_membership_and_cursor_before_any_notification() 
     assert!(events.is_empty());
     let db = app.lock().unwrap();
     assert_eq!(load(&db).unwrap().generation(), 1);
-    assert_eq!(db.read_local(kinds::CURSOR, &peer).unwrap(), None);
+    assert_eq!(db.local(kinds::CURSOR, &peer).unwrap(), None);
 }
 
 #[tokio::test]
@@ -195,7 +195,7 @@ async fn join_retries_the_same_invitation_after_a_local_receipt_failure() {
         let db = b.lock().unwrap();
         assert_eq!(load(&db).unwrap().generation(), 0);
         assert!(!db.has_receipt("owner", "join").unwrap());
-        assert!(db.read_local(kinds::JOINING, "join").unwrap().is_some());
+        assert!(db.local(kinds::JOINING, "join").unwrap().is_some());
         assert!(events.is_empty());
         db.fail_receipt_writes(false).unwrap();
     }
@@ -212,7 +212,7 @@ async fn join_retries_the_same_invitation_after_a_local_receipt_failure() {
         let db = b.lock().unwrap();
         assert_eq!(load(&db).unwrap().generation(), 1);
         assert!(db.has_receipt("owner", "join").unwrap());
-        assert!(db.read_local(kinds::JOINING, "join").unwrap().is_none());
+        assert!(db.local(kinds::JOINING, "join").unwrap().is_none());
     }
     member.shutdown().await;
     founder.shutdown().await;
@@ -251,7 +251,7 @@ fn peer_history_and_preferences_refresh_clients_without_retiring_workers() {
     };
 
     let put = |kind: kinds::Shared<serde_json::Value>, id: &str, body: serde_json::Value| {
-        sender.write(kind, id, &body).unwrap()
+        sender.put(kind, id, &body).unwrap()
     };
     put(
         fixtures::PREFERENCE,
@@ -349,7 +349,7 @@ fn sync_pages_must_advance_unless_empty_and_terminal() {
     // shared record. An empty terminal page can then leave it in place.
     const PRIVATE: kinds::Shared<bool> = kinds::Shared::new("private");
     for id in ["a", "b", "c", "d"] {
-        sender.write(PRIVATE, id, &true).unwrap();
+        sender.put(PRIVATE, id, &true).unwrap();
     }
     let mut empty = export(0);
     assert_eq!(empty.through, 4);
@@ -360,7 +360,7 @@ fn sync_pages_must_advance_unless_empty_and_terminal() {
     assert!(!receive(4, empty).unwrap());
 
     sender
-        .write(
+        .put(
             fixtures::PREFERENCE,
             "theme",
             &json!({"key":"theme","value":"dark"}),
@@ -373,11 +373,11 @@ fn sync_pages_must_advance_unless_empty_and_terminal() {
         stalled.is_err() && unsequenced.is_err(),
         "accepted stalled page {stalled:?} or unsequenced records {unsequenced:?}"
     );
-    assert_eq!(db.read_local(kinds::CURSOR, &peer).unwrap(), Some(4));
+    assert_eq!(db.local(kinds::CURSOR, &peer).unwrap(), Some(4));
     assert_eq!(db.revision().unwrap(), 0);
 
-    sender.write(PRIVATE, "e", &true).unwrap();
-    sender.write(kinds::PIN, "thread", &true).unwrap();
+    sender.put(PRIVATE, "e", &true).unwrap();
+    sender.put(kinds::PIN, "thread", &true).unwrap();
     let pair = export(4);
     assert_eq!(pair.through, 7); // Two signed records and one filtered row.
     let mut invalid = pair.clone();
@@ -386,7 +386,7 @@ fn sync_pages_must_advance_unless_empty_and_terminal() {
     invalid.through = i64::MAX;
     invalid.more = true;
     assert!(receive(4, invalid.clone()).is_err());
-    assert_eq!(db.read_local(kinds::CURSOR, &peer).unwrap(), Some(4));
+    assert_eq!(db.local(kinds::CURSOR, &peer).unwrap(), Some(4));
     assert_eq!(db.revision().unwrap(), 0);
 
     // The same two records fit exactly in the last two sequence slots.
@@ -396,6 +396,6 @@ fn sync_pages_must_advance_unless_empty_and_terminal() {
     assert!(export(i64::MAX).continues_from(i64::MAX));
 
     assert!(receive(4, pair).unwrap());
-    assert_eq!(db.read_local(kinds::CURSOR, &peer).unwrap(), Some(7));
+    assert_eq!(db.local(kinds::CURSOR, &peer).unwrap(), Some(7));
     assert_eq!(db.revision().unwrap(), 2);
 }

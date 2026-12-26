@@ -14,20 +14,20 @@ use miso_store::kinds;
 const MAX_TASKS: i64 = 64;
 
 pub(crate) fn enabled(db: &Db) -> Result<Option<String>> {
-    db.read_local(kinds::TASK_CONFIG, "generation")
+    db.local(kinds::TASK_CONFIG, "generation")
 }
 
 /// Return a new generation only on a transition from disabled to enabled.
 pub(super) fn configure(db: &Db, enable: bool) -> Result<Option<String>> {
     if !enable {
-        db.remove_local(kinds::TASK_CONFIG, "generation")?;
+        db.forget(kinds::TASK_CONFIG, "generation")?;
         return Ok(None);
     }
     if enabled(db)?.is_some() {
         return Ok(None);
     }
     let generation = uid();
-    db.write_local(kinds::TASK_CONFIG, "generation", &generation)?;
+    db.remember(kinds::TASK_CONFIG, "generation", &generation)?;
     Ok(Some(generation))
 }
 
@@ -52,19 +52,19 @@ pub(super) fn list(db: &Db) -> Result<Tasks> {
 
 impl StoredTask {
     pub(super) fn get(db: &Db, id: &str) -> Result<Self> {
-        db.read_local(super::TASK, id)?.ok_or_else(Error::missing)
+        db.local(super::TASK, id)?.ok_or_else(Error::missing)
     }
 
     pub(super) fn save(&self, db: &Db) -> Result<()> {
         let task = &self.info;
-        db.write_local(super::TASK, &task.task_id, self)?;
+        db.remember(super::TASK, &task.task_id, self)?;
         // Idle ticks only scan due times, never the prompt text.
         if let Some(due) = task.next_due_at
             && !task.paused
         {
-            db.write_local(kinds::TASK_DUE, &task.task_id, &due)?;
+            db.remember(kinds::TASK_DUE, &task.task_id, &due)?;
         } else {
-            db.remove_local(kinds::TASK_DUE, &task.task_id)?;
+            db.forget(kinds::TASK_DUE, &task.task_id)?;
         }
         Ok(())
     }
@@ -107,7 +107,7 @@ pub(super) fn reserve_slot(db: &Db, id: &str, due: u64, number: u64) -> Result<(
 }
 
 pub(super) fn event_receipt(db: &Db, event: &TriggerTask) -> Result<Option<TaskReceipt>> {
-    db.read_local(kinds::task_event(&event.task_id), &event.event_id)
+    db.local(kinds::task_event(&event.task_id), &event.event_id)
 }
 
 pub(super) fn save_event(db: &Db, id: &str, receipt: &TaskReceipt) -> Result<()> {
@@ -120,7 +120,7 @@ fn run_id(number: u64) -> String {
 }
 
 pub(super) fn run(db: &Db, task: &str, number: u64) -> Result<TaskRun> {
-    db.read_local(kinds::task_run(task), &run_id(number))?
+    db.local(kinds::task_run(task), &run_id(number))?
         .ok_or_else(Error::missing)
 }
 
@@ -143,7 +143,7 @@ fn refresh_status(db: &Db, run: &mut TaskRun) -> Result<()> {
     let Some(id) = &run.turn_id else {
         return Ok(());
     };
-    let turn: Turn = db.read(kinds::TURN, id)?;
+    let turn: Turn = db.get(kinds::TURN, id)?;
     if turn.owner_id != db.id() || run.thread_id.as_ref() != Some(&turn.thread_id) {
         return Err(Error::internal());
     }
