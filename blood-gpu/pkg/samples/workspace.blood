@@ -134,14 +134,10 @@ fn SampleWorkspace.receive(
         .Organize(edit) => {
             if w.arrange(edit) { .Show { state: next, message: "" } } else { .Nothing }
         }
-        .AddProject => {
-            if window.selected is .Some(_) { return .Nothing }
-            let missing = [
-                f.clone() for f in sample_folders() if state.projects.find_index({ p => p.id == f.id }) is .None
-            ]
-            if missing.is_empty() { return .Said("All sample projects added") }
-            next.projects.push(missing[0].clone())
-            w.visit(next, window, SampleVisit { project: .Some(missing[0].id.clone()), ..same })
+        .Arrive(id) => {
+            let folder = sample_folders().find({ f => f.id == id }) ?? return .Nothing
+            next.projects.push(folder)
+            w.visit(next, window, SampleVisit { project: .Some(id.clone()), ..same })
         }
         .ChooseProject(id) => if window.selected is .None {
             w.visit(next, window, SampleVisit { project: id.clone(), ..same })
@@ -164,13 +160,31 @@ fn SampleWorkspace.receive(
             next.accounts.push(missing[0].clone())
             .Show { state: next, message: "Added ${missing[0].name}" }
         }
-        .Select(id) => w.select(id, next, window)
+        .Go { thread, home } => w.go(thread, home, next, window)
         .ReopenDraft | .Recover(.ReopenDraft) => w.reopen(next, window)
         .Recover(_) | .ListBranches(_) | .NewWindow => .Nothing
     }
 }
-priv fn SampleWorkspace.select(
-    mut w: SampleWorkspace, id: Option<core.ThreadId>, state: model.workspace.ConnectedState
+/// The places as a window with `state` knows them.
+fn places(state: model.workspace.ConnectedState) -> model.places.samples.PlacesWorld {
+    let world = model.places.samples.PlacesWorld.new()
+    for folder in sample_folders() { world.know(folder.path, folder.id) }
+    if state.directory is .Some(d) {
+        for e in d.entries {
+            // One without an account opens where the window is.
+            if e.account_id is .None { continue }
+            world.list(e.id, model.places.Home { project: e.project_id.clone(), account: e.account_id.clone() })
+        }
+    }
+    world
+}
+/// The next sample folder that isn't a project yet.
+fn missing_folder(state: model.workspace.ConnectedState) -> Option<model.workspace.Project> {
+    sample_folders().find({ f => !state.projects.any({ p => p.id == f.id }) })
+}
+priv fn SampleWorkspace.go(
+    mut w: SampleWorkspace, id: Option<core.ThreadId>, home: Option<model.places.Home>
+    state: model.workspace.ConnectedState
     window: model.drafts.SavedWindow
 ) -> SampleAnswer {
     if id is .None && state.project_id is .Some(_) {
@@ -178,16 +192,10 @@ priv fn SampleWorkspace.select(
             state, window, SampleVisit { account: state.account_id.clone(), project: .None, new_thread: true }
         )
     }
-    if id is .Some(open) && state.directory is .Some(d) && d.entry(open) is .Some(entry)
-        && entry.account_id is .Some(_) {
-        if entry.account_id != state.account_id || entry.project_id != state.project_id {
-            return w.visit(
-                state, window,
-                SampleVisit {
-                    account: entry.account_id.clone(), project: entry.project_id.clone(), thread: id.clone()
-                },
-            )
-        }
+    if id is .Some(_) && home is .Some(h) && (h.account != state.account_id || h.project != state.project_id) {
+        return w.visit(
+            state, window, SampleVisit { account: h.account.clone(), project: h.project.clone(), thread: id.clone() }
+        )
     }
     if id is .Some(open) && state.threads.find_index({ t => t.id == open }) is .None { return .Nothing }
     .Open { state: state.clone(), thread: id.clone() }

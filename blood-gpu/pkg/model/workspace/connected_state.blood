@@ -142,11 +142,13 @@ fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
 @derive(Eq) pub enum WindowIntent {
     Organize(model.sidebar.Edit)
     ChooseProject(Option<core.ProjectId>)
-    AddProject
+    /// Go to this project as soon as the workspace lists it.
+    Arrive(core.ProjectId)
     ChooseAccount(core.AccountId)
     ChooseHarness(model.accounts.LocalProvider)
     AddAccount
-    Select(Option<core.ThreadId>)
+    /// Go to a conversation, or to a new one. Without a `home` it is where the window is.
+    Go { thread: Option<core.ThreadId>, home: Option<model.places.Home> }
     /// Bring `branches` up to date.
     ListBranches(core.ProjectId)
     Recover(Recovery)

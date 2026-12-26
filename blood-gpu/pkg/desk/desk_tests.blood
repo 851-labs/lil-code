@@ -54,6 +54,36 @@ fn Desk.play(mut d: Desk, window: connection.WindowId, mut p: Played, drafts: Ve
         }
     }
 }
+/// Where the lists have a conversation.
+fn Desk.found(d: Desk, mut app: model.window.App, thread: core.ThreadId) -> Vec<model.places.Heard> {
+    let world = model.places.samples.PlacesWorld.new()
+    for t in d.view.threads {
+        world.list(t.thread_id, model.places.Home { project: t.project_id.clone(), account: t.account_id.clone() })
+    }
+    let held = std.sync.Mutex.new(move world)
+    let heard = provide { model.places.samples.PlacesMock(held) } {
+        app.places.find(thread)
+        model.places.Service.take()
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    heard
+}
+/// The folder picker closes, and the server answers.
+priv fn Desk.pick(mut d: Desk, window: connection.WindowId, mut p: Played, path: Option<str>) {
+    let world = model.places.samples.PlacesWorld.new()
+    world.know("/code", .new("p"))
+    let held = std.sync.Mutex.new(move world)
+    let heard = provide { model.places.samples.PlacesMock(held) } {
+        p.app.places.picked(path)
+        model.places.Service.take()
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    for h in heard { let _ = d.act(window, mut p, .Placed(h.clone())) }
+}
+/// Opens the conversation of the other account.
+priv fn to_t() -> model.window.Effect {
+    .Send(.Go { thread: .Some(.new("t")), home: .Some(model.places.Home { account: .Some(.new("home")) }) })
+}
 /// Sends an action and carries out what the desk can. Returns the messages for the server.
 fn Desk.act(
     mut d: Desk, window: connection.WindowId, mut p: Played, move action: model.window.Action
@@ -74,6 +104,9 @@ fn Desk.act(
         }
         for delivery in handled.deliveries {
             if delivery is .Act { action: next, .. } { todo.append_move(p.app.perform(next.clone())) }
+        }
+        if handled.rest is .Some(.Find(thread)) {
+            for h in d.found(mut p.app, thread) { todo.append_move(p.app.perform(.Placed(h.clone()))) }
         }
         if handled.rest is .Some(.Post(parcel)) {
             let on_disk: Vec<model.drafts.SavedWindow> = []
@@ -267,7 +300,7 @@ test "a message that waits for its save can't undo what was typed when the windo
     assert d.handle(window, mut p.app, running[0]).errands.len() == 1
     assert p.app.perform(.Send).len() == 1
     let _ = p.app.perform(.Write("Next"))
-    let left = d.handle(window, mut p.app, .Send(.Select(.Some(.new("t")))))
+    let left = d.handle(window, mut p.app, to_t())
     assert left.errands.len() == 1 && left.errands[0] is .Save { window: w, .. } && w.fresh.text == "Next"
     for effect in p.app.perform(.Saved { ok: true }) {
         for errand in d.handle(window, mut p.app, effect).errands {
@@ -352,7 +385,7 @@ test "a message for a place that the window leaves stays where it was" {
 
 test "a window shows the sidebar’s edits, and a conversation that one archives can only be read" {
     let (d, window, p) = seated([])?
-    let _ = d.handle(window, mut p.app, .Send(.Select(.Some(.new("t")))))
+    let _ = d.handle(window, mut p.app, to_t())
     d.play(window, mut p, [])
     let edit: model.workspace.WindowIntent = .Organize(.Archive { thread: .new("t"), archived: true })
     assert d.handle(window, mut p.app, .Send(edit.clone())).rest is .Some(.Send(back)) && back == edit
@@ -390,22 +423,21 @@ test "a closed window’s unsent text can be reopened once" {
 test "a window waits while a folder is added, then goes there with its text" {
     let (d, window, p) = seated([])?
     let _ = p.app.perform(.Write("unsent"))
-    let asked = d.handle(window, mut p.app, .Send(.AddProject))
-    assert asked.rest is .Some(.Send(.AddProject))
+    let asked = p.app.perform(.Choose(.AddProject))
+    assert asked.len() == 1 && d.handle(window, mut p.app, asked[0]).rest is .Some(.AddFolder)
     d.play(window, mut p, [])
     assert p.app.state.mode == .ChoosingProject
-    // A second picker can't open, and a cancelled one changes nothing.
-    assert d.handle(window, mut p.app, .Send(.AddProject)).rest is .None
-    assert d.picked(window, .None).is_empty()
+    // A second picker can't open, the window stays, and a cancelled picker changes nothing.
+    assert p.app.perform(.Choose(.AddProject)).is_empty()
+    assert d.handle(window, mut p.app, to_t()).errands.is_empty()
+    d.pick(window, mut p, .None)
     d.play(window, mut p, [])
     assert p.app.state.mode is .Open(_)
 
-    let _ = d.handle(window, mut p.app, .Send(.AddProject))
-    let errands = d.picked(window, .Some("/code"))
-    let ticket = core.Ticket.new(0)
-    if errands.len() == 1 && errands[0] is .Folder { ticket: own, job: .Add("/code") } { ticket = own }
-    let (_, next) = d.added(Added { ticket, result: .Ok(core.ProjectId.new("p")) })
-    assert next.len() == 1 && next[0] is .Connect
+    let _ = d.act(window, mut p, .Choose(.AddProject))
+    p.errands = []
+    d.pick(window, mut p, .Some("/code"))
+    assert p.errands.len() == 1 && p.errands[0] is .Connect
     d.play(window, mut p, [])
     assert p.app.state.mode == .ChoosingProject
     let _ = d.hear_link(.Snapshot(connection.link.Snapshot {
@@ -425,11 +457,9 @@ test "a window waits while a folder is added, then goes there with its text" {
 
 test "a folder the server refuses leaves the window where it was, with the reason" {
     let (d, window, p) = seated([])?
-    let _ = d.handle(window, mut p.app, .Send(.AddProject))
-    let errands = d.picked(window, .Some("/"))
-    let ticket = if errands.len() == 1 && errands[0] is .Folder { ticket, .. } { ticket } else { core.Ticket.new(0) }
-    let (told, _) = d.added(Added { ticket, result: .Err(connection.service.setup(.InvalidProject)) })
-    assert told.view_of().any({ t => t is .Notice { window: to, text } && to == window && text.starts_with("Choose an accessible") })
+    let _ = d.act(window, mut p, .Choose(.AddProject))
+    d.pick(window, mut p, .Some("/"))
+    assert p.app.notice is .Some(n) && n.text.starts_with("Choose an accessible")
     d.play(window, mut p, [])
     assert !p.app.state.locked() && p.app.state.project_id is .None
 }
@@ -464,12 +494,12 @@ test "the first window opens where a window went last, and later moves are remem
     let p = Played { app: new_app() }
     d.play(window, mut p, [])
     assert p.app.state.project_id == .Some(.new("p")) && p.app.state.account_id == .Some(.new("home"))
-    assert !p.errands.view_of().any({ e => e is .Folder { .. } })
+    assert !p.errands.view_of().any({ e => e is .Remember { .. } })
         && p.errands.view_of().any({ e => e is .Visit(projects) && projects == [core.ProjectId.new("p")] })
     let _ = d.handle(window, mut p.app, .Send(.ChooseProject(.None)))
     d.play(window, mut p, [])
     assert p.errands.view_of().any({ e =>
-        e is .Folder { job: .Remember { place, .. }, .. }
+        e is .Remember { place, .. }
             && place == connection.service.Place { account: .Some(.new("home")) }
     })
 }
@@ -479,7 +509,7 @@ test "a conversation without an account stays open" {
     let w = snapshot()?
     w.threads[0].account_id = .None
     let _ = d.hear_link(.Snapshot(w))
-    let _ = d.handle(window, mut p.app, .Send(.Select(.Some(.new("t")))))
+    let _ = d.act(window, mut p, .Choose(.Select(.new("t"))))
     // Its drafts arrive before the window is drawn again.
     d.play(window, mut p, [])
     let (state, _) = d.show(window, p.app, .new(), 0)

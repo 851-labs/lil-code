@@ -17,8 +17,6 @@ struct Seat {
     /// Whose drafts the editor holds now.
     bound: Option<live.drafts.DraftScope> = .None
     moving: Option<Move> = .None
-    /// The person is choosing a folder, or the server is taking it in. Only the text can change.
-    choosing: bool = false
     /// The provider whose sign-in is being connected.
     connecting: Option<model.accounts.LocalProvider> = .None
     /// Where to go once the lists have it.
@@ -42,7 +40,7 @@ struct Carried {
 }
 
 fn Seat.is_moving(s: Seat) -> bool { s.moving is .Some(_) || s.bound is .None }
-fn Seat.is_waiting(s: Seat) -> bool { s.choosing || s.connecting is .Some(_) }
+fn Seat.is_waiting(s: Seat) -> bool { s.arriving is .Some(.Project(_)) || s.connecting is .Some(_) }
 fn Seat.goes_to(s: Seat, project: Option<core.ProjectId>, account: Option<core.AccountId>) -> bool {
     s.project == project && s.account == account
 }
@@ -105,7 +103,7 @@ pub fn Desk.show(
     }
     if seat.is_moving() {
         state.mode = .Locked
-    } else if seat.choosing {
+    } else if app.places.is_adding() || seat.arriving is .Some(.Project(_)) {
         state.mode = .ChoosingProject
     } else if seat.connecting is .Some(provider) {
         state.mode = .Connecting(provider)
@@ -222,7 +220,7 @@ priv fn Desk.remember(mut d: Desk, scope: live.drafts.DraftScope) -> Vec<Errand>
     let place = connection.service.Place { project: scope.project.clone(), account: scope.account.clone() }
     if d.last == .Some(place.clone()) || d.last is .None && d.view.known.last == place { return [] }
     d.last = .Some(place.clone())
-    [.Folder { ticket: d.ticket(), job: .Remember { device: scope.device.clone(), place } }]
+    [.Remember { device: scope.device.clone(), place }]
 }
 
 /// This window's own drafts if it has some. The first window takes what was unfinished.

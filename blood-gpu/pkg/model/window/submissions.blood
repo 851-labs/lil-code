@@ -166,7 +166,9 @@ priv fn App.accept(mut app: App, p: Pending, thread: core.ThreadId) -> Vec<Effec
     app.project_window()
     if !cleared { return [] }
     let effects = keep(app.drafts.flush())
-    if p.navigation == app.navigation && !app.composing { effects.push(.Send(.Select(.Some(thread.clone())))) }
+    if p.navigation == app.navigation && !app.composing {
+        effects.push(.Send(.Go { thread: .Some(thread.clone()), home: .None }))
+    }
     effects
 }
 

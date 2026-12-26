@@ -45,6 +45,8 @@ pub struct App {
     pub decisions: model.decisions.Decisions = model.decisions.Decisions.new()
     /// The message or the stop that is on its way. The owner posts it, see `Effect.Post`.
     pub sending: model.sending.Sending = model.sending.Sending.new()
+    /// The conversation or the new project that this window wants to go to. The owner asks, see `Effect.Find`.
+    pub places: model.places.Visits = model.places.Visits.new()
     pub notice: Option<model.workspace.WindowNotice> = .None
     /// The message for a new conversation.
     priv fresh: model.conversation.Draft = model.conversation.Draft {}
@@ -97,6 +99,8 @@ pub enum Action {
     Decided(model.decisions.Heard)
     /// Answers `Post`. Every window may hear every answer: it knows its own.
     Sent(model.sending.Heard)
+    /// Answers `Find` and `AddFolder`. Every window may hear every answer: it knows its own.
+    Placed(model.places.Heard)
     /// Answers `SaveSoon`.
     SaveDue { revision: model.drafts.Revision }
     /// Answers `Save`.
@@ -137,6 +141,10 @@ pub enum Effect {
     Decide { thread: core.ThreadId, reply: model.decisions.Reply }
     /// Call `app.sending.post` with this, then report `Sent`. Without the ability to, call `app.keep_back`.
     Post(model.sending.Parcel)
+    /// Call `app.places.find` with this, then report `Placed`.
+    Find(core.ThreadId)
+    /// Show the folder picker, give `app.places.picked` what it says, and then report `Placed`.
+    AddFolder
     /// The drafts want this from the owner of the disk.
     Keep(model.drafts.Wish)
 }

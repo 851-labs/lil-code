@@ -4,7 +4,7 @@
 
 | You look for | It is in |
 |---|---|
-| One feature: accounts, server access, settings, files, the sidebar, decisions, changes | `features/NAME` |
+| One feature: accounts, server access, settings, files, the sidebar, places, decisions, changes | `features/NAME` |
 | Messages that aren’t sent yet | `features/drafts` |
 | The composer, sending a message, stopping a turn | `features/sending` |
 | What the galleries show instead of a server | `pkg/samples`, and `samples` in each feature’s `model` |
@@ -106,17 +106,17 @@ A package uses only those below it, and a folder in a package only those after i
 | `apps/code` | Miso Code, an editor for the files of one folder | `replay`, `kit`, `live.project`, `model.project`, `connection`, `text`, `core`, `ui` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `text`, `ui` |
 | `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `model.conversation`, `core`, `model.drafts`, `model.accounts`, `client.chrome`, `client.changes`, `client.transcript`, `model.settings`, `client.settings`, `client.sidebar`, `client.composer`, `client.samples`, `client.workspace`, `client.shortcuts`, `client.server`, `ui` |
-| `pkg/samples` | Windows on sample data, for the galleries and for tests | `client.workspace`, `model`, `model.conversation`, `core`, `model.accounts`, `model.decisions`, `model.drafts`, `model.sending`, `model.sidebar`, `model.words`, `ui` |
+| `pkg/samples` | Windows on sample data, for the galleries and for tests | `client.workspace`, `model`, `model.conversation`, `core`, `model.accounts`, `model.decisions`, `model.drafts`, `model.sending`, `model.places`, `model.sidebar`, `model.words`, `ui` |
 | `pkg/workspace` | The state behind one window, and what it still wants done | `model`, `core`, `model.sidebar`, `model.settings` |
 | `pkg/shortcuts` | Every shortcut of the app, and the lists that show them | `kit`, `ui` |
 | `pkg/chrome` | What the screens draw alike, and the symbols for what the model names | `kit`, `brand`, `model.conversation`, `model.accounts`, `model.sidebar`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
-| `pkg/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `connection`, `live.accounts`, `live.drafts`, `protocol`, `model`, `core`, `model.drafts`, `model.sidebar`, `model.words`, `model.accounts`, and `live.sending` and `model.sending` in tests |
+| `pkg/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `connection`, `live.accounts`, `live.drafts`, `live.places`, `protocol`, `model`, `core`, `model.drafts`, `model.places`, `model.sidebar`, `model.words`, `model.accounts`, and `live.sending` and `model.sending` in tests |
 | `pkg/connection` | The connection to the server, and a queue with a worker for each feature | `protocol`, `model`, `core`, `model.decisions`, `model.drafts`, `model.sidebar`, `model.words`, `model.accounts` |
 | `pkg/protocol` | The server's records, its stream of changes, and the transcript they make | `model.conversation`, `core`, `model.decisions`, `model.drafts`, `model.words`, `model.accounts` |
-| `pkg/model` | State and rules, without drawing | `core`, `model.conversation`, `model.changes`, `model.decisions`, `model.drafts`, `model.sending`, `model.sidebar`, `model.words`, `model.accounts` |
+| `pkg/model` | State and rules, without drawing | `core`, `model.conversation`, `model.changes`, `model.decisions`, `model.drafts`, `model.sending`, `model.places`, `model.sidebar`, `model.words`, `model.accounts` |
 | `pkg/words` | Small text rules that several models share | nothing |
 | `pkg/core` | The names that every feature shares: the server's IDs, and tickets for answers | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |

@@ -80,6 +80,8 @@ priv fn Driver.serve(
         }
         .Send(intent) => d.receive(intent, mut w, mut cmds)
         .Post(parcel) => d.post(parcel, mut w, mut cmds)
+        .Find(thread) => d.place(.Thread(thread), mut w, mut cmds)
+        .AddFolder => d.place(.Folder, mut w, mut cmds)
         .Decide { thread, reply } => d.decide(thread, reply, mut w, mut cmds)
         // Typing saves once it pauses, not with every letter.
         .Keep(.SaveSoon { revision }) => cmds.after(std.time.millis(250), .Perform(.SaveDue { revision }))
@@ -173,6 +175,25 @@ priv fn Driver.post(
     }
     d.show(w.app.state.clone(), mut w, mut cmds)
 }
+/// Looks up a conversation, or picks the next sample folder for the person.
+priv fn Driver.place(mut d: Driver, wish: PlaceWish, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
+    if d.source is .Simulated { return }
+    let held = std.sync.Mutex.new(places(w.app.state))
+    let heard = provide { model.places.samples.PlacesMock(held) } {
+        match wish {
+            .Thread(id) => w.app.places.find(id)
+            .Folder => {
+                let folder = missing_folder(w.app.state)
+                if folder is .None { d.news = .Some("All sample projects added") }
+                w.app.places.picked(folder.map({ move f => f.path.clone() }))
+            }
+        }
+        model.places.Service.take()
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
+    for h in heard { d.perform(.Placed(h.clone()), mut w, mut cmds) }
+}
+priv enum PlaceWish { Thread(core.ThreadId), Folder }
 priv fn Driver.decide(
     mut d: Driver, thread: core.ThreadId, reply: model.decisions.Reply, mut w: client.workspace.Workspace
     mut cmds: ui.Cmds<Msg>

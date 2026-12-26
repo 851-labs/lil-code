@@ -4,7 +4,7 @@ Package {
     deps: [
         Dep { name: "model.conversation" }
         Dep { name: "core" }, Dep { name: "model.words" }, Dep { name: "model.accounts" }, Dep { name: "model.sidebar" }
-        Dep { name: "model.decisions" }, Dep { name: "model.drafts" }, Dep { name: "model.sending" }
+        Dep { name: "model.decisions" }, Dep { name: "model.drafts" }, Dep { name: "model.sending" }, Dep { name: "model.places" }
         Dep { name: "model.changes" }
     ]
 }

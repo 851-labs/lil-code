@@ -23,6 +23,7 @@ pub fn App.bind(mut app: App, move drafts: model.drafts.WindowDrafts) {
     app.pending = .None
     app.decisions.let_go()
     app.sending.let_go()
+    app.places.let_go()
     app.notice = .None
     app.drafts = move drafts
 }
@@ -127,10 +128,18 @@ pub fn model.workspace.RowStatus.phase(s: model.workspace.RowStatus) -> model.co
 /// Commands that the workspace carries out. Only what this snapshot offers can be asked for.
 fn App.ask(mut app: App, move choice: Choice) -> Vec<Effect> {
     let intent: model.workspace.WindowIntent = match move choice {
-        .NewThread => model.workspace.WindowIntent.Select(.None)
-        .New(name) => if name == app.project { .Select(.None) } else { return [] }
-        .Select(id) => if app.index(id) is .Some(_) { .Select(.Some(id)) } else { return [] }
-        .AddProject => if app.selected is .None { .AddProject } else { return [] }
+        .NewThread => model.workspace.WindowIntent.Go { thread: .None, home: .None }
+        .New(name) => if name == app.project { .Go { thread: .None, home: .None } } else { return [] }
+        .Select(id) => {
+            if app.index(id) is .None { return [] }
+            app.set_out()
+            return [.Find(id)]
+        }
+        .AddProject => {
+            if app.selected is .Some(_) || !app.places.begin_adding() { return [] }
+            app.set_out()
+            return [.AddFolder]
+        }
         .Project(id) => {
             let known = id is .None || app.state.projects.any({ p => id == .Some(p.id.clone()) })
             if app.selected is .Some(_) || id == app.state.project_id || !known { return [] }
@@ -154,9 +163,22 @@ fn App.ask(mut app: App, move choice: Choice) -> Vec<Effect> {
         // The account decides these.
         .Host(_) | .Model(_) | .Connection { .. } => return []
     }
-    if !(intent is .AddAccount) {
-        app.navigation += 1
-        app.notice = .None
-    }
+    if !(intent is .AddAccount) { app.set_out() }
     [.Send(move intent)]
+}
+/// The person goes somewhere else. A receipt that comes later leaves the window there.
+priv fn App.set_out(mut app: App) {
+    app.navigation += 1
+    app.notice = .None
+}
+/// Goes on once the owner knows where that is.
+fn App.placed(mut app: App, heard: model.places.Heard) -> Vec<Effect> {
+    match app.places.hear(heard) ?? return [] {
+        .Thread { thread, home } => [.Send(.Go { thread: .Some(thread), home })]
+        .Project(id) => [.Send(.Arrive(id))]
+        .NotAdded(why) => {
+            app.notice = .Some(model.workspace.WindowNotice { text: why })
+            [.Changed]
+        }
+    }
 }

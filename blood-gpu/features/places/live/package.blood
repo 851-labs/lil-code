@@ -1,0 +1,10 @@
+/// Projects and the places of conversations on the server, and the one task that adds a folder.
+Package {
+    name: "live.places"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "core" }, Dep { name: "model.places" }
+    ]
+    test_deps: [Dep { name: "protocol" }]
+}

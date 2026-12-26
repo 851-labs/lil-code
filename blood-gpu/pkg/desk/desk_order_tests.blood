@@ -122,6 +122,11 @@ priv fn Floor.act(mut f: Floor, window: connection.WindowId, move action: model.
         }
         let handled = f.desk.handle(window, mut f.windows[i].app, effect)
         if handled.rest is .Some(.Post(parcel)) { f.post(.Some((i, parcel.clone()))) }
+        if handled.rest is .Some(.Find(thread)) {
+            for h in f.desk.found(mut f.windows[i].app, thread) {
+                todo.append_move(f.windows[i].app.perform(.Placed(h.clone())))
+            }
+        }
         todo.append_move(std.mem.take(mut handled.effects))
         f.run(std.mem.take(mut handled.errands))
         for delivery in handled.deliveries {

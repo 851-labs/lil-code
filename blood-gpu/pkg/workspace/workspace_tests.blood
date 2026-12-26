@@ -13,7 +13,7 @@ test "what has to happen outside waits for the owner, once" {
 
 test "a request to the workspace behind a window waits for the owner too" {
     let w = Workspace.of(model.window.App.sample(model.samples.MockClient {}))
-    w.ask(.AddProject)
+    w.ask(.AddAccount)
     let effects = w.take_effects()
-    assert effects.len() == 1 && effects[0] is .Send(.AddProject)
+    assert effects.len() == 1 && effects[0] is .Send(.AddAccount)
 }

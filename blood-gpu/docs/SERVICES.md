@@ -2,7 +2,7 @@
 
 A screen asks for things in the words of the app: find this tool, sign in, connect. A **service** lists what can be asked and what can come back. A **layer** does it. The compiler knows which services a function uses, because its `needs` row names them, and refuses a call that nobody provided a layer for.
 
-Accounts, server access, settings, files, the edits of the sidebar, answers to approvals and questions, conversations, changed files, and sending are built this way.
+Accounts, server access, settings, files, the edits of the sidebar, answers to approvals and questions, conversations, changed files, sending, and where a window goes are built this way.
 
 ## The shape
 
@@ -44,14 +44,43 @@ A service of a list gives the whole state once, and then typed changes. The conn
 | `model.sidebar.Service` | pin, rename, order and archive conversations, make sections | the lists whenever they change, and whether an edit was taken |
 | `model.conversation.Service` | follow the conversations that windows show, read older messages | each conversation once, then new text and activity in order |
 | `model.sending.Service` | send a message, stop a turn | accepted with its conversation, or refused with a reason |
+| `model.places.Service` | where a conversation belongs, add a folder as a project | its project and account, the new project, or why not |
 | `model.decisions.Service` | answer an approval or a question | settled, or why not. What waits comes with its conversation |
 | `model.changes.Service` | follow the conversations that windows show | the files each one changed, whenever that is news |
 
-## What is left
+## An app on a server
 
-Where a window goes is left: choosing a conversation and adding a project still go through `pkg/desk`.
+No app does this yet. Galleries provide the mocks. An app that shows a real server provides the live layers where it starts:
 
-When it is done, `pkg/connection` holds only what several features need, and an app chooses between live and mock where it starts.
+1. **Lines.** `connection.link.pair()` and `connection.link.serve` are the one connection. `live.accounts`, `live.drafts`, `live.places`, `live.settings`, `live.files`, `live.server` and `live.project` each have a `line()` and a `serve` that runs in the background. `Wake.ring` comes from those threads, and tells the app's thread to look. `live.desk.Lines` holds the four that the desk uses.
+2. **Links.** Make one of each `…Link`, in a `Mutex`, and lend it through its layer. The layers of accounts and places share their line with the desk.
+3. **State for all windows.** One `Desk`, one `model.sidebar.Lists`, one `model.conversation.Transcripts`, one `model.changes.Reviews`.
+
+**When it wakes**
+
+1. Call `Lines.take()`. Pass the update in each `News.Link` to `hear` of the links of the sidebar, conversations, changes, decisions, sending and places, and then every `News` to `Desk.hear`. Run its errands with `Lines.run`, and carry out its deliveries.
+2. Call `take()` of every service, and pass on what comes:
+
+| Heard from | Goes to |
+|---|---|
+| Decisions, sending, places | Every window, as `Decided`, `Sent` and `Placed`. Each knows its own ticket |
+| Conversations, changes | `Transcripts.hear` and `Reviews.hear`, and never a window. Show the windows with that conversation again |
+| The sidebar | `Lists.hear`. Show every window again. The ticket of a refused edit belongs to the window that asked |
+| Accounts, settings, files, server, project | The part that asked |
+
+3. Run the `errands()` of the links on the connection. Do that after every call of a service too. Show each of `FilesLink.panels()`, and give the paths to `FilesLink.chose`.
+
+**When a window is shown:** call `Desk.show`, run its errands, set `state.transcript` and `state.changes` of the selected conversation from `Transcripts.of` and `Reviews.of`, and then call `App.apply`. The desk leaves both empty. After each `show` and `close`, give `Desk.open_threads()` to `Transcripts.follow` and `Reviews.follow`. When a window comes to the front, run the errands of `Desk.front`, which ask for its branches again.
+
+**When a window wants something,** give each effect to `Desk.handle` first, and run its errands before anything else, so that drafts are saved before a message goes. What it returns as `rest` is for a service:
+
+| Effect | Call |
+|---|---|
+| `Post`, `Decide`, `Find` | `app.sending.post`, `app.decisions.settle`, `app.places.find` |
+| `AddFolder` | `model.files.Service.choose`, and `app.places.picked` with the answer, also when it was cancelled |
+| `Send(.Organize(edit))` | `Lists.arrange` |
+
+Older messages come from `model.conversation.Service.older`. No screen asks for them yet.
 
 ## What the language doesn't allow
 

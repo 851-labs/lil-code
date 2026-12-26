@@ -1,0 +1,51 @@
+/// Projects and conversations without a server. The caller keeps the world between calls, as with
+/// `model.server.samples.ServerMock`.
+namespace model.places.samples
+
+pub struct PlacesWorld {
+    priv homes: Map<core.ThreadId, model.places.Home> = Map.new()
+    /// The projects by their folders.
+    priv folders: Map<str, core.ProjectId> = Map.new()
+    /// Why no folder can be added.
+    pub refusal: Option<str> = .None
+    priv made: u64 = 0
+    priv coming: Vec<model.places.Heard> = []
+}
+pub fn PlacesWorld.new() -> PlacesWorld { PlacesWorld {} }
+pub fn PlacesWorld.list(mut w: PlacesWorld, thread: core.ThreadId, home: model.places.Home) {
+    w.homes.insert(thread.clone(), home.clone())
+}
+/// The project that this folder is, or will be once it is added.
+pub fn PlacesWorld.know(mut w: PlacesWorld, folder: str, project: core.ProjectId) {
+    w.folders.insert(folder.clone(), project.clone())
+}
+priv fn PlacesWorld.answer(mut w: PlacesWorld, move news: model.places.News) -> core.Ticket {
+    w.made += 1
+    let ticket = core.Ticket.new(w.made)
+    w.coming.push(model.places.Heard { ticket, news: move news })
+    ticket
+}
+priv fn PlacesWorld.add(mut w: PlacesWorld, folder: str) -> model.places.News {
+    if w.refusal is .Some(why) { return .NotAdded(why.clone()) }
+    if !folder.starts_with("/") || folder == "/" { return .NotAdded("Choose an accessible project folder") }
+    let id = w.folders.get_cloned(folder) ?? core.ProjectId.new("project-${w.folders.len() + 1}")
+    w.know(folder, id)
+    .Added(id)
+}
+
+pub layer PlacesMock(held: view Mutex<PlacesWorld>): model.places.Service {
+    fn find(thread: core.ThreadId) -> core.Ticket {
+        held.with { mut w =>
+            let home = w.homes.get_cloned(thread)
+            let news: model.places.News = if home is .Some(h) { .Found(h) } else { .Unlisted }
+            w.answer(move news)
+        }
+    }
+    fn add(folder: str) -> core.Ticket {
+        held.with { mut w =>
+            let news = w.add(folder)
+            w.answer(move news)
+        }
+    }
+    fn take() -> Vec<model.places.Heard> { held.with { mut w => std.mem.replace(mut w.coming, []) } }
+}

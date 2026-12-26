@@ -39,7 +39,8 @@ priv fn answered(
 priv fn selections(effects: Vec<Effect>) -> Vec<str> {
     let ids: Vec<str> = []
     for effect in effects {
-        if effect is .Send(.Select(id)) { ids.push(if id is .Some(open) { open.text.clone() } else { "" }) }
+        if effect is .Find(id) { ids.push(id.text.clone()) }
+        if effect is .Send(.Go { thread: id, .. }) { ids.push(if id is .Some(open) { open.text.clone() } else { "" }) }
     }
     ids
 }

@@ -1,0 +1,71 @@
+/// What every working layer of the places has to do. The mock and the live layer both run it.
+namespace model.places.samples
+
+/// Two windows ask at once: one for the conversation "t", which is in "trails" with the account "work", and one for a
+/// folder. Then for a conversation that nobody has, the same folder again, and one that can't be a project. `rest`
+/// lets the layer work.
+pub fn places_story(rest: || -> () from { rest }) -> Vec<str> needs { model.places.Service } {
+    let (first, second) = (model.places.Visits.new(), model.places.Visits.new())
+    let told: Vec<str> = []
+    first.find(.new("gone"))
+    first.find(.new("t"))
+    if !second.begin_adding() || second.begin_adding() { return told }
+    second.picked(.Some("/code"))
+    told.append_move(arrivals(mut first, mut second, 2) { => rest() })
+    first.find(.new("gone"))
+    told.append_move(arrivals(mut first, mut second, 1) { => rest() })
+    for folder in ["/code", "/"] {
+        let _ = second.begin_adding()
+        second.picked(.Some(folder.clone()))
+        told.append_move(arrivals(mut first, mut second, 1) { => rest() })
+    }
+    // Nobody asks when the person picks nothing.
+    let _ = second.begin_adding()
+    second.picked(.None)
+    if second.is_adding() || !model.places.Service.take().is_empty() { told.push("more than was asked") }
+    told
+}
+/// Sorted, because the two kinds of question may be answered in any order.
+priv fn arrivals(
+    mut first: model.places.Visits, mut second: model.places.Visits, count: u64
+    rest: || -> () from { rest }
+) -> Vec<str> needs { model.places.Service } {
+    let out: Vec<str> = []
+    for _ in 0..400 {
+        for heard in move model.places.Service.take() {
+            for (name, arrival) in [("first", first.hear(heard)), ("second", second.hear(heard))] {
+                if arrival is .Some(a) { out.push("$name: ${words(a)}") }
+            }
+        }
+        if out.len() >= count { break }
+        rest()
+    }
+    out.sort()
+    out
+}
+priv fn words(a: model.places.Arrival) -> str {
+    match a {
+        .Thread { thread, home: .Some(home) } => {
+            let project = home.project.clone() ?? core.ProjectId {}
+            let account = home.account.clone() ?? core.AccountId {}
+            "${thread.text} is in ${project.text} with ${account.text}"
+        }
+        .Thread { thread, home: .None } => "${thread.text} is nowhere"
+        .Project(id) => "added ${id.text}"
+        .NotAdded(why) => if why.is_empty() { "no reason" } else { "refused" }
+    }
+}
+pub const PLACES_STORY: [str; 5] = [
+    "first: t is in trails with work", "second: added code", "first: gone is nowhere", "second: added code",
+    "second: refused",
+]
+
+test "the mock of the places keeps the contract" {
+    let world = PlacesWorld.new()
+    world.list(.new("t"), model.places.Home { project: .Some(.new("trails")), account: .Some(.new("work")) })
+    world.know("/code", .new("code"))
+    let held = std.sync.Mutex.new(move world)
+    let told = provide { PlacesMock(held) } { places_story() { => () } }
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert told == [s.clone() for s in PLACES_STORY]
+}

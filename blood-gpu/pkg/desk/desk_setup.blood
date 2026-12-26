@@ -1,4 +1,4 @@
-/// How accounts and projects that are being set up reach a window at the desk.
+/// How accounts that are being set up, and new projects, reach a window at the desk.
 namespace live.desk
 
 @derive(Eq) enum Arrival { Project(core.ProjectId), Account(core.AccountId) }
@@ -27,17 +27,6 @@ fn Trouble.notice(t: Trouble) -> (str, model.workspace.Recovery) {
 }
 fn Seat.troubled(s: Seat) -> Option<model.accounts.LocalProvider> {
     if s.trouble is .Some(t) { .Some(t.provider()) } else { .None }
-}
-
-/// The folder picker closed, with a folder or without one.
-pub fn Desk.picked(mut d: Desk, window: connection.WindowId, path: Option<str>) -> Vec<Errand> {
-    let .Some(i) = d.index(window) else { return [] }
-    let .Some(chosen) = path else {
-        d.windows[i].choosing = false
-        return []
-    }
-    if !d.windows[i].choosing { return [] }
-    [.Folder { ticket: d.wait(window, .Project), job: .Add(chosen.clone()) }]
 }
 
 /// Connects the provider's own sign-in right here if its program is ready. Otherwise the accounts
@@ -96,24 +85,7 @@ fn Desk.signed_in(mut d: Desk, ticket: core.Ticket, end: live.accounts.SignInEnd
     ([.Everyone], [])
 }
 
-/// The window goes to the new project once a snapshot has it, so that one is asked for.
-fn Desk.added(mut d: Desk, added: Added) -> (Vec<Delivery>, Vec<Errand>) {
-    let .Some(w) = d.answered(added.ticket) else { return ([], []) }
-    // It shows everywhere, even if the window is gone.
-    let .Some(i) = d.seat_of(w) else { return ([], if added.result is .Ok(_) { [.Connect] } else { [] }) }
-    match added.result {
-        .Ok(id) => {
-            d.windows[i].arriving = .Some(.Project(id.clone()))
-            ([.Everyone], [.Connect])
-        }
-        .Err(f) => {
-            d.windows[i].choosing = false
-            d.windows[i].connecting = .None
-            ([.Everyone, .Notice { window: d.windows[i].id, text: f.setup_message() }], [])
-        }
-    }
-}
-/// The same for a provider that was to be connected.
+/// The window goes to the new account once a snapshot has it, so that one is asked for.
 fn Desk.connected(
     mut d: Desk, ticket: core.Ticket, answer: live.accounts.SetupAnswer
 ) -> (Vec<Delivery>, Vec<Errand>) {
@@ -127,7 +99,6 @@ fn Desk.connected(
         }
         .Failed { failure, .. } => {
             let .Some(i) = seat else { return ([], []) }
-            d.windows[i].choosing = false
             if d.windows[i].connecting is .Some(p) {
                 let signed_out = failure == connection.service.setup(.SignInRequired(p))
                 d.windows[i].trouble = .Some(if signed_out { .SignedOut(p) } else { .Broken(p) })
@@ -151,7 +122,6 @@ fn Desk.arrive(mut d: Desk, i: u64, app: model.window.App) -> Vec<Errand> {
     if !listed && d.view.phase is .Ready { return [] }
     let seat = d.windows[i].clone()
     d.windows[i].arriving = .None
-    d.windows[i].choosing = false
     d.windows[i].connecting = .None
     let (project, account) = match arrival {
         .Project(id) => (Option.Some(id), seat.account)

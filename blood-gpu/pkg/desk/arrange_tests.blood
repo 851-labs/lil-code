@@ -1,13 +1,25 @@
 /// Setting up through a real server. Nothing here is anyone's provider, account or key.
 namespace live.desk
 
-/// The next answer about a folder.
-priv fn next_added(l: Lines) -> core.ProjectId needs { connection.link.Bell } fails { connection.service.Failure } {
-    for _ in 0..200 {
-        for a in l.folders.take() { return a.clone().result? }
-        connection.link.Bell.wait()
+/// Adds a folder and waits for the project, or for the reason why not.
+priv fn Lines.add(l: Lines, path: str) -> Result<core.ProjectId, str> needs { connection.link.Bell } {
+    let held = std.sync.Mutex.new(live.places.PlacesLink.new(l.places))
+    let heard = provide { live.places.Places(held) } {
+        let _ = model.places.Service.add(path)
+        let heard: Vec<model.places.Heard> = []
+        for _ in 0..200 {
+            heard.append_move(model.places.Service.take())
+            if !heard.is_empty() { break }
+            connection.link.Bell.wait()
+        }
+        heard
     }
-    fail .Unconfirmed
+    let _ = std.sync.Mutex.into_inner(move held)
+    for h in heard {
+        if h.news is .Added(id) { return .Ok(id.clone()) }
+        if h.news is .NotAdded(why) { return .Err(why.clone()) }
+    }
+    .Err("nobody answered")
 }
 /// The next answer about an account.
 priv fn arranged(l: Lines) -> live.accounts.SetupAnswer needs { connection.link.Bell } fails {
@@ -19,7 +31,6 @@ priv fn arranged(l: Lines) -> live.accounts.SetupAnswer needs { connection.link.
     }
     fail .Unconfirmed
 }
-priv fn Lines.add(l: Lines, path: str) { l.folders.send(FolderNote { ticket: .new(1), job: .Add(path.clone()) }) }
 priv fn Lines.arrange(l: Lines, move job: live.accounts.SetupJob) { l.accounts.arrange(.Window, .new(1), move job) }
 
 /// Runs `body` against a new server, with `home` as the person's home folder.
@@ -31,7 +42,7 @@ priv fn on_new_server(body: |Lines, str| -> Result<(), connection.service.Failur
     let config = connection.link.new_config(folder)?
     let (link, far) = connection.link.pair()
     let (accounts, ways) = live.accounts.line()
-    let (folders, way) = folder_line()
+    let (places, way) = live.places.line()
     // Nobody serves this one: these tests keep no drafts.
     let (drafts, unused) = live.drafts.line()
     link.connect()
@@ -40,12 +51,12 @@ priv fn on_new_server(body: |Lines, str| -> Result<(), connection.service.Failur
         defer std.tasks.Task.cancel(move linked)
         let setting_up = fork { live.accounts.serve(ways, config) }
         defer std.tasks.Task.cancel(move setting_up)
-        let adding = fork { serve(way, config) }
+        let adding = fork { live.places.serve(way, config) }
         defer std.tasks.Task.cancel(move adding)
-        let lines = Lines { link, accounts: accounts.clone(), folders: folders.clone(), drafts: drafts.clone() }
+        let lines = Lines { link, accounts: accounts.clone(), places: places.clone(), drafts: drafts.clone() }
         body(lines, config.files.home)
     }
-    folders.close(move way)
+    places.close(move way)
     drafts.close(move unused)
     accounts.close(move ways)
     link.close(move far)
@@ -63,17 +74,13 @@ priv fn replace_a_folder(
     let code = "$home/code"
     make(code)?
     // Asked before the connection stands: both tasks start the server, and only one makes its keys.
-    l.add(code.clone())
-    let id = next_added(l)?
-    l.add("$code/")
-    assert next_added(l)? == id
+    let .Ok(id) = l.add(code) else { fail .Unreadable }
+    assert l.add("$code/") is .Ok(again) && again == id
     l.link.refresh()
     let added = l.link.until() { w => w.projects.len() == 1 && w.known.folders.len() == 1 }?
     assert added.projects[0].trusted && added.projects[0].project_id == id && added.known.folders[0].is_current
 
-    l.add(home.clone())
-    let refused = try next_added(l)
-    assert refused is .Err(f) && f == connection.service.setup(.InvalidProject)
+    assert l.add(home) is .Err(why) && why == connection.service.setup(.InvalidProject).setup_message()
 
     std.sys.Fs.rename(code, "$home/moved") ?? fail .Offline
     make(code)?
@@ -87,8 +94,7 @@ priv fn replace_a_folder(
     assert l.link.answer()? is .Conversation { result: .Err(f), .. } && f == connection.service.setup(.TrustRequired)
 
     // Choosing it again trusts the new folder as the same project.
-    l.add(code.clone())
-    assert next_added(l)? == id
+    assert l.add(code) is .Ok(again) && again == id
     l.link.refresh()
     let _ = l.link.until() { w => w.known.folders.len() == 1 && w.known.folders[0].is_current }?
 }
@@ -161,8 +167,7 @@ priv fn change_a_file(l: Lines, home: str) needs {
     make(code)?
     connection.service.write_private(code, "notes", "one\n") ?? fail .Offline
     for line in ["init -q -b main", "add notes", "commit -q -m First", "branch topic"] { git(code, line)? }
-    l.add(code.clone())
-    let id = next_added(l)?
+    let .Ok(id) = l.add(code) else { fail .Unreadable }
     l.link.visit([id.clone()])
     let there = l.link.until() { w => w.branches.get_cloned(id) is .Some(b) && !b.is_empty() }?
     assert there.show(connection.view.WindowScope { project: .Some(id.clone()) }, 0).branches == ["HEAD", "main", "topic"]

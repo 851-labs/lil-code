@@ -16,7 +16,8 @@ pub enum Errand {
         window: model.drafts.SavedWindow
         order: live.drafts.InOrder
     }
-    Folder { ticket: core.Ticket, job: FolderJob }
+    /// Where a window went, for the next start.
+    Remember { device: str, place: connection.service.Place }
     /// Connects the sign-in of a provider's program.
     ConnectTool { ticket: core.Ticket, provider: model.accounts.LocalProvider }
     SignIn { ticket: core.Ticket, provider: model.accounts.LocalProvider }
@@ -27,7 +28,7 @@ pub struct Lines {
     pub link: connection.link.Link
     pub accounts: live.accounts.Line
     pub drafts: live.drafts.Line
-    pub folders: connection.link.Line<FolderNote, Added>
+    pub places: live.places.Line
 }
 pub fn Lines.run(l: Lines, move errands: Vec<Errand>) {
     for errand in move errands {
@@ -37,7 +38,7 @@ pub fn Lines.run(l: Lines, move errands: Vec<Errand>) {
             .Connect => l.link.connect()
             .Load { ticket, scope } => l.drafts.load(ticket, scope)
             .Save { ticket, scope, window, order } => l.drafts.save(ticket, scope, window, order)
-            .Folder { ticket, job } => l.folders.send(FolderNote { ticket, job: move job })
+            .Remember { device, place } => l.places.remember(device, place)
             .ConnectTool { ticket, provider } => l.accounts.arrange(.Window, ticket, .ConnectTool(provider))
             .SignIn { ticket, provider } => l.accounts.sign_in(.Window, ticket, provider, .None)
             .CancelSignIn { ticket } => l.accounts.cancel_sign_in(.Window, ticket)
@@ -48,13 +49,12 @@ pub fn Lines.run(l: Lines, move errands: Vec<Errand>) {
 pub fn Lines.take(l: Lines) -> Vec<News> {
     let out: Vec<News> = []
     for u in move l.link.take() { out.push(.Link(move u)) }
-    for a in move l.folders.take() { out.push(.Folder(move a)) }
     for h in move l.accounts.take(.Window) { out.push(.Account(move h)) }
     for h in move l.drafts.take() { out.push(.Drafts(move h)) }
     out
 }
 pub enum News {
-    Link(connection.link.Update), Folder(Added), Account(live.accounts.Heard), Drafts(live.drafts.Heard)
+    Link(connection.link.Update), Account(live.accounts.Heard), Drafts(live.drafts.Heard)
 }
 
 /// What reaches a window.
@@ -62,8 +62,6 @@ pub enum Delivery {
     /// Every window shows the workspace again.
     Everyone
     Act { window: connection.WindowId, action: model.window.Action }
-    /// A few words at the bottom of the sidebar.
-    Notice { window: connection.WindowId, text: str }
     /// The accounts form, for the provider that needs attention: `model.accounts.Opening`.
     Accounts { window: connection.WindowId, provider: Option<model.accounts.LocalProvider>, api: bool }
     /// The window's new drafts are here. Call `bind`.
@@ -84,7 +82,7 @@ pub struct Desk {
 }
 pub fn Desk.new() -> Desk { Desk {} }
 @derive(Copy) struct Waiting { ticket: core.Ticket, window: Option<connection.WindowId>, purpose: Purpose }
-@derive(Copy, Eq) enum Purpose { Save, Load, Project, Account, SignIn }
+@derive(Copy, Eq) enum Purpose { Save, Load, Account, SignIn }
 
 priv fn Desk.next(mut d: Desk) -> u64 {
     d.made += 1
@@ -178,7 +176,6 @@ pub fn Desk.open_threads(d: Desk) -> Vec<core.ThreadId> {
 pub fn Desk.hear(mut d: Desk, move news: News) -> (Vec<Delivery>, Vec<Errand>) {
     match move news {
         .Link(update) => d.hear_link(move update)
-        .Folder(added) => d.added(added)
         .Account(heard) => match heard.news {
             .Setup(answer) => d.connected(heard.ticket, answer)
             .SignIn(end) => d.signed_in(heard.ticket, end)
@@ -206,7 +203,7 @@ fn Desk.hear_link(mut d: Desk, move update: connection.link.Update) -> (Vec<Deli
 
 /// Carries out what a window's model asks of the workspace. Returns what the window has to do
 /// next, and hands back an effect that isn't the desk's, such as an edit for `model.sidebar.Lists`, a
-/// decision or a message.
+/// decision, a message or a conversation to find.
 pub fn Desk.handle(
     mut d: Desk, window: connection.WindowId, mut app: model.window.App, effect: model.window.Effect
 ) -> Handled {
@@ -225,6 +222,8 @@ pub fn Desk.handle(
         // It was written for the place that the window leaves.
         .Post(_) if d.windows[i].is_moving() => Handled { effects: app.keep_back() }
         .Send(intent) => d.intend(i, mut app, intent)
+        // The window waits while the picker is open.
+        .AddFolder => Handled { deliveries: [.Everyone], rest: .Some(.AddFolder) }
         other => Handled { rest: .Some(other.clone()) }
     }
 }
@@ -243,24 +242,28 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.window.App, intent: mode
             deliveries: [.Accounts { window: d.windows[i].id, provider: d.windows[i].troubled(), api: false }]
         }
     }
-    if d.windows[i].is_moving() || d.windows[i].is_waiting() { return Handled {} }
+    if intent is .Arrive(project) {
+        d.windows[i].arriving = .Some(.Project(project.clone()))
+        return Handled { deliveries: [.Everyone], errands: [.Connect] }
+    }
+    if d.windows[i].is_moving() || d.windows[i].is_waiting() || app.places.is_adding() { return Handled {} }
     match intent {
         .ChooseHarness(id) => return d.choose_harness(i, .Some(id))
         .ChooseAccount(id) if d.needs_repair(id) => return d.repair(i, id.clone())
         .Recover(.SignIn) => return d.start_sign_in(i)
 
-        .AddProject => {
-            d.windows[i].choosing = true
-            return Handled { deliveries: [.Everyone], rest: .Some(.Send(.AddProject)) }
-        }
         .ListBranches(project) => return Handled { errands: [.ListBranches(project.clone())] }
         .Recover(.Refresh) if app.drafts.problem => return Handled { effects: app.perform(.RetrySave) }
         .Recover(.Refresh | .Reconnect) => {
             app.notice = .None
             return Handled { deliveries: [.Everyone], errands: [.Connect] }
         }
-        .Select(thread) => {
-            let (project, account) = d.home(d.windows[i], thread)
+        .Go { thread, home } => {
+            let (project, account) = if home is .Some(h) {
+                (h.project.clone(), h.account.clone())
+            } else {
+                (d.windows[i].project.clone(), d.windows[i].account.clone())
+            }
             let same = d.windows[i].goes_to(project, account)
             if same {
                 app.drafts.select(thread)
@@ -280,16 +283,6 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.window.App, intent: mode
     Handled { deliveries: [.Everyone], errands: d.save_before_leaving(d.windows[i].id, app) }
 }
 
-/// Where a conversation belongs. A new one, or one that isn't in the list yet, stays here.
-priv fn Desk.home(
-    d: Desk, seat: Seat, thread: Option<core.ThreadId>
-) -> (Option<core.ProjectId>, Option<core.AccountId>) {
-    if thread is .Some(id) && d.view.thread(id) is .Some(t) {
-        (t.project_id.clone(), t.account_id.clone())
-    } else {
-        (seat.project.clone(), seat.account.clone())
-    }
-}
 /// Saves a window's drafts at once, for when it leaves them. The model can't: it lets a running
 /// save finish first, and by then the window has other drafts, or is gone.
 pub fn Desk.save_before_leaving(mut d: Desk, window: connection.WindowId, app: model.window.App) -> Vec<Errand> {
