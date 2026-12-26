@@ -50,13 +50,15 @@ pub struct GlassLook {
     /// How strong its shadow and the light along its rim are, 1 as usual.
     shadow: f32 = 1.0
     rim: f32 = 1.0
+    /// Makes it a lens: clear glass that pulls what is under it towards its edge. It has no tint and no frost.
+    lens: bool = false
 }
 
 @budget(max_heap_allocs: 0)
 priv fn GlassLook.style(g: ui.GlassLook) -> ui.Style {
     ui.Style {
         radius: g.radius, squircle: true, bg: g.tint
-        glass: .Liquid(ui.Liquid { frost: g.frost, press: g.press, lift: g.lift, shadow: g.shadow, rim: g.rim, group: g.group })
+        glass: .Liquid(ui.Liquid { frost: g.frost, press: g.press, lift: g.lift, shadow: g.shadow, rim: g.rim, group: g.group, lens: g.lens })
     }
 }
 

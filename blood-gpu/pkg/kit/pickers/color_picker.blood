@@ -315,7 +315,7 @@ priv fn color_strip<Msg>(
         }
         let held = v.spring("held", flag(f.held), p.moves(PRESS))
         let x = slider_middle(s.value, AREA_W, p.m.knob()) - p.m.knob() / 2.0
-        slider_thumb(mut v, x, held, id, f, u, p)
+        slider_thumb(mut v, AREA_W, Thumb { x, held, lens: false }, id, f, u, p)
         let inside = ui.Rect.new(x, 0.0, p.m.knob(), p.m.slider).inset(3.0)
         ornament(mut v, "color", inside, ui.Style { corners: .Capsule, bg: .Some(at.with_alpha(1.0)) }) { mut _v => }
     }

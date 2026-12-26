@@ -83,7 +83,7 @@ pub fn tabs<Msg>(
             plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p.shade(CONTROL))
             outline(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p)
         }
-        let lit = ui.clamp01(v.spring("lens", flag(grip is .Some(_)), LENS))
+        let lit = lens_spring(mut v, grip is .Some(_))
         // On glass the thumb stays and grows. On a track it becomes a lens.
         let grow = if s.on_glass { held } else { 0.0 }
         let thumb = ui.Rect.new(left, EDGE, std.num.max(right - left, 8.0), h - EDGE * 2.0).inset(-grow)
@@ -104,7 +104,7 @@ pub fn tabs<Msg>(
         let wide = if grip is .Some(g) { g.lens } else {
             ui.Rect.new(to.x - LENS_X, to.y - LENS_Y, to.w + LENS_X * 2.0, to.h + LENS_Y * 2.0)
         }
-        if lit > 0.0 { tabs_lens(mut v, items, rects, s, wide, lit, p) }
+        if lit > 0.0 { lens(mut v, ui.Size { w, h }, wide, lit, p) }
         for i in 0..n {
             tab_choice(
                 mut v, items[i].title, rects[i], inner,
@@ -145,34 +145,6 @@ priv fn thumb_grip<Msg>(mut v: ui.View<Msg>, touch: ui.Id, rects: [ui.Rect], at_
     let last = rects[rects.len() - 1].right() + LENS_X - w
     let left = std.num.min(std.num.max(from.x - LENS_X + slide, rects[0].x - LENS_X), last)
     .Some(Grip { lens: ui.Rect.new(left, from.y - LENS_Y, w, from.h + LENS_Y * 2.0), at: tab_at(rects, x) })
-}
-
-/// The control as it looks through the lens.
-priv fn tabs_lens<Msg>(
-    mut v: ui.View<Msg>, items: [Segment], rects: [ui.Rect], s: Tabs, r: ui.Rect, shown: f32, p: Palette
-) {
-    let (w, h) = (rects[rects.len() - 1].right() + EDGE, p.height(s.size))
-    let lead = tab_lead(items)
-    lens(mut v, w, h, r, shown, p) { mut v =>
-        plate(mut v, ui.Rect.new(LENS_ROOM, LENS_ROOM, w, h).inset(LENS_INSET), p.pill(h), p.shade(CONTROL))
-        let font = ui.Font.sized(p.size(.Body) * LENS_ZOOM, p.m.type.regular)
-        // Every title grows from its own middle.
-        for i in 0..rects.len() {
-            let mid = LENS_ROOM + rects[i].x + rects[i].w / 2.0
-            line(
-                mut v, items[i].title, mid + lead / 2.0 * LENS_ZOOM - v.measure_text(items[i].title, font) / 2.0,
-                rects[i].w * 2.0, font, p.words(true)
-            )
-        }
-        if lead <= 0.0 { return }
-        for i in 0..rects.len() {
-            let mid = LENS_ROOM + rects[i].x + rects[i].w / 2.0
-            symbol_at(
-                mut v, "seen-${i}", items[i].symbol, mid + (p.m.pads.of(s.size) + 9.0 - rects[i].w / 2.0) * LENS_ZOOM,
-                p.size(.Body) * LENS_ZOOM, 0u8, p.words(true)
-            )
-        }
-    }
 }
 
 /// Title `i` of the control `row`. Tab stops at the one with `stop`.

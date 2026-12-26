@@ -296,6 +296,8 @@ pub struct Liquid {
     rim: f32 = 1.0
     /// Pieces with the same number, 1..255, flow together when they come near each other.
     group: u32 = 0u32
+    /// A lens instead of a pane: clear, and it pulls what is under it towards its edge.
+    lens: bool = false
 }
 
 /// How a box's corners are shaped when encoded to GPU quads.
@@ -949,6 +951,7 @@ pub const LIQUID_DARK: u32 = 1u32
 pub const LIQUID_SOLID: u32 = 2u32
 /// Increase Contrast: glass has a line around it.
 pub const LIQUID_CONTRAST: u32 = 4u32
+pub const LIQUID_LENS: u32 = 8u32
 
 /// Glass over what was drawn before it (`QUAD_LIQUID`). `tint` is straight, `solid` is what shows with
 /// `LIQUID_SOLID`, and `tone` holds the `LIQUID_*` bits.
@@ -963,7 +966,7 @@ pub fn liquid_quad(rect: ui.Rect, clip: ui.Rect, flags: u32, radius: f32, g: ui.
         border: half4(ui.clamp01(g.frost), ui.clamp01(g.press), ui.clamp01(g.lift), ui.clamp01(alpha_mul))
         fill: premul(tint, 1.0)
         second_ink: premul(solid, 1.0)
-        shadow: half4((g.group & 0xFFu32).to_f32(), tone.to_f32(), ui.nonneg_f32(g.shadow), ui.nonneg_f32(g.rim))
+        shadow: half4((g.group & 0xFFu32).to_f32(), (tone | (if g.lens { ui.engine.LIQUID_LENS } else { 0u32 })).to_f32(), ui.nonneg_f32(g.shadow), ui.nonneg_f32(g.rim))
     }
 }
 

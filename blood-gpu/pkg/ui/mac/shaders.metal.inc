@@ -1307,6 +1307,56 @@ static inline QuadFOut glass_draw(
     return QuadFOut { float4(c * k, mask), float4(0.0f, 0.0f, 0.0f, mask) };
 }
 
+// The drop that a thumb turns into while it is held (ZeroKit's press lens). It is thin and clear, and draws what
+// is under it in from the rim.
+static inline QuadFOut glass_lens(
+    float4 pos, float2 pt, float3 under, GlassAt a, float shadow_d, float4 lanes, constant FrameUniforms &u, texture2d<float> blur
+) {
+    uint tone = uint(lanes.y);
+    bool dark = (tone & 1u) != 0u, contrast = (tone & 4u) != 0u;
+    float px = 1.0f / max(u.scale, 1.0f), depth = max(-a.d, 0.0f), shine = min(float(lanes.w), 1.0f);
+    float cov = saturate(0.5f - a.d / px);
+    float3 c = under;
+    if (cov > 0.0f) {
+        float width = clamp(a.half_min * 0.58f, 4.5f, 9.0f);
+        float bend = glass_bend(depth, width, 0.5f * clamp(a.half_min, 8.8f, 15.6f));
+        float rim = saturate(1.0f - depth / width);
+        // Red is bent a little more than blue.
+        float2 off = -a.out * bend / max(u.viewport_pt, float2(1.0f)), uv = pt / max(u.viewport_pt, float2(1.0f));
+        float spread = 0.04f * rim * rim;
+        float3 seen = float3(
+            blur.sample(GLASS_SAMPLER, uv + off * (1.0f + spread), level(0.0f)).r,
+            blur.sample(GLASS_SAMPLER, uv + off, level(0.0f)).g,
+            blur.sample(GLASS_SAMPLER, uv + off * (1.0f - spread), level(0.0f)).b);
+        c = mix(under, seen, smoothstep(0.1f, 1.0f, bend));
+        float wall = pow(rim, 1.55f), side = abs(a.out.x), flat = abs(a.out.y);
+        if (dark) {
+            c = c * 0.8f + 0.088f + 0.042f * wall + 0.055f * pow(flat, 1.6f) * pow(rim, 1.35f);
+        } else {
+            c = c * (1.0f - 0.042f * (1.0f - wall)) + 0.012f * wall;
+            c *= 1.0f - 0.16f * 0.14f * side * side * pow(rim, 2.2f);
+        }
+        // Light on the rim, above and below.
+        float fall = pow(1.0f - saturate(depth / 1.85f), 1.25f) * saturate(-a.d / px + 0.5f) * shine;
+        float top = saturate(0.22f - a.out.y * 0.92f) * fall, bottom = saturate(0.22f + a.out.y * 0.92f) * fall * 0.92f;
+        float sides = pow(side, 2.2f) * fall * 0.22f;
+        c = dark ? mix(c, c + float3(0.32f, 0.32f, 0.34f), top * 0.46f + bottom * 0.44f + sides * 0.24f)
+            : mix(c, float3(1.0f), top * 0.82f + bottom * 0.78f + sides * 0.45f);
+    }
+    // A thin line around it, darker at the sides.
+    float ring_w = contrast ? 1.15f : 0.92f;
+    float ring = (1.0f - cov) * saturate((ring_w - a.d) / px + 0.5f) * (contrast ? 0.95f : 0.87f);
+    float3 ink = contrast ? float3(dark ? 0.88f : 0.0f)
+        : dark ? float3(0.048f) : float3(mix(0.74f, 0.54f, pow(abs(a.out.x), 1.8f)));
+    float hidden = cov + ring;
+    float fall = saturate(1.0f - max(shadow_d, 0.0f) / mix(8.0f, 30.0f, a.look.z));
+    float shadow = saturate((dark ? 0.24f : 0.16f) * a.look.z * fall * fall * lanes.z);
+    c = max(saturate(c) * cov + ink * ring + ign_dither(pos.xy) * hidden, float3(0.0f));
+    float k = a.clip * a.look.w;
+    float mask = (1.0f - (1.0f - hidden) * (1.0f - shadow)) * k;
+    return QuadFOut { float4(c * k, mask), float4(0.0f, 0.0f, 0.0f, mask) };
+}
+
 #define GLASS_ARGS \
     GlassVOut in                   [[stage_in]], \
     device const QuadInst *quads   [[buffer(0)]], \
@@ -1327,8 +1377,10 @@ static inline QuadFOut glass_pixel(
     if (a.clip * a.look.w <= 0.0005f) discard_fragment();
     float2 shadows = float2(1e3f);
     if (a.d > -1.0f && a.look.z > 0.0f) shadows.x = glass_at(pt - float2(0.0f, 8.0f * a.look.z), quads, ix, count, clips, aa).d;
+    float4 lanes = float4(quads[ix[0]].shadow);
+    if ((uint(lanes.y) & 8u) != 0u) return glass_lens(pos, pt, under, a, shadows.x, lanes, u, blur);
     if (a.d < 1.0f) shadows.y = glass_at(pt - float2(0.0f, 8.0f), quads, ix, count, clips, aa).d;
-    return glass_draw(pos, pt, under, a, shadows, float4(quads[ix[0]].shadow), u, blur);
+    return glass_draw(pos, pt, under, a, shadows, lanes, u, blur);
 }
 
 fragment QuadFOut fs_glass(GLASS_ARGS, float4 under [[color(0)]]) {

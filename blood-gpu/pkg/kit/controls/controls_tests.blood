@@ -166,7 +166,7 @@ test "a dragged switch goes to the side it is let go on" {
 test "a held switch has a lens that crosses with the pointer" {
     let b = bench(Prefs {})
     let sync = ui.key("page").child("1").child("sync")
-    let drop = sync.child("lens").child("field").child("hold").child("drop")
+    let drop = sync.child("lens").child("field").child("drop").child("at")
     assert b.scene.rect_of(drop) is .None
     b.send(.Down { x: 12.0, y: 52.0 })
     b.frames(30)
@@ -183,6 +183,22 @@ test "a held switch has a lens that crosses with the pointer" {
     assert b.page.sync && b.page.flips == 1
     b.frames(60)
     assert b.scene.rect_of(drop) is .None
+}
+
+test "a held slider has a lens in place of its thumb, unless Reduce Transparency is on" {
+    for plain in [false, true] {
+        let b = bench(Prefs {})
+        b.scene.set_look(ui.Look { reduce_transparency: plain, ..ui.Look.standard(true) })
+        let level = ui.key("page").child("3").child("level")
+        let drop = level.child("lens").child("field").child("drop").child("at")
+        b.send(.Down { x: 110.0, y: 130.0 })
+        b.frames(30)
+        assert b.scene.rect_of(drop) is .Some(_) != plain
+        assert b.scene.rect_of(level.child("knob").child("at")) is .Some(_) == plain
+        b.send(.Up { x: 110.0, y: 130.0 })
+        b.frames(60)
+        assert b.scene.rect_of(drop) is .None && b.scene.rect_of(level.child("knob").child("at")) is .Some(_)
+    }
 }
 
 test "a key shows its press for a moment, then the window rests" {
@@ -294,7 +310,7 @@ test "the thumb stretches on its way and lands on its title" {
 
 test "a drag along the tabs counts where it is let go" {
     let b = bench(Prefs {})
-    let drop = ui.key("page").child("2").child("tabs").child("lens").child("field").child("hold").child("drop")
+    let drop = ui.key("page").child("2").child("tabs").child("lens").child("field").child("drop").child("at")
     b.send(.Down { x: 10.0, y: 92.0 })
     b.frames(20)
     let .Some(first) = b.scene.rect_of(drop) else { assert false; return }

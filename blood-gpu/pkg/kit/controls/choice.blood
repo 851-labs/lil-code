@@ -28,7 +28,7 @@ pub fn switch<Msg>(
         let turned = if v.dragged(id, FLIP) != 0.0 { switch_side(mut v, id, w) ?? on } else { on }
         let pos = v.spring("pos", flag(turned), p.moves(THROW))
         let press = ui.clamp01(v.spring("press", flag(f.held || f.press), p.moves(PRESS)))
-        let lit = ui.clamp01(v.spring("lens", flag(f.held), LENS))
+        let lit = lens_spring(mut v, f.held)
         let t = ui.clamp01(pos)
         let off = well(u, press, p).scale_alpha(1.0 - t)
         let full = if !f.front {
@@ -55,11 +55,8 @@ pub fn switch<Msg>(
         let right = std.num.min(x + kw, w - 2.0)
         if lit < 1.0 { knob(mut v, ui.Rect.new(left, 2.0, right - left, h - 4.0), u.enabled, p) }
         if lit > 0.0 {
-            lens(mut v, w, h, ui.Rect.new(2.0 + t * (w - 4.0 - kw) - 8.0, -3.0, kw + 16.0, h + 6.0), lit, p) { mut v =>
-                let seen = ui.Rect.new(LENS_ROOM, LENS_ROOM, w, h).inset(LENS_INSET)
-                plate(mut v, seen, round, off)
-                plate(mut v, seen, round, full)
-            }
+            let drop = ui.Rect.new(2.0 + t * (w - 4.0 - kw) - 8.0, -3.0, kw + 16.0, h + 6.0)
+            lens(mut v, ui.Size { w, h }, drop, lit, p)
         }
     }
 }

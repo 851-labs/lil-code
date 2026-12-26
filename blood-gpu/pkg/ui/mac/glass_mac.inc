@@ -44,7 +44,8 @@ static void glass_flatten(QuadInst *q) {
     q->flags &= ~QUAD_FROST;
     if (q->kind != QUAD_LIQUID) return;
     q->kind = 0u;
-    q->fill = q->second_ink;
+    // A lens lies over words, which a plain one would hide.
+    q->fill = (uint32_t)(float)q->shadow[1] & 8u ? (blood_f16x4){ 0 } : q->second_ink;
     q->border = q->shadow = (blood_f16x4){ 0 };
 }
 

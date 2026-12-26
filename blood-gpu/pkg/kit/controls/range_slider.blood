@@ -69,7 +69,9 @@ pub fn range_slider<Msg>(
         range_touch(mut v, label, .High, ui.Rect.new(middle, 0.0, w - middle, tall), now, s, knob, send)
         for (end, x, id, f) in [(RangeEnd.Low, from, low_id, low), (.High, to, high_id, high)] {
             let held = v.spring("held ${end.key()}", flag(f.held), p.moves(PRESS))
-            v.stack("thumb ${end.key()}", ui.Box { h: .Fill }) { mut v => slider_thumb(mut v, x, held, id, f, u, p) }
+            v.stack("thumb ${end.key()}", ui.Box { h: .Fill }) { mut v =>
+                slider_thumb(mut v, w, Thumb { x, held }, id, f, u, p)
+            }
             v.decorative()
         }
     }

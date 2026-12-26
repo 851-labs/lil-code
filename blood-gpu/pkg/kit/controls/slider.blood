@@ -64,7 +64,7 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, s: Sli
                 if to == now { .None } else { .Some(send(to)) }
             })
         }
-        slider_thumb(mut v, x, held, id, f, u, p)
+        slider_thumb(mut v, w, Thumb { x, held }, id, f, u, p)
     }
 }
 
@@ -77,16 +77,23 @@ fn slider_rail<Msg>(mut v: ui.View<Msg>, w: f32, from: f32, to: f32, f: Feel, u:
     if to > from { plate(mut v, ui.Rect.new(from, y, to - from, rail), p.pill(rail), fill) }
 }
 
-/// The thumb whose left edge is at `x`, with the focus ring of `id`. A `held` one swells.
-fn slider_thumb<Msg>(mut v: ui.View<Msg>, x: f32, held: f32, id: ui.Id, f: Feel, u: Use, p: Palette) {
-    let r = ui.Rect.new(x - held * KNOB_SWELL, 0.0, p.m.knob() + held * KNOB_SWELL * 2.0, p.m.slider)
+/// Where a thumb's left edge is, how far it is held, and whether it becomes a lens then.
+@derive(Copy) struct Thumb { x: f32, held: f32, lens: bool = true }
+
+/// A thumb of a slider `w` wide, with the focus ring of `id`. A held one swells.
+fn slider_thumb<Msg>(mut v: ui.View<Msg>, w: f32, t: Thumb, id: ui.Id, f: Feel, u: Use, p: Palette) {
+    let r = ui.Rect.new(t.x - t.held * KNOB_SWELL, 0.0, p.m.knob() + t.held * KNOB_SWELL * 2.0, p.m.slider)
     if f.ring {
         ornament(mut v, "pinned", r, ui.Style {}) { mut v =>
             pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, r.w, r.h), p.pill(r.h), p)
         }
     }
     ornament(mut v, "ring", r, ui.Style { radius: p.pill(r.h), focus_for: id }) { mut _v => }
-    knob(mut v, r, u.enabled, p)
+    let lit = lens_spring(mut v, f.held && t.lens)
+    if lit < 1.0 { knob(mut v, r, u.enabled, p) }
+    if lit <= 0.0 { return }
+    let drop = ui.Rect.new(r.x - 6.5, r.y - 3.0, r.w + 13.0, r.h + 6.0)
+    lens(mut v, ui.Size { w, h: p.m.slider }, drop, lit, p)
 }
 
 /// What VoiceOver hears of the `touch` just drawn.
