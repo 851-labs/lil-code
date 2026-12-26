@@ -1,0 +1,140 @@
+/// Panes on a page: what a person sees while they move, and what the pointer and the keyboard do.
+namespace kit.dock.view_tests
+
+priv const W: f32 = 801.0
+priv const H: f32 = 401.0
+
+struct Page { dock: kit.dock.State, outs: Vec<kit.dock.Out> = [], calm: bool = false, w: f32 = W }
+
+impl ui.App<kit.dock.Msg> for Page {
+    fn draw(s: Page, mut v: ui.View<kit.dock.Msg>) {
+        let p = kit.Palette { reduce_motion: s.calm, ..kit.palette(true) }
+        v.stack("page", ui.Box { h: .Fill }) { mut v =>
+            kit.dock.panes(
+                mut v, "dock", s.dock, kit.dock.Look { w: s.w, h: H, keys: true }, p,
+                |m| -> kit.dock.Msg { m }, |id| -> str { "Pane ${id.n}" }
+            ) { mut v, move one =>
+                v.col("body", ui.Box { w: .Fixed(one.rest.w), h: .Fixed(one.rest.h) }) { mut v =>
+                    kit.dock.header(mut v, p) { mut v => v.label("Title ${one.pane.n}") }
+                }
+            }
+        }
+    }
+    fn on(mut s: Page, msg: kit.dock.Msg, mut c: ui.Cmds<kit.dock.Msg>) {
+        if s.dock.on(msg, mut c) is .Some(out) { s.outs.push(out) }
+    }
+}
+
+priv fn desk(calm: bool = false) -> kit.testing.Desk<Page, kit.dock.Msg> {
+    let tree = kit.dock.Tree.new(kit.dock.LEAST)
+    kit.testing.Desk.open(900.0, 500.0, Page { dock: kit.dock.State.new(move tree), calm })
+}
+priv fn at(d: kit.testing.Desk<Page, kit.dock.Msg>, n: u64) -> ui.Rect {
+    let id = ui.key("page").child("dock").child("pane-$n").child("box")
+    d.scene.rect_of(id) ?? ui.Rect.zero()
+}
+priv fn grip(d: kit.testing.Desk<Page, kit.dock.Msg>) -> ui.Rect { d.place("Resize columns") }
+priv const CMD: ui.Mods = ui.Mods { cmd: true }
+priv const FOCUS: ui.Mods = ui.Mods { cmd: true, opt: true }
+
+test "a new pane grows beside the old one, and the two touch on every frame" {
+    let d = desk()
+    d.click_at(400.0, 200.0)
+    d.send(.Key { key: .Char { ch: 'd' }, mods: CMD })
+    let last = 0.0f32
+    for _ in 0..40 {
+        let (a, b) = (at(d, 1), at(d, 2))
+        assert (b.x - a.right() - 1.0).abs() < 0.51 && (b.right() - W).abs() < 1.01 && b.w >= last - 0.01
+        last = b.w
+        d.frames(1)
+    }
+    assert at(d, 1).w == 400.0 && at(d, 2).w == 400.0
+    assert d.page.dock.focused().n == 2 && d.focus().contains("Pane 2")
+    assert d.page.outs.contains(.Opened(kit.dock.PaneId { n: 2 }))
+}
+
+test "a pane that closes while it opens turns around without a jump" {
+    let d = desk()
+    d.say(.Do(.Split(.Right)))
+    d.frames(6)
+    let was = at(d, 1)
+    d.say(.Do(.Close))
+    assert (at(d, 1).w - was.w).abs() < 30.0 && at(d, 1).w < W - 5.0
+    d.frames(60)
+    assert at(d, 1).w == W && d.page.dock.focused().n == 1
+}
+
+test "with less motion everything is in its place at once" {
+    let d = desk(true)
+    d.say(.Do(.Split(.Bottom)))
+    d.frames(1)
+    assert at(d, 1).h == 200.0 && at(d, 2).y == 201.0
+}
+
+test "a divider follows the hand from a few points beside it, and a double-click resets it" {
+    let d = desk()
+    d.say(.Do(.Split(.Right)))
+    d.frames(60)
+    let r = grip(d)
+    assert r.w >= 8.0
+    let (x, y) = (r.x + 1.5, 200.0f32)
+    d.send(.Down { x, y })
+    d.send(.Move { x: x + 100.0, y })
+    d.frames(1)
+    assert at(d, 1).w == 500.0
+    d.send(.Move { x: x + 900.0, y })
+    d.frames(1)
+    assert at(d, 2).w == kit.dock.LEAST.w
+    d.send(.Up { x: x + 900.0, y })
+    d.frames(60)
+    let r = grip(d)
+    d.click_at(r.x + 4.0, y)
+    d.click_at(r.x + 4.0, y)
+    d.frames(60)
+    assert at(d, 1).w == 400.0
+}
+
+test "the arrow keys move a divider that has the keyboard" {
+    let d = desk()
+    d.say(.Do(.Split(.Right)))
+    d.frames(60)
+    assert d.tab_to("Resize columns")
+    d.key(.Right)
+    d.key(.Left, ui.Mods { shift: true })
+    d.frames(60)
+    assert at(d, 1).w == 360.0
+    d.key(.Home)
+    d.frames(60)
+    assert at(d, 1).w == kit.dock.LEAST.w
+    d.key(.Enter)
+    d.frames(60)
+    assert at(d, 1).w == 400.0
+}
+
+test "a pane can be chosen with the pointer and with keys, and covers the others when zoomed" {
+    let d = desk()
+    d.say(.Do(.Split(.Right)))
+    d.frames(60)
+    d.click_at(100.0, 200.0)
+    assert d.page.dock.focused().n == 1
+    d.key(.Right, FOCUS)
+    assert d.page.dock.focused().n == 2
+    d.key(.Enter, ui.Mods { cmd: true, shift: true })
+    d.frames(60)
+    assert at(d, 2).w == W && !d.shows("Pane 1")
+    d.key(.Left, FOCUS)
+    d.frames(60)
+    assert at(d, 1).w == 400.0 && d.page.dock.focused().n == 1
+    d.key(.Right, ui.Mods { cmd: true, ctrl: true })
+    d.frames(60)
+    assert at(d, 1).w == 410.0
+}
+
+test "a larger window moves the panes at once" {
+    let d = desk()
+    d.say(.Do(.Split(.Right)))
+    d.frames(60)
+    d.page.w = 601.0
+    d.redraw()
+    assert at(d, 1).w == 300.0 && at(d, 2).right() == 601.0
+}

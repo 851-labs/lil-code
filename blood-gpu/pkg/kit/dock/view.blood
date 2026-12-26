@@ -1,0 +1,235 @@
+/// Draws the panes of a dock with their dividers. What is in a pane, and over it, is up to the caller.
+namespace kit.dock
+
+/// How a dock looks, in a box of `w` by `h`.
+@derive(Copy) pub struct Look {
+    pub w: f32
+    pub h: f32
+    /// What is left free between two panes. The divider's line is in the middle of it.
+    pub gap: f32 = 1.0
+    /// Draws a ring around the pane with the keyboard when there are several.
+    pub ring: bool = true
+    /// The panes take the keyboard themselves, and the keys of `act_for`. Leave it off when there is an editor or a
+    /// terminal in them that takes keys, and ask `act_for` there.
+    pub keys: bool = false
+}
+
+/// A pane as it shows in this frame.
+@derive(Copy) pub struct Shown {
+    pub pane: PaneId
+    /// Its size now.
+    pub w: f32
+    pub h: f32
+    /// Its size once nothing moves. Lay out with this what is costly to lay out in every frame. The pane cuts it off.
+    pub rest: ui.Size
+    pub focused: bool
+    pub zoomed: bool
+}
+/// The color for the words of a pane's header.
+pub fn Shown.ink(s: Shown, p: kit.Palette) -> ui.Color { if s.focused { p.label } else { p.secondary } }
+
+pub const HEADER: f32 = 28.0
+/// How wide the part of a divider is that the pointer can take, over the panes beside it.
+priv const GRAB: f32 = 9.0
+/// The line of a divider under the pointer or a hand.
+priv const LIT: f32 = 3.0
+priv const RING: f32 = 2.0
+
+/// The dock. `name` says what VoiceOver calls a pane, and `body` draws one into a box of its size, usually with
+/// `header` first. While a pane is zoomed, the others are not drawn.
+pub fn panes<Msg2>(
+    mut v: ui.View<Msg2>, key: str, s: State, look: Look, p: kit.Palette, send: |Msg| -> Msg2,
+    name: |PaneId| -> str, body: |mut ui.View<Msg2>, move Shown| -> ()
+) {
+    let room = Room { area: ui.Rect.new(0.0, 0.0, look.w, look.h), gap: look.gap }
+    let calm = p.reduce_motion || !(v.springs.pref is .Full)
+    let at = v.scope_id().child(key)
+    if s.room.area != room.area || s.room.gap != room.gap || s.calm != calm || s.keys != look.keys || s.at != at {
+        v.tell(send(.Sized { at, room, calm, keys: look.keys }))
+    }
+    let now = v.now_ns
+    let busy = !calm && s.drifts.busy(now)
+    if busy { v.keep_moving() }
+    let scene = s.scene(room)
+    let zoomed = s.tree.zoomed()
+    let several = scene.panes.len() > 1
+    // What moves over the others comes last.
+    let order: Vec<PaneFrame> = []
+    let last: Option<PaneFrame> = .None
+    for one in scene.panes {
+        if zoomed is .Some(z) && one.pane != z && !busy { continue }
+        if busy && s.top == .Some(one.pane) || zoomed == .Some(one.pane) { last = .Some(one) } else { order.push(one) }
+    }
+    if last is .Some(one) { order.push(one) }
+
+    let ground = v.style(ui.Style { bg: .Some(p.window), clip_children: true })
+    let whole = v.open_stack(key, ui.Box { w: .Fixed(look.w), h: .Fixed(look.h), style: ground })
+    let plain = ui.Style { bg: .Some(p.content), clip_children: true }
+    // With less motion a new pane fades in where it is.
+    let style = v.style(if calm { kit.Motion { calm }.fade(plain) } else { plain })
+    let inside: Option<PaneId> = .None
+    for one in order {
+        let r = if busy { s.drifts.of(one.pane, now).rect(one.rect) } else { AT_REST.rect(one.rect) }
+        let shown = Shown {
+            pane: one.pane, w: r.w, h: r.h, rest: ui.Size { w: one.rect.w, h: one.rect.h }
+            focused: one.pane == s.focused(), zoomed: zoomed == .Some(one.pane)
+        }
+        if v.focus_within(at.child(one.pane.key()).child("box")) { inside = .Some(one.pane) }
+        pane(mut v, shown, r, look, style, name(one.pane), send, body)
+    }
+    if inside != s.within { v.tell(send(.Within(inside))) }
+    if zoomed is .None {
+        for g in s.tree.frames(room).grips {
+            divider(mut v, g, if busy { s.moved(g, scene, now) } else { g.rect }, s, p, send)
+        }
+    }
+    if look.ring && several && zoomed is .None {
+        for one in scene.panes {
+            if one.pane != s.focused() { continue }
+            ring(mut v, if busy { s.drifts.of_ring(now).rect(one.rect) } else { AT_REST.rect(one.rect) }, p)
+        }
+    }
+    v.end(move whole)
+}
+
+priv fn pane<Msg2>(
+    mut v: ui.View<Msg2>, move s: Shown, r: ui.Rect, look: Look, style: ui.StyleId, name: str,
+    send: |Msg| -> Msg2, body: |mut ui.View<Msg2>, move Shown| -> ()
+) {
+    let hold = kit.open_at(mut v, s.pane.key(), r.x, r.y)
+    v.stack("box", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style }) { mut v =>
+        // There is nothing to see of it yet.
+        if r.w >= 1.0 && r.h >= 1.0 { body(mut v, s) }
+    }
+    v.describe_role(.Group)
+    v.describe_name(name)
+    v.on_input { move e =>
+        match e.kind {
+            .Down { button: .Left, .. } => .Send(send(.Press(s.pane)))
+            .Key { key, .. } if look.keys => match act_for(key, e.mods) {
+                .Some(act) => .Send(send(.Do(act)))
+                .None => .Pass
+            }
+            _ => .Pass
+        }
+    }
+    // Tab goes to the pane that has the keyboard, and from there on to what is in it.
+    if !look.keys { v.keep_focus() }
+    if !look.keys || !s.focused { v.skip_tab() }
+    v.end(move hold)
+}
+
+/// Where a divider shows while the panes beside it move: on the edge of the one before it.
+priv fn State.moved(s: State, g: GripFrame, scene: Scene, now: u64) -> ui.Rect {
+    let r = g.rect
+    let (first, last): (Edges, Edges) = (AT_REST, AT_REST)
+    for one in scene.panes {
+        let q = one.rect
+        let (touches, from, to) = if g.axis is .Row {
+            ((q.right() - r.x).abs() < 0.1, (q.y - r.y).abs() < 0.1, (q.bottom() - r.bottom()).abs() < 0.1)
+        } else {
+            ((q.bottom() - r.y).abs() < 0.1, (q.x - r.x).abs() < 0.1, (q.right() - r.right()).abs() < 0.1)
+        }
+        if touches && from { first = s.drifts.of(one.pane, now) }
+        if touches && to { last = s.drifts.of(one.pane, now) }
+    }
+    if g.axis is .Row {
+        let (x, y) = (r.x + first.right.x, r.y + first.top.x)
+        ui.Rect.new(x, y, r.w, std.num.max(r.bottom() + last.bottom.x - y, 0.0))
+    } else {
+        let (x, y) = (r.x + first.left.x, r.y + first.bottom.x)
+        ui.Rect.new(x, y, std.num.max(r.right() + last.right.x - x, 0.0), r.h)
+    }
+}
+
+/// The grip lies over the panes beside it. Its line is a hairline that gets wide and blue under the pointer.
+priv fn divider<Msg2>(
+    mut v: ui.View<Msg2>, g: GripFrame, r: ui.Rect, s: State, p: kit.Palette, send: |Msg| -> Msg2
+) {
+    let row = g.axis is .Row
+    let key = "grip-${g.grip.split}-${g.grip.at}"
+    let grab = std.num.max(GRAB, if row { r.w } else { r.h })
+    let (x, y) = if row { (r.x + r.w / 2.0 - grab / 2.0, r.y) } else { (r.x, r.y + r.h / 2.0 - grab / 2.0) }
+    // At the very edge of the window the grip is cut off instead of moved.
+    let hold = kit.open_at(mut v, key, half(x), half(y))
+    let id = v.scope_id().child("grab")
+    let held = s.held is .Some(h) && h.grip == g.grip
+    let over = held || s.held is .None && v.is_hovered(id)
+    let lit = v.spring("lit", if over { 1.0 } else { 0.0 }, kit.HIGHLIGHT)
+    let b = if row {
+        ui.Box { w: .Fixed(grab), h: .Fixed(half(r.h)), align: .Center, justify: .Center }
+    } else {
+        ui.Box { w: .Fixed(half(r.w)), h: .Fixed(grab), align: .Center, justify: .Center }
+    }
+    let box = v.open_col("grab", b)
+    // With the keyboard on the grip, the focus ring is around the line.
+    let line = v.style(ui.Style { bg: .Some(p.separator), focus_for: id })
+    if row {
+        v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
+    } else {
+        v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
+    }
+    v.end(move box)
+    v.describe_role(.Splitter)
+    v.describe_name(if row { "Resize columns" } else { "Resize rows" })
+    v.describe_u64(0u8, std.num.max(g.before, 0.0).round().to_u64())
+    if over { v.pointer(if row { .ResizeEW } else { .ResizeNS }) }
+    let before = g.before + if row { r.x - g.rect.x } else { r.y - g.rect.y }
+    v.on_input { move e =>
+        let at = if row { e.rect.x + e.x } else { e.rect.y + e.y }
+        match e.kind {
+            .Down { button, clicks } => if !(button is .Left) { .Pass } else if clicks == 2 {
+                .Send(send(.Reset(g.grip)))
+            } else {
+                .Send(send(.Take { grip: g.grip, at, before }))
+            }
+            .Move => if held { .Send(send(.Drag { at })) } else { .Pass }
+            .Up { .. } | .Cancel => if held { .Send(send(.Drop)) } else { .Pass }
+            .Key { key, .. } => {
+                if e.mods.cmd || e.mods.ctrl || e.mods.opt { return .Pass }
+                let step = if e.mods.shift { FAR_STEP } else { STEP }
+                let to = match key {
+                    .Left if row => g.before - step
+                    .Right if row => g.before + step
+                    // Up and Down are also VoiceOver's more and less, and in a row there is nothing else they could be.
+                    .Up => if row { g.before + step } else { g.before - step }
+                    .Down => if row { g.before - step } else { g.before + step }
+                    .Home => g.least
+                    .End => g.most
+                    .Enter | .Space => return .Send(send(.Reset(g.grip)))
+                    _ => return .Pass
+                }
+                .Send(send(.Set { grip: g.grip, to }))
+            }
+            _ => .Pass
+        }
+    }
+    v.keep_focus()
+    if lit > 0.0 {
+        let wide = v.style(ui.Style { bg: .Some(p.accent.with_alpha(lit)), radius: LIT / 2.0 })
+        let off = (grab - LIT) / 2.0
+        let r = if row { ui.Rect.new(off, 0.0, LIT, r.h) } else { ui.Rect.new(0.0, off, r.w, LIT) }
+        kit.place(mut v, "lit", r) { mut v => v.rect("ink", ui.Box { h: .Fill, style: wide }) }
+    }
+    v.end(move hold)
+}
+
+priv fn ring<Msg2>(mut v: ui.View<Msg2>, r: ui.Rect, p: kit.Palette) {
+    let ink = if p.key { p.accent } else { p.tertiary }
+    let look = v.style(ui.Style { border: .Some(ink), border_w: RING })
+    kit.place(mut v, "ring", r) { mut v => v.rect("ink", ui.Box { h: .Fill, style: look }) }
+    v.decorative()
+}
+
+/// A strip along the top of a pane, for its title and buttons. `body` gets an open row.
+@inline
+pub fn header<Msg2>(mut v: ui.View<Msg2>, p: kit.Palette, body: |mut ui.View<Msg2>| -> ()) {
+    let pad = ui.Insets { left: kit.SPACE_S, top: 0.0, right: kit.SPACE_XS, bottom: 0.0 }
+    let look = v.style(ui.Style { bg: .Some(p.fill_weak) })
+    let bar = v.open_row(
+        "header", ui.Box { h: .Fixed(HEADER), gap: kit.SPACE_XS, align: .Center, pad, style: look }
+    )
+    body(mut v)
+    v.end(move bar)
+    v.rect("under", ui.Box { h: .Fixed(0.5), style: v.style(ui.Style { bg: .Some(p.separator) }) })
+}

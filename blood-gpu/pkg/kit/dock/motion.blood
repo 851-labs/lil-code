@@ -1,0 +1,132 @@
+/// How panes get to new places. Every edge has a place where the layout puts it and a drift, which is how far it still
+/// is from there. A change only sets drifts, and a spring takes each to zero. So a window that is made larger or a
+/// divider under the hand moves at once, and a change in the middle of another goes on from what shows, at its speed.
+namespace kit.dock
+
+/// The edges of a pane, each with its place or drift and how fast that changes.
+@derive(Copy) struct Edges { left: ui.motion.Pose, top: ui.motion.Pose, right: ui.motion.Pose, bottom: ui.motion.Pose }
+
+priv const STILL: ui.motion.Pose = ui.motion.Pose { x: 0.0, v: 0.0 }
+const AT_REST: Edges = Edges { left: STILL, top: STILL, right: STILL, bottom: STILL }
+
+priv fn Edges.each(e: Edges, of: |ui.motion.Pose| -> ui.motion.Pose) -> Edges {
+    Edges { left: of(e.left), top: of(e.top), right: of(e.right), bottom: of(e.bottom) }
+}
+priv fn Edges.is_still(e: Edges) -> bool {
+    for p in [e.left, e.top, e.right, e.bottom] { if p.x.abs() > 0.01 || p.v.abs() > 0.01 { return false } }
+    true
+}
+/// The drift that has a pane at `at` show where the edges say.
+priv fn Edges.from(e: Edges, at: ui.Rect) -> Edges {
+    Edges {
+        left: ui.motion.Pose { x: e.left.x - at.x, ..e.left }, top: ui.motion.Pose { x: e.top.x - at.y, ..e.top }
+        right: ui.motion.Pose { x: e.right.x - at.right(), ..e.right }
+        bottom: ui.motion.Pose { x: e.bottom.x - at.bottom(), ..e.bottom }
+    }
+}
+/// Where the edges of a pane at `at` show with this drift.
+priv fn Edges.over(e: Edges, at: ui.Rect) -> Edges {
+    Edges {
+        left: ui.motion.Pose { x: e.left.x + at.x, ..e.left }, top: ui.motion.Pose { x: e.top.x + at.y, ..e.top }
+        right: ui.motion.Pose { x: e.right.x + at.right(), ..e.right }
+        bottom: ui.motion.Pose { x: e.bottom.x + at.bottom(), ..e.bottom }
+    }
+}
+/// The rect, on half points: the pixels of a Retina display, so panes that touch move by the same ones.
+fn Edges.rect(e: Edges, at: ui.Rect) -> ui.Rect {
+    let to = e.over(at)
+    let (x, y) = (half(to.left.x), half(to.top.x))
+    ui.Rect.new(x, y, std.num.max(half(to.right.x) - x, 0.0), std.num.max(half(to.bottom.x) - y, 0.0))
+}
+fn half(x: f32) -> f32 { (x * 2.0).round() / 2.0 }
+
+@derive(Copy) struct Drift { pane: PaneId, edges: Edges }
+
+/// The drifts of the last change, as they were when it came.
+struct Drifts { all: Vec<Drift> = [], ring: Edges = AT_REST, start: u64 = 0 }
+
+/// A drift is over when it is less than half a pixel.
+priv const NEAR: f32 = 0.25
+/// The frame that answers a key already has the first bit of the way. A new pane needs some width there to get the
+/// keyboard.
+priv const LEAD_NS: u64 = 8_333_333
+/// The spring has no bounce, so all of them rest by then.
+priv const LONGEST_NS: u64 = 700_000_000
+
+fn Drifts.busy(d: Drifts, now: u64) -> bool {
+    (!d.all.is_empty() || !d.ring.is_still()) && now < d.start + LONGEST_NS
+}
+priv fn Drifts.later(d: Drifts, e: Edges, now: u64) -> Edges {
+    if now >= d.start + LONGEST_NS { return AT_REST }
+    let t = now.saturating_sub(d.start).to_f32() / 1.0e9
+    let spring = kit.Motion {}.token().enter
+    e.each { p => ui.motion.sample(spring, p.x, p.v, 0.0, t) }
+}
+fn Drifts.of(d: Drifts, id: PaneId, now: u64) -> Edges {
+    for one in d.all { if one.pane == id { return d.later(one.edges, now) } }
+    AT_REST
+}
+fn Drifts.of_ring(d: Drifts, now: u64) -> Edges { d.later(d.ring, now) }
+
+/// The panes and the one with the keyboard, before a change or after it.
+struct Scene { panes: Vec<PaneFrame>, focus: PaneId }
+priv fn Scene.of(s: Scene, id: PaneId) -> Option<ui.Rect> {
+    for one in s.panes { if one.pane == id { return .Some(one.rect) } }
+    .None
+}
+
+/// The drifts for a change at `now`: every pane starts from where it shows. A new one grows out of the edge between it
+/// and the pane it was split from.
+fn Drifts.turn(d: Drifts, was: Scene, to: Scene, room: Room, now: u64) -> Drifts {
+    let out = Drifts { start: now.saturating_sub(LEAD_NS) }
+    for one in to.panes {
+        let edges = match was.of(one.pane) {
+            .Some(old) => d.of(one.pane, now).over(old).from(one.rect)
+            .None => d.opening(one.rect, was, to, room, now)
+        }
+        if !edges.is_still() { out.all.push(Drift { pane: one.pane, edges }) }
+    }
+    if was.of(was.focus) is .Some(old) && to.of(to.focus) is .Some(new) {
+        // The ring is around the pane, wherever that shows, and has its own way there on top.
+        let shown = if d.ring.is_still() { d.of(was.focus, now) } else { d.of_ring(now) }
+        out.ring = shown.over(old).from(new)
+    }
+    move out
+}
+
+priv fn Drifts.opening(d: Drifts, new: ui.Rect, was: Scene, to: Scene, room: Room, now: u64) -> Edges {
+    for old in was.panes {
+        let r = old.rect
+        if new.x < r.x - NEAR || new.y < r.y - NEAR { continue }
+        if new.right() > r.right() + NEAR || new.bottom() > r.bottom() + NEAR { continue }
+        let .Some(side) = side_in(new, r) else { continue }
+        let .Some(left) = to.of(old.pane) else { continue }
+        // The outer edges are those the old pane had. The inner one goes along with the pane that makes room.
+        let own = d.of(old.pane, now)
+        let e = own.over(r).from(left)
+        return match side {
+            .Left => Edges { right: e.left, ..own }
+            .Right => Edges { left: e.right, ..own }
+            .Top => Edges { bottom: e.top, ..own }
+            .Bottom => Edges { top: e.bottom, ..own }
+        }
+    }
+    let (w, h) = (new.w + room.gap, new.h + room.gap)
+    match side_in(new, room.area) {
+        .Some(.Left) => Edges { right: ui.motion.Pose { x: -w, v: 0.0 }, ..AT_REST }
+        .Some(.Right) => Edges { left: ui.motion.Pose { x: w, v: 0.0 }, ..AT_REST }
+        .Some(.Top) => Edges { bottom: ui.motion.Pose { x: -h, v: 0.0 }, ..AT_REST }
+        .Some(.Bottom) => Edges { top: ui.motion.Pose { x: h, v: 0.0 }, ..AT_REST }
+        .None => AT_REST
+    }
+}
+/// The side of `outer` that `r` lies along, if it is one part of a row or column that fills `outer`.
+priv fn side_in(r: ui.Rect, outer: ui.Rect) -> Option<Side> {
+    let left = (r.x - outer.x).abs() < NEAR
+    let right = (r.right() - outer.right()).abs() < NEAR
+    let top = (r.y - outer.y).abs() < NEAR
+    let bottom = (r.bottom() - outer.bottom()).abs() < NEAR
+    if top && bottom && left != right { return .Some(if left { .Left } else { .Right }) }
+    if left && right && top != bottom { return .Some(if top { .Top } else { .Bottom }) }
+    .None
+}

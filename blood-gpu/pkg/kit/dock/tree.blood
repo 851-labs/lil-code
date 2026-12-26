@@ -74,7 +74,7 @@ fn Node.list(n: Node, mut out: Vec<PaneId>) {
     for part in n.parts { part.list(mut out) }
 }
 /// The way down to a pane: which part to take in each split.
-priv fn Tree.path_to(t: Tree, id: PaneId) -> Option<Vec<u64>> {
+fn Tree.path_to(t: Tree, id: PaneId) -> Option<Vec<u64>> {
     let out: Vec<u64> = []
     if t.root.find(id.n, mut out) { .Some(move out) } else { .None }
 }

@@ -162,3 +162,21 @@ pub fn Tree.focus_toward(mut t: Tree, side: Side, room: Room) -> bool {
     let .Some(to) = t.frames(room).toward(t.focused(), side) else { return false }
     t.focus_on(to)
 }
+
+/// Moves the divider of a pane to a side, as with the keyboard: the one after it, or the one before if it is the last.
+pub fn Tree.push(mut t: Tree, id: PaneId, side: Side, by: f32, room: Room) -> bool {
+    let .Some(path) = t.path_to(id) else { return false }
+    let .Some(grip) = t.root.grip_of(path, 0, side.axis()) else { return false }
+    for g in t.frames(room).grips {
+        if g.grip == grip { return t.resize(grip, g.before + if side.leads() { -by } else { by }, room) }
+    }
+    false
+}
+/// The closest divider to the pane at `path` along an axis.
+priv fn Node.grip_of(n: Node, path: [u64], depth: u64, along: Axis) -> Option<Grip> {
+    if depth == path.len() { return .None }
+    let i = path[depth]
+    let inner = n.parts[i].grip_of(path, depth + 1, along)
+    if inner is .Some(_) || n.axis != along { return inner }
+    .Some(Grip { split: n.id, at: if i + 1 < n.parts.len() { i } else { i - 1 } })
+}
