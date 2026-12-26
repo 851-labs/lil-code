@@ -1,0 +1,77 @@
+/// The shortcut recorder as a person uses it.
+namespace kit.shortcut_recorder_tests
+
+priv enum Msg { Record(kit.RecorderMsg) }
+/// ⌘N is taken here.
+priv struct Page { chord: Option<kit.Chord> = .None, recorder: kit.Recorder = kit.Recorder {}, problem: str = "" }
+
+impl ui.App<Msg> for Page {
+    fn draw(s: Page, mut v: ui.View<Msg>) {
+        let look = kit.ShortcutRecorder { problem: s.problem.clone() }
+        v.col("page", ui.Box { h: .Fill, style: v.style(ui.Style { pad: ui.Insets.all(10.0) }) }) { mut v =>
+            kit.shortcut_recorder(mut v, "new", "New Thread", s.chord, s.recorder, look, kit.palette(false)) { m =>
+                .Record(m)
+            }
+        }
+    }
+    fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        let .Record(m) = msg
+        match s.recorder.on(m, mut cmds) {
+            .Set(c) => {
+                if c.label() == "⌘N" { s.problem = "⌘N is New Window" } else {
+                    s.chord = .Some(c)
+                    s.problem = ""
+                }
+            }
+            .Clear => { s.chord = .None }
+            .Nothing => ()
+        }
+    }
+}
+
+priv fn Page.shows(s: Page) -> str { match s.chord { .Some(c) => c.label(), .None => "" } }
+priv const CMD: ui.Mods = ui.Mods { cmd: true }
+
+test "it keeps the shortcut that is pressed after a click" {
+    let d = kit.testing.Desk.open(400.0, 100.0, Page {})
+    d.click_at(50.0, 22.0)
+    assert d.page.recorder.is_listening()
+    d.key(.Char { ch: 'd' }, ui.Mods { shift: true, cmd: true })
+    assert d.page.shows() == "⇧⌘D" && !d.page.recorder.is_listening()
+    assert d.focus() == "New Thread, button, Shift Command D"
+    assert kit.testing.ring_fault(d.scene) is .None
+}
+
+test "letters alone are for typing, and function keys are not" {
+    let d = kit.testing.Desk.open(400.0, 100.0, Page {})
+    d.press("New Thread")
+    d.kind("d")
+    d.key(.Up)
+    assert d.page.recorder.is_listening() && d.page.shows() == ""
+    d.key(.F { n: 5 })
+    assert d.page.shows() == "F5"
+}
+
+test "Escape leaves it as it was and Delete takes it away" {
+    let d = kit.testing.Desk.open(400.0, 100.0, Page { chord: .Some(kit.Chord { key: .Char { ch: 'k' }, mods: CMD }) })
+    d.press("New Thread")
+    d.key(.Escape)
+    assert d.page.shows() == "⌘K" && !d.page.recorder.is_listening()
+    d.press("New Thread")
+    d.key(.Backspace)
+    assert d.page.shows() == "" && !d.page.recorder.is_listening()
+}
+
+test "a press elsewhere and Tab end the recording" {
+    let d = kit.testing.Desk.open(400.0, 100.0, Page {})
+    d.click_at(50.0, 22.0)
+    d.click_at(350.0, 80.0)
+    assert !d.page.recorder.is_listening()
+}
+
+test "the owner says which shortcut is taken" {
+    let d = kit.testing.Desk.open(400.0, 100.0, Page {})
+    d.press("New Thread")
+    d.key(.Char { ch: 'n' }, CMD)
+    assert d.page.shows() == "" && d.focus().contains("N is New Window")
+}

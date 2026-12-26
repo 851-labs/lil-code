@@ -3,33 +3,6 @@
 /// the window: each has a function `act`.
 namespace client.shortcuts
 
-/// A key with its modifiers.
-@derive(Copy, Eq) pub struct Chord { priv key: ui.KeyIn, priv mods: ui.Mods }
-
-/// As macOS writes it, such as "⇧⌘D".
-pub fn Chord.label(c: Chord) -> str {
-    let out = ""
-    if c.mods.ctrl { out.push("⌃") }
-    if c.mods.opt { out.push("⌥") }
-    if c.mods.shift { out.push("⇧") }
-    if c.mods.cmd { out.push("⌘") }
-    out.push(key_name(c.key))
-    out
-}
-
-/// For a menu.
-pub fn Chord.menu(c: Chord) -> ui.KeyChord { ui.keys(c.key, c.mods) }
-
-priv fn key_name(key: ui.KeyIn) -> str {
-    match key {
-        .Char { ch } => std.text.from_scalar(if ch >= 'a' && ch <= 'z' { ch - 32 } else { ch })
-        .Enter => "↩", .Tab => "Tab", .Escape => "Esc", .Space => "Space", .Backspace => "⌫", .Delete => "⌦"
-        .Up => "↑", .Down => "↓", .Left => "←", .Right => "→"
-        .Home => "↖", .End => "↘", .PageUp => "⇞", .PageDown => "⇟", .Insert => "Insert"
-        .F { n } => "F$n", .Hotkey { .. } | .Command { .. } => ""
-    }
-}
-
 /// In the order of the list in Settings, which `Shortcut.values()` gives.
 @derive(Copy, Eq, Show, std.Variants) pub enum Shortcut {
     Back, Forward, Previous, Next, Nth
@@ -53,9 +26,9 @@ fn Group.name(g: Group) -> str {
 }
 
 /// Where it is listed, what it is called there, and its keys. A hint shows the first.
-priv struct Row { group: Group, title: str, key: Chord, other: Option<Chord> = .None }
+priv struct Row { group: Group, title: str, key: kit.Chord, other: Option<kit.Chord> = .None }
 priv fn row(group: Group, move title: str, key: ui.KeyIn, mods: ui.Mods) -> Row {
-    Row { group, title, key: Chord { key, mods } }
+    Row { group, title, key: kit.Chord { key, mods } }
 }
 
 priv fn Shortcut.row(s: Shortcut) -> Row {
@@ -102,22 +75,22 @@ priv fn Shortcut.row(s: Shortcut) -> Row {
 }
 /// With another key for the same.
 priv fn Row.or(move r: Row, key: ui.KeyIn, mods: ui.Mods) -> Row {
-    r.other = .Some(Chord { key, mods })
+    r.other = .Some(kit.Chord { key, mods })
     r
 }
 
 fn Shortcut.group(s: Shortcut) -> Group { s.row().group }
 fn Shortcut.title(s: Shortcut) -> str { s.row().title }
 /// One of its keys, counted from 0.
-priv fn Shortcut.chord(s: Shortcut, i: u64) -> Option<Chord> {
+priv fn Shortcut.chord(s: Shortcut, i: u64) -> Option<kit.Chord> {
     let r = s.row()
     if s is .Nth {
-        return if i < 9 { .Some(Chord { key: .Char { ch: '1' + i.to_u32() }, mods: r.key.mods }) } else { .None }
+        return if i < 9 { .Some(kit.Chord { key: .Char { ch: '1' + i.to_u32() }, mods: r.key.mods }) } else { .None }
     }
     match i { 0 => .Some(r.key), 1 => r.other, _ => .None }
 }
-pub fn Shortcut.chords(s: Shortcut) -> Vec<Chord> {
-    let out: Vec<Chord> = []
+pub fn Shortcut.chords(s: Shortcut) -> Vec<kit.Chord> {
+    let out: Vec<kit.Chord> = []
     while s.chord(out.len()) is .Some(c) { out.push(c) }
     out
 }

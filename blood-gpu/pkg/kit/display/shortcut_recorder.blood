@@ -1,0 +1,177 @@
+/// A control that a person gives a shortcut to by pressing it. The owner keeps the shortcut and decides whether it
+/// is free. One `Recorder` serves all recorders of a page, since only one listens at a time:
+///
+/// ```blood
+/// kit.shortcut_recorder(mut v, "new", "New Thread", s.new, s.recorder, look, p) { m => .Record(.New, m) }
+/// // and in `on`:
+/// .Record(which, m) => match s.recorder.on(m, mut cmds) {
+///     .Set(chord) => …, .Clear => …, .Nothing => ()
+/// }
+/// ```
+namespace kit
+
+/// A key with its modifiers.
+@derive(Copy, Eq) pub struct Chord { pub key: ui.KeyIn, pub mods: ui.Mods = ui.Mods {} }
+
+/// As macOS writes it, such as "⇧⌘D".
+pub fn Chord.label(c: Chord) -> str { "${mods_label(c.mods)}${key_label(c.key)}" }
+/// For a menu.
+pub fn Chord.menu(c: Chord) -> ui.KeyChord { ui.keys(c.key, c.mods) }
+/// Whether an app can have it: with ⌘ or ⌃, or a function key. The rest is for typing and moving around.
+pub fn Chord.is_shortcut(c: Chord) -> bool {
+    match c.key {
+        .Hotkey { .. } | .Command { .. } => false
+        .F { .. } => true
+        _ => c.mods.cmd || c.mods.ctrl
+    }
+}
+
+/// In Apple's order: "⌃⌥⇧⌘".
+priv fn mods_label(m: ui.Mods) -> str {
+    let out = ""
+    if m.ctrl { out.push("⌃") }
+    if m.opt { out.push("⌥") }
+    if m.shift { out.push("⇧") }
+    if m.cmd { out.push("⌘") }
+    out
+}
+priv fn key_label(key: ui.KeyIn) -> str {
+    match key {
+        .Char { ch } => std.text.from_scalar(if ch >= 'a' && ch <= 'z' { ch - 32 } else { ch })
+        .Enter => "↩", .Tab => "Tab", .Escape => "Esc", .Space => "Space", .Backspace => "⌫", .Delete => "⌦"
+        .Up => "↑", .Down => "↓", .Left => "←", .Right => "→"
+        .Home => "↖", .End => "↘", .PageUp => "⇞", .PageDown => "⇟", .Insert => "Insert"
+        .F { n } => "F$n", .Hotkey { .. } | .Command { .. } => ""
+    }
+}
+
+/// Which recorder listens, and what is held down there.
+@derive(Copy) pub struct Recorder {
+    pub at: ui.Id = ui.Id.none()
+    pub held: ui.Mods = ui.Mods {}
+    /// The last keys were none that an app can have.
+    pub refused: bool = false
+}
+
+@derive(Copy, Eq) pub enum RecorderMsg {
+    /// This one listens now.
+    Listen(ui.Id)
+    Stop
+    Held(ui.Mods)
+    Pressed(Chord)
+    Clear
+}
+
+/// What the person wants. The owner can say no, with a `problem`.
+@derive(Copy, Eq) pub enum Recorded { Nothing, Set(Chord), Clear }
+
+pub fn Recorder.is_listening(s: Recorder) -> bool { !s.at.is_none() }
+
+pub fn Recorder.on<Msg>(mut s: Recorder, m: RecorderMsg, mut cmds: ui.Cmds<Msg>) -> Recorded {
+    match m {
+        .Listen(id) => {
+            s = Recorder { at: id }
+            cmds.focus(id)
+        }
+        .Stop => { s = Recorder {} }
+        .Held(mods) => {
+            s.held = mods
+            s.refused = false
+        }
+        .Pressed(chord) => {
+            if chord.is_shortcut() {
+                s = Recorder {}
+                return .Set(chord)
+            }
+            s.refused = true
+        }
+        .Clear => {
+            s = Recorder {}
+            return .Clear
+        }
+    }
+    .Nothing
+}
+
+pub struct ShortcutRecorder {
+    pub w: f32 = 160.0
+    /// Why the last shortcut isn't possible, such as "⌘N is New Window". VoiceOver says it too.
+    pub problem: str = ""
+    pub use: Use = Use {}
+}
+
+/// Click it or press Space, then press the shortcut. Escape leaves it as it was, and Delete takes it away.
+pub fn shortcut_recorder<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, label: str, chord: Option<Chord>, s: Recorder, o: ShortcutRecorder, p: Palette,
+    send: |RecorderMsg| -> Msg
+) {
+    let id = touch_id(v.scope_id().child(key))
+    let f = feel(mut v, id, o.use, p)
+    let h = p.height(.Regular)
+    let listens = o.use.enabled && s.at == id
+    let has = chord is .Some(_)
+    let now = match chord { .Some(c) => c.label(), .None => "" }
+    let box = v.style(ui.Style { radius: p.m.radii.control, focus_for: id })
+    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: box }) { mut v =>
+        let r = ui.Rect.new(0.0, 0.0, o.w, h)
+        let press = ui.clamp01(v.spring("press", flag(f.press), PRESS))
+        let on = ui.clamp01(v.spring("on", flag(listens), ui.motion.SNAP))
+        let fill = if o.use.enabled { p.between(CONTROL, CONTROL_PRESSED, press) } else { p.shade(CONTROL_OFF) }
+        plate(mut v, r, p.m.radii.control, fill)
+        if on > 0.0 { stroke(mut v, r, p.m.radii.control, 1.5, p.accent.scale_alpha(on)) }
+        if !o.problem.is_empty() && !listens { stroke(mut v, r, p.m.radii.control, 1.0, p.red) }
+        pinned_ring(mut v, f, r, p.m.radii.control, p)
+
+        touch(mut v, label, o.use, send(if listens { .Stop } else { .Listen(id) }))
+        v.describe(if o.use.enabled { 0u8 } else { ui.DISABLED }, if listens {
+            "recording, press a shortcut"
+        } else if has { spoken_keys(now) } else { "no shortcut" })
+        if !o.problem.is_empty() { v.describe_help(label, o.problem) }
+        if listens {
+            v.watch_outside(id)
+            v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> { listen(e, send) })
+        } else if o.use.enabled && has {
+            for k in [ui.KeyIn.Backspace, ui.KeyIn.Delete] { v.on_key(k, ui.Mods {}, send(.Clear)) }
+        }
+
+        let held = mods_label(s.held)
+        let (words, ink) = if !listens {
+            if has { (now, p.words(o.use.enabled)) } else { ("Record Shortcut", p.words(o.use.enabled)) }
+        } else if s.refused {
+            ("Add ⌘ or ⌃", p.secondary)
+        } else if held.is_empty() {
+            ("Type Shortcut", p.secondary)
+        } else { (held, p.label) }
+        let side: f32 = if has && !listens { 20.0 } else { SPACE_XS }
+        let font = p.centered(.Body)
+        let room = ui.Rect.new(side, (h - p.line(.Body)) / 2.0, o.w - side * 2.0, p.line(.Body))
+        let fits = shorten(mut v, words, font, room.w, .End)
+        place_named_text(mut v, "words", fits, room, font, ink)
+        if has && !listens && o.use.enabled {
+            place(mut v, "clear", ui.Rect.new(o.w - 21.0, (h - 18.0) / 2.0, 18.0, 18.0)) { mut v =>
+                icon_button(
+                    mut v, "button", "Clear $label", .XmarkCircleFill,
+                    IconButton { role: .Ghost, side: 18.0, size: 12.0, tab: false },
+                    Palette { label: p.secondary, ..p }, send(.Clear)
+                )
+            }
+        }
+    }
+}
+
+/// While it listens it takes every key but Tab, which moves on as always.
+priv fn listen<Msg>(e: ui.InputEvent, send: |RecorderMsg| -> Msg) -> ui.Reply<Msg> {
+    let plain = e.mods == ui.Mods {}
+    match e.kind {
+        .Key { repeat: true, .. } => .Take
+        .Key { key: .Escape, .. } if plain => .Send(send(.Stop))
+        .Key { key: .Backspace, .. } if plain => .Send(send(.Clear))
+        .Key { key: .Delete, .. } if plain => .Send(send(.Clear))
+        .Key { key: .Tab, .. } if !e.mods.cmd && !e.mods.ctrl => .Pass
+        .Key { key, .. } => .Send(send(.Pressed(Chord { key, mods: e.mods })))
+        .Text { .. } => .Send(send(.Pressed(Chord { key: .Char { ch: ' ' }, mods: ui.Mods {} })))
+        .Mods => .Send(send(.Held(e.mods)))
+        .Outside | .Blur => .Send(send(.Stop))
+        _ => .Pass
+    }
+}

@@ -1,0 +1,60 @@
+/// Controls that take a shortcut.
+namespace miso_ui.recorders
+
+@derive(Copy, Eq) pub enum Which { New, Find }
+pub enum Msg { Record(Which, kit.RecorderMsg) }
+
+pub struct State {
+    recorder: kit.Recorder = kit.Recorder {}
+    new: Option<kit.Chord> = .Some(kit.Chord { key: .Char { ch: 'n' }, mods: ui.Mods { cmd: true, opt: true } })
+    find: Option<kit.Chord> = .None
+    /// What was wrong with the last one, and where.
+    problem: Option<(Which, str)> = .None
+}
+
+priv fn State.get(s: State, which: Which) -> Option<kit.Chord> { match which { .New => s.new, .Find => s.find } }
+priv fn State.set(mut s: State, which: Which, to: Option<kit.Chord>) {
+    match which { .New => { s.new = to }, .Find => { s.find = to } }
+}
+priv fn Which.name(w: Which) -> str { match w { .New => "New Thread", .Find => "Find" } }
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    for (key, which) in [("new", Which.New), ("find", Which.Find)] {
+        let problem = match s.problem { .Some((at, why)) if at == which => why.clone(), _ => "" }
+        miso_ui.shelf(mut v, which.name(), 24.0, w, p) { mut v =>
+            v.row(key, ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M, align: .Center }) { mut v =>
+                let look = kit.ShortcutRecorder { problem: problem.clone() }
+                kit.shortcut_recorder(mut v, key, which.name(), s.get(which), s.recorder, look, p) { m =>
+                    .Record(which, m)
+                }
+                let note = if problem.is_empty() { "Escape keeps it, Delete clears it." } else { problem }
+                miso_ui.say(mut v, "note", note, 0.0, kit.Text.Callout.font(), p.secondary)
+            }
+        }
+    }
+    miso_ui.shelf(mut v, "States", 24.0, w, p) { mut v =>
+        v.row("states", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M }) { mut v =>
+            let off = kit.Use { enabled: false }
+            for (key, use) in [("off", off), ("focused", kit.Use { pose: .Focused }), ("behind", kit.Use { pose: .Behind })] {
+                let look = kit.ShortcutRecorder { use }
+                kit.shortcut_recorder(mut v, key, "Example, $key", s.new, s.recorder, look, p) { m => .Record(.New, m) }
+            }
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let .Record(which, m) = msg
+    let other = s.get(if which is .New { .Find } else { .New })
+    if m is .Listen(_) { s.problem = .None }
+    match s.recorder.on(m, mut cmds) {
+        .Set(c) => {
+            if other == .Some(c) { s.problem = .Some((which, "${c.label()} is taken.")) } else { s.set(which, .Some(c)) }
+        }
+        .Clear => {
+            s.problem = .None
+            s.set(which, .None)
+        }
+        .Nothing => ()
+    }
+}
