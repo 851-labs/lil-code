@@ -9,7 +9,7 @@ impl ui.App<Msg> for Notes {
     fn draw(a: Notes, mut v: ui.View<Msg>) {
         v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             a.s.draw(kit.palette_of(v.look()), mut v, WIDE, HIGH)
-            for i in a.s.slots_in_sight(v.now_ns) {
+            for i in a.s.slots_to_draw(v.now_ns) {
                 let room = a.s.open_slot(mut v, i)
                 let h = a.tall[(a.s.slot(i).id.parse_u64() ?? 0) % 4]
                 v.stack("note", ui.Box { w: .Fixed(200.0), h: .Fixed(h) }) { mut _v => }
@@ -49,7 +49,7 @@ test "slots stay under their lines, as tall as what is in them, and come to rest
         let d = kit.testing.Desk.open(WIDE, HIGH, Notes { s: State.new([texts(60, 25)], Options {}) })
         for _ in 0..t.pick(25) {
             let (x, y) = (t.pick(500).to_f32(), t.pick(300).to_f32())
-            let does = t.pick(10)
+            let does = t.pick(11)
             t.show("does", does)
             match does {
                 0 | 1 | 2 => {
@@ -75,6 +75,7 @@ test "slots stay under their lines, as tall as what is in them, and come to rest
                     let keys: [ui.KeyIn; 6] = [.Up, .Down, .Home, .End, .PageDown, .PageUp]
                     d.key(keys[t.pick(6)], ui.Mods { shift: t.bool(), opt: t.pick(3) == 0 })
                 }
+                9 => d.page.s.show_slot("${t.pick(6)}", d.scene.now_ns)
                 _ => d.wait(t.pick(300))
             }
             if t.bool() { d.redraw() }
@@ -83,7 +84,7 @@ test "slots stay under their lines, as tall as what is in them, and come to rest
         d.redraw()
         d.wait(3000)
         // What is in sight now has the height of what it holds.
-        for i in d.page.s.slots_in_sight(d.scene.now_ns) {
+        for i in d.page.s.slots_to_draw(d.scene.now_ns) {
             let h = d.page.tall[(d.page.s.slot(i).id.parse_u64() ?? 0) % 4]
             t.show("slot", d.page.s.slot(i).id)
             t.show("tall", h)
