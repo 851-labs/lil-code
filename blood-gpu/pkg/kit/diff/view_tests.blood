@@ -185,3 +185,64 @@ test "every prefix of a patch draws" {
         d.redraw()
     }
 }
+
+/// A row that shows has a line that its file has, and nothing points at more than there is.
+priv fn holds(s: State) -> bool {
+    if s.heights.all() < 0.0 { return false }
+    if s.lines_picked() is .Some(p) {
+        if p.file >= s.file_count() { return false }
+        for l in p.lines { if l >= s.file(p.file).lines.len() { return false } }
+    }
+    let _ = s.selected()
+    true
+}
+priv const TEXTS: [str; 7] = [
+    "", "a\nb\nc", "a\nB é👩‍🚀\nc\nd", "one\ttwo\n\nthree\n", "x\n", "let a = f(b, 日本) + 1\nlet c = 2\n"
+    "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\nthirty"
+]
+
+test "whatever is pressed while files change, the view fits together and rests in the end" {
+    verify.property(seed: 931, trials: 150) { mut t =>
+        let d = desk(long(), Options { actions: [Action { id: "ask", label: "Ask", symbol: .Eye }] })
+        let down = false
+        for _ in 0..t.pick(30) {
+            let (x, y) = (t.pick(W.to_u64()).to_f32(), t.pick(H.to_u64()).to_f32())
+            let does = t.pick(13)
+            t.show("does", does)
+            match does {
+                0 | 1 => {
+                    let files: Vec<File> = []
+                    for i in 0..t.pick(4) {
+                        files.push(File.of_texts("f$i.swift", TEXTS[t.pick(TEXTS.len())], TEXTS[t.pick(TEXTS.len())]))
+                    }
+                    d.page.s.set_files(move files)
+                    if t.bool() { d.redraw() }
+                }
+                2 => d.page.s.set_layout(if t.bool() { .Split } else { .Unified })
+                3 => d.page.s.set_wrap(if t.bool() { .On } else { .Off })
+                4 => if d.page.s.file_count() > 0 { d.page.s.set_open(t.pick(d.page.s.file_count()), t.bool()) }
+                5 => if !down {
+                    d.send(.Down { x: if t.bool() { x / 10.0 } else { x }, y })
+                    down = true
+                }
+                6 | 7 => d.send(.Move { x, y: y * 1.4 - 80.0 })
+                8 => if down {
+                    d.send(.Up { x, y })
+                    down = false
+                }
+                9 => {
+                    let keys: [ui.KeyIn; 8] = [.Up, .Down, .Left, .Right, .Home, .End, .PageDown, .Escape]
+                    d.key(keys[t.pick(8)], ui.Mods { shift: t.bool(), opt: t.pick(4) == 0, cmd: t.pick(4) == 0 })
+                }
+                10 => if !down { d.click_at(x, y) }
+                11 => d.send(.Wheel { x, y, dy: t.pick(900).to_f32() - 400.0, precise: true })
+                _ => d.wait(t.pick(300))
+            }
+            if !holds(d.page.s) { return false }
+        }
+        if down { d.send(.Up { x: 1.0, y: 1.0 }) }
+        d.wait(3000)
+        t.show("wakes", if d.scene.wants_frame() { 1u64 } else { 0u64 })
+        !d.scene.wants_frame()
+    }
+}
