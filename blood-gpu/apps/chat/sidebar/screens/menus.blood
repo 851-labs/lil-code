@@ -83,23 +83,24 @@ priv fn section_items(app: chat.window.App, id: chat.ids.SectionId, mut m: ui.Me
 
 priv fn Sidebar.thread_items(s: Sidebar, app: chat.window.App, id: chat.ids.ThreadId, mut m: ui.Menu<Msg>) {
     let .Some(t) = app.thread(id) else { return }
+    let f = app.listed(t)
     m.item("Rename…", .NameThread(id.clone()))
     kit.menu_symbol(mut m, .Pencil)
-    if t.archived {
+    if f.archived {
         m.item("Restore", .Organize { change: .Archive { thread: id.clone(), archived: false }, reveal: .Some(id.clone()) })
         kit.menu_symbol(mut m, .ArrowUturnBackward)
         return
     }
     m.item(
-        if t.pinned { "Unpin" } else { "Pin" },
-        .Organize { change: .Pin { thread: id.clone(), pinned: !t.pinned }, reveal: .Some(id.clone()) },
+        if f.pinned { "Unpin" } else { "Pin" },
+        .Organize { change: .Pin { thread: id.clone(), pinned: !f.pinned }, reveal: .Some(id.clone()) },
     )
-    kit.menu_symbol(mut m, if t.pinned { .PinSlash } else { .Pin })
+    kit.menu_symbol(mut m, if f.pinned { .PinSlash } else { .Pin })
     kit.submenu(mut m, "Move to Section", .Folder) { mut g =>
         g.item(
             "None", .Organize { change: .Move { thread: id.clone(), destination: .Ungrouped }, reveal: .Some(id.clone()) },
         )
-        g.checked(!t.pinned && t.section_id is .None)
+        g.checked(!f.pinned && f.section is .None)
         for one in app.sections {
             g.item(
                 one.name,
@@ -108,16 +109,16 @@ priv fn Sidebar.thread_items(s: Sidebar, app: chat.window.App, id: chat.ids.Thre
                     reveal: .Some(id.clone())
                 },
             )
-            g.checked(!t.pinned && t.section_id == Option.Some(one.id.clone()))
+            g.checked(!f.pinned && f.section == Option.Some(one.id.clone()))
         }
         g.line()
         g.item("New Section…", .NameSection(.Some(id.clone())))
         kit.menu_symbol(mut g, .FolderBadgePlus)
     }
-    s.order_items(app.listed(t), mut m)
+    s.order_items(f, mut m)
     m.item("Archive", .Organize { change: .Archive { thread: id.clone(), archived: true }, reveal: .None })
     kit.menu_symbol(mut m, .Archivebox)
-    m.enabled(t.can_archive())
+    m.enabled(f.can_archive)
 }
 
 /// Up and down, in the groups that keep an order of their own.

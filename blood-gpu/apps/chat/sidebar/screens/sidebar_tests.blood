@@ -146,7 +146,7 @@ test "a drag pins a conversation where it is dropped" {
     d.frames(30)
     pull(mut d, "thread/composer", middle(d, "main"))
     d.send(.Up { x: ACROSS, y: middle(d, "main") })
-    assert d.page.app.thread(.new("composer")) is .Some(t) && !t.pinned
+    assert !d.page.app.filing(.new("composer")).pinned
 }
 
 test "nothing lands in the archive, and Escape or a drop outside changes nothing" {
@@ -154,7 +154,7 @@ test "nothing lands in the archive, and Escape or a drop outside changes nothing
     pull(mut d, "thread/pinned-threads", middle(d, "main"))
     d.send(.Move { x: OUTSIDE, y: 300.0 })
     d.send(.Up { x: OUTSIDE, y: 300.0 })
-    assert d.page.app.thread(.new("pinned-threads")) is .Some(t) && t.pinned
+    assert d.page.app.filing(.new("pinned-threads")).pinned
 }
 
 test "a drag near the end scrolls the list" {
@@ -174,7 +174,7 @@ test "a new section takes the conversation it was made for" {
     d.key(.Enter)
     assert d.page.s.name is .None && d.page.app.sections.len() == 1
     let id = d.page.app.sections[0].id.clone()
-    assert d.page.app.thread(.new("composer")) is .Some(t) && t.section_id == Option.Some(id)
+    assert d.page.app.filing(.new("composer")).section == Option.Some(id)
     // The name is taken now, whatever its case.
     d.say(.NameSection(.None))
     d.frames(3)
@@ -218,7 +218,7 @@ test "a workspace's sidebar groups through the workspace, and its buttons pin an
     d.say(.List(.Act { id: "thread/keys", action: "Pin Map shortcuts" }))
     assert d.page.s.threads()[0].text == "keys" && d.page.s.rows[0].item() == chat.sidebar.Item.Group(.Pinned)
     d.say(.List(.Act { id: "thread/map", action: "Archive Plan a trail map" }))
-    assert d.page.app.thread(.new("map")) is .Some(t) && t.archived
+    assert d.page.app.filing(.new("map")).archived
 }
 
 test "the arrow keys leave the keyboard in the list where a conversation waits" {
@@ -259,11 +259,11 @@ test "Escape lets go of a conversation until the button comes up" {
     d.send(.Move { x: ACROSS, y: 300.0 })
     assert d.page.s.carried is .None
     d.send(.Up { x: ACROSS, y: middle(d, "main") })
-    assert d.page.app.thread(.new("pinned-threads")) is .Some(t) && t.pinned
+    assert d.page.app.filing(.new("pinned-threads")).pinned
     pull(mut d, "thread/pinned-threads", middle(d, "main"))
     assert d.page.s.carried is .Some(_)
     d.send(.Up { x: ACROSS, y: middle(d, "main") })
-    assert d.page.app.thread(.new("pinned-threads")) is .Some(t) && !t.pinned
+    assert !d.page.app.filing(.new("pinned-threads")).pinned
 }
 
 test "the keyboard goes back to the list or the composer after a name" {

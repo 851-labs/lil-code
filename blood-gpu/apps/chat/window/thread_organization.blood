@@ -12,10 +12,7 @@ fn App.organize(mut app: App, change: chat.sidebar.Change) -> bool {
             if taken { return false }
             if moving is .Some(thread) {
                 let .Some(i) = app.active(thread) else { return false }
-                app.threads[i].section_id = .Some(section.id.clone())
-                app.threads[i].section_position = .Some(0)
-                app.threads[i].pinned = false
-                app.threads[i].pinned_position = .None
+                app.refile(i, { mut f => f.put(.Some(section.id.clone()), 0) })
             }
             app.sections.push(chat.sidebar.SectionName { id: section.id.clone(), name })
             true
@@ -37,11 +34,8 @@ fn App.organize(mut app: App, change: chat.sidebar.Change) -> bool {
         .Remove(section) => {
             let .Some(i) = app.section_index(section) else { return false }
             let _ = app.sections.try_remove(i)
-            for thread in mut app.threads {
-                if thread.section_id is .Some(id) && id == section {
-                    thread.section_id = .None
-                    thread.section_position = .None
-                }
+            for i in 0..app.threads.len() {
+                app.refile(i, { mut f => if f.section is .Some(id) && id == section { f.leave_section() } })
             }
             true
         }
@@ -55,10 +49,10 @@ fn App.organize(mut app: App, change: chat.sidebar.Change) -> bool {
             let .Some(i) = app.active(thread) else { return false }
             match destination {
                 .Ungrouped => {
-                    app.threads[i].section_id = .None
-                    app.threads[i].section_position = .None
-                    app.threads[i].pinned_position = .None
-                    app.threads[i].pinned = false
+                    app.refile(i) { mut f =>
+                        f.leave_section()
+                        f.unpin()
+                    }
                     true
                 }
                 .Pinned(spot) => app.place(i, .None, spot)
@@ -67,16 +61,15 @@ fn App.organize(mut app: App, change: chat.sidebar.Change) -> bool {
         }
         .Pin { thread, pinned } => {
             let .Some(i) = app.active(thread) else { return false }
-            if app.threads[i].pinned == pinned { return false }
+            if app.filed(i).pinned == pinned { return false }
             if pinned { return app.place(i, .None, .End) }
-            app.threads[i].pinned = false
-            app.threads[i].pinned_position = .None
+            app.refile(i, { mut f => f.unpin() })
             true
         }
         .Archive { thread, archived } => {
             let .Some(i) = app.index(thread) else { return false }
-            if !app.threads[i].can_archive() || app.threads[i].archived == archived { return false }
-            app.threads[i].archived = archived
+            if !app.can_archive(app.threads[i]) || app.filed(i).archived == archived { return false }
+            app.refile(i, { mut f => f.archived = archived })
             true
         }
     }
@@ -87,7 +80,13 @@ pub fn App.section_index(app: App, id: chat.ids.SectionId) -> Option<u64> {
 }
 /// A conversation that can still move.
 priv fn App.active(app: App, id: chat.ids.ThreadId) -> Option<u64> {
-    app.threads.find_index { t => t.id == id && !t.archived }
+    if app.filing(id).archived { .None } else { app.index(id) }
+}
+priv fn App.filed(app: App, i: u64) -> Filing { app.filing(app.threads[i].id) }
+priv fn App.refile(mut app: App, i: u64, change: |mut Filing| -> ()) {
+    let f = app.filed(i)
+    change(mut f)
+    app.filings.insert(app.threads[i].id.clone(), f)
 }
 
 /// Puts a conversation in a section, or without one among the pinned. Archived members
@@ -99,36 +98,22 @@ priv fn App.place(
     let order: Vec<u64> = []
     for i in 0..app.threads.len() {
         if i == source { continue }
-        let member = if pinned { app.threads[i].pinned } else { app.threads[i].section_id == section }
-        if member { order.push(i) }
+        let f = app.filed(i)
+        if if pinned { f.pinned } else { f.section == section } { order.push(i) }
     }
-    order.sort_by { a, b => app.rank(a, pinned).cmp(app.rank(b, pinned)) }
+    order.sort_by { a, b => app.filed(a).rank(pinned).cmp(app.filed(b).rank(pinned)) }
     let at = order.len()
     if spot is .Before(next) {
         let .Some(target) = order.find_index { i => app.threads[i].id == next } else { return false }
-        let anchor = app.threads[order[target]].clone()
+        let anchor = app.filed(order[target])
         if anchor.archived || anchor.pinned != pinned { return false }
         at = target
     }
     // `at` is at most the length.
     order.insert(at, source) ?? ()
-    app.threads[source].pinned = pinned
-    if !pinned {
-        app.threads[source].pinned_position = .None
-        app.threads[source].section_id = section.clone()
-    }
-    for position in 0..order.len() {
-        let i = order[position]
-        if pinned {
-            app.threads[i].pinned_position = .Some(position)
-        } else {
-            app.threads[i].section_position = .Some(position)
-        }
-    }
+    app.refile(source, { mut f => f.put(section, at) })
+    for position in 0..order.len() { app.refile(order[position], { mut f => f.move_to(position, pinned) }) }
     true
-}
-priv fn App.rank(app: App, i: u64, pinned: bool) -> u64 {
-    (if pinned { app.threads[i].pinned_position } else { app.threads[i].section_position }) ?? std.u64.MAX
 }
 
 /// Asks the workspace for a change, once every step of it fits the directory shown.

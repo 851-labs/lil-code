@@ -7,7 +7,7 @@ pub fn chat.window.App.sample(client: MockClient) -> chat.window.App {
     let projects = [
         chat.window.ProjectBranches { project: p.clone(), branches: sample_branches(p) } for p in client.projects
     ]
-    chat.window.App.alone(client.history.clone(), client.accounts.clone(), projects)
+    chat.window.App.alone(client.history.clone(), sample_filings(), client.accounts.clone(), projects)
 }
 
 pub struct Step { pub delay: u64 = 0, pub event: chat.conversation.Event }

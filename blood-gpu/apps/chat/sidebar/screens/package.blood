@@ -3,7 +3,6 @@ Package {
     name: "chat.sidebar.screens"
     caps: []
     deps: [
-        Dep { name: "chat.conversation" }
         Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }
         Dep { name: "chat.ids" }
         Dep { name: "chat.window" }, Dep { name: "wording" }, Dep { name: "chat.sidebar" }, Dep { name: "chat.chrome", allow_ffi: true }

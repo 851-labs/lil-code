@@ -69,17 +69,23 @@ priv fn App.project_window(mut app: App, move entries: Vec<chat.conversation.Ent
     app.fresh = state.shown_draft(
         state.fresh, if state.initial_model.is_empty() { "Default" } else { state.initial_model.clone() }, .None
     )
-    app.threads = if state.directory is .Some(d) {
-        // Looking for each row in the lists would take the square of their number.
-        let (places, entries) = (d.placements(), d.indexes())
-        [
-            state.conversation(
-                row, if entries.get_cloned(row.id) is .Some(i) { d.entries.get_view(i) } else { .None }
-                places.get_view(row.id)
-            )
-            for row in state.threads
-        ]
-    } else { [state.conversation(row, .None, .None) for row in state.threads] }
+    let filings: Map<chat.ids.ThreadId, Filing> = Map.new()
+    let threads: Vec<chat.conversation.Conversation> = []
+    // Looking for each row in the lists would take the square of their number.
+    let places: Map<chat.ids.ThreadId, chat.sidebar.Placement> = Map.new()
+    let at: Map<chat.ids.ThreadId, u64> = Map.new()
+    if state.directory is .Some(d) {
+        places = d.placements()
+        at = d.indexes()
+    }
+    for row in state.threads {
+        let summary: Option<view chat.sidebar.Entry> =
+            if state.directory is .Some(d) && at.get_cloned(row.id) is .Some(i) { d.entries.get_view(i) } else { .None }
+        filings.insert(row.id.clone(), Filing.of(row.pinned, summary, places.get_view(row.id)))
+        threads.push(state.conversation(row, summary))
+    }
+    app.threads = move threads
+    app.filings = move filings
     if app.current_index() is .Some(i) { app.threads[i].entries = entries }
 }
 
@@ -102,29 +108,21 @@ priv fn chat.window.workspace.ConnectedState.shown_draft(
 
 priv fn chat.window.workspace.ConnectedState.conversation(
     s: chat.window.workspace.ConnectedState, row: chat.window.workspace.ConversationRow
-    summary: Option<view chat.sidebar.Entry>, place: Option<view chat.sidebar.Placement>
+    summary: Option<view chat.sidebar.Entry>
 ) -> chat.conversation.Conversation {
     let open = s.selected is .Some(id) && id == row.id
     let c = chat.conversation.Conversation {
         id: row.id.clone(), project: s.project.clone(), title: row.title.clone(), age: row.age.clone()
-        pinned: row.pinned
         draft: s.shown_draft(row.input, row.model, row.owner)
         work_revision: if open { s.transcript.revision } else { 0 }
         phase: row.status.phase(), needs_review: row.needs_review
         changes: if open { s.changes.clone() } else { chat.changes.Changes {} }
-        section_id: if place is .Some(p) { p.section.clone() } else { .None }
     }
-    let position: Option<u64> = if place is .Some(p) { p.position } else { .None }
-    let pinned = place is .Some(p) && p.pinned
     if summary is .Some(entry) {
         c.project = entry.project.clone()
         // The list and the row are read apart. The newer title wins.
         if entry.updated_at >= row.updated_at { c.title = entry.title.clone() }
-        c.archived = entry.archived
-        c.directory_entry = .Some(entry.to_owned())
-        c.pinned = pinned
     }
-    if c.pinned { c.pinned_position = position } else { c.section_position = position }
     c
 }
 

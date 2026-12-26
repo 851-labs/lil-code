@@ -7,14 +7,16 @@ test "the newer of two titles wins, and pinning hides the section" {
     state.threads[2].title = "Older row"
     let app = App.connect(state.clone(), chat.drafts.WindowDrafts.empty())
     let .Some(first) = app.thread(.new("t1")) else { fail NotFound {} }
-    assert first.title == "From the row" && first.pinned && first.section_id is .None && first.pinned_position == Option.Some(1)
+    let f = app.filing(first.id)
+    assert first.title == "From the row" && f.pinned && f.section is .None && f.position() == 1
     state.directory = .Some(chat.sidebar.Directory {
         pinned: [], entries: [chat.sidebar.Entry { title: "From the list", updated_at: 6, ..entry_of(state, "t1") }]
         ..directory_of(state)
     })
     let _ = app.apply(state)
     let .Some(first) = app.thread(.new("t1")) else { fail NotFound {} }
-    assert first.title == "From the list" && first.section_id is .Some(s) && s.text == "a" && first.section_position == Option.Some(1)
+    let f = app.filing(first.id)
+    assert first.title == "From the list" && !f.pinned && f.section == Option.Some(.new("a")) && f.position() == 1
 }
 priv fn directory_of(s: chat.window.workspace.ConnectedState) -> chat.sidebar.Directory {
     s.directory.clone() ?? chat.sidebar.Directory { device_id: "", reader_id: "" }

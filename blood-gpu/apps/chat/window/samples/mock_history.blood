@@ -18,7 +18,7 @@ priv const SNIPPET: str = """
 pub fn sample_history() -> Vec<chat.conversation.Conversation> { [
     pinned_threads()
     chat.conversation.Conversation {
-        id: .new("split-panes"), project: "lil-mux", title: "Restore split panes", age: "1h", pinned: true
+        id: .new("split-panes"), project: "lil-mux", title: "Restore split panes", age: "1h"
         entries: chat.conversation.entries([
             .Prompt("Which state do we need to save for split panes?")
             .Reply("Save the split direction, the ratio and the IDs of both children. Restore the focused pane after the tree has been rebuilt.")
@@ -43,9 +43,19 @@ pub fn sample_history() -> Vec<chat.conversation.Conversation> { [
     exchange("markdown-export", "inkwell", "Markdown export", "2d", "Preserve the authored heading levels during export.")
     exchange("release-notes", "website", "Release notes", "3d", "Lead with the new shortcuts and include a short example for each.")
     exchange("changelog", "website", "Update the changelog", "4d", "Group fixes by release date.")
-    chat.conversation.Conversation { archived: true, ..exchange("window-shortcuts", "miso", "Window shortcuts", "6d", "Added shortcuts to the Window menu.") }
-    chat.conversation.Conversation { archived: true, ..exchange("pane-focus", "lil-mux", "Split pane focus", "8d", "Restore focus to the most recently used pane.") }
+    exchange("window-shortcuts", "miso", "Window shortcuts", "6d", "Added shortcuts to the Window menu.")
+    exchange("pane-focus", "lil-mux", "Split pane focus", "8d", "Restore focus to the most recently used pane.")
 ] }
+
+/// The pinned conversations of `sample_history` and those in its archive.
+fn sample_filings() -> Map<chat.ids.ThreadId, chat.window.Filing> {
+    let out: Map<chat.ids.ThreadId, chat.window.Filing> = Map.new()
+    for id in ["pinned-threads", "split-panes"] { out.insert(.new(id), chat.window.Filing.of(true, .None, .None)) }
+    let away = chat.window.Filing.of(false, .None, .None)
+    away.archived = true
+    for id in ["window-shortcuts", "pane-focus"] { out.insert(.new(id), away.clone()) }
+    out
+}
 
 priv fn exchange(id: str, project: str, title: str, age: str, reply: str) -> chat.conversation.Conversation {
     chat.conversation.Conversation {
@@ -64,7 +74,7 @@ priv fn remote(move c: chat.conversation.Conversation) -> chat.conversation.Conv
 
 priv fn pinned_threads() -> chat.conversation.Conversation {
     let c = chat.conversation.Conversation {
-        id: .new("pinned-threads"), project: "miso", title: "Keep pinned threads first", age: "8m", pinned: true
+        id: .new("pinned-threads"), project: "miso", title: "Keep pinned threads first", age: "8m"
         entries: chat.conversation.entries([
             .Prompt("Can we put pinned threads first and keep the rest in their original order?")
             .Work(.Progress("I’ll check how the sidebar orders threads and where it reads each thread’s pinned state."))

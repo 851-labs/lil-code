@@ -36,7 +36,7 @@ priv const INSET: ui.Insets = ui.Insets { left: 10.0, right: 6.0 }
 priv fn NameEditor.valid(e: NameEditor, app: chat.window.App) -> Option<str> {
     match e.what {
         .NewSection(moving) => {
-            if moving is .Some(id) && !(app.thread(id) is .Some(t) && !t.archived) { return .None }
+            if moving is .Some(id) && (app.thread(id) is .None || app.filing(id).archived) { return .None }
             chat.sidebar.valid_section_name(e.field.value, app.sections, .None)
         }
         .Section(id) => {

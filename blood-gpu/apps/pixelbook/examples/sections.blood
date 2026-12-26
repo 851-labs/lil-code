@@ -27,7 +27,8 @@ pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
         1 => {
             layout.toggle_group(.Main)
             layout.toggle_group(.Archived)
-            if app.threads.find_index({ t => t.archived }) is .Some(i) { front = app.threads[i].id.clone() }
+            let away = app.threads.find_index({ t => app.filing(t.id).archived })
+            if away is .Some(i) { front = app.threads[i].id.clone() }
         }
         _ => {
             layout.grouping = .Host

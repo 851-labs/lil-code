@@ -54,14 +54,6 @@ pub struct Conversation {
     pub project: str
     pub title: str
     pub age: str = "now"
-    pub pinned: bool = false
-    pub section_id: Option<chat.ids.SectionId> = .None
-    pub archived: bool = false
-    /// The server's summary, when there is one.
-    pub directory_entry: Option<chat.sidebar.Entry> = .None
-    /// Pinning hides the place in a section without losing it.
-    pub pinned_position: Option<u64> = .None
-    pub section_position: Option<u64> = .None
     pub draft: Draft = Draft {}
     pub entries: Vec<Entry> = []
     /// Counts changes to work that is already in the transcript.
@@ -72,14 +64,6 @@ pub struct Conversation {
     pub submitted: Option<Draft> = .None
     pub changes: chat.changes.Changes = chat.changes.Changes {}
     pub needs_review: bool = false
-}
-
-/// Only once nothing runs or waits for the person.
-pub fn Conversation.can_archive(c: Conversation) -> bool {
-    c.phase.can_send() && !c.needs_review && !(c.directory_entry is .Some(e) && e.busy)
-}
-pub fn Conversation.sidebar_position(c: Conversation) -> u64 {
-    (if c.pinned { c.pinned_position } else { c.section_position }) ?? std.u64.MAX
 }
 
 /// Adds a block at the end. Entries are never removed, so their count names the next one.

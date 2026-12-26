@@ -28,6 +28,8 @@ pub struct App {
     /// Seconds. The window sets it, so that a turn knows how long it ran.
     pub now: u64 = 0
     pub threads: Vec<chat.conversation.Conversation> = []
+    /// Where the sidebar keeps them. Ask `filing`.
+    priv filings: Map<chat.ids.ThreadId, Filing> = Map.new()
     pub sections: Vec<chat.sidebar.SectionName> = []
     pub accounts: Vec<chat.accounts.Account> = []
     pub projects: Vec<str> = []
@@ -154,11 +156,12 @@ pub fn keep(wishes: Vec<chat.drafts.Wish>) -> Vec<Effect> { [.Keep(w.clone()) fo
 
 /// A window that keeps its conversations to itself.
 fn App.alone(
-    move threads: Vec<chat.conversation.Conversation>, move accounts: Vec<chat.accounts.Account>
-    move projects: Vec<ProjectBranches>
+    move threads: Vec<chat.conversation.Conversation>, move filings: Map<chat.ids.ThreadId, Filing>
+    move accounts: Vec<chat.accounts.Account>, move projects: Vec<ProjectBranches>
 ) -> App {
     let names = [p.project.clone() for p in projects]
-    App { project: names[0].clone(), projects: names, sample: SampleState { branches: projects }, accounts, threads }
+    let sample = SampleState { branches: projects }
+    App { project: names[0].clone(), projects: names, sample, accounts, threads, filings }
 }
 
 fn App.index(app: App, id: chat.ids.ThreadId) -> Option<u64> { app.threads.find_index { t => t.id == id } }
@@ -205,7 +208,7 @@ priv fn App.sample_branches(app: App) -> Vec<str> {
 
 /// A page that can be read but not answered.
 pub fn App.browsing(app: App) -> bool {
-    if app.connected { app.state.browsing() } else { app.current() is .Some(c) && c.archived }
+    if app.connected { app.state.browsing() } else { app.current() is .Some(c) && app.filing(c.id).archived }
 }
 pub fn App.can_choose_access(app: App) -> bool {
     if app.connected { app.state.can_choose_access() } else { app.has_project() && !app.browsing() }

@@ -1,0 +1,68 @@
+/// Where the sidebar of a window keeps each conversation. A conversation itself knows nothing about that.
+namespace chat.window
+
+pub struct Filing {
+    pub pinned: bool = false
+    /// The section it is in. Pinning hides that place without losing it.
+    pub section: Option<chat.ids.SectionId> = .None
+    pub archived: bool = false
+    /// The server's summary, when there is one.
+    priv summary: Option<chat.sidebar.Entry> = .None
+    priv among_pinned: Option<u64> = .None
+    priv in_section: Option<u64> = .None
+}
+
+/// What the server's list says. Without a summary the row alone says whether it is pinned.
+fn Filing.of(
+    pinned: bool, summary: Option<view chat.sidebar.Entry>, place: Option<view chat.sidebar.Placement>
+) -> Filing {
+    let f = Filing { pinned }
+    if summary is .Some(entry) {
+        f.archived = entry.archived
+        f.pinned = place is .Some(p) && p.pinned
+        f.summary = .Some(entry.to_owned())
+    }
+    if place is .Some(p) {
+        f.section = p.section.clone()
+        if f.pinned { f.among_pinned = p.position } else { f.in_section = p.position }
+    }
+    f
+}
+fn Filing.position(f: Filing) -> u64 { f.rank(f.pinned) }
+fn Filing.summary(f: Filing) -> Option<view chat.sidebar.Entry> {
+    if f.summary is .Some(entry) { .Some(entry) } else { .None }
+}
+fn Filing.leave_section(mut f: Filing) {
+    f.section = .None
+    f.in_section = .None
+}
+fn Filing.unpin(mut f: Filing) {
+    f.pinned = false
+    f.among_pinned = .None
+}
+/// Puts it at `position` of a section, or without one of the pinned.
+fn Filing.put(mut f: Filing, section: Option<chat.ids.SectionId>, position: u64) {
+    if section is .None {
+        f.pinned = true
+        f.among_pinned = .Some(position)
+        return
+    }
+    f.unpin()
+    f.section = section.clone()
+    f.in_section = .Some(position)
+}
+
+/// Its place in the order of the pinned, or in that of its section, which it keeps while it is pinned.
+fn Filing.rank(f: Filing, pinned: bool) -> u64 { (if pinned { f.among_pinned } else { f.in_section }) ?? std.u64.MAX }
+fn Filing.move_to(mut f: Filing, position: u64, pinned: bool) {
+    if pinned { f.among_pinned = .Some(position) } else { f.in_section = .Some(position) }
+}
+
+/// Where a conversation is. One that nobody has put anywhere is in no section.
+pub fn App.filing(app: App, id: chat.ids.ThreadId) -> Filing { app.filings.get_cloned(id) ?? Filing {} }
+
+/// Only once nothing runs in it or waits for the person.
+fn App.can_archive(app: App, c: chat.conversation.Conversation) -> bool {
+    let busy = app.filings.get_view(c.id) is .Some(f) && f.summary() is .Some(e) && e.busy
+    c.phase.can_send() && !c.needs_review && !busy
+}

@@ -43,7 +43,7 @@ test "a row offers to archive exactly the conversations that can be archived" {
         for phase in phases {
             app.threads[0].phase = phase.clone()
             app.threads[0].needs_review = needs_review
-            app.threads[0].archived = false
+            app.filings.insert(id.clone(), Filing {})
             let offered = sidebar_row(chat.sidebar.Layout {}, app, id.text)?.can_archive
             assert offered == app.organize(.Archive { thread: id.clone(), archived: true })
         }
@@ -99,25 +99,27 @@ test "folders with the same name show where they are" {
         chat.window.workspace.Project { id: .new("one"), name: "Notes", path: "/Personal/Clients/Notes" }
         chat.window.workspace.Project { id: .new("two"), name: "Notes", path: "/Work/Clients/Notes" }
     ] }
-    let app = App { connected: true, state, threads: [entry_in("a", "one"), entry_in("b", "two"), entry_in("c", "")] }
+    let app = App { connected: true, state, ..App {} }
+    for (id, project) in [("a", "one"), ("b", "two"), ("c", "")] { app.list(id, project) }
     let titles = row_titles(chat.sidebar.Layout { grouping: .Project, ..chat.sidebar.Layout.connected() }, app)
     assert titles.contains("Notes · Personal/Clients") && titles.contains("Notes · Work/Clients")
 }
-fn entry_in(id: str, project: str) -> chat.conversation.Conversation {
+/// Adds a conversation that the server's list has, too.
+fn App.list(mut app: App, id: str, project: str) {
     let name = if project.is_empty() { "No Project" } else { "Notes" }
     let entry = chat.sidebar.Entry {
         id: .new(id), owner_id: "mac", host: "This Mac", project_id: chat.ids.ProjectId.new(project).known(), project: name.clone()
         provider: .Tool(.Codex), title: id.clone()
     }
-    chat.conversation.Conversation { id: .new(id), project: name, title: id.clone(), directory_entry: .Some(entry) }
+    app.filings.insert(.new(id), Filing.of(false, .Some(entry), .None))
+    app.threads.push(chat.conversation.Conversation { id: .new(id), project: name, title: id.clone() })
 }
 
 test "the rows of many conversations cost a few allocations each" {
     let app = App {}
     for i in 0..50 {
-        let c = entry_in("conversation-number-$i-in-the-list", "a-project-with-a-long-id-${i % 5}")
-        for n in 0..20 { let _ = c.add(.Reply("Answer $n, which is long enough to need the heap")) }
-        app.threads.push(move c)
+        app.list("conversation-number-$i-in-the-list", "a-project-with-a-long-id-${i % 5}")
+        for n in 0..20 { let _ = app.threads[i].add(.Reply("Answer $n, which is long enough to need the heap")) }
     }
     let layout = chat.sidebar.Layout { grouping: .Project }
     let before = std.perf.heap_allocs()
