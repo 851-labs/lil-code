@@ -9,7 +9,8 @@ pub const GIT: [str; 3] = [
 /// Git gets this long, in nanoseconds. A person is waiting.
 priv const PATIENCE: u64 = 3_000_000_000
 
-/// The files that git knows or would add, or every file where git has no answer. True when there are more.
+/// The files that git knows or would add, or every file where git has no answer. True when there are more, also
+/// where nobody can look.
 pub fn names(root: str, programs: [str]) -> (Vec<str>, bool) needs { std.sys.Fs, std.sys.Process } {
     let (files, more) = from_git(root, programs) ?? from_folders(root)
     files.sort()
@@ -45,25 +46,39 @@ priv fn git(root: str, programs: [str], words: [str]) -> Option<str> needs { std
 priv fn only_files(root: str, listed: str) -> (Vec<str>, bool) needs { std.sys.Fs } {
     let files: Vec<str> = []
     let last = ""
+    let is_whole = true
     for path in listed.split("\0") {
         if path.is_empty() || path == last || code.project.is_left_out(code.project.name_of(path)) { continue }
         last = path.clone()
-        let found = std.sys.Fs.stat(std.path.join(root, path)) ?? continue
+        let found = match move (try std.sys.Fs.stat(std.path.join(root, path))) {
+            .Ok(found) => move found
+            .Err(e) => {
+                if e.kind != .NotFound { is_whole = false }
+                continue
+            }
+        }
         if !(found.kind is .File) { continue }
         if files.len() == code.project.NAMES { return (files, true) }
         files.push(path.clone())
     }
-    (files, false)
+    (files, !is_whole)
 }
 /// The folders that are near come first, so that those are there when it is too many.
 priv fn from_folders(root: str) -> (Vec<str>, bool) needs { std.sys.Fs } {
     let files: Vec<str> = []
     let folders: Vec<str> = [""]
     let next: u64 = 0
+    let is_whole = true
     while next < folders.len() {
         let folder = folders[next].clone()
         next += 1
-        let found = std.sys.Fs.list_lossless(std.path.join(root, folder)) ?? continue
+        let found = match move (try std.sys.Fs.list_lossless(std.path.join(root, folder))) {
+            .Ok(found) => move found
+            .Err(e) => {
+                if e.kind != .NotFound { is_whole = false }
+                continue
+            }
+        }
         for entry in found.entries {
             if code.project.is_left_out(entry.name) { continue }
             let path = code.project.join(folder, entry.name)
@@ -77,5 +92,5 @@ priv fn from_folders(root: str) -> (Vec<str>, bool) needs { std.sys.Fs } {
             }
         }
     }
-    (files, false)
+    (files, !is_whole)
 }

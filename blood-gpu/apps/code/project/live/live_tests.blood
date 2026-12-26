@@ -419,3 +419,36 @@ test "the person hears where another program's text is when it can't go back" {
         assert (file, aside) == ("ours", "theirs") && answer == .Err(.Aside(0))
     }
 }
+priv fn chmod(path: str, mode: str) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let c = std.sys.command("/bin/chmod")
+    for a in [mode.clone(), path.clone()] { std.sys.arg(mut c, a) }
+    let _ = std.sys.Process.run(c)?
+}
+test "what can't be read just now isn't taken for gone" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        let (own, shut) = ("$root/app", "$root/shut")
+        std.sys.Fs.make_dir_all("$shut/in")?
+        std.sys.Fs.write("$shut/in/note", b"a".to_vec())?
+        std.sys.Fs.symlink("shut/in/note", "$root/link")?
+        remember(own, root)
+        let o = Known.of(root)
+        let _ = o.list("shut/in")?
+        // Nobody can look into it, and the list of recent folders can't be read.
+        chmod(shut, "000")?
+        chmod("$own/$NAME", "000")?
+        let told = o.news(.Anything)
+        let link = o.list("")?.find({ e => e.name == "link" })
+        let (files, more) = names(root, [])
+        remember(own, "$root/other")
+        chmod(shut, "700")?
+        chmod("$own/$NAME", "600")?
+        std.sys.Fs.write("$shut/in/new", b"b".to_vec())?
+        assert told.0 == ["shut/in"] && o.news(.Anything).0.contains("shut/in")
+        assert link is .Some(e) && e.kind == .Link(.File)
+        assert more && !files.contains("shut/in/note")
+        assert [r.root.clone() for r in recents(own)] == [root]
+    }
+}

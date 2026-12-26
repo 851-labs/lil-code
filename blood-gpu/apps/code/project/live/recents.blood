@@ -6,21 +6,26 @@ priv const LIMIT: u64 = 65_536
 
 @derive(std.Json) priv struct Saved { folders: Vec<str> = [] }
 
-/// A file that can't be used counts as an empty list: it only saves a person some clicks.
-priv fn recent_roots(folder: str) -> Vec<str> needs { std.sys.Fs } {
-    let found = private_files.read(std.path.join(folder, NAME), LIMIT) ?? return []
+/// A file with something else in it counts as an empty list: it only saves a person some clicks.
+priv fn recent_roots(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found = try { private_files.read(std.path.join(folder, NAME), LIMIT)? } catch {
+        std.Malformed {} => .None
+        _ => ?
+    }
     let .Some(text) = found else { return [] }
     let saved = std.json.decode<Saved>(text) ?? return []
     move saved.folders
 }
-/// The list with `root` as its newest.
+/// The list with `root` as its newest. One that can't be read just now stays as it is.
 fn remember(folder: str, root: str) needs { std.sys.Fs } {
+    let known = recent_roots(folder) ?? return
     let all: Vec<str> = [root.clone()]
-    for r in recent_roots(folder) { if r != root && all.len() < code.project.RECENTS { all.push(r.clone()) } }
+    for r in known { if r != root && all.len() < code.project.RECENTS { all.push(r.clone()) } }
     keep(folder, move all)
 }
 fn forget(folder: str, root: str) needs { std.sys.Fs } {
-    keep(folder, [r.clone() for r in recent_roots(folder) if r != root])
+    let known = recent_roots(folder) ?? return
+    keep(folder, [r.clone() for r in known if r != root])
 }
 /// Without room for it the list stays as it was, and nothing depends on it.
 priv fn keep(folder: str, move folders: Vec<str>) needs { std.sys.Fs } {
@@ -29,7 +34,7 @@ priv fn keep(folder: str, move folders: Vec<str>) needs { std.sys.Fs } {
 fn recents(folder: str) -> Vec<code.project.Recent> needs { std.sys.Fs } {
     [
         code.project.Recent { root: root.clone(), name: code.project.name_of(root), missing: !is_folder(root) }
-        for root in recent_roots(folder)
+        for root in recent_roots(folder) ?? []
     ]
 }
 priv fn is_folder(root: str) -> bool needs { std.sys.Fs } {

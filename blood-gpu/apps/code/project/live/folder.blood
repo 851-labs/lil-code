@@ -1,7 +1,12 @@
 /// The open project: what the app has seen of it, and what is different now.
 namespace code.project.live
 
-priv struct Listed { folder: str, real: str, entries: Vec<code.project.Entry> }
+priv struct Listed {
+    folder: str
+    real: str
+    /// Nothing while it is there and can't be read.
+    entries: Option<Vec<code.project.Entry>>
+}
 /// What tells most changes of a file without reading it.
 @derive(Copy, Eq) priv struct Look { inode: u64, len: u64, modified: i64, changed: i64 }
 priv struct Held {
@@ -36,7 +41,7 @@ fn Known.list(
     let real = locate(root, folder)?
     let entries = entries_at(root, real)?
     o.listed.retain({ l => l.folder != folder })
-    o.listed.push(Listed { folder: folder.clone(), real, entries: entries.clone() })
+    o.listed.push(Listed { folder: folder.clone(), real, entries: .Some(entries.clone()) })
     entries
 }
 priv fn entries_at(
@@ -62,10 +67,16 @@ priv fn entries_at(
     }
 }
 priv fn target_of(root: str, link: str) -> code.project.Target needs { std.sys.Fs } {
-    let real = std.sys.Fs.resolve(link) ?? return .Missing
-    if !is_under(root, real) { return .Outside }
-    let found = std.sys.Fs.stat(real) ?? return .Missing
-    if found.kind is .Dir { .Folder } else { .File }
+    let found = try {
+        let real = std.sys.Fs.resolve(link)?
+        if !is_under(root, real) { return .Outside }
+        std.sys.Fs.stat(real)?.kind is .Dir
+    }
+    match found {
+        .Ok(is_folder) => if is_folder { .Folder } else { .File }
+        // Whoever opens it hears why it can't be read.
+        .Err(e) => if e.kind is .Denied { .File } else { .Missing }
+    }
 }
 
 priv fn look_at(root: str, path: str) -> Option<Look> needs { std.sys.Fs } {
@@ -106,12 +117,12 @@ fn Known.news(mut o: Known, moved: disk.Moved) -> (Vec<str>, Vec<str>) needs { s
     let gone: Vec<str> = []
     for l in mut o.listed {
         if moved is .Folders(all) && !all.contains(l.real) { continue }
-        match move (try entries_at(root, l.real)) {
-            .Ok(entries) => {
-                if entries == l.entries { continue }
-                l.entries = move entries
-            }
-            .Err(_) => gone.push(l.folder.clone())
+        let found = try entries_at(root, l.real)
+        if found is .Err(.Missing | .WrongKind | .Outside) { gone.push(l.folder.clone()) } else {
+            // Whoever lists one again that can't be read hears why.
+            let entries: Option<Vec<code.project.Entry>> = if move found is .Ok(all) { .Some(move all) } else { .None }
+            if entries == l.entries { continue }
+            l.entries = move entries
         }
         folders.push(l.folder.clone())
     }
