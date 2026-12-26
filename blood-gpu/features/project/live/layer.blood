@@ -26,16 +26,28 @@ pub fn line() -> (
     std.sync.Channel<connection.link.Far<Asked, model.project.Heard>>
 ) { connection.link.line<Asked, model.project.Heard>() }
 
-pub struct ProjectLink { priv line: connection.link.Line<Asked, model.project.Heard>, priv made: u64 = 0 }
-pub fn ProjectLink.new(line: connection.link.Line<Asked, model.project.Heard>) -> ProjectLink {
-    ProjectLink { line: line.clone() }
+pub struct ProjectLink {
+    priv line: connection.link.Line<Asked, model.project.Heard>
+    priv made: u64 = 0
+    /// Answers that are still to come.
+    priv open: u64 = 0
+    /// The app has no window, so Finder doesn't open one either.
+    priv unseen: bool
+}
+pub fn ProjectLink.new(line: connection.link.Line<Asked, model.project.Heard>, unseen: bool = false) -> ProjectLink {
+    ProjectLink { line: line.clone(), unseen }
 }
 priv fn ProjectLink.ask(mut a: ProjectLink, move job: Job) -> core.Ticket {
     a.made += 1
     let ticket = core.Ticket.new(a.made)
+    if a.unseen && job is .Reveal { .. } { return ticket }
+    let silent = job is .Close | .LetGo(_) | .Reveal { .. }
+    if !silent { a.open += 1 }
     a.line.send(Asked { ticket, job: move job })
     ticket
 }
+/// Whether an answer is on its way.
+pub fn ProjectLink.awaits(a: ProjectLink) -> bool { a.open > 0 }
 /// Waits until every save so far is done, but not after `until`, in the clock's milliseconds.
 pub fn ProjectLink.settle(a: ProjectLink, until: u64) -> bool needs { std.sys.Clock } {
     a.line.settle(until, { round => Asked { ticket: .new(0), job: .Settle { round } } })
@@ -77,5 +89,11 @@ pub layer Files(held: view Mutex<ProjectLink>): model.project.Service {
     fn names() -> core.Ticket { held.with { mut a => a.ask(.Names) } }
     fn recents() -> core.Ticket { held.with { mut a => a.ask(.Recents) } }
     fn forget(root: str) -> core.Ticket { held.with { mut a => a.ask(.Forget(root.clone())) } }
-    fn take() -> Vec<model.project.Heard> { held.with { mut a => a.line.take() } }
+    fn take() -> Vec<model.project.Heard> {
+        held.with { mut a =>
+            let all = a.line.take()
+            for heard in all { if heard.ticket is .Some(_) && a.open > 0 { a.open -= 1 } }
+            all
+        }
+    }
 }

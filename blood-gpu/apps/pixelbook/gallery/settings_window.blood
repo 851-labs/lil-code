@@ -181,11 +181,7 @@ fn State.after_settings(
     }
     let keys = w.focused()
     if !keys.is_none() { s.desks.all[i].presenter.keys = keys }
-    if s.tools.other is .None {
-        let name = s.tools.seeks()
-        let at: Option<ui.Rect> = if name == "" { .None } else { w.place_named(name) }
-        s.tools.other = .Some(replay.tools.Other { host: sh.host_handle(), moving: w.wants_frame_now(), at })
-    }
+    s.tools.beside(sh, mut w)
     let now = ui.WindowHost.now_ns()
     if s.desks.all[i].hear(now) {
         for words in move s.desks.all[i].presenter.take_words() {

@@ -18,7 +18,7 @@ Use ⇧⌘D to show the table of contents on pages with multiple examples.
 """
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, std.os.Libc } {
+    provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, ui.PrivateBoard, replay.drive.Socket, std.os.Libc } {
         let args = std.os.args()
         if args.contains("--help") || args.contains("-h") {
             replay.tools.print(USAGE)
@@ -56,9 +56,15 @@ pub fn main() -> u8 {
             return 1
         }
         let folder = s.tools.hot.clone()
-        let unseen = s.tools.album.on
         if s.tools.album.on { s.tools.album.begin() }
-        let r = if unseen { ui.app.Runner.headless<WinId, Msg>(.Scale1x) } else { ui.app.Runner.new<WinId, Msg>() }
+        let r = if s.tools.album.on || s.tools.unseen.on {
+            ui.app.Runner.headless<WinId, Msg>(s.tools.unseen.scale)
+        } else { ui.app.Runner.new<WinId, Msg>() }
+        if s.tools.open_unseen(std.sys.Env.var("TMPDIR") ?? "/tmp") is .Some(why) {
+            std.sys.Stdio.eprintln("pixelbook: $why")
+            return 1
+        }
+        defer replay.tools.close_unseen()
         provide { std.Unsafe } { provide { Voice, pixelbook.benchmarks.Mac, replay.hot.Images, std.mem.Arena } {
             while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
                 after(mut s, id, mut sh, mut w, t)

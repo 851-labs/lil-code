@@ -72,8 +72,12 @@ priv fn filtered(raw: [u8], p: Picture, guesses: bool) -> Vec<u8> {
     rows
 }
 
+/// How hard `encode` tries: for pictures that are kept, and for those that somebody waits for.
+priv const SMALL: u8 = 9
+pub const QUICK: u8 = 1
+
 /// The file. Without loss, and as small as a palette or a good filter gets it.
-pub fn encode(p: Picture) -> Vec<u8> {
+pub fn encode(p: Picture, level: u8 = SMALL) -> Vec<u8> {
     let colors = palette(p)
     let few = colors is .Some(_)
     let body: Vec<u8> = []
@@ -86,7 +90,7 @@ pub fn encode(p: Picture) -> Vec<u8> {
                 rows.push(0)
                 rows.push_bytes(at.view_of()[y * p.w..(y + 1) * p.w])
             }
-            body = std.compress.deflate.deflate_zlib_level(rows, 9)
+            body = std.compress.deflate.deflate_zlib_level(rows, level)
         }
         .None => {
             let raw: Vec<u8> = Vec.with_capacity(p.px.len() * 3)
@@ -96,9 +100,14 @@ pub fn encode(p: Picture) -> Vec<u8> {
                 raw.push((c & 255).to_u8())
             }
             // Plain rows are smaller where most is flat and text, the other ones where colors run into each other.
-            let plain = std.compress.deflate.deflate_zlib_level(filtered(raw, p, false), 9)
-            body = std.compress.deflate.deflate_zlib_level(filtered(raw, p, true), 9)
+            // Trying both takes twice as long.
+            if level == QUICK {
+                body = std.compress.deflate.deflate_zlib_level(filtered(raw, p, false), level)
+            } else {
+            let plain = std.compress.deflate.deflate_zlib_level(filtered(raw, p, false), level)
+            body = std.compress.deflate.deflate_zlib_level(filtered(raw, p, true), level)
             if plain.len() < body.len() { body = move plain }
+            }
         }
     }
     let head = std.bytes.Bytes.new()

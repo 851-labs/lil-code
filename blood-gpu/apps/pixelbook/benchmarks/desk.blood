@@ -26,6 +26,8 @@ struct Desk {
     next: u64 = 0
     /// Its page is gone, so nobody wants to hear about it.
     left: bool = false
+    /// The app has no window, so nothing it starts may open one.
+    unseen: bool = false
 }
 priv const LOOK_NS: u64 = 50_000_000
 
@@ -88,6 +90,7 @@ priv fn Desk.answer(mut d: Desk, move ask: Ask) -> Option<News>
             let baseline = match try read_pins(d.root) { .Ok(pins) => pins.lookup("baseline") ?? "", .Err(_) => "" }
             .Some(d.runs(baseline, ""))
         }
+        .Run(_) if d.unseen => .Some(.Line("Benchmarks need a window."))
         .Run(plan) => {
             if d.suite is .Some(_) { return .None }
             match move Suite.begin(plan, d.root) {
@@ -111,6 +114,7 @@ priv fn Desk.answer(mut d: Desk, move ask: Ask) -> Option<News>
             .Ok(pins) => .Some(.Pins(move pins))
             .Err(problem) => .Some(.Line(problem.line()))
         }
+        .Show(_) if d.unseen => .Some(.Line("Files can't be shown without a window."))
         .Show(id) => {
             let c = std.sys.command("/usr/bin/open")
             c.args = ["${d.root}/$id"]

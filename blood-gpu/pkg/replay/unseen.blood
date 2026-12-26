@@ -1,0 +1,54 @@
+/// `--headless`: the app as always, in a window without a screen. Nothing shows on the Mac, not even in the Dock, and
+/// no permission is needed. Time is real, so files and other programs answer as they do in a window. What a display
+/// does for a window, telling it when to draw the next frame, happens here.
+namespace replay.unseen
+
+/// 120 frames in a second.
+priv const REFRESH: u64 = 8_333_333
+const REFRESH_HZ: u64 = 120
+/// The app looks for news this often. Its other tasks can't wake a loop without a window.
+priv const LOOK_EVERY: u64 = 50 * replay.tools.MS
+/// The same while it waits for an answer, from the disk for example.
+priv const LOOK_OFTEN: u64 = 4 * replay.tools.MS
+
+pub struct Unseen {
+    pub on: bool = false
+    /// How many pixels a point has.
+    pub scale: ui.BackingScale = .Scale1x
+    pub size: Option<ui.Size> = .None
+    /// When the display would ask for the next frame, and whether it just did.
+    priv next: u64 = 0
+    priv due: bool = false
+}
+
+pub fn Unseen.off() -> Unseen { Unseen {} }
+
+/// Asks for a frame if the window wants one.
+priv fn tick<Msg>(host: u64, w: ui.Scene<Msg>) needs { ui.WindowHost } {
+    if !w.wants_frame_now() && !(w.next_deadline_ns() is .Some(due) && due <= ui.WindowHost.now_ns()) { return }
+    let _ = ui.WindowHost.post_event(host, ui.engine.EV_TICK.to_u64(), 0, 0, 0)
+}
+/// The same refresh for a window beside the main one, after `rest`.
+fn Unseen.tick_beside<Msg>(u: Unseen, host: u64, w: ui.Scene<Msg>) needs { ui.WindowHost } {
+    if u.due { tick(host, w) }
+}
+
+/// Sleeps for up to `wait_ms`, until the next frame, a timer or a request. `moves` while another window moves, and
+/// `waits` while the app expects an answer from elsewhere.
+fn Unseen.rest<Msg>(mut u: Unseen, host: u64, w: ui.Scene<Msg>, wait_ms: u64, moves: bool, waits: bool)
+    needs { ui.WindowHost, ui.ProbeHost, replay.drive.Socket } {
+    let now = ui.ProbeHost.clock()
+    let left = std.num.min(wait_ms * replay.tools.MS, if waits { LOOK_OFTEN } else { LOOK_EVERY })
+    if moves || w.wants_frame_now() {
+        left = std.num.min(left, if u.next > now { u.next - now } else { 0 })
+    } else if w.next_deadline_ns() is .Some(due) {
+        let is = ui.WindowHost.now_ns()
+        left = std.num.min(left, if due > is { due - is } else { 0 })
+    }
+    let _ = replay.drive.Socket.wait((left + replay.tools.MS - 1) / replay.tools.MS)
+    let woke = ui.ProbeHost.clock()
+    u.due = woke >= u.next
+    if !u.due { return }
+    u.next = if woke - u.next > REFRESH { woke + REFRESH } else { u.next + REFRESH }
+    tick(host, w)
+}

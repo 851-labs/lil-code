@@ -29,7 +29,10 @@ priv fn spread(name: str, values: Vec<f64>) -> str {
 /// Everything in milliseconds. A gap counts as over a limit when it is over by more than 1 ms, so that
 /// frames right on time at 120 or 60 Hz don't count.
 /// macOS gives no display time for a window that others cover. Such frames are timed when they are submitted.
-pub fn json(page: str, log: replay.hud.FrameLog, refresh_hz: u64, ran_ns: u64, cut_short: bool, idle: Idle) -> str {
+/// `headless` says that there was no window at all.
+pub fn json(
+    page: str, log: replay.hud.FrameLog, refresh_hz: u64, ran_ns: u64, cut_short: bool, idle: Idle, headless: bool
+) -> str {
     let input: Vec<f64> = []
     let draw: Vec<f64> = []
     let layout: Vec<f64> = []
@@ -61,8 +64,11 @@ pub fn json(page: str, log: replay.hud.FrameLog, refresh_hz: u64, ran_ns: u64, c
         ],
         ",\n    "
     )
+    let left_out = if headless {
+        "\n  \"headless\": \"no display and no window server: `present` includes the wait for the GPU, gaps come from a timer, and wakeups are the app looking for news\","
+    } else { "" }
     """
-    {
+    {$left_out
       "page": "$page",
       "seconds": ${num(ran_ns.to_f64() / 1000000000.0)},
       "cut_short": $cut_short,

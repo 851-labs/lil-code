@@ -5,13 +5,15 @@ const TURN_NOW: (bool, u64) = (false, 0)
 
 fn after(mut s: State, id: WinId, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs {
-        ui.WindowHost, ui.ProbeHost, Voice, pixelbook.benchmarks.Mac, std.sys.Env, std.sys.Process, std.sys.Clock,
-        std.sys.Fs, std.sys.Stdio
+        ui.WindowHost, ui.ProbeHost, replay.drive.Socket, Voice, pixelbook.benchmarks.Mac
+        std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } {
     if id is .Settings(key) { return s.after_settings(key, sh, mut w) }
     if !s.palette.is_open() { s.focus = w.focused() }
     for text in std.mem.replace(mut s.announced, []) { let _ = sh.a11y_announce_bytes(std.bytes.of_str(text), true) }
-    for url in std.mem.replace(mut s.urls, []) { open_url(url) }
+    for url in std.mem.replace(mut s.urls, []) {
+        if s.tools.unseen.on { std.sys.Stdio.eprintln("pixelbook: would open $url") } else { open_url(url) }
+    }
     s.voice()
 
     if move s.notice(mut w) is .Some(m) {
@@ -19,6 +21,7 @@ fn after(mut s: State, id: WinId, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui
         return TURN_NOW
     }
     if s.review.on { s.review_next(mut sh, mut w) }
+    s.bench.unseen = s.tools.unseen.on
     if s.bench.busy() && move s.bench.turn(ui.ProbeHost.clock()) is .Some(news) && s.page.story.id == "benchmarks" {
         let m: LiveMsg = .Benchmarks(.Page(.Heard(move news)))
         ui.dispatch_with(mut w, mut s, .Section(s.page.id, 0, .Live(s.page.sections[0].turn, move m)), framed, on)

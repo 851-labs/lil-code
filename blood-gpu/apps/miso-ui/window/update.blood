@@ -186,7 +186,9 @@ fn menus() -> ui.Menu<Msg> {
 }
 
 fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
-    needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    needs {
+        ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } {
     if s.look != s.look_set {
         s.look_set = s.look
         let _ = sh.set_appearance(s.look)

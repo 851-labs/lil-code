@@ -15,13 +15,16 @@ pub struct Options {
 /// How many arguments an app's own option takes, with itself.
 @derive(Copy, Eq) pub enum Own { Unknown, Flag, Value }
 
-pub enum Problem { Unknown(str), Theme(str), Unreadable(str), Script(str) }
+pub enum Problem { Unknown(str), Theme(str), Unreadable(str), Script(str), Size(str), Name(str), NotHeadless }
 pub fn Problem.line(p: Problem) -> str {
     match p {
         .Unknown(option) => "no option is called $option"
         .Theme(name) => "no theme is called $name"
         .Unreadable(path) => "can't read $path"
         .Script(why) => why.clone()
+        .Size(size) => "$size is no size like 1240x820, or no scale like 1 or 2"
+        .Name(name) => "\"$name\" is no name of letters, digits and dashes, 32 at most"
+        .NotHeadless => "--listen, --size and --scale need --headless"
     }
 }
 
@@ -68,6 +71,16 @@ pub fn read(mut k: replay.tools.Tools, args: [str], own: |str, str| -> Own) -> O
                 o.approve = true
                 used = 1
             }
+            "--headless" => {
+                k.unseen.on = true
+                used = 1
+            }
+            "--listen" => {
+                if !replay.drive.is_name(value) { fail .Name(value.clone()) }
+                k.name = move value
+            }
+            "--size" => k.unseen.size = .Some(size_of(value) ?? fail .Size(value.clone()))
+            "--scale" => k.unseen.scale = match value { "1" => .Scale1x, "2" => .Retina2x, _ => fail .Size(value.clone()) }
             "--page" => o.names.push(move value)
             "--theme" => k.theme = theme_called(value) ?? fail .Theme(value.clone())
             "--hot" => k.hot = move value
@@ -86,7 +99,24 @@ pub fn read(mut k: replay.tools.Tools, args: [str], own: |str, str| -> Own) -> O
         }
         i += used
     }
+    let alone = args.any({ a => a == "--scale" })
+    if !k.unseen.on && (alone || !k.name.is_empty() || k.unseen.size is .Some(_)) { fail .NotHeadless }
     move o
+}
+
+/// A number without a sign, if `word` is one.
+fn whole(word: str) -> Option<u64> {
+    let n: Option<u64> = try std.num.parse_u64(word)
+    n
+}
+
+/// `1240x820`.
+priv fn size_of(text: str) -> Option<ui.Size> {
+    let words = text.split("x")
+    if words.len() != 2 { return .None }
+    let (w, h) = (whole(words[0])?, whole(words[1])?)
+    if w < 200 || h < 200 || w > 8000 || h > 8000 { return .None }
+    .Some(ui.Size { w: w.to_f32(), h: h.to_f32() })
 }
 
 priv fn theme_called(name: str) -> Option<u64> {

@@ -3,7 +3,7 @@ Package {
     name: "replay"
     deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }]
     ffi: Ffi {
-        symbols: ["dlopen", "dlsym", "@indirect"]
-        macos: Link { c_sources: ["capture.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit"] }
+        symbols: ["dlopen", "dlsym", "replay_socket_*", "@indirect"]
+        macos: Link { c_sources: ["capture.m", "socket.c"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit"] }
     }
 }

@@ -15,7 +15,7 @@ Every control of the UI kit on one page. Use ⌘F to find a section and ⌘[ and
 """
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, std.os.Libc } {
+    provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, ui.PrivateBoard, replay.drive.Socket, std.os.Libc } {
         let args = std.os.args()
         if args.contains("--help") || args.contains("-h") {
             replay.tools.print(USAGE)
@@ -33,10 +33,16 @@ pub fn main() -> u8 {
         }
         let folder = s.tools.hot.clone()
         if s.tools.album.on { s.tools.album.begin() }
-        let wanted = ui.Size { w: s.wide, h: HIGH }
-        let unseen = s.tools.album.on
-        let .Some((sh, size)) = (if unseen {
-            replay.window.unseen("Miso UI", PICTURE)
+        if s.tools.open_unseen(std.sys.Env.var("TMPDIR") ?? "/tmp") is .Some(why) {
+            std.sys.Stdio.eprintln("miso-ui: $why")
+            return 1
+        }
+        defer replay.tools.close_unseen()
+        let wanted = s.tools.unseen.size ?? ui.Size { w: s.wide, h: HIGH }
+        let .Some((sh, size)) = (if s.tools.album.on {
+            replay.window.unseen("Miso UI", PICTURE, .Light, .Scale1x)
+        } else if s.tools.unseen.on {
+            replay.window.unseen("Miso UI", wanted, s.look, s.tools.unseen.scale)
         } else {
             replay.window.open("Miso UI", wanted, s.look)
         }) else { return 2 }
@@ -44,7 +50,7 @@ pub fn main() -> u8 {
         for f in kit.theme_faces() { let _ = sh.font(f.face, f.spec, f.weight) }
         s.look_set = s.look
         // Pictures have the same day and the same country everywhere.
-        if !unseen {
+        if !s.tools.album.on {
             let calendar = provide { kit.MacCalendar } { kit.mac_calendar() }
             s.live.times.calendar = calendar.clone()
             s.live.dates.calendar = calendar

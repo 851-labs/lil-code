@@ -17,7 +17,7 @@ fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
             PICTURE_SIZE
         } else if s.review.on {
             ui.Size { w: REVIEW_SIZE.0, h: REVIEW_SIZE.1 }
-        } else { SIZE }
+        } else { s.tools.unseen.size ?? SIZE }
         let spec = replay.window.spec("Pixelbook", size, s.look)
         spec.faces = kit.theme_faces()
         sh.window(.Gallery, "${s.page.story.title} — Pixelbook", move spec, .CloseGallery)

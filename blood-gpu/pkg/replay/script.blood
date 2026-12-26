@@ -1,7 +1,7 @@
 /// Replays: a text file of moments and what happens at each, sent to the window as real events.
 /// One line is `SECONDS ACTION ...`; `#` starts a comment. Points are in the window, from the top left.
 ///
-///     0.2 press Motion              click what VoiceOver calls "Motion"
+///     0.2 press Motion              click what VoiceOver calls "Motion", or a number of `./b drive tree` as #12
 ///     0.5 move 400 300 | click 400 300 | down 400 300 | up 400 300
 ///     0.6 rightclick 400 300
 ///     0.8 glide 100 100 900 500 0.6    move the pointer for 0.6 s
@@ -10,6 +10,7 @@
 ///     2.9 key cmd+shift+p | key escape
 ///     3.0 type hello
 ///     3.0 pick 2                    choose the second item of the open menu, or close it with 0
+///     3.0 choose /Projects/lamp     answer an open file dialog, only without a window; pick 0 cancels it
 ///     3.2 settle                    wait until nothing moves, 3 s at most
 ///     3.2 shot after-press          capture the window; time stands still meanwhile
 ///     3.3 size 900 600              resize the window, as far as it and the screen allow
@@ -23,6 +24,8 @@ namespace replay.script
     Touch { label: str, down: bool }
     /// Chooses an item of the open menu by its number, or none for 0.
     Pick { item: u32 }
+    /// Answers a file dialog.
+    Choose { path: str }
     Settle
     Shot { name: str }
     Size { w: u32, h: u32 }
@@ -124,13 +127,14 @@ priv fn wheel(mut out: Vec<Step>, at: u64, dx: f64, dy: f64, length: f64) {
 
 /// The word after the time of a line, which says what happens.
 @derive(Copy, Eq) enum Verb {
-    Move, Down, Up, Click, RightClick, Glide, Drag, Wheel, Press, Key, Type, Pick, Settle, Shot, Size, Side, Quit
+    Move, Down, Up, Click, RightClick, Glide, Drag, Wheel, Press, Key, Type, Pick, Choose, Settle
+    Shot, Size, Side, Quit
 }
 priv fn Verb.called(word: str) -> Option<Verb> {
     .Some(match word {
         "move" => .Move, "down" => .Down, "up" => .Up, "click" => .Click, "rightclick" => .RightClick
         "glide" => .Glide, "drag" => .Drag, "wheel" => .Wheel, "press" => .Press, "key" => .Key, "type" => .Type
-        "pick" => .Pick, "settle" => .Settle, "shot" => .Shot, "size" => .Size, "side" => .Side, "quit" => .Quit
+        "pick" => .Pick, "choose" => .Choose, "settle" => .Settle, "shot" => .Shot, "size" => .Size, "side" => .Side, "quit" => .Quit
         _ => return .None
     })
 }
@@ -143,7 +147,7 @@ priv fn Verb.takes(v: Verb) -> Takes {
         .Glide | .Drag => .Numbers(5)
         .Wheel => .Numbers(3)
         .Pick => .Numbers(1)
-        .Press | .Key | .Type | .Shot | .Side => .Words
+        .Press | .Key | .Type | .Choose | .Shot | .Side => .Words
         .Settle | .Quit => .Nothing
     }
 }
@@ -213,6 +217,7 @@ priv fn add_line(mut out: Vec<Step>, line: str) fails { std.Malformed } {
             if n[0] < 0.0 { fail std.Malformed { at: 0 } }
             out.push(Step { at_ms: at, act: .Pick { item: n[0].to_u32() } })
         }
+        .Choose => out.push(Step { at_ms: at, act: .Choose { path: rest.clone() } })
         .Settle => out.push(Step { at_ms: at, act: .Settle })
         .Shot => out.push(Step { at_ms: at, act: .Shot { name: rest.clone() } })
         .Size => {
@@ -242,6 +247,21 @@ pub fn parse(text: str) -> Result<Vec<Step>, u64> {
     // The sort is stable: lines of the same moment stay in order.
     out.sort_by { a, b => a.at_ms.cmp(b.at_ms) }
     .Ok(move out)
+}
+
+/// The steps of one line that has no time, because it starts now.
+pub fn parse_now(line: str) -> Option<Vec<Step>> {
+    let out: Vec<Step> = []
+    try { add_line(mut out, "0 ${line.trim()}")? } catch { std.Malformed { .. } => return .None }
+    // Nobody watches these letters come in.
+    let typed: u64 = 0
+    for s in mut out {
+        if s.act is .Event { kind, .. } && kind == ui.engine.EV_TEXT {
+            s.at_ms = typed / 4
+            typed += 1
+        }
+    }
+    .Some(move out)
 }
 
 /// What the bench does on a page that has no script of its own in the app's `bench` folder: hover, scroll,

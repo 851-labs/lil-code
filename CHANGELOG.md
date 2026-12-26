@@ -10,6 +10,7 @@
 - Read the whole workspace at once with `workspace.read`, then follow every change to it with `/v1/events?after=CURSOR` or `miso api events --after CURSOR` instead of reading again. It replaces the hints from `/v1/events`, which now needs a cursor. Without one, `miso api events` starts from now.
 - Follow changes in the Mac app as they happen, so a reply appears while it’s written and conversations aren’t read again after every change.
 - Start a prototype of the Mac app that draws its content with Metal, in the `blood-gpu` folder. It isn’t part of the release.
+- Run the apps of the Metal prototype without a window with `./b drive`, and read, use and photograph them from the command line.
 - Drag tabs and press buttons in the title bar without moving the window, in the Metal prototype.
 - Add Miso UI, a window in the Metal prototype with every control of the UI kit on one page.
 - Keep only the pages of the app in Pixelbook, now that Miso UI has every control, in the Metal prototype.

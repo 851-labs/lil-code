@@ -25,7 +25,7 @@ fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     let title = if !s.has_project() { "Miso Code" } else if pr.shown.is_empty() { pr.name.clone() } else {
         "${model.project.name_of(pr.shown)} — ${pr.name}"
     }
-    let spec = replay.window.spec("Miso Code", ui.Size { w: WIDE, h: HIGH }, s.look)
+    let spec = replay.window.spec("Miso Code", s.tools.unseen.size ?? ui.Size { w: WIDE, h: HIGH }, s.look)
     spec.faces = kit.theme_faces()
     sh.window(.Main, title, move spec, .Do(.CloseWindow))
     sh.on_open(.Start)

@@ -2,10 +2,12 @@
 # Runs the pinned compiler in this workspace: ./b check, ./b test shell. And the apps: ./b code [FOLDER] is an
 # editor, ./b pixelbook and ./b miso-ui are the galleries, with ./b review [section of Miso UI ...] and
 # ./b hot [miso-ui]. ./b pictures compares all three with approved pictures. ./b style checks line lengths,
-# parameter counts, lint warnings and what each package and folder uses. ./b headers writes the headers that the
-# engine's C and Metal share with its Blood.
+# parameter counts, lint warnings and what each package and folder uses. ./b drive runs an app without a window for an
+# agent, see ./b drive help. ./b headers writes the headers that the engine's C and Metal share with its Blood.
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
+# Only its start builds something. The rest answers at once, and paths are the caller's.
+case "${1:-} ${2:-}" in "drive start") ;; "drive "*) shift; exec python3 "$root/scripts/drive.py" "$@" ;; esac
 blood=$(sh "$root/scripts/toolchain.sh")
 . "$root/scripts/compiler-env.sh"
 cd "$root"
@@ -22,9 +24,18 @@ pixelbook | miso-ui | code)
     "$blood" build "$app.main" -o "build/$app" ${BLOOD_FLAGS:-} >&2
     # Replays stay out of the way: behind every window, without the keyboard.
     for argument in "$@"; do
-        case "$argument" in --bench | --script | --shot | --review) export MISO_BACKGROUND=1 ;; esac
+        case "$argument" in --bench | --script | --shot | --review | --headless) export MISO_BACKGROUND=1 ;; esac
     done
     exec "build/$app" "$@"
+    ;;
+drive)
+    shift
+    case "${2:-}" in pixelbook | miso-ui | code)
+        app=$(package "$2")
+        mkdir -p build
+        "$blood" build "$app.main" -o "build/$app" ${BLOOD_FLAGS:-} >&2 ;;
+    esac
+    exec python3 "$root/scripts/drive.py" "$@"
     ;;
 pictures)
     shift

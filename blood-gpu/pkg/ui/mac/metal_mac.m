@@ -6693,6 +6693,7 @@ uint64_t ui_metal_render_frame(
                 [cb commit];
             }
         } else {
+            if (m->headless) ui_probe_frame(cb, nil);
             [cb commit];
         }
         m->ring_ix = (ri + 1) % RING_COUNT;

@@ -5,6 +5,10 @@ const MS: u64 = 1000000
 /// The window gets this long to appear before a script starts.
 priv const WARM_UP: u64 = 400 * MS
 priv const LONGEST_SETTLE: u64 = 3000 * MS
+/// The same for somebody who asked for nothing but rest.
+priv const LONGEST_WAIT: u64 = 10_000 * MS
+/// An app that was told to stop may finish what it does for this long.
+priv const LONGEST_STOP: u64 = 3000 * MS
 /// A bench's script stops here, whatever it waits for. With the rest around it a bench stays under 20 s.
 pub const LONGEST_BENCH_MS: u64 = 14000
 /// How often the HUD draws itself while frames arrive.
@@ -62,16 +66,73 @@ pub struct Tools {
     priv began: u64 = 0
     priv ran_ns: u64 = 0
     priv cut_short: bool = false
+
+    /// `--headless`.
+    pub unseen: replay.unseen.Unseen = replay.unseen.Unseen.off()
+    /// The app waits for something outside, such as a file, so it isn't at rest. Its owner says so before every `turn`.
+    pub awaits: bool = false
+    /// `--listen`: the app's name for others.
+    pub name: str = ""
+    /// The request that the app works on, and what went wrong or is worth knowing about it.
+    priv job: Option<replay.drive.Request> = .None
+    priv faults: Vec<str> = []
+    priv notes: Vec<str> = []
+    priv numbers: replay.tree.Numbers
+    /// The trees of the windows, until all of them have had their turn.
+    priv trees: Vec<str> = []
+    /// The answer to a menu or dialog of the other window.
+    priv handed: Option<(u32, Vec<str>)> = .None
+    /// When the app was told to stop.
+    priv stopped: u64 = 0
 }
-pub fn Tools.new() -> Tools { Tools {} }
+pub fn Tools.new() -> Tools { Tools { numbers: replay.tree.Numbers.new() } }
 
-/// A second window as a script sees it: its host, whether it moves, and where `Tools.seeks` is in it.
-@derive(Copy) pub struct Other { pub host: u64, pub moving: bool, pub at: Option<ui.Rect> }
+/// A second window as a script sees it: its host, whether it moves, what macOS would show over it, and where the
+/// control is that the next step wants in it, or why there is none.
+pub struct Other {
+    priv host: u64
+    priv moving: bool
+    priv native: Option<ui.Native>
+    priv at: Option<Result<ui.Rect, str>>
+}
 
-/// The name that the next step presses in the other window.
-pub fn Tools.seeks(k: Tools) -> str {
-    if !k.running || k.next >= k.steps.len() || !k.steps[k.next].side { return "" }
-    match k.steps[k.next].act { .Touch { label, .. } => label.clone(), _ => "" }
+/// Takes part in the turn of a window beside the main one. The first of them is the one that scripts know.
+pub fn Tools.beside<Msg>(mut k: Tools, sh: ui.Window, mut w: ui.Scene<Msg>) needs { ui.WindowHost } {
+    let host = sh.host_handle()
+    if k.unseen.on {
+        w.keep_natives()
+        k.unseen.tick_beside(host, w)
+        if k.job is .Some(.Tree { json, full }) { k.describe("beside", w, json, full) }
+    }
+    if k.other is .Some(_) { return }
+    if move std.mem.replace(mut k.handed, .None) is .Some((choice, paths)) { w.answer_native(host, choice, move paths) }
+    let at: Option<Result<ui.Rect, str>> = .None
+    if k.running && k.next < k.steps.len() && k.steps[k.next].side && k.steps[k.next].act is .Touch { label, .. } {
+        at = .Some(k.locate(w, label))
+    }
+    k.other = .Some(Other { host, moving: w.wants_frame_now(), native: w.native(), at: move at })
+}
+
+/// Where `press` finds what somebody calls `label`.
+priv fn Tools.locate<Msg>(mut k: Tools, w: ui.Scene<Msg>, label: str) -> Result<ui.Rect, str> {
+    let all = w.outline()
+    let f = match move replay.tree.find(all, k.numbers, label) {
+        .Ok(f) => move f
+        .Err(why) => return .Err(move why)
+    }
+    let same = if label.starts_with("#") { [] } else { replay.tree.others(all, f) }
+    let those = if same.is_empty() { "" } else {
+        "; the others are ${std.text.join(["#${k.numbers.of(id)}" for id in same], " ")}"
+    }
+    let who = if same.is_empty() { "\"${f.name}\"" } else { "#${k.numbers.of(f.id)}, the first \"${f.name}\"" }
+    // A script says where it presses, whatever is there.
+    if k.job is .None { return .Ok(f.place) }
+    if f.has(ui.DISABLED) { return .Err("$who is disabled$those") }
+    if replay.tree.is_out_of_sight(all, f, w.slab.v.vw, w.slab.v.vh) {
+        return .Err("$who is out of sight, so scroll to it first, as with move and wheel$those")
+    }
+    if !same.is_empty() { k.notes.push("pressed $who$those") }
+    .Ok(f.place)
 }
 
 pub fn Tools.toggle_hud(mut k: Tools) {
@@ -142,13 +203,46 @@ pub fn Tools.frame<Msg: std.Clone>(k: Tools, move toggle: Msg, mut v: ui.View<Ms
 /// Writes to the terminal. A reader that went away, like `head`, doesn't stop the app.
 pub fn print(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
 priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
+/// A step that couldn't be done. Who asked for it hears of it, and otherwise the terminal does.
+priv fn Tools.fault(mut k: Tools, why: str) needs { std.sys.Stdio } {
+    if k.job is .None { say("replay: $why") } else if !k.faults.contains(why) { k.faults.push(why.clone()) }
+}
 
 /// Whether nothing has moved for a moment. Gives up after a while: some pages never rest.
 priv fn rested(mut k: Tools, now: u64) -> bool {
     if k.settling == 0 { k.settling = now }
     k.settled = now - k.last_busy > 80 * MS && now - k.settling > 80 * MS
     if k.album.on { return k.album.is_time() }
-    k.settled || now - k.settling > LONGEST_SETTLE
+    k.settled || now - k.settling > (if k.job is .Some(.Wait) { LONGEST_WAIT } else { LONGEST_SETTLE })
+}
+
+/// Hides the time since `from` from the app, because a picture took it.
+priv fn Tools.stood_still(mut k: Tools, from: u64) needs { ui.ProbeHost } {
+    let took = ui.ProbeHost.clock() - from
+    ui.ProbeHost.hide_time(took)
+    k.started += took
+    k.slowed += took
+    k.last_busy += took
+    k.log.interrupt(ui.ProbeHost.count())
+}
+/// The file for a picture called `name`, which can also be a whole path.
+priv fn Tools.file_of(k: Tools, name: str) -> str {
+    let file = if name.ends_with(".png") { name.clone() } else { "$name.png" }
+    if name.starts_with("/") { return file }
+    "${if k.folder.is_empty() { SHOTS } else { k.folder }}/$file"
+}
+/// Saves the last frame of a window without a screen.
+priv fn shoot_unseen(mut k: Tools, host: u64, name: str, dark: bool)
+    needs { ui.WindowHost, ui.ProbeHost, std.sys.Fs, std.sys.Stdio } {
+    let from = ui.ProbeHost.clock()
+    let path = k.file_of(name)
+    let p = replay.album.read(host, .None, dark)
+    let made = try {
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
+        std.sys.Fs.write(path, replay.png.encode(p, replay.png.QUICK))?
+    }
+    if p.px.is_empty() || made is .Err(_) { k.fault("can't save a picture as $path") }
+    k.stood_still(from)
 }
 
 /// Saves the window as the screen shows it. The app's clock stands still.
@@ -157,8 +251,8 @@ priv fn shoot(mut k: Tools, host: u64, name: str)
     let from = ui.ProbeHost.clock()
     // The frame that was just presented needs a moment to reach the screen.
     std.sys.Clock.sleep(std.time.millis(34))
-    let folder = if k.folder.is_empty() { SHOTS } else { k.folder }
-    let path = "$folder/$name.png"
+    let path = k.file_of(name)
+    let folder = std.path.parent(path) ?? "."
     if (try std.sys.Fs.make_dir_all(folder)) is .Err(_) { say("replay: could not make the folder $folder") }
     let c = std.sys.command("/usr/sbin/screencapture")
     c.args = ["-x", "-o", "-l", "${ui.ProbeHost.window_number(host)}", path.clone()]
@@ -168,12 +262,38 @@ priv fn shoot(mut k: Tools, host: u64, name: str)
         let ran: Option<std.sys.Output> = try std.sys.Process.run(c)
         if !(ran is .Some(out) && out.status is .Code { code: 0 }) { say("replay: could not capture $path") }
     }
-    let took = ui.ProbeHost.clock() - from
-    ui.ProbeHost.hide_time(took)
-    k.started += took
-    k.slowed += took
-    k.last_busy += took
-    k.log.interrupt(ui.ProbeHost.count())
+    k.stood_still(from)
+}
+
+/// Whether a menu or a dialog that macOS would show is in the way of a step. Then it is told, or left out when it is
+/// only the end of the press that opened it.
+priv fn Tools.is_blocked(mut k: Tools, act: replay.script.Act, native: Option<ui.Native>) -> bool
+    needs { std.sys.Stdio } {
+    let begins = match act {
+        .Event { kind, .. } => !(kind == ui.engine.EV_MOVE || kind == ui.engine.EV_UP)
+        .Touch { down, .. } => down
+        _ => return false
+    }
+    if native is .None { return false }
+    if begins { k.fault("a menu or a dialog is open: see the tree, and answer it with pick or choose") }
+    true
+}
+/// Whether what is open takes this answer.
+priv fn Tools.can_answer(mut k: Tools, native: Option<ui.Native>, choice: u32, path: str) -> bool
+    needs { std.sys.Fs, std.sys.Stdio } {
+    let why = match native {
+        .None => "no menu or dialog is open"
+        .Some(n) => if path.is_empty() {
+            if replay.tree.can_pick(n, choice) { return true }
+            "there is no $choice to pick, see the tree"
+        } else if n is .Files { save, .. } {
+            if !path.starts_with("/") { "a file dialog needs the whole path" }
+            else if !save && !(std.sys.Fs.exists(path) ?? false) { "there is no $path" }
+            else { return true }
+        } else { "what is open is no file dialog" }
+    }
+    k.fault(why)
+    false
 }
 
 priv fn post(host: u64, kind: u32, mods: u32, a: i32, b: i32) needs { ui.WindowHost } {
@@ -181,7 +301,7 @@ priv fn post(host: u64, kind: u32, mods: u32, a: i32, b: i32) needs { ui.WindowH
 }
 
 /// Sends every event that is due. Gives how many milliseconds the next one is away.
-priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64
+priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>) -> u64
     needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let posted = false
     while k.next < k.steps.len() {
@@ -192,13 +312,24 @@ priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64
         // A window that an earlier step opened comes with the next turn.
         if side && posted { return 0 }
         if side && k.other is .None {
-            say("replay: there is no window beside the main one")
+            k.fault("there is no window beside the main one")
             k.next += 1
             continue
         }
         let host = if side && k.other is .Some(o) { o.host } else { sh.host_handle() }
-        match k.steps[k.next].act {
+        let act = k.steps[k.next].act.clone()
+        let native: Option<ui.Native> = if side && k.other is .Some(o) { o.native.clone() } else { w.native() }
+        // What an earlier step opened, and what is open, come with the next turn.
+        if k.unseen.on && posted && act is .Pick { .. } | .Choose { .. } { return 0 }
+        if k.is_blocked(act, native) {
+            k.next += 1
+            continue
+        }
+        match act {
             .Event { kind, mods, a, b } => {
+                if kind == ui.engine.EV_TEXT && !side && k.unseen.on && w.focused().is_none() {
+                    k.fault("nothing has the keyboard, so nobody hears the text")
+                }
                 post(host, kind, mods, a, b)
                 posted = true
             }
@@ -206,20 +337,38 @@ priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64
                 if down {
                     // What earlier events change must be on screen before a name is looked up.
                     if posted { return 0 }
-                    let place = if !side {
-                        w.place_named(label)
-                    } else if k.other is .Some(o) {
-                        o.at
+                    let place: Result<ui.Rect, str> = if !side {
+                        k.locate(w, label)
+                    } else if k.other is .Some(o) && o.at is .Some(at) {
+                        at.clone()
                     } else {
-                        Option<ui.Rect>.None
+                        // The other window has yet to look for it.
+                        return 0
                     }
-                    k.finger = match place { .Some(r) => .Some((r.x + r.w / 2.0, r.y + r.h / 2.0)), .None => .None }
-                    if k.finger is .None { say("replay: nothing is called \"$label\"") }
+                    k.finger = .None
+                    match move place {
+                        .Ok(r) => k.finger = .Some((r.x + r.w / 2.0, r.y + r.h / 2.0))
+                        .Err(why) => k.fault(why)
+                    }
                 }
                 if k.finger is .Some(at) {
                     let (x, y) = ((at.0 * 16.0).to_i32(), (at.1 * 16.0).to_i32())
                     if down { post(host, ui.engine.EV_MOVE, 0, x, y) }
                     post(host, if down { ui.engine.EV_DOWN } else { ui.engine.EV_UP }, 0, x, y)
+                    posted = true
+                }
+            }
+            .Pick { item } if k.unseen.on => {
+                if k.can_answer(native, item, "") {
+                    if side { k.handed = .Some((item, [])) } else { w.answer_native(host, item, []) }
+                    posted = true
+                }
+            }
+            .Choose { path } => {
+                if !k.unseen.on {
+                    k.fault("only an app without a window takes choose")
+                } else if k.can_answer(native, 0, path) {
+                    if side { k.handed = .Some((1, [path.clone()])) } else { w.answer_native(host, 1, [path.clone()]) }
                     posted = true
                 }
             }
@@ -238,13 +387,15 @@ priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64
                 let file = name.clone()
                 if k.album.on {
                     k.album.take(sh, w.rect_of(k.part), file, w.slab.v.look.dark)
+                } else if k.unseen.on {
+                    shoot_unseen(mut k, host, file, w.slab.v.look.dark)
                 } else { shoot(mut k, host, file) }
             }
             .Size { w, h } => {
                 ui.WindowHost.set_logical_size(host, w, h)
                 // A window has a least size, and AppKit keeps it on its screen.
                 let is = ui.ProbeHost.content_size(host)
-                let (is_w, is_h) = ((is >> 32).to_u32(), (is & 0xFFFF_FFFF).to_u32())
+                let (is_w, is_h) = if k.unseen.on { (w, h) } else { ((is >> 32).to_u32(), (is & 0xFFFF_FFFF).to_u32()) }
                 if (is_w, is_h) != (w, h) {
                     say("replay: the window can't be $w by $h here, so it is $is_w by $is_h")
                 }
@@ -290,7 +441,7 @@ priv fn measure_idle(mut k: Tools, sh: ui.Window) -> u64 needs { ui.WindowHost, 
         ms: IDLE / MS, frames: ui.ProbeHost.count() - k.idle_seq, turns: k.idle_turns, settled: k.settled
     }
     let json = replay.report.json(
-        k.bench, k.log, ui.ProbeHost.refresh_hz(sh.host_handle()), k.ran_ns, k.cut_short, idle
+        k.bench, k.log, k.refresh_hz(sh), k.ran_ns, k.cut_short, idle, k.unseen.on
     )
     print(json)
     let _ = sh.post_event(ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
@@ -298,8 +449,130 @@ priv fn measure_idle(mut k: Tools, sh: ui.Window) -> u64 needs { ui.WindowHost, 
     0
 }
 
+priv fn Tools.refresh_hz(k: Tools, sh: ui.Window) -> u64 needs { ui.ProbeHost } {
+    if k.unseen.on { replay.unseen.REFRESH_HZ } else { ui.ProbeHost.refresh_hz(sh.host_handle()) }
+}
+
+/// Prepares an app without a window, before that window opens. It copies and pastes on a clipboard of its own, and
+/// listens in a folder of `temporary` if it has a name. Gives what is wrong, if anything is.
+pub fn Tools.open_unseen(k: Tools, temporary: str) -> Option<str> needs { ui.PrivateBoard, replay.drive.Socket } {
+    if !k.unseen.on { return .None }
+    // A kind that nothing pastes, so the clipboard is empty.
+    let _ = ui.PrivateBoard.put(b"com.851labs.miso.nothing", [], 0)
+    if k.name.is_empty() { .None } else { replay.drive.listen(k.name, temporary) }
+}
+/// Gives back what `open_unseen` took, if it took anything.
+pub fn close_unseen() needs { ui.PrivateBoard, replay.drive.Socket } {
+    let _ = ui.PrivateBoard.put([], [], 0)
+    replay.drive.Socket.close()
+}
+
+/// Adds the tree of one window to the answer.
+priv fn Tools.describe<Msg>(mut k: Tools, name: str, w: ui.Scene<Msg>, json: bool, full: bool) {
+    let all = w.outline()
+    let waits = if w.native() is .Some(n) { replay.tree.native(n) } else { "" }
+    let (wide, high) = (w.slab.v.vw.to_u64(), w.slab.v.vh.to_u64())
+    let moving = w.wants_frame_now() || k.awaits
+    k.trees.push(if json {
+        let head = "\"window\": \"$name\", \"size\": [$wide, $high], \"moving\": $moving"
+        let elements = replay.tree.json(all, mut k.numbers)
+        "{$head, \"waiting\": ${std.json.encode<str>(waits)}, \"elements\": $elements}"
+    } else {
+        "window $name ${wide}x$high${if moving { ", still moving" } else { "" }}\n$waits${replay.tree.text(all, mut k.numbers, full)}"
+    })
+}
+
+/// Answers the request that is done, and starts on the next one.
+priv fn Tools.serve<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>)
+    needs { ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Stdio } {
+    let now = ui.ProbeHost.clock()
+    if k.stopped != 0 {
+        if now - k.stopped < LONGEST_STOP { return }
+        say("drive: the app wanted an answer before it stops, so it ended without one")
+        replay.drive.Socket.close()
+        std.sys.Process.exit(0)
+    }
+    if k.job is .Some(job) {
+        if job is .Tree { json, .. } {
+            if json { replay.drive.answer("", ", \"windows\": [${std.text.join(k.trees, ", ")}]") }
+            else { replay.drive.answer(std.text.join(k.trees, "\n")) }
+        } else {
+            if !k.photographed() { return }
+            k.running = false
+            if !k.faults.is_empty() { replay.drive.refuse(std.text.join(k.faults, "; ")) }
+            else if job is .Wait && !k.settled { replay.drive.refuse("still busy after ${LONGEST_WAIT / MS / 1000} s") }
+            else {
+                if !k.settled { k.notes.push("still moving after ${LONGEST_SETTLE / MS / 1000} s") }
+                replay.drive.answer(std.text.join(k.notes, "\n"))
+            }
+        }
+        k.job = .None
+    }
+    let .Some(asked) = replay.drive.next_request() else { return }
+    let asked = match move asked {
+        .Ok(asked) => move asked
+        .Err(why) => { replay.drive.refuse(why); return }
+    }
+    let steps: Vec<replay.script.Step> = []
+    match asked {
+        .Wait => {}
+        .Tree { json, full } => {
+            k.trees.clear()
+            k.describe("main", w, json, full)
+            k.job = .Some(move asked)
+            return
+        }
+        .Do(line) => {
+            let .Some(all) = replay.script.parse_now(line) else {
+                replay.drive.refuse("\"$line\" makes no sense, see pkg/replay/script.blood")
+                return
+            }
+            steps = move all
+        }
+        .Shot(path) => {
+            steps.push(replay.script.Step { at_ms: 0, act: .Settle })
+            steps.push(replay.script.Step { at_ms: 0, act: .Shot { name: path.clone() } })
+        }
+        .Stop => {}
+    }
+    if asked is .Stop || steps.any({ s => s.act is .Quit }) {
+        replay.drive.answer("")
+        k.stopped = now
+        let _ = sh.post_event(ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
+        return
+    }
+    // What the last step does is done once everything rests again.
+    if !(asked is .Shot(_)) {
+        let end = if steps.is_empty() { 0 } else { steps[steps.len() - 1].at_ms }
+        steps.push(replay.script.Step { at_ms: end, act: .Settle })
+    }
+    k.steps = move steps
+    k.next = 0
+    k.started = now
+    k.settling = 0
+    k.last_busy = 0
+    k.faults.clear()
+    k.notes.clear()
+    k.running = true
+    k.job = .Some(move asked)
+}
+
 /// Runs after every turn. Gives whether to time the next one, and how long it may sleep.
 pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
+    needs {
+        ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } {
+    if !k.unseen.on { return steer(mut k, mut sh, mut w, t) }
+    w.keep_natives()
+    k.serve(mut sh, w)
+    let (timed, wait) = steer(mut k, mut sh, mut w, t)
+    let answers = k.job is .Some(.Tree { .. }) || k.job is .Some(_) && k.photographed()
+    let moves = k.other is .Some(o) && o.moving
+    k.unseen.rest(sh.host_handle(), w, if answers { 0 } else { wait }, moves, k.awaits)
+    (timed, 0)
+}
+
+priv fn steer<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let sleep = SLEEP_MS
     w.set_dress(kit.THEMES[k.theme].dress())
@@ -317,9 +590,11 @@ pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Tu
     }
     if !k.hud && !k.running { return (false, sleep) }
     let now = ui.ProbeHost.clock()
-    if t.seq != 0 || t.moving || w.wants_frame_now() || k.other is .Some(o) && o.moving { k.last_busy = now }
+    if t.seq != 0 || t.moving || w.wants_frame_now() || k.awaits || k.other is .Some(o) && o.moving {
+        k.last_busy = now
+    }
     if k.log.cap == 0 && k.log.samples.is_empty() {
-        k.log.refresh_ms = 1000.0 / ui.ProbeHost.refresh_hz(sh.host_handle()).to_f64()
+        k.log.refresh_ms = 1000.0 / k.refresh_hz(sh).to_f64()
         if k.bench.is_empty() { k.log.cap = replay.hud.HUD_FRAMES }
     }
     k.log.turn(t)
@@ -348,7 +623,7 @@ pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Tu
             k.cut_short = true
         }
         let next = if k.next < k.steps.len() {
-            play(mut k, mut sh, w)
+            play(mut k, mut sh, mut w)
         } else if !k.bench.is_empty() {
             measure_idle(mut k, sh)
         } else {

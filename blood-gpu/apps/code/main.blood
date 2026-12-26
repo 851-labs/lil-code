@@ -17,7 +17,9 @@ shareable extern service Bell { fn wake() = "code_bell_ring" }
 layer Ringing: connection.link.Wake needs { Bell } { fn ring() { Bell.wake() } }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, std.os.Libc, std.Unsafe } {
+    provide {
+        std.sys.Host, ui.WindowHost, ui.ProbeHost, ui.PrivateBoard, replay.drive.Socket, std.os.Libc, std.Unsafe
+    } {
         let args = std.os.args()
         if args.contains("--help") || args.contains("-h") {
             replay.tools.print(USAGE)
@@ -49,16 +51,24 @@ pub fn main() -> u8 {
             let _ = std.sync.Mutex.into_inner(move held)
             return s.tools.album.finish([p.name().to_owned() for p in Pose.values()])
         }
+        if s.tools.open_unseen(std.sys.Env.var("TMPDIR") ?? "/tmp") is .Some(why) {
+            std.sys.Stdio.eprintln("code: $why")
+            return 1
+        }
+        defer replay.tools.close_unseen()
         let data = data_folder(args, home)
         let (line, way) = live.project.line()
-        let held = std.sync.Mutex.new(live.project.ProjectLink.new(line))
-        let r = ui.app.Runner.new<WinId, Msg>()
+        let held = std.sync.Mutex.new(live.project.ProjectLink.new(line, s.tools.unseen.on))
+        let r = if s.tools.unseen.on {
+            ui.app.Runner.headless<WinId, Msg>(s.tools.unseen.scale)
+        } else { ui.app.Runner.new<WinId, Msg>() }
         provide { std.tasks.PoolTasks, Bell, Ringing, live.project.Disk } {
             scope {
                 let work = fork { live.project.serve(way, data) }
                 defer std.tasks.Task.cancel(move work)
                 provide { live.project.Files(held) } {
                     while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (bool, u64) {
+                        s.tools.awaits = held.with { mut a => a.awaits() }
                         turn(mut s, mut sh, mut w, t)
                     }) {}
                     r.close()
@@ -74,7 +84,8 @@ pub fn main() -> u8 {
 }
 priv fn turn(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs {
-        model.project.Service, ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+        model.project.Service, ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock
+        std.sys.Fs, std.sys.Stdio
     } {
     let news = model.project.Service.take()
     if !news.is_empty() {

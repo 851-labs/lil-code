@@ -68,16 +68,21 @@ fn over(c: u32, behind: u32) -> u32 {
     out
 }
 
-/// The part of the window in `part`, without the empty rows under it.
-priv fn read(sh: ui.Window, part: ui.Rect, behind: u32) -> replay.png.Picture needs { ui.WindowHost } {
-    let size = sh.pixel_size()
+/// The last frame of the window with this host as a person would see it, or the pixels of it around `part`. Empty if
+/// there is none.
+fn read(host: u64, part: Option<ui.Rect>, dark: bool) -> replay.png.Picture needs { ui.WindowHost } {
+    let behind = if dark { BEHIND.1 } else { BEHIND.0 }
+    let none: buf<u8> = std.buf.new<u8>()
+    let size = ui.PixelSize.unpack(ui.WindowHost.read_pixels(host, mut std.buf.slice_u8_mut(mut none, 0, 0)))
+    if size.byte_len() == 0 { return replay.png.Picture {} }
     let bytes = std.buf.filled<u8>(size.byte_len(), 0u8)
     let got = {
         let into: [u8] = std.buf.slice_u8_mut(mut bytes, 0, size.byte_len())
-        sh.read_pixels(mut into)
+        ui.WindowHost.read_pixels(host, mut into)
     }
     if got == 0 { return replay.png.Picture {} }
     let (wide, high) = (size.w.to_f32(), size.h.to_f32())
+    let part = part ?? ui.Rect.new(0.0, 0.0, wide, high)
     let x0 = std.f32.max(0.0, (part.x - MARGIN).floor()).to_u64()
     let y0 = std.f32.max(0.0, (part.y - MARGIN).floor()).to_u64()
     let x1 = std.f32.min(wide, (part.x + part.w + MARGIN).ceil()).to_u64()
@@ -90,7 +95,6 @@ priv fn read(sh: ui.Window, part: ui.Rect, behind: u32) -> replay.png.Picture ne
             p.px.push(over(std.bytes.load_u32_le(from, (y * size.w.to_u64() + x) * 4), behind))
         }
     }
-    trim(mut p)
     p
 }
 
@@ -177,7 +181,8 @@ fn Album.is_time(a: Album) -> bool { a.now % SLOT >= TAKEN_AT }
 /// Compares the part of the window that `part` covers with the approved picture called `name`.
 fn Album.take(mut a: Album, sh: ui.Window, part: Option<ui.Rect>, name: str, dark: bool)
     needs { ui.WindowHost, ui.ProbeHost, std.sys.Fs, std.sys.Stdio } {
-    let new = if part is .Some(r) { read(sh, r, if dark { BEHIND.1 } else { BEHIND.0 }) } else { replay.png.Picture {} }
+    let new = if part is .Some(_) { read(sh.host_handle(), part, dark) } else { replay.png.Picture {} }
+    trim(mut new)
     if new.px.is_empty() {
         a.failed += 1
         replay.tools.print("FAILED   ${a.app}/$name: nothing was drawn\n")

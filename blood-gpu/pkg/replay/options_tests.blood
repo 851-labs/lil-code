@@ -39,3 +39,17 @@ test "a bench plays its own script under its name, without the HUD" {
         assert (try o.start(mut k, "panels", "0 settle\n1 jump\n")) is .Err(.Script(why)) && why.contains("line 2")
     }
 }
+
+test "an app without a window takes a size, a scale and a name, and only that one does" {
+    provide { std.sys.Host } {
+        let .Ok((_o, k)) = given(["--headless", "--size", "900x600", "--scale", "2", "--listen", "code-1"]) else {
+            assert false
+            return
+        }
+        assert k.unseen.on && k.unseen.scale is .Retina2x && k.name == "code-1"
+        assert k.unseen.size is .Some(size) && size.w == 900.0 && size.h == 600.0
+        assert given(["--listen", "code-1"]) is .Err(why) && why.contains("need --headless")
+        assert given(["--headless", "--size", "900"]) is .Err(_) && given(["--headless", "--scale", "3"]) is .Err(_)
+        assert given(["--headless", "--listen", "../x"]) is .Err(why) && why.contains("no name")
+    }
+}

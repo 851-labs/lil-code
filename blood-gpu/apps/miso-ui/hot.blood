@@ -2,7 +2,7 @@
 namespace miso_ui
 
 @export("miso_ui_hot") pub fn hot_reload(kept: u64) -> u64 {
-    provide { std.sys.Host, ui.WindowHost, ui.ProbeHost } {
+    provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, replay.drive.Socket } {
         let k = replay.hot.take<State>(kept)
         let s = k.state.take() ?? State { look: k.look, look_set: k.look, first: section_called(k.page) ?? 0 }
         k.watch(mut s.tools)
