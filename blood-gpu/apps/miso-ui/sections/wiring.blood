@@ -331,6 +331,13 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Content", id: "galleries", title: "Columns and Galleries", symbol: .RectangleSplit3x1
+            words: "columns gallery pictures preview strip finder rename"
+            draw: { l, r, p, mut v =>
+                part(mut v, "galleries", LiveMsg.Galleries) { mut v => galleries.draw(l.galleries, r, p, mut v) }
+            }
+        }
+        Section {
             group: "Content", id: "symbols", title: "Symbols", symbol: .StarSquareOnSquare
             words: "icons logos sf brand mark weight size"
             draw: { l, r, p, mut v =>
@@ -537,6 +544,7 @@ struct Live {
     trees: trees.State = trees.start()
     icon_grids: icon_grids.State = icon_grids.start()
     tables: tables.State = tables.start()
+    galleries: galleries.State = galleries.start()
     symbols: symbols.State = symbols.State {}
     tree_marks: tree_marks.State = tree_marks.State {}
     file_marks: file_marks.State = file_marks.State {}
@@ -606,6 +614,7 @@ enum LiveMsg {
     Trees(trees.Msg)
     IconGrids(icon_grids.Msg)
     Tables(tables.Msg)
+    Galleries(galleries.Msg)
     Symbols(symbols.Msg)
     TreeIcons(tree_marks.Msg)
     FileIcons(file_marks.Msg)
@@ -700,6 +709,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Trees(m) => cmds.scope(LiveMsg.Trees) { mut c => trees.on(mut l.trees, move m, mut c) }
         .IconGrids(m) => cmds.scope(LiveMsg.IconGrids) { mut c => icon_grids.on(mut l.icon_grids, move m, mut c) }
         .Tables(m) => cmds.scope(LiveMsg.Tables) { mut c => tables.on(mut l.tables, move m, mut c) }
+        .Galleries(m) => cmds.scope(LiveMsg.Galleries) { mut c => galleries.on(mut l.galleries, move m, mut c) }
         .Symbols(m) => cmds.scope(LiveMsg.Symbols) { mut c => symbols.on(mut l.symbols, move m, mut c) }
         .TreeIcons(m) => cmds.scope(LiveMsg.TreeIcons) { mut c => tree_marks.on(mut l.tree_marks, move m, mut c) }
         .FileIcons(m) => cmds.scope(LiveMsg.FileIcons) { mut c => file_marks.on(mut l.file_marks, move m, mut c) }
