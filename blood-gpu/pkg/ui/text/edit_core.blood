@@ -57,6 +57,8 @@ pub fn edit_key_on(key: ui.KeyIn, mods: ui.Mods, mac: bool) -> ui.EditKey {
     }
     // Control on macOS (outside the Emacs chords above) and Super/Win elsewhere never edit text.
     if mods.ctrl { return .Pass }
+    // Command and Option together move nothing in a text of the Mac. Many apps go to the next tab with them.
+    if mac && mods.cmd && mods.opt && key is .Left | .Right { return .Pass }
     let unit: ui.CaretUnit = if mods.cmd && mac { .Line } else if mods.opt || mods.cmd { .Word } else { .Grapheme }
     match key {
         ui.KeyIn.Left => .Move { unit, right: false, extend: mods.shift }

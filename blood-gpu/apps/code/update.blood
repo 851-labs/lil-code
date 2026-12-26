@@ -31,7 +31,10 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs 
         .Do(act) => s.act(act, mut cmds)
         .Key(m) => {
             let run = s.strokes.on(m, s.map, [], mut cmds) { move m => .Key(m) }
-            if run is .Some(r) && act_called(r.command) is .Some(act) { s.act(act, mut cmds) }
+            if run is .Some(r) {
+                if r.command == TAB_BY_NUMBER { s.go_to_tab(r.nth, mut cmds) }
+                if act_called(r.command) is .Some(act) { s.act(act, mut cmds) }
+            }
         }
         .Take => if std.mem.replace(mut s.wants, .None) is .Some(id) { cmds.focus(id) }
         .Slow(t) => if s.waits_for(.Some(t)) && std.mem.replace(mut s.opening, .None) is .Some(o) {
@@ -121,7 +124,12 @@ priv fn State.in_project(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) ne
         .Reveal(path) => s.step_to(path, mut cmds)
         .Keep(path) => if s.project.at(path) is .Some(i) { s.project.files[i].preview = false }
         .CloseOthers(path) => {
-            for f in s.project.files { if f.path != path && !f.is_changed() { model.project.Service.let_go(f.path) } }
+            for i in 0..s.project.files.len() {
+                let f: view File = s.project.files[i]
+                if f.path == path || f.is_changed() { continue }
+                model.project.Service.let_go(f.path)
+                s.project.closed.push((f.path.clone(), i))
+            }
             s.project.files.retain({ f => f.path == path || f.is_changed() })
             s.show(path, true, mut cmds)
         }
@@ -161,6 +169,7 @@ fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { model.proje
             let what: Leaving = if s.shown() is .Some(f) { .Tab(f.path.clone()) } else { .App }
             s.leave(move what, mut cmds)
         }
+        .ReopenTab => s.reopen_tab(mut cmds)
         .CloseWindow | .Quit => s.leave(.App, mut cmds)
         .Find | .Replace => s.open_finder(act is .Replace, mut cmds)
         .FindNext | .FindPrevious => {
@@ -183,10 +192,29 @@ priv fn State.toggle_side(mut s: State, mut cmds: ui.Cmds<Msg>) {
 }
 priv fn State.step_tab(mut s: State, ahead: bool, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
     let .Some((n, i)) = s.shown_at() else { return }
-    let to = if ahead { (i + 1) % n } else { (i + n - 1) % n }
-    let path = s.project.files[to].path.clone()
+    s.go_to(if ahead { (i + 1) % n } else { (i + n - 1) % n }, mut cmds)
+}
+/// `nth` counts from 0. The last of the nine keys is for the last tab.
+priv fn State.go_to_tab(mut s: State, nth: u64, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    let n = s.project.files.len()
+    if n > 0 && (nth < n || nth == 8) { s.go_to(if nth == 8 { n - 1 } else { nth }, mut cmds) }
+}
+priv fn State.go_to(mut s: State, i: u64, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    let path = s.project.files[i].path.clone()
     s.show(path, false, mut cmds)
     s.wants = .Some(code_id(path))
+}
+/// Opens the tab that was closed last where it was. One that is open again since then is passed over.
+priv fn State.reopen_tab(mut s: State, mut cmds: ui.Cmds<Msg>) needs { model.project.Service } {
+    loop {
+        let (path, i) = s.project.closed.pop() catch { std.NotFound {} => return }
+        if s.project.at(path) is .Some(_) { continue }
+        let f = File.new(path, false)
+        f.ask()
+        kit.reorder.put_item(mut s.project.files, std.num.min(i, s.project.files.len()), move f)
+        s.show(path, true, mut cmds)
+        return
+    }
 }
 
 /// How many files are open, and which one shows.
@@ -235,6 +263,7 @@ fn State.drop_file(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { mode
     let .Some(i) = s.project.at(path) else { return }
     model.project.Service.let_go(path)
     let _ = s.project.files.remove(i) catch { std.NotFound {} => return }
+    s.project.closed.push((path.clone(), i))
     if s.project.shown != path { return }
     s.project.shown = ""
     if s.project.files.is_empty() {

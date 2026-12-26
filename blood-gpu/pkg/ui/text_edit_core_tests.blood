@@ -81,6 +81,7 @@ test "one shortcut table: word, line and edge chords on macOS and Control chords
     let none = ui.Mods {}
     assert ui.edit_key_on(.Left, opt, true) == ui.EditKey.Move { unit: .Word, right: false, extend: false }
     assert ui.edit_key_on(.Left, cmd, true) == ui.EditKey.Move { unit: .Line, right: false, extend: false }
+    assert ui.edit_key_on(.Left, ui.Mods { cmd: true, opt: true }, true) is .Pass
     assert ui.edit_key_on(.Right, cmd_shift, true) == ui.EditKey.Move { unit: .Line, right: true, extend: true }
     assert ui.edit_key_on(.Home, none, true) == ui.EditKey.Move { unit: .Line, right: false, extend: false }
     assert ui.edit_key_on(.End, ui.Mods { shift: true }, false) == ui.EditKey.Move { unit: .Line, right: true, extend: true }

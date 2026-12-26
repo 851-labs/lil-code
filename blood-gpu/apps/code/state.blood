@@ -87,6 +87,8 @@ struct Project {
     files: Vec<File> = []
     /// The path of the one on screen, or empty.
     shown: str = ""
+    /// The tabs that were closed and where they were, the last one last.
+    closed: Vec<(str, u64)> = []
 }
 
 const WIDE: f32 = 1240.0

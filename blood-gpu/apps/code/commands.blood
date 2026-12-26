@@ -2,31 +2,41 @@
 namespace code
 
 @derive(Copy, Eq, std.Variants) enum Act {
-    OpenFolder, CloseFolder, GoToFile, Save, CloseTab, CloseWindow, Quit
+    OpenFolder, CloseFolder, GoToFile, Save, CloseTab, ReopenTab, CloseWindow, Quit
     Find, Replace, FindNext, FindPrevious
     Sidebar, Explorer, NextTab, PreviousTab
 }
-/// Its name, its title in the menus, and its keys.
+/// Its name, its title in the menus, and its keys. The menus show the first of them.
 fn Act.facts(a: Act) -> (view str, view str, view str) {
     match a {
         .OpenFolder => ("open", "Open Folder…", "cmd+o"), .CloseFolder => ("close-folder", "Close Folder", "")
         .GoToFile => ("go-to-file", "Go to File…", "cmd+p")
         .Save => ("save", "Save", "cmd+s"), .CloseTab => ("close", "Close Tab", "cmd+w")
+        .ReopenTab => ("reopen-tab", "Reopen Closed Tab", "shift+cmd+t")
         .CloseWindow => ("close-window", "Close Window", "shift+cmd+w"), .Quit => ("quit", "Quit Miso Code", "cmd+q")
         .Find => ("find", "Find…", "cmd+f"), .Replace => ("replace", "Replace…", "opt+cmd+f")
         .FindNext => ("find-next", "Find Next", "cmd+g")
         .FindPrevious => ("find-previous", "Find Previous", "shift+cmd+g")
         .Sidebar => ("sidebar", "Toggle Sidebar", "cmd+b"), .Explorer => ("explorer", "Show Explorer", "shift+cmd+e")
-        .NextTab => ("next-tab", "Next Tab", "ctrl+tab")
-        .PreviousTab => ("previous-tab", "Previous Tab", "ctrl+shift+tab")
+        .NextTab => ("next-tab", "Show Next Tab", "ctrl+tab, shift+cmd+], opt+cmd+right")
+        .PreviousTab => ("previous-tab", "Show Previous Tab", "ctrl+shift+tab, shift+cmd+[, opt+cmd+left")
     }
 }
 fn Act.command(a: Act) -> kit.commands.Command {
     let (id, title, keys) = a.facts()
     let c = kit.commands.Command.new(id, title)
-    if keys.is_empty() { move c } else { c.keys(keys) }
+    if !keys.is_empty() { for one in keys.split(", ") { c = c.keys(one) } }
+    c
 }
-fn commands() -> Vec<kit.commands.Command> { [a.command() for a in Act.values()] }
+/// Goes to the tab with the number of its key, and with 9 to the last one, as in other apps with tabs. No menu has it.
+const TAB_BY_NUMBER: str = "tab"
+fn commands() -> Vec<kit.commands.Command> {
+    let all = [a.command() for a in Act.values()]
+    let tab = kit.commands.Command.new(TAB_BY_NUMBER, "Go to Tab")
+    for n in 1..10 { tab = tab.keys("cmd+$n") }
+    all.push(move tab)
+    all
+}
 fn act_called(id: str) -> Option<Act> {
     for a in Act.values() { if a.facts().0 == id { return .Some(a) } }
     .None
@@ -37,6 +47,7 @@ fn State.can(s: State, a: Act) -> bool {
     match a {
         .OpenFolder | .CloseWindow | .Quit => true
         .CloseTab => true
+        .ReopenTab => s.project.closed.any({ c => s.project.at(c.0) is .None })
         .CloseFolder | .GoToFile | .Sidebar | .Explorer => s.has_project()
         .Save => !s.is_moving() && s.shown() is .Some(f) && f.may_save()
         .Find | .Replace => s.shown() is .Some(f) && f.body is .Code
@@ -91,6 +102,7 @@ fn Bar.menus(b: Bar, map: kit.commands.Keymap) -> ui.Menu<Msg> {
         b.item(mut f, map, .Save)
         f.line()
         b.item(mut f, map, .CloseTab)
+        b.item(mut f, map, .ReopenTab)
         b.item(mut f, map, .CloseFolder)
         b.item(mut f, map, .CloseWindow)
     }
@@ -109,9 +121,6 @@ fn Bar.menus(b: Bar, map: kit.commands.Keymap) -> ui.Menu<Msg> {
         b.item(mut w, map, .Sidebar)
         b.item(mut w, map, .Explorer)
         w.line()
-        b.item(mut w, map, .NextTab)
-        b.item(mut w, map, .PreviousTab)
-        w.line()
         w.menu("Appearance") { mut a =>
             for (look, title) in [
                 (ui.Appearance.System, "Like the Mac"), (ui.Appearance.Light, "Light"), (ui.Appearance.Dark, "Dark")
@@ -126,6 +135,9 @@ fn Bar.menus(b: Bar, map: kit.commands.Keymap) -> ui.Menu<Msg> {
     m.menu("Window") { mut w =>
         w.standard(.Minimize)
         w.standard(.Zoom)
+        w.line()
+        b.item(mut w, map, .PreviousTab)
+        b.item(mut w, map, .NextTab)
         w.line()
         w.standard(.BringAllToFront)
     }
