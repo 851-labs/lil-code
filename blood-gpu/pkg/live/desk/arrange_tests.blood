@@ -112,9 +112,9 @@ priv fn add_a_key(l: live.link.Link, home: str) needs { std.sys.Fs, live.link.Be
     assert keys.len() == 1 && keys[0].name == "Codex API 1"
     l.refresh()
     let shown = l.until() { w => w.accounts.len() > started.accounts.len() }?
-    let state = shown.show(WindowScope { account: model.AccountId.new(keys[0].id) }, 0)
+    let state = shown.show(WindowScope { account: keys[0].id.clone() }, 0)
     assert state.harnesses.find({ h => h.tool is .Codex }) is .Some(h) && h.setup is .Subscription
-    assert state.accounts.find({ a => a.id == keys[0].id }) is .Some(a) && !a.subscription && !a.needs_connection
+    assert state.accounts.find({ a => a.id == keys[0].id.text }) is .Some(a) && !a.subscription && !a.needs_connection
         && state.can_send
 }
 test "real server: a key is saved after the server was started again with its program" {

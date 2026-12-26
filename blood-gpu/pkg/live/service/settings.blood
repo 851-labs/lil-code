@@ -124,7 +124,7 @@ fn LocalSettings.choice(s: LocalSettings, tools: Vec<model.accounts.ToolPath>) -
     let provider = model.accounts.LocalProvider.find(saved.provider) ?? return .None
     let choice = model.accounts.AccountChoice {
         provider, executable: model.accounts.tool_path(tools, provider), tools: tools.clone()
-        key_account_id: if saved.key { saved.id.text.clone() } else { "" }, model: saved.model.clone()
+        key_account_id: if saved.key { .Some(saved.id.clone()) } else { .None }, model: saved.model.clone()
     }
     if choice.is_valid() { .Some(choice) } else { .None }
 }

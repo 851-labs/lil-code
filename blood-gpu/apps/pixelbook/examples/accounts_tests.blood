@@ -18,7 +18,7 @@ test "an API account needs a choice and consent" {
     d.set_up(.AddAccount)
     d.set_up(.Connect)
     assert d.s.page.sections[3].said == ""
-    d.set_up(.Account("team"))
+    d.set_up(.Account(.Some(.new("team"))))
     d.set_up(.Allow(true))
     d.set_up(.Connect)
     assert d.s.page.sections[3].said == "Connected to the sample Codex API account"

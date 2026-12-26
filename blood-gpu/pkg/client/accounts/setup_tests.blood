@@ -82,13 +82,14 @@ test "accounts with one name show their ids" {
     press(mut d, "Load Accounts")
     assert d.page.did is .Do(.LoadAccounts { .. })
     d.say(.Do(.Accounts([
-        model.accounts.LocalKeyAccount { id: "a", name: "Team" }, model.accounts.LocalKeyAccount { id: "b", name: "Team" },
-        model.accounts.LocalKeyAccount { id: "c", name: "Own" },
+        model.accounts.LocalKeyAccount { id: .new("a"), name: "Team" }
+        model.accounts.LocalKeyAccount { id: .new("b"), name: "Team" }
+        model.accounts.LocalKeyAccount { id: .new("c"), name: "Own" },
     ])))
     assert d.page.s.chosen_account() == "Choose an account"
-    d.say(.Do(.Account("b")))
+    d.say(.Do(.Account(.Some(.new("b")))))
     assert d.page.s.chosen_account() == "Team (b)"
-    d.say(.Do(.Account("c")))
+    d.say(.Do(.Account(.Some(.new("c")))))
     assert d.page.s.chosen_account() == "Own"
     press(mut d, "Use this separately billed API account.")
     assert d.page.s.state.api() is .Some(api) && api.allowed

@@ -29,7 +29,7 @@ fn AccountSetup.shows_login_hint(s: AccountSetup) -> bool {
     s.work is .SignIn(.Offered) && s.error.is_empty()
 }
 pub fn AccountSetup.connect_title(s: AccountSetup) -> str {
-    let failed = !s.error.is_empty() && (!s.uses_api() || !s.account_id().is_empty())
+    let failed = !s.error.is_empty() && (!s.uses_api() || s.account_id() is .Some(_))
     if s.needs_sign_in() || failed { "Retry" } else { "Connect" }
 }
 
@@ -80,6 +80,6 @@ pub fn AccountSetup.status_message(s: AccountSetup) -> str {
     let .Some(api) = s.api() else { return "" }
     if api.accounts.is_empty() { return "Load or add an account on this Mac’s local server. Either action can start the server." }
     if !s.model_ready() { return "Enter the model to use for new chats, starting with openai/." }
-    if api.account_id.is_empty() { return "Choose the account to bill when you send a message." }
+    if api.account_id is .None { return "Choose the account to bill when you send a message." }
     "OpenAI charges this account when you send a message."
 }

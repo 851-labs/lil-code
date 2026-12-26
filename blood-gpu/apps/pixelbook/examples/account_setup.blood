@@ -104,9 +104,11 @@ priv fn State.play(
 }
 priv fn State.load(mut s: State, provider: model.accounts.LocalProvider) -> client.accounts.SetupOut {
     let list: Vec<model.accounts.LocalKeyAccount> = [model.accounts.LocalKeyAccount {
-        id: "personal", name: "${provider.title()} API 1"
+        id: .new("personal"), name: "${provider.title()} API 1"
     }]
-    if s.added.contains(provider) { list.push(model.accounts.LocalKeyAccount { id: "team", name: "${provider.title()} API 2" }) }
+    if s.added.contains(provider) {
+        list.push(model.accounts.LocalKeyAccount { id: .new("team"), name: "${provider.title()} API 2" })
+    }
     s.setup.perform(.Accounts(move list))
 }
 priv fn State.finish(mut s: State, message: str, mut host: pixelbook.Host) {

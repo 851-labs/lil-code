@@ -55,24 +55,24 @@ test "a missing tool can be chosen by hand and lost again" {
 }
 
 test "API billing needs a loaded account and fresh consent" {
-    let saved = AccountChoice { provider: .Codex, executable: "/Example/bin/codex", key_account_id: "old" }
+    let saved = AccountChoice { provider: .Codex, executable: "/Example/bin/codex", key_account_id: .Some(.new("old")) }
     let s = AccountSetup.new([tool(.Codex)], .Some(saved))
     assert s.uses_api() && !s.can_connect() && !s.can_allow_billing()
-    does(mut s, .Accounts([LocalKeyAccount { id: "early", name: "Unasked" }]))
+    does(mut s, .Accounts([LocalKeyAccount { id: .new("early"), name: "Unasked" }]))
     assert s.api() is .Some(api) && api.accounts.is_empty()
     assert s.perform(.LoadAccounts) is .Some(.LoadAccounts { .. })
-    does(mut s, .Accounts([LocalKeyAccount { id: "first", name: "Team" }, LocalKeyAccount { id: "second", name: "Team" }]))
-    does(mut s, .Account("old"))
-    assert s.account_id() == ""
-    does(mut s, .Account("first"))
+    does(mut s, .Accounts([LocalKeyAccount { id: .new("first"), name: "Team" }, LocalKeyAccount { id: .new("second"), name: "Team" }]))
+    does(mut s, .Account(.Some(.new("old"))))
+    assert s.account_id() is .None
+    does(mut s, .Account(.Some(.new("first"))))
     does(mut s, .Allow(true))
     assert s.can_connect()
-    does(mut s, .Account("second"))
+    does(mut s, .Account(.Some(.new("second"))))
     assert !s.can_connect() && !allowed(s)
     does(mut s, .Allow(true))
-    assert s.perform(.Connect) is .Some(.Connect(choice)) && choice.key_account_id == "second"
+    assert s.perform(.Connect) is .Some(.Connect(choice)) && choice.key_account_id == .Some(.new("second"))
     does(mut s, .Error(SetupError { message: "Couldn’t connect.", can_stop: true }))
-    assert s.can_stop && !allowed(s) && s.account_id() == "second"
+    assert s.can_stop && !allowed(s) && s.account_id() == .Some(.new("second"))
     does(mut s, .Stopped)
     assert s.api() is .Some(api) && api.accounts.is_empty()
 }
@@ -81,8 +81,8 @@ test "OpenCode needs an OpenAI model, and new consent when it changes" {
     let s = ready(.OpenCode)
     assert s.uses_api() && s.method().title() == "OpenCode"
     does(mut s, .LoadAccounts)
-    does(mut s, .Accounts([LocalKeyAccount { id: "own", name: "OpenCode API 1" }]))
-    does(mut s, .Account("own"))
+    does(mut s, .Accounts([LocalKeyAccount { id: .new("own"), name: "OpenCode API 1" }]))
+    does(mut s, .Account(.Some(.new("own"))))
     for invalid in ["", "other/test", "openai/", "openai/test invalid", "openai/test\n", "openai/sk-key", "openai/1"] {
         does(mut s, .Model("$invalid"))
         does(mut s, .Allow(true))
@@ -114,11 +114,11 @@ priv fn any_action(mut t: std.Tape) -> SetupAction {
         6 => .CancelSignIn
         7 => .Found { provider: who, path: "/bin/tool" }
         8 => .LoadAccounts
-        9 => .Accounts([LocalKeyAccount { id: "own", name: "Own" }])
+        9 => .Accounts([LocalKeyAccount { id: .new("own"), name: "Own" }])
         10 => .Connect
         11 => .Error(SetupError { message: "no", sign_in: .Some(who) })
         12 => .Stopped
-        13 => .Account("own")
+        13 => .Account(.Some(.new("own")))
         14 => .Allow(true)
         _ => .Loading(.SavingKey)
     }

@@ -35,7 +35,7 @@ fn live.sync.Owner.key_accounts(
     if !provider.supports_key() { fail live.service.setup(.KeyAccount) }
     let all = o.accounts(provider)?
     [
-        model.accounts.LocalKeyAccount { id: a.account_id.text.clone(), name: a.name.clone() }
+        model.accounts.LocalKeyAccount { id: a.account_id.clone(), name: a.name.clone() }
         for a in all
         if a.billing() is .ApiKey && a.credential() is .ApiKey && !a.name.is_empty()
     ]
@@ -74,11 +74,9 @@ fn live.sync.Owner.connect(
     choice: model.accounts.AccountChoice
     known: model.AccountId
 ) -> model.AccountId needs { live.sync.Host } fails { live.service.Failure } {
-    if choice.is_subscription() { return o.subscription(choice.provider, known)? }
-    if o.key_accounts(choice.provider)?.find({ a => a.id == choice.key_account_id }) is .None {
-        fail live.service.setup(.KeyAccount)
-    }
-    model.AccountId.new(choice.key_account_id)
+    let .Some(key) = choice.key_account_id.clone() else { return o.subscription(choice.provider, known)? }
+    if !o.key_accounts(choice.provider)?.any({ a => a.id == key }) { fail live.service.setup(.KeyAccount) }
+    key
 }
 
 /// The account that uses the provider's sign-in on this Mac. An unfinished one is continued.

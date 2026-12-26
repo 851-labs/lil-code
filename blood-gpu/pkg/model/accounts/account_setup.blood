@@ -17,8 +17,8 @@ pub enum SetupAction {
     LoadAccounts
     AddAccount
     Accounts(Vec<LocalKeyAccount>)
-    /// An empty ID clears the choice.
-    Account(str)
+    /// Without one the choice is cleared.
+    Account(Option<model.AccountId>)
     Model(str)
     Allow(bool)
     Connect
@@ -75,7 +75,7 @@ pub enum SetupAction {
 pub enum Billing { Subscription, Api(ApiBilling) }
 pub struct ApiBilling {
     pub accounts: Vec<LocalKeyAccount> = []
-    pub account_id: str = ""
+    pub account_id: Option<model.AccountId> = .None
     /// Consent to this account and this model.
     pub allowed: bool = false
 }
@@ -116,9 +116,9 @@ pub fn AccountSetup.api(s: AccountSetup) -> Option<view ApiBilling> {
     if s.billing is .Api(api) { .Some(api) } else { .None }
 }
 pub fn AccountSetup.uses_api(s: AccountSetup) -> bool { s.billing is .Api(_) }
-/// The API account that would pay, or an empty ID.
-pub fn AccountSetup.account_id(s: AccountSetup) -> str {
-    if s.billing is .Api(api) { api.account_id.clone() } else { "" }
+/// The API account that would pay.
+pub fn AccountSetup.account_id(s: AccountSetup) -> Option<model.AccountId> {
+    if s.billing is .Api(api) { api.account_id.clone() } else { .None }
 }
 pub fn AccountSetup.executable(s: AccountSetup) -> str { tool_path(s.choices, s.provider) }
 pub fn AccountSetup.has_tool(s: AccountSetup) -> bool { !s.executable().is_empty() }
@@ -137,7 +137,7 @@ fn AccountSetup.model_ready(s: AccountSetup) -> bool {
 pub fn AccountSetup.can_connect(s: AccountSetup) -> bool {
     let paid = match s.billing {
         .Subscription => true
-        .Api(api) => !api.account_id.is_empty() && api.allowed
+        .Api(api) => api.account_id is .Some(_) && api.allowed
     }
     s.is_ready() && s.has_tool() && s.model_ready() && paid
 }
@@ -145,7 +145,7 @@ pub fn AccountSetup.can_load_accounts(s: AccountSetup) -> bool {
     s.uses_api() && s.provider.supports_key() && s.is_ready() && s.has_tool()
 }
 pub fn AccountSetup.can_allow_billing(s: AccountSetup) -> bool {
-    s.is_ready() && !s.account_id().is_empty() && s.model_ready()
+    s.is_ready() && s.account_id() is .Some(_) && s.model_ready()
 }
 
 /// What Connect would submit.
@@ -275,7 +275,11 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
         }
         .Account(id) => {
             let .Api(api) = s.billing else { return .None }
-            let account_id = if api.accounts.any({ a => a.id == id }) { id } else { "" }
+            let account_id: Option<model.AccountId> = if api.accounts.any({ a => id == .Some(a.id.clone()) }) {
+                id
+            } else {
+                .None
+            }
             s.billing = .Api(ApiBilling { accounts: api.accounts.clone(), account_id })
             s.clear_error()
             .None

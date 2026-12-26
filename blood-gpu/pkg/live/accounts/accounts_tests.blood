@@ -96,9 +96,9 @@ test "billing follows the choice and never falls back" {
         assert o.key_name(.OpenCode)? == "OpenCode API 2" && o.key_accounts(.OpenCode)?.len() == 1
             && o.key_accounts(.Codex)?.is_empty()
         assert failed(try s.connect(
-            model.accounts.AccountChoice { key_account_id: "elsewhere", model: "openai/gpt-5", ..open.clone() }, door
+            model.accounts.AccountChoice { key_account_id: .Some(.new("elsewhere")), model: "openai/gpt-5", ..open.clone() }, door
         )) == .Some(live.service.setup(.KeyAccount))
-        let choice = model.accounts.AccountChoice { key_account_id: "account-1", model: "openai/gpt-5", ..open.clone() }
+        let choice = model.accounts.AccountChoice { key_account_id: .Some(.new("account-1")), model: "openai/gpt-5", ..open.clone() }
         // Only a key that was never tried counts. Trying it would cost money.
         assert failed(try s.connect(choice, door)) == .Some(live.service.setup(.KeyAccount))
         Stage.set(Peer { status: "keyConfigured", ..Stage.look() })
