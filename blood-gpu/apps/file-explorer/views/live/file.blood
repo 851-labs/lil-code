@@ -94,9 +94,12 @@ pub fn serve(
     worker.Far.hang_up<Job, Answer>(move far)
 }
 priv fn load(folder: str) -> Answer needs { std.sys.Fs } {
-    let found = private_files.read(std.path.join(folder, NAME), LIMIT) ?? return .Unreadable
+    let found: Option<str> = try { private_files.read(std.path.join(folder, NAME), LIMIT)? } catch {
+        std.sys.IoError { .. } => return .Unread
+        std.Malformed { .. } => return .Damaged
+    }
     let .Some(text) = found else { return .Loaded(file_explorer.views.Kept {}) }
-    let saved = std.json.decode<Saved>(text) ?? return .Unreadable
+    let saved = std.json.decode<Saved>(text) ?? return .Damaged
     .Loaded(file_explorer.views.Kept {
         usual: view_of(saved.usual)
         places: [file_explorer.views.Place { key: r.key.clone(), view: view_of(r) } for r in saved.places]

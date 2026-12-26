@@ -283,7 +283,7 @@ priv fn State.answer(mut s: State, id: u64, move asks: Vec<block.Ask>, mut cmds:
     needs {
         file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Opener,
         file_explorer.outside.QuickLook
-        file_explorer.outside.Clipboard, file_explorer.pictures.Service, file_explorer.views.Service
+        file_explorer.pictures.Service, file_explorer.views.Service
     } {
     for a in move asks {
         match move a {

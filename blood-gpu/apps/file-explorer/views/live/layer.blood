@@ -15,8 +15,10 @@ pub enum Job {
 /// What it says to that.
 pub enum Answer {
     Loaded(file_explorer.views.Kept)
-    /// There was nothing to read, or nothing that can be read. The next change replaces it.
-    Unreadable
+    /// Nobody can read what is in the file. The next change replaces it.
+    Damaged
+    /// The file may be fine, but it can't be read now. Nothing replaces it until it was read.
+    Unread
     Saved, NotSaved
 }
 
@@ -29,20 +31,27 @@ pub fn line() -> (worker.Line<Job, Answer>, std.sync.Channel<worker.Far<Job, Ans
 pub struct ViewsLink {
     priv line: worker.Line<Job, Answer>
     priv kept: file_explorer.views.Kept = file_explorer.views.Kept {}
-    /// The file was read. Nothing is written before that, or old views would be lost.
-    priv ready: bool = false
+    /// Nothing is written before the file was read, or old views would be lost.
+    priv file: File = .Asked
     priv changed: bool = false
     priv usual_changed: bool = false
     priv saves: bool = false
     /// The last save failed, and nothing has changed since.
     priv failed: bool = false
 }
+/// `Refused`: it couldn't be read. The next change tries again.
+@derive(Copy, Eq) priv enum File { Asked, Refused, Known }
 pub fn ViewsLink.new(line: worker.Line<Job, Answer>) -> ViewsLink {
     line.send(.Load)
     ViewsLink { line: line.clone() }
 }
 priv fn ViewsLink.save(mut a: ViewsLink) {
-    if !a.ready || !a.changed || a.saves { return }
+    if !a.changed || a.saves || a.file is .Asked { return }
+    if a.file is .Refused {
+        a.file = .Asked
+        a.line.send(.Load)
+        return
+    }
     a.changed = false
     a.failed = false
     a.saves = true
@@ -53,13 +62,21 @@ priv fn ViewsLink.take(mut a: ViewsLink) -> Vec<file_explorer.views.News> {
     for answer in move a.line.take() {
         match move answer {
             .Loaded(old) => {
-                a.ready = true
+                a.file = .Known
                 a.kept.under(move old, a.usual_changed)
                 out.push(.Loaded)
             }
-            .Unreadable => {
-                a.ready = true
+            .Damaged => {
+                a.file = .Known
                 out.push(.Loaded)
+            }
+            .Unread => {
+                a.file = .Refused
+                if a.changed {
+                    a.changed = false
+                    a.failed = true
+                    out.push(.NotSaved)
+                }
             }
             .Saved => {
                 a.saves = false
@@ -82,7 +99,9 @@ priv fn ViewsLink.settle(mut a: ViewsLink, until: u64) -> bool needs { std.sys.C
     if !a.line.settle(until, { round => .Settle { round } }) { return false }
     // What was read or written until now is in, and what changed meanwhile goes out. Nobody is left to hear the news.
     let _ = a.take()
-    if a.saves {
+    // The file may have to be read once more before it is written.
+    for _ in 0..2 {
+        if !a.changed && !a.saves { break }
         if !a.line.settle(until, { round => .Settle { round } }) { return false }
         let _ = a.take()
     }

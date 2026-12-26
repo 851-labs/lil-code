@@ -60,6 +60,38 @@ test "what changes before the file is read stands over it" {
         assert kept.of(.Folder("/b")) is .Some(v) && v.look is .Columns
     }
 }
+test "a file that can’t be read now is never replaced, and gets the changes once it can" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell } {
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let own = "${std.sys.Fs.resolve(folder.path())?}/app"
+        let file = "$own/$NAME"
+        let old = "{\"usual\":{\"key\":\"\"},\"places\":[{\"key\":\"/a\",\"look\":\"gallery\"}]}"
+        private_files.write(own, NAME, old)?
+        // Others may read it, so it isn't trusted.
+        let _ = std.sys.Process.run(std.sys.Command { args: ["0644", file.clone()], ..std.sys.command("/bin/chmod") })?
+        let (line, way) = line()
+        let (refused, done) = scope {
+            let work = fork { serve(way, own) }
+            defer std.tasks.Task.cancel(move work)
+            provide { Views(ViewsLink.new(line)) } {
+                file_explorer.views.Service.keep(.Folder("/b"), file_explorer.views.View { look: .List })
+                assert hear(.NotSaved)
+                let refused = file_explorer.views.Service.saving() is .Failed && !Works.settle(worker.clock_millis() + 5_000)
+                let same = std.sys.Fs.read_text(file) ?? ""
+                let mode = std.sys.Command { args: ["0600", file.clone()], ..std.sys.command("/bin/chmod") }
+                let mended: Option<std.sys.Output> = try std.sys.Process.run(mode)
+                assert mended is .Some(_)
+                file_explorer.views.Service.save_again()
+                (refused && same == old, Works.settle(worker.clock_millis() + 5_000))
+            }
+        }
+        line.close(move way)
+        assert refused && done
+        assert load(own) is .Loaded(k) && k.of(.Folder("/a")) is .Some(a) && a.look is .Gallery
+            && k.of(.Folder("/b")) is .Some(b) && b.look is .List
+    }
+}
 test "a save that failed is known until it worked after all" {
     provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell } {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
