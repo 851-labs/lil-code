@@ -99,7 +99,7 @@ pub fn Doc.plain(value: str) -> Doc {
 }
 
 /// Adds what a tool printed, on its own lines after the text so far.
-pub fn Doc.add_detail(mut d: Doc, value: str) {
+fn Doc.add_detail(mut d: Doc, value: str) {
     if !d.text.is_empty() { d.text.push("\n") }
     let start = d.text.len()
     d.text.push(value)

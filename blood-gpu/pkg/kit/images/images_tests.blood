@@ -1,92 +1,87 @@
 /// A strip and the preview it opens, used with the keyboard alone.
-namespace kit.images_tests
+namespace kit.images
 
-priv enum Msg { Strip(kit.images.StripMsg), Done }
-priv struct App { open: Option<(u64, ui.Id)> = .None, lent: Vec<kit.images.StripMsg> = [] }
-priv struct Bench { app: App = App {}, w: ui.Scene<Msg>, sh: ui.FakeShell = ui.FakeShell {}, now: u64 = 1_000_000_000 }
+priv enum Msg { Strip(StripMsg), Done }
+priv struct App { open: Option<(u64, ui.Id)> = .None, lent: Vec<StripMsg> = [] }
 
-priv fn images() -> Vec<kit.images.Image> {
-    let all = kit.images.sample_landscapes()
+priv fn images() -> Vec<Image> {
+    let all = sample_landscapes()
     all[1].look = .Missing
     move all
 }
-priv fn draw(a: App, mut v: ui.View<Msg>) {
-    v.stack("root", ui.Box { h: .Fill }) { mut v =>
-        kit.images.strip(mut v, "strip", images(), 400.0, kit.palette(false)) { m => .Strip(m) }
-        if a.open is .Some((i, _)) {
-            kit.images.preview_sheet(
-                mut v, "sheet", images()[i], ui.Size { w: 900.0, h: 700.0 }, kit.palette(false), .Done,
-            )
+impl ui.App<Msg> for App {
+    fn draw(a: App, mut v: ui.View<Msg>) {
+        v.stack("root", ui.Box { h: .Fill }) { mut v =>
+            strip(mut v, "strip", images(), 400.0, kit.palette(false)) { m => .Strip(m) }
+            if a.open is .Some((i, _)) {
+                preview_sheet(
+                    mut v, "sheet", images()[i], ui.Size { w: 900.0, h: 700.0 }, kit.palette(false), .Done,
+                )
+            }
+        }
+    }
+    fn on(mut a: App, msg: Msg, mut c: ui.Cmds<Msg>) {
+        match msg {
+            .Strip(.Open { index, tile }) => {
+                a.open = .Some((index, tile))
+                c.focus(preview_done(ui.key("root"), "sheet"))
+            }
+            .Strip(.Walk { tile, .. }) => walk(mut c, tile)
+            .Strip(m) => { a.lent.push(m); lend(mut c, images(), m) }
+            .Done => {
+                if a.open is .Some((_, tile)) { c.focus(tile) }
+                a.open = .None
+            }
         }
     }
 }
-priv fn on(mut a: App, move msg: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    match msg {
-        .Strip(.Open { index, tile }) => {
-            a.open = .Some((index, tile))
-            c.focus(kit.images.preview_done(ui.key("root"), "sheet"))
-        }
-        .Strip(.Walk { tile, .. }) => kit.images.walk(mut c, tile)
-        .Strip(m) => { a.lent.push(m); kit.images.lend(mut c, images(), m) }
-        .Done => {
-            if a.open is .Some((_, tile)) { c.focus(tile) }
-            a.open = .None
-        }
-    }
-    move c
+priv fn desk() -> kit.testing.Desk<App, Msg> { kit.testing.Desk.open(900.0, 700.0, App {}) }
+/// An event, and the time in which the sheet fades in or out and the keyboard goes to what shows.
+priv fn act(mut d: kit.testing.Desk<App, Msg>, e: ui.Input) {
+    d.send(e)
+    d.wait(1000)
 }
-priv fn Bench.send(mut b: Bench, i: ui.Input) {
-    b.w.input_with(mut b.app, i, draw, on)
-    // The sheet fades in, and takes the keyboard once it shows.
-    for _ in 0..20 {
-        let _ = b.w.step_with(b.app, mut b.sh, ui.OutlineText {}, draw)
-        b.now += 50_000_000
-        b.w.input_with(mut b.app, .Tick { now_ns: b.now }, draw, on)
-    }
-}
-priv fn Bench.shown(b: Bench) -> u64 { match b.app.open { .Some((i, _)) => i, .None => 999 } }
+priv fn shown(d: kit.testing.Desk<App, Msg>) -> u64 { match d.page.open { .Some((i, _)) => i, .None => 999 } }
 
 test "Keys walk a strip, open the preview and come back to the same tile" {
-    let b = Bench { w: ui.Scene.open<Msg>(4096, 900.0, 700.0) }
-    b.send(.Tick { now_ns: b.now })
-    b.send(.Key { key: .Tab })
-    b.send(.Key { key: .Enter })
-    assert b.shown() == 0
-    b.send(.Key { key: .Escape })
-    assert b.shown() == 999
-    b.send(.Key { key: .End })
-    b.send(.Key { key: .Left })
-    b.send(.Key { key: .Enter })
-    assert b.shown() == 46
+    let d = desk()
+    act(mut d, .Key { key: .Tab })
+    act(mut d, .Key { key: .Enter })
+    assert shown(d) == 0
+    act(mut d, .Key { key: .Escape })
+    assert shown(d) == 999
+    act(mut d, .Key { key: .End })
+    act(mut d, .Key { key: .Left })
+    act(mut d, .Key { key: .Enter })
+    assert shown(d) == 46
     // "Done" has the keyboard, and gives it back.
-    b.send(.Key { key: .Enter })
-    assert b.shown() == 999
-    b.send(.Key { key: .Home })
-    b.send(.Key { key: .Enter })
-    assert b.shown() == 0
+    act(mut d, .Key { key: .Enter })
+    assert shown(d) == 999
+    act(mut d, .Key { key: .Home })
+    act(mut d, .Key { key: .Enter })
+    assert shown(d) == 0
 }
 
 test "a press opens an image, a pointer that moves drags it out, and Command-C copies it" {
-    let b = Bench { w: ui.Scene.open<Msg>(4096, 900.0, 700.0) }
-    b.send(.Tick { now_ns: b.now })
-    let tile = b.w.place_named("Lake study 1, 1 of 48") ?? ui.Rect.zero()
+    let d = desk()
+    let tile = d.scene.place_named("Lake study 1, 1 of 48") ?? ui.Rect.zero()
     let (x, y) = (tile.x + 20.0, tile.y + 20.0)
-    b.send(.Down { x, y })
-    b.send(.Move { x: x + 2.0, y })
-    b.send(.Up { x: x + 2.0, y })
-    assert b.shown() == 0 && b.app.lent.is_empty()
-    b.send(.Key { key: .Enter })
-    b.send(.Down { x, y })
-    b.send(.Move { x: x + 9.0, y })
-    b.send(.Up { x: x + 9.0, y })
-    assert b.shown() == 999
-    assert b.app.lent.len() == 1 && b.app.lent[0] is .Drag { index: 0, .. }
-    assert b.w.menus.errands.len() == 1 && b.w.menus.errands[0] is .DragOut { .. }
-    b.send(.Key { key: .Home })
-    b.send(.Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } })
-    assert b.app.lent.len() == 2 && b.app.lent[1] == .Copy { index: 0 }
+    act(mut d, .Down { x, y })
+    act(mut d, .Move { x: x + 2.0, y })
+    act(mut d, .Up { x: x + 2.0, y })
+    assert shown(d) == 0 && d.page.lent.is_empty()
+    act(mut d, .Key { key: .Enter })
+    act(mut d, .Down { x, y })
+    act(mut d, .Move { x: x + 9.0, y })
+    act(mut d, .Up { x: x + 9.0, y })
+    assert shown(d) == 999
+    assert d.page.lent.len() == 1 && d.page.lent[0] is .Drag { index: 0, .. }
+    assert d.scene.menus.errands.len() == 1 && d.scene.menus.errands[0] is .DragOut { .. }
+    act(mut d, .Key { key: .Home })
+    act(mut d, .Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } })
+    assert d.page.lent.len() == 2 && d.page.lent[1] == .Copy { index: 0 }
     // One without pixels has nothing to give.
-    b.send(.Key { key: .Right })
-    b.send(.Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } })
-    assert b.app.lent.len() == 2
+    act(mut d, .Key { key: .Right })
+    act(mut d, .Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } })
+    assert d.page.lent.len() == 2
 }

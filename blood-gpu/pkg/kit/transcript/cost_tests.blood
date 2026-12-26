@@ -3,27 +3,26 @@
 namespace kit.transcript
 
 /// The heap allocations of one redraw once the caches are warm.
-priv fn redraw_cost(mut d: Desk) -> u64 {
+priv fn redraw_cost(mut d: kit.testing.Desk<Talk, Msg>) -> u64 {
     for _ in 0..3 {
         d.scene.invalidate()
-        d.wait(1)
+        d.frames(1)
     }
     let before = std.perf.heap_allocs()
-    d.scene.invalidate()
-    d.step()
+    d.redraw()
     std.perf.heap_allocs() - before
 }
-priv fn desk_with(move row: Row) -> Desk {
+priv fn desk_with(move row: Row) -> kit.testing.Desk<Talk, Msg> {
     let s = State {}
     s.push(move row)
     s.ready()
-    let d = Desk.of(move s)
-    d.wait(100)
+    let d = desk_of(move s)
+    d.frames(100)
     move d
 }
 
 test "a frame of a settled conversation allocates little" {
-    let empty = Desk.of(State {})
+    let empty = desk_of(State {})
     assert redraw_cost(mut empty) == 0
     let markdown = "Some **bold** text and `code`, with [a link to follow](https://example.com/a/long/way).\n\n- one\n- two"
     let search = Step { title: "Ran fourteen tests that passed", symbol: .Terminal, detail: "ok" }
@@ -54,11 +53,11 @@ test "a frame of a settled conversation allocates little" {
 }
 
 test "only the rows in the window cost anything" {
-    let short = Desk.of(talk(200))
-    let long = Desk.of(talk(2000))
-    short.wait(100)
-    long.wait(100)
+    let short = desk_of(talk(200))
+    let long = desk_of(talk(2000))
+    short.frames(100)
+    long.frames(100)
     let cost = redraw_cost(mut long)
     assert cost == redraw_cost(mut short)
-    assert cost <= long.plan().rows.len() * 6
+    assert cost <= plan_of(mut long).rows.len() * 6
 }
