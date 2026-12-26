@@ -17,7 +17,7 @@ pub struct Desk<Page, Msg> {
     pub frame: u64 = FRAME
 }
 
-const FRAME: u64 = 16_000_000
+priv const FRAME: u64 = 16_000_000
 /// A frame of a 120 Hz display.
 pub const QUICK_FRAME: u64 = 8_333_333
 
