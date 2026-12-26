@@ -41,8 +41,8 @@ pub fn main() -> u8 {
         }
         defer replay.tools.close_unseen()
         let files = if std.os.args().contains("--home") {
-            let homes = provide { Users } { real_homes() }
-            files_of(place_of(args, "--home"), place_of(args, "--data"), homes, s.tools.unseen.on)
+            let limits = provide { Users } { limits() }
+            files_of(place_of(args, "--home"), place_of(args, "--data"), limits, s.tools.unseen.on)
         } else { Files.Samples }
         if files is .Wrong(why) {
             std.sys.Stdio.eprintln("file-explorer: $why")

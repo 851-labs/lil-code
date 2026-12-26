@@ -1,19 +1,22 @@
 /// Which files the command line may lead to.
 namespace file_explorer
 
-const BOX: str = "/private/tmp/a/home"
-const KEPT: str = "/private/var/folders/x/data"
+const BOX: str = "/scratch/a/home"
+const KEPT: str = "/own/T/x/data"
 
+priv fn limits_of(homes: [str]) -> Limits {
+    Limits { homes: [h.clone() for h in homes], roots: ["/scratch", "/own/T"] }
+}
 priv fn why(home: str, marked: bool, homes: [str], unseen: bool) -> str {
     let data = Place { path: KEPT.clone(), marked: true }
-    match files_of(Place { path: home.clone(), marked }, data, homes, unseen) {
+    match files_of(Place { path: home.clone(), marked }, data, limits_of(homes), unseen) {
         .Wrong(why) => why
         .Samples | .Box { .. } => ""
     }
 }
 priv fn why_data(path: str, marked: bool) -> str {
     let home = Place { path: BOX.clone(), marked: true }
-    match files_of(home, Place { path: path.clone(), marked }, ["/Home/sam"], true) {
+    match files_of(home, Place { path: path.clone(), marked }, limits_of(["/Home/sam"]), true) {
         .Wrong(why) => why
         .Samples | .Box { .. } => ""
     }
@@ -26,7 +29,7 @@ test "a real home is refused" {
     assert why(BOX, true, ["/Home/sam", BOX.clone()], true).contains("is a real home")
 }
 test "a folder that contains a real home is refused" {
-    for around in ["/", "/Home", "/private/tmp/a"] {
+    for around in ["/", "/Home", "/scratch/a"] {
         assert why(around, true, ["/Home/sam", BOX.clone()], true).contains("contains a real home")
     }
 }
@@ -35,7 +38,7 @@ test "a folder in a real home is refused" {
     assert why("$BOX/deep", true, [BOX.clone()], true).contains("is in a real home")
 }
 test "a folder that is not below the temporary ones is refused" {
-    for other in ["/Volumes/a", "/private/tmp", "/private/tmpother/a", "/private/var/folders", "/private/var"] {
+    for other in ["/Volumes/a", "/scratch", "/scratchother/a", "/own/T", "/own"] {
         assert why(other, true, ["/Home/sam"], true).contains("temporary files")
     }
 }
@@ -50,7 +53,7 @@ test "the folder of the Trash is as strict, and apart from the home" {
     assert why_data(KEPT, true) == "" && why_data(KEPT, false).contains("./b drive box")
     assert why_data("/Home/sam/Library", true).contains("is in a real home")
     assert why_data("/Volumes/a", true).contains("temporary files") && why_data("", true).contains("that is there")
-    for near in [BOX.clone(), "$BOX/data", "/private/tmp/a"] { assert why_data(near, true).contains("apart") }
+    for near in [BOX.clone(), "$BOX/data", "/scratch/a"] { assert why_data(near, true).contains("apart") }
 }
 test "a marker counts only in the folder that it names" {
     provide { std.sys.Host } {
@@ -66,9 +69,10 @@ test "a marker counts only in the folder that it names" {
         assert !place_of(["--home", "$root/none"], "--home").marked && place_of(["--home"], "--home").path == ""
     }
 }
-test "the user database knows the home, whatever $$HOME says" {
+test "the system knows the home and the folders for temporary files" {
     provide { std.sys.Host, Users } {
-        let homes = real_homes()
-        assert !homes.is_empty() && homes[0].starts_with("/") && std.sys.Fs.exists(homes[0])?
+        let l = limits()
+        assert !l.homes.is_empty() && std.sys.Fs.exists(l.homes[0])? && l.roots.len() == 2
+        for root in l.roots { assert root.starts_with("/") && root.len() > 1 && std.sys.Fs.exists(root)? }
     }
 }
