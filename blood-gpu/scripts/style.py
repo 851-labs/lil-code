@@ -15,6 +15,8 @@ scripts/style-allowance.json lets it have:
            on a value isn't seen, nor a type that only its file names: others can still hold its values.
   engine   a file of pkg/ui or pkg/abi that upstream lacks and docs/ENGINE.md doesn't list, or the other way
            round. Tests don't count.
+  docs     a file that docs/ names and that doesn't exist, or a block of Blood code there, which nothing
+           compiles: name a file that shows the same
 
 ./b style --shrink lowers the allowance to what is left. Nothing raises it.
 """
@@ -244,6 +246,22 @@ def uses():
     return wrong
 
 
+def docs():
+    """What the documents say that isn't so."""
+    files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True)
+    there = ["/" + path for path in files.stdout.split("\n") if (ROOT / path).is_file()]
+    wrong = []
+    for doc in sorted((ROOT / "docs").glob("*.md")):
+        for n, line in enumerate(doc.read_text().split("\n"), 1):
+            where = f"{doc.relative_to(ROOT)}:{n}"
+            if line.startswith("```blood"):
+                wrong.append(f"{where}: nothing compiles this code: name a file that shows the same")
+            for name in re.findall(r"`([\w./-]+\.(?:blood|py|sh|txt|swift|m|json))`", line):
+                if not any(path.endswith("/" + name) for path in there):
+                    wrong.append(f"{where}: there is no {name}")
+    return wrong
+
+
 def findings():
     found, sources = collections.defaultdict(list), {}
     for top in ("apps", "pkg"):
@@ -275,6 +293,7 @@ def findings():
             found[package(m[1]), "lint"].append(line)
     for where, all_ in uses().items():
         found[where, "uses"] += sorted(set(all_))
+    found["docs", "docs"] += docs()
     for wrong in engine_files.differences(engine_files.upstream()):
         found["pkg/ui", "engine"].append(wrong)
     return found

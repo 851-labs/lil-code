@@ -1,6 +1,6 @@
 # Writing a Pixelbook story
 
-`./b pixelbook` has the same pages as the Swift Pixelbook in `macos/Sources/Pixelbook`. Each page is a story, and each story is one file: `apps/pixelbook/examples/<id>.blood`, with `_` for every `-`. To build a story, edit that file and add files of your own beside it. `examples/wiring.blood` joins them to the window: a new story needs a line in `entries()`, `Live`, `LiveMsg` and each `match`, and one in `Live.draw_over` if it draws over the window. `catalog/catalog.blood` arranges the navigator: put the story's ID into one of its `places()`, indented to list it under the story before it. A test fails for a story without a place.
+`./b pixelbook` has the same pages as the Swift Pixelbook in `macos/Sources/Pixelbook`. Each page is a story, and each story is one file: `apps/pixelbook/examples/<id>.blood`, with `_` for every `-`. To build a story, edit that file and add files of your own beside it. `examples/wiring.blood` joins them to the window: a new story needs a line in `entries()`, `Live`, `LiveMsg` and each `match`, and one in `Live.draw_over` if it draws over the window. `catalog/catalog.blood` arranges the navigator: put the story's ID into one of its `places()`, indented to list it under the story before it. Two tests in `catalog/catalog_tests.blood` watch over it: “Every story has one place in the tree, and every place has a story”, and “The list prints what the Swift Pixelbook prints”, which has every ID in order, so add the new one there too.
 
 ## What a story file has
 
@@ -19,61 +19,13 @@ Every file is `namespace pixelbook.examples.<name>` and has these public names.
 
 A page shows all variants at once. Each has a `State` of its own, so nothing one does reaches another.
 
-## A full example
+## Stories to copy from
 
-```blood
-/// Counter: a button that counts.
-namespace pixelbook.examples.counter
+- `examples/divider.blood` is the shortest that has everything: a story, messages, state, drawing, input and a line of Swift source.
+- `examples/surfaces.blood` and `examples/markdown.blood` show more variants and longer sources.
+- `examples/account_setup.blood` starts with a `first` message and waits with `c.after`.
 
-pub fn story() -> pixelbook.Story {
-    pixelbook.Story {
-        id: "counter", title: "Counter", symbol: "number"
-        help: "Click the button. Reset starts again."
-        variants: ["From zero", "From ten"]
-    }
-}
-
-pub enum Msg { Begin, Add, Tick }
-
-pub struct State { count: u64, seconds: u64 = 0 }
-
-pub fn start(variant: u64) -> State { State { count: variant * 10 } }
-
-pub fn example(s: State) -> pixelbook.Example<Msg> {
-    pixelbook.Example {
-        min_w: 240.0, max_w: 420.0, height: .Is(60.0), resettable: true, first: .Some(.Begin)
-        source: .Some(pixelbook.Source { text: SOURCE.clone() })
-    }
-}
-
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    kit.place(mut v, "button", ui.Rect.new(0.0, 0.0, 120.0, 28.0)) { mut v =>
-        kit.button(mut v, "add", "Count: ${s.count}", kit.Button { size: .Large }, p, .Add)
-    }
-    let small = kit.Text.Caption.font()
-    pixelbook.label(mut v, "time", "Open for ${s.seconds} s", 0.0, 38.0, area.w, small, p.secondary)
-}
-
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
-    match move m {
-        .Begin => c.after(std.time.millis(1000), .Tick)
-        .Add => {
-            s.count += 1
-            host.report("Count ${s.count}")
-        }
-        .Tick => {
-            s.seconds += 1
-            c.after(std.time.millis(1000), .Tick)
-        }
-    }
-}
-
-const SOURCE: str = """
-let button = ActionButton("Count: 0")
-"""
-```
-
-`surfaces.blood`, `divider.blood` and `markdown.blood` are finished stories to copy from.
+A story's `symbol` is a `kit.Symbol`. One that isn't there yet goes into `pkg/kit/symbols/symbol.blood`, with the width of its image: the comment at the top says how.
 
 ## What the page does for you
 
