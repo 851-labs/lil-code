@@ -121,9 +121,9 @@ priv fn in_project(
     match job {
         .List(folder) => .Listed { folder: folder.clone(), entries: o.list(folder)? }
         .Read(path) => {
-            let (contents, stamp) = read_file(o.root()?, path)?
+            let (event, stamp) = read_any(o.root()?, path)?
             o.hold(path, stamp)
-            .Read { path: path.clone(), contents, stamp }
+            event
         }
         .Save { path, contents, stamp } => {
             let saved = save_file(o.root()?, path, contents, stamp)?

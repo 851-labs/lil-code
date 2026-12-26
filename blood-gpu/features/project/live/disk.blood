@@ -10,6 +10,7 @@ pub shareable extern service Disk {
     fn watch_free(watch: u64) = "project_watch_free"
     fn can_write(path: [u8]) -> i32 = "project_can_write"
     fn copy_facts(old: [u8], new: [u8]) -> i32 = "project_copy_facts"
+    fn picture_size(bytes: [u8], mut size: [u32]) -> bool = "project_picture_size"
 }
 /// How long changes are gathered, in seconds.
 const GATHER: f64 = 0.1

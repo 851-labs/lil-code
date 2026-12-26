@@ -7,7 +7,7 @@ pub fn contract_items() -> Vec<(str, Item)> {
         ("README.md", .Text("# Lamp\r\n\r\nNo last line break")), ("src/main.swift", .Text("print(1)\n"))
         ("src/deep/a.txt", .Text("")), ("file 10.txt", .Text("10")), ("file 9.txt", .Text("9"))
         (".env", .Text("A=1\n")), (".git/HEAD", .Text("ref")), (".DS_Store", .Text("x"))
-        ("photo.png", .Broken(.Image)), ("tool.bin", .Broken(.Binary)), ("old.txt", .Broken(.NotUtf8))
+        ("photo.png", .Picture { width: 3, height: 2 }), ("tool.bin", .Broken(.Binary)), ("old.txt", .Broken(.NotUtf8))
     ]
 }
 
@@ -45,8 +45,10 @@ pub fn project_story(root: str, rest: || -> () from { rest }) -> Vec<str> needs 
     }
     if names(ask(model.project.Service.list("src"), rest)) != ["deep", "main.swift"] { wrong.push("list a folder") }
     let faults: Vec<(str, model.project.Fault)> = [
-        ("photo.png", .Image), ("tool.bin", .Binary), ("old.txt", .NotUtf8), ("none", .Missing), ("src", .WrongKind), ("../a", .Outside)
+        ("tool.bin", .Binary), ("old.txt", .NotUtf8), ("none", .Missing), ("src", .WrongKind), ("../a", .Outside)
     ]
+    let photo = ask(model.project.Service.read("photo.png"), rest)
+    if !(photo is .Some(.Picture { width: 3, height: 2, .. })) { wrong.push("read an image") }
     for (path, fault) in faults {
         if why(ask(model.project.Service.read(path), rest)) != .Some(fault) { wrong.push("read $path") }
     }

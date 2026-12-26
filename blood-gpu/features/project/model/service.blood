@@ -47,6 +47,8 @@ pub const LARGEST: u64 = 20 * 1024 * 1024
     /// Folders first, then by name as the Finder has it.
     Listed { folder: str, entries: Vec<Entry> }
     Read { path: str, contents: Contents, stamp: Stamp }
+    /// The answer to `read` for an image, going by its name. The size is in pixels, turned the way it is shown.
+    Picture { path: str, width: u32, height: u32, stamp: Stamp }
     Saved { path: str, stamp: Stamp }
     /// Paths, in the order of their bytes. `more` when there are others.
     Names { files: Vec<str>, more: bool }

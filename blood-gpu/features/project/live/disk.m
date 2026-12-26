@@ -1,6 +1,7 @@
 // What the Mac knows about a folder and its files, for `disk.blood`.
 #include <CoreServices/CoreServices.h>
 #include <Foundation/Foundation.h>
+#include <ImageIO/ImageIO.h>
 #include <copyfile.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -147,4 +148,23 @@ int32_t project_copy_facts(const uint8_t *from, size_t from_length, const uint8_
     if (done != 0) return errno;
     struct timespec times[2] = {{.tv_nsec = UTIME_OMIT}, {.tv_nsec = UTIME_NOW}};
     return utimensat(AT_FDCWD, new.UTF8String, times, 0) == 0 ? 0 : errno;
+}
+
+// The size of an image in pixels, as it is shown: an image can say that it has to be turned. Doesn't decode it.
+bool project_picture_size(const uint8_t *bytes, size_t length, uint32_t *size, size_t count) {
+    if (count != 2) return false;
+    NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:length freeWhenDone:NO];
+    CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+    if (!source) return false;
+    NSDictionary *facts = CFBridgingRelease(
+        CGImageSourceCopyPropertiesAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), NULL));
+    CFRelease(source);
+    uint32_t width = [facts[(__bridge NSString *)kCGImagePropertyPixelWidth] unsignedIntValue];
+    uint32_t height = [facts[(__bridge NSString *)kCGImagePropertyPixelHeight] unsignedIntValue];
+    if (width == 0 || height == 0) return false;
+    // From 5 on, the sides change places.
+    bool turned = [facts[(__bridge NSString *)kCGImagePropertyOrientation] unsignedIntValue] >= 5;
+    size[0] = turned ? height : width;
+    size[1] = turned ? width : height;
+    return true;
 }

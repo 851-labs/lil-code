@@ -61,14 +61,25 @@ fn bytes_at(real: str) -> std.bytes.Bytes needs { std.sys.Fs } fails { model.pro
         _ => ?
     }
 }
+/// What the file at `path` is, for the app.
+fn read_any(
+    root: str, path: str
+) -> (model.project.Event, model.project.Stamp) needs { std.sys.Fs, Disk } fails { model.project.Fault } {
+    let real = locate(root, path)?
+    if !is_image(real) {
+        let (contents, stamp) = read_file(root, path)?
+        return (.Read { path: path.clone(), contents, stamp }, stamp)
+    }
+    let bytes = bytes_at(real)?
+    let size: [u32; 2] = [0u32; 2]
+    if !Disk.picture_size(bytes, mut size) { fail model.project.Fault.Other }
+    let stamp = stamp_of(bytes)
+    (.Picture { path: path.clone(), width: size[0], height: size[1], stamp }, stamp)
+}
 fn read_file(
     root: str, path: str
 ) -> (model.project.Contents, model.project.Stamp) needs { std.sys.Fs } fails { model.project.Fault } {
-    let real = locate(root, path)?
-    let bytes = if is_image(real) {
-        let found = std.sys.Fs.stat(real) ?? fail model.project.Fault.Missing
-        fail if found.kind is .File { model.project.Fault.Image } else { model.project.Fault.WrongKind }
-    } else { bytes_at(real)? }
+    let bytes = bytes_at(locate(root, path)?)?
     let stamp = stamp_of(bytes)
     (contents_of(bytes)?, stamp)
 }

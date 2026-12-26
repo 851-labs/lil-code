@@ -4,6 +4,7 @@ namespace model.project.samples
 /// What is at a path of the mock's disk. A folder is there if something is in it.
 @derive(Eq) pub enum Item {
     Text(str)
+    Picture { width: u32, height: u32 }
     /// Can't be read, for this reason.
     Broken(model.project.Fault)
     Link(model.project.Target)
@@ -33,7 +34,7 @@ pub fn ProjectWorld.sample() -> ProjectWorld {
         ("src/main.rs", .Text("mod lamp;\n\nfn main() {\n    lamp::toggle();\n}\n"))
         ("src/lamp/mod.rs", .Text("pub fn toggle() {\n    println!(\"on\");\n}\n"))
         ("src/shade/mod.rs", .Text("pub const COLOR: &str = \"amber\";\n"))
-        ("assets/lamp.png", .Broken(.Image)), ("assets/lamp.bin", .Broken(.Binary))
+        ("assets/lamp.png", .Picture { width: 640, height: 400 }), ("assets/lamp.bin", .Broken(.Binary))
         ("assets/log.txt", .Broken(.TooLarge)), ("assets/secret.txt", .Broken(.NoPermission))
         ("shared", .Link(.Outside))
     ])
@@ -47,6 +48,12 @@ pub fn ProjectWorld.remember(mut w: ProjectWorld, roots: [str]) { w.recents = ro
 pub fn ProjectWorld.write(mut w: ProjectWorld, path: str, words: str) {
     let is_new = w.find(path) is .None
     w.put(path, .Text(words.clone()))
+    w.tell(path, is_new)
+}
+/// The same with an image.
+pub fn ProjectWorld.paint(mut w: ProjectWorld, path: str, width: u32, height: u32) {
+    let is_new = w.find(path) is .None
+    w.put(path, .Picture { width, height })
     w.tell(path, is_new)
 }
 /// Another program deletes a file.
@@ -118,6 +125,7 @@ priv fn ProjectWorld.words(w: ProjectWorld, path: str) -> Result<str, model.proj
     if w.is_folder(path) { return .Err(.WrongKind) }
     match w.find(path) {
         .Some(.Text(words)) => .Ok(words.clone())
+        .Some(.Picture { .. }) => .Err(.Binary)
         .Some(.Broken(why)) => .Err(why)
         .Some(.Link(to)) => .Err(match to { .Outside => .Outside, .Folder => .WrongKind, _ => .Missing })
         .None => .Err(.Missing)
@@ -171,6 +179,11 @@ pub layer ProjectMock(held: view Mutex<ProjectWorld>): model.project.Service {
     }
     fn read(path: str) -> core.Ticket {
         held.with { mut w =>
+            if w.fault(path) is .None && w.find(path) is .Some(.Picture { width, height }) {
+                if !w.held.contains(path) { w.held.push(path.clone()) }
+                let stamp = stamp_of("$width by $height")
+                return w.answer(.Picture { path: path.clone(), width, height, stamp })
+            }
             match w.words(path) {
                 .Err(why) => w.answer(.Failed { path: path.clone(), why })
                 .Ok(words) => {

@@ -12,7 +12,7 @@ Package {
         macos: Link {
             c_sources: ["disk.m"]
             c_flags: ["-std=c23", "-fobjc-arc"]
-            frameworks: ["CoreServices", "Foundation"]
+            frameworks: ["CoreGraphics", "CoreServices", "Foundation", "ImageIO"]
         }
     }
 }
