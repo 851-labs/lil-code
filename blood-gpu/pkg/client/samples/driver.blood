@@ -32,16 +32,16 @@ priv struct Playback {
 @derive(Copy) priv enum Source { Simulated, Snapshots }
 
 pub struct Driver {
-    turns: Turns = .Played
-    playing: Vec<Playback> = []
-    plays: u64 = 0
+    priv turns: Turns = .Played
+    priv playing: Vec<Playback> = []
+    priv plays: u64 = 0
     /// The conversation and the run that wait for the owner's events.
     pub awaits: Option<(model.ThreadId, model.conversation.RunId)> = .None
-    source: Source = .Simulated
+    priv source: Source = .Simulated
     /// Answers a window with `Source.Snapshots`.
-    snapshots: SampleWorkspace = SampleWorkspace {}
+    priv snapshots: SampleWorkspace = SampleWorkspace {}
     /// What the workspace had to say since `take_news`, such as "Added Claude Code".
-    news: Option<str> = .None
+    priv news: Option<str> = .None
 }
 
 /// A driver that leaves the events of a turn to its owner, as the benchmarks need it.

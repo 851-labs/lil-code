@@ -9,12 +9,12 @@ priv const HINT: ui.motion.Token = ui.motion.Token {
 
 /// How a line of text is set.
 @derive(Copy) pub struct Line {
-    text: kit.Text = .Body
-    face: u8 = ui.FACE_REGULAR
-    align: ui.TextAlign = .Left
-    w: ui.Sizing = .Fill
+    pub text: kit.Text = .Body
+    pub face: u8 = ui.FACE_REGULAR
+    pub align: ui.TextAlign = .Left
+    pub w: ui.Sizing = .Fill
     /// Makes it a heading of this level, from 1.
-    heading: u8 = 0
+    pub heading: u8 = 0
 }
 /// Text on one line of a row or column. What doesn't fit ends in an ellipsis.
 pub fn line<Msg>(mut v: ui.View<Msg>, key: str, words: str, l: Line, ink: ui.Color) {

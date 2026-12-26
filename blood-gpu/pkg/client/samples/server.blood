@@ -15,9 +15,9 @@ priv struct Asked {
 }
 
 pub struct Server {
-    sample: model.samples.AccessSample
-    helper: model.samples.MockHelper
-    asked: Option<Asked> = .None
+    priv sample: model.samples.AccessSample
+    priv helper: model.samples.MockHelper
+    priv asked: Option<Asked> = .None
 }
 
 pub fn Server.of(sample: model.samples.AccessSample) -> Server { Server { sample, helper: sample.helper() } }

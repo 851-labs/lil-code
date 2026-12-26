@@ -4,7 +4,7 @@
 namespace client.shortcuts
 
 /// A key with its modifiers.
-@derive(Copy, Eq) pub struct Chord { key: ui.KeyIn, mods: ui.Mods }
+@derive(Copy, Eq) pub struct Chord { priv key: ui.KeyIn, priv mods: ui.Mods }
 
 /// As macOS writes it, such as "⇧⌘D".
 pub fn Chord.label(c: Chord) -> str {
