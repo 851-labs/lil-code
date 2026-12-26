@@ -53,12 +53,14 @@ __attribute__((naked, noinline)) static void switch_stack(void **save, void *to)
 
 static void appkit_stack_main(void) {
     for (;;) {
-        void (^pump)(void) = g_appkit.pump;
-        g_appkit.pump = nil;
-        // Nothing can be caught beyond this stack, so an exception has to be reported here.
-        @try { pump(); }
-        @catch (NSException *e) { NSLog(@"%@\n%@", e, e.callStackSymbols); abort(); }
-        pump = nil;
+        // The block goes at the end of this scope, before the switch.
+        {
+            void (^pump)(void) = g_appkit.pump;
+            g_appkit.pump = nil;
+            // Nothing can be caught beyond this stack, so an exception has to be reported here.
+            @try { pump(); }
+            @catch (NSException *e) { NSLog(@"%@\n%@", e, e.callStackSymbols); abort(); }
+        }
         g_appkit.busy = false;
         switch_stack(&g_appkit.own_sp, g_appkit.caller_sp);
     }

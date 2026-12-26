@@ -182,6 +182,18 @@ static NSView *pane_group(UiPaneHost *host, uint32_t group, bool native) {
     return host;
 }
 
+// Takes out the containers whose last pane is gone.
+static void drop_empty_groups(UiPaneHost *host) {
+    if (@available(macOS 26.0, *)) {
+        for (NSNumber *group in host.groups.allKeys) {
+            NSGlassEffectContainerView *box = (NSGlassEffectContainerView *)host.groups[group];
+            if (box.contentView.subviews.count > 0) continue;
+            [box removeFromSuperview];
+            [host.groups removeObjectForKey:group];
+        }
+    }
+}
+
 static void place_pane(UiNativePane *pane, const NativePane *p, CGFloat sc) {
     NSRect f = NSMakeRect(p->x * sc, p->y * sc, p->w * sc, p->h * sc);
     NSRect shown = f;
@@ -320,6 +332,7 @@ uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t c
                     [p removeFromSuperview];
                 }
             }
+            if (h) drop_empty_groups(h);
             // Split items and glass lay out in their own time. Do it now, inside this transaction.
             if (h) [h layoutSubtreeIfNeeded];
         }
