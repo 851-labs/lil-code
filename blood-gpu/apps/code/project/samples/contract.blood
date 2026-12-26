@@ -76,7 +76,7 @@ pub fn project_story(root: str, rest: || -> () from { rest }) -> Vec<str> needs 
     move wrong
 }
 priv fn saving(root: str, rest: || -> () from { rest }) -> Vec<str> needs {
-    code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, code.project.News
+    code.project.Look, code.project.Write, code.project.News
 } {
     let path = "README.md"
     let .Some(.Read { contents, stamp, .. }) = ask(code.project.Look.read(path), rest) else { return ["read"] }
@@ -120,7 +120,7 @@ priv fn saving(root: str, rest: || -> () from { rest }) -> Vec<str> needs {
 
 /// Names, new things and the Trash.
 priv fn moving(root: str, rest: || -> () from { rest }) -> Vec<str> needs {
-    code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, code.project.News
+    code.project.Look, code.project.Write, code.project.Trash, code.project.News
 } {
     let wrong: Vec<str> = []
     let .Some(.Read { contents, stamp, .. }) = ask(code.project.Look.read("src/deep/a.txt"), rest) else {

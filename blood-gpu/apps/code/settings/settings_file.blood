@@ -36,7 +36,7 @@ fn State.open_file(
     s.go_to_file(mut cmds)
 }
 /// Without a project the folder with the settings becomes one.
-fn State.go_to_file(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.project.Look, settings.Service } {
+fn State.go_to_file(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     let .Some(a) = s.awaited else { return }
     if a.ticket is .Some(_) { return }
     if !s.has_project() {
