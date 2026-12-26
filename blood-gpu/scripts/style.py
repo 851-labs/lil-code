@@ -218,7 +218,7 @@ def listed_cases(sources):
 
 
 def table(heading):
-    """The rows of the table in docs/STRUCTURE.md whose second heading is `heading`, by package."""
+    """The rows of the table in docs/STRUCTURE.md whose second heading is `heading`, by package. Rows of one package add up."""
     rows, reading = {}, False
     for line in STRUCTURE.read_text().split("\n"):
         cells = [c.strip() for c in line.strip("|").split("|")] if line.startswith("|") else []
@@ -227,7 +227,8 @@ def table(heading):
         elif not cells:
             reading = False
         elif reading and cells[0].startswith("`"):
-            rows[cells[0].strip("`")] = cells[-1]
+            name = cells[0].strip("`")
+            rows[name] = f"{rows[name]}, {cells[-1]}" if name in rows else cells[-1]
     if not rows:
         sys.exit(f"style: no table with {heading} in {STRUCTURE.relative_to(ROOT)}")
     return rows

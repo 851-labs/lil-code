@@ -19,14 +19,31 @@ Each package uses only those below it. `./b style` compares both tables here wit
 | `pkg/appkit` | AppKit's own colors and fonts, to hold the tokens against | nothing |
 | `pkg/ui` | The engine: layout, text, input, motion, accessibility, the Metal renderer and the macOS host | `abi` |
 
-A folder groups files, and a namespace can span folders. Inside a package a folder uses only those after it in this list. Tests may use any. `files` are those beside `package.blood`.
+A folder groups files, and a namespace can span folders. Inside a package a folder uses only those after it in this list. Tests may use any. `files` are those beside `package.blood`. The kit has a row for each folder, from top to bottom, so that new controls don't meet in one line.
 
 | Package | Folders |
 |---|---|
 | `apps/pixelbook` | files, `gallery`, `catalog`, `examples`, `benchmarks`, `stress`, `samples`, `story` |
 | `apps/miso-ui` | files, `window`, `page`, `sections`, `parts` |
 | `pkg/client` | `demo`, `window`, `samples`, `settings`, `accounts`, `access`, `sidebar`, `composer`, `changes`, `transcript`, `setup`, `workspace`, `shortcuts`, `symbols`, `chrome` |
-| `pkg/kit` | `testing`, `composer`, `dock`, `panes`, `transcript`, `markdown`, `navigation`, `strip`, `toolbar`, `overlays`, `images`, `list`, `display`, `controls`, `symbols`, `scroll`, `reorder`, files |
+| `pkg/kit` | `testing` |
+| `pkg/kit` | `composer` |
+| `pkg/kit` | `dock` |
+| `pkg/kit` | `panes` |
+| `pkg/kit` | `transcript` |
+| `pkg/kit` | `markdown` |
+| `pkg/kit` | `navigation` |
+| `pkg/kit` | `strip` |
+| `pkg/kit` | `toolbar` |
+| `pkg/kit` | `overlays` |
+| `pkg/kit` | `images` |
+| `pkg/kit` | `list` |
+| `pkg/kit` | `display` |
+| `pkg/kit` | `controls` |
+| `pkg/kit` | `symbols` |
+| `pkg/kit` | `scroll` |
+| `pkg/kit` | `reorder` |
+| `pkg/kit` | files |
 | `pkg/live` | `layers`, `desk`, `link`, `accounts`, `sync`, `service`, files |
 | `pkg/model` | `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words`, files |
 
@@ -43,7 +60,7 @@ In the model each folder is also a namespace, such as `model.conversation` or `m
 | `model.words` | Text helpers |
 | `model.samples` | Data for the stories and tests |
 
-In the kit these folders are namespaces: `kit.composer`, `kit.dock`, `kit.images`, `kit.list`, `kit.markdown`, `kit.navigation`, `kit.panes`, `kit.reorder`, `kit.scroll`, `kit.strip`, `kit.testing` and `kit.transcript`. What is in `controls`, `display`, `overlays`, `symbols`, `toolbar` and beside `package.blood` is in `kit` itself.
+In the kit a folder is a namespace too, such as `kit.composer` or `kit.list`. Only what is in `controls`, `display`, `overlays`, `symbols`, `toolbar` and beside `package.blood` is in `kit` itself.
 
 ## Who may use a name
 
