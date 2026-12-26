@@ -172,6 +172,7 @@ static bool g_control_press;
 static uint32_t press_mods(NSEvent *e) {
     uint32_t mods = translate_mods(e.modifierFlags);
     if (e.type == NSEventTypeRightMouseDown) return mods | (1u << 16);
+    if (e.type == NSEventTypeOtherMouseDown) return mods | (2u << 16);
     g_control_press = (mods & 8u) != 0;
     return g_control_press ? mods | (1u << 16) : mods;
 }
@@ -184,6 +185,7 @@ static uint32_t first_press_mods(NSEvent *e, bool first) {
 
 static uint32_t release_mods(NSEvent *e) {
     if (e.type == NSEventTypeRightMouseUp) return 1u << 16;
+    if (e.type == NSEventTypeOtherMouseUp) return 2u << 16;
     bool right = g_control_press;
     g_control_press = false;
     return right ? 1u << 16 : 0u;

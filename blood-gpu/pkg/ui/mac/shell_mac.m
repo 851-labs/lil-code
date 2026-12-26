@@ -1599,6 +1599,9 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
 
 - (void)rightMouseDown:(NSEvent *)e { push_button(self.shellHandle, self, e, 4u); }
 - (void)rightMouseUp:(NSEvent *)e { push_button(self.shellHandle, self, e, 5u); }
+// The wheel's button. A mouse's further buttons do nothing.
+- (void)otherMouseDown:(NSEvent *)e { if (e.buttonNumber == 2) push_button(self.shellHandle, self, e, 4u); }
+- (void)otherMouseUp:(NSEvent *)e { if (e.buttonNumber == 2) push_button(self.shellHandle, self, e, 5u); }
 
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];

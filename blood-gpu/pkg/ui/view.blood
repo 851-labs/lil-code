@@ -1720,7 +1720,7 @@ pub fn View.on_drag<Msg>(mut v: ui.View<Msg>, send: |ui.DragEvent| -> Option<Msg
 }
 
 /// Mouse button carried by `ui.InputKind.Down` and `ui.InputKind.Up`.
-/// The Mac host sends `Left` and `Right`, and a Control-click as `Right`.
+/// The Mac host sends a Control-click as `Right`, and the button under a mouse's wheel as `Middle`.
 @derive(Copy, Eq, Hash, Show)
 pub enum Button {
     Left

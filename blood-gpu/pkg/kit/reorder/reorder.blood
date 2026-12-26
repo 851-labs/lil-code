@@ -1,0 +1,222 @@
+/// Dragging something to another place: a row in its list, a tab in its strip, a tab into another strip or pane.
+///
+/// The rules are plain functions over `Slot`s, for a list that lays itself out. `Carry` is what the hand holds,
+/// one for all the places in a window that things can be dragged between. Nobody keeps a list of those places:
+/// while something is carried, each asks `over` in its own `draw`, shows where it would land, and
+/// calls `land` with the message to send if it is dropped there.
+///
+/// ```blood
+/// // On an item, after its box is closed:
+/// kit.reorder.grab(mut v, s.carry, item.id, .Click(.Open(item.id.clone()))) { move m => .Carry(move m) }
+/// // In each place that takes items, `id` being its own box:
+/// if s.carry.over(mut v, id) is .Some(at) {
+///     let to = kit.reorder.landing(slots, from, at.lead(.Down), at.lead(.Down) + h)
+///     s.carry.land(mut v, .Moved { to })
+/// }
+/// // At the end of the window's root, for a drop in none of them:
+/// s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
+/// // In `on`, `.Moved` calls `s.carry.take()` and `kit.reorder.move_item`.
+/// ```
+namespace kit.reorder
+
+/// The way a list runs.
+@derive(Copy, Eq) pub enum Axis { Across, Down }
+
+/// Where an item is along its list while nothing is dragged.
+@derive(Copy, Eq, Show) pub struct Slot { pub start: f32, pub len: f32 }
+pub fn Slot.end(s: Slot) -> f32 { s.start + s.len }
+pub fn Slot.middle(s: Slot) -> f32 { s.start + s.len / 2.0 }
+
+/// The index an item lands at, among the others: 0 is before all of them. `start` and `end` are the edges of
+/// what is carried, and `from` is its own index if it comes from this list. An item steps aside once the edge
+/// that comes at it has passed its middle, so a long item can go past a short one at the very end too.
+pub fn landing(slots: [Slot], from: Option<u64>, start: f32, end: f32) -> u64 {
+    let to: u64 = 0
+    for i in 0..slots.len() {
+        let passed = match from {
+            .Some(own) => {
+                if i == own { continue }
+                if i < own { start >= slots[i].middle() } else { end > slots[i].middle() }
+            }
+            .None => (start + end) / 2.0 > slots[i].middle()
+        }
+        if passed { to += 1 }
+    }
+    to
+}
+
+/// How far item `i` steps aside for one that takes `room` points, its gap included, and would land at `to`.
+pub fn shift(i: u64, from: Option<u64>, to: u64, room: f32) -> f32 {
+    let .Some(own) = from else { return if i >= to { room } else { 0.0 } }
+    if i > own && i <= to { return -room }
+    if i < own && i >= to { return room }
+    0.0
+}
+
+/// Takes the item at `from` out and puts it back at `to`, an index among the others.
+pub fn move_item<T>(mut items: Vec<T>, from: u64, to: u64) {
+    let one = items.remove(from) catch { std.NotFound { .. } => return }
+    put_item(mut items, to, move one)
+}
+
+/// Puts `one` at `to`, or last if the list isn't that long.
+pub fn put_item<T>(mut items: Vec<T>, to: u64, move one: T) {
+    items.push(move one)
+    let at = items.len() - 1
+    while at > to {
+        items.swap(at, at - 1)
+        at -= 1
+    }
+}
+
+/// This close to an end, a list scrolls under what is carried.
+priv const NEAR: f32 = 28.0
+/// Points a second at the very end.
+priv const FASTEST: f32 = 720.0
+/// How fast a list whose view goes from `start` to `end` scrolls with the pointer at `at`: back below 0.
+pub fn pull(at: f32, start: f32, end: f32) -> f32 {
+    let near = std.num.min(NEAR, (end - start) / 4.0)
+    if near <= 0.0 { return 0.0 }
+    let before = ui.clamp01((start + near - at) / near)
+    let after = ui.clamp01((at - end + near) / near)
+    (after - before) * FASTEST
+}
+
+/// A press that moves this far is a drag.
+pub const SLOP: f32 = 4.0
+
+/// What the hand holds, in window points.
+@derive(Eq) pub struct Held {
+    pub id: str
+    /// Where the item was when it was taken.
+    pub from: ui.Rect
+    /// The pointer, from the item's top left.
+    pub grab_x: f32
+    pub grab_y: f32
+    pub x: f32
+    pub y: f32
+}
+/// Where the item is under the hand.
+pub fn Held.rect(h: Held) -> ui.Rect { ui.Rect.new(h.x - h.grab_x, h.y - h.grab_y, h.from.w, h.from.h) }
+
+@derive(Eq) pub struct Carry {
+    priv held: Option<Held> = .None
+    /// The hand let go, and the next frame says over what.
+    priv dropped: bool = false
+    /// When a list last scrolled under it.
+    priv crept: u64 = 0
+}
+pub fn Carry.new() -> Carry { Carry {} }
+
+@derive(Eq) pub enum CarryMsg {
+    Lift { id: str, from: ui.Rect, start_x: f32, start_y: f32, x: f32, y: f32 }
+    Move { x: f32, y: f32 }
+    Drop { x: f32, y: f32 }
+    Cancel
+    Creep { scroll: ui.Id, axis: Axis, offset: f32, pull: f32, now: u64 }
+}
+
+pub fn Carry.on<Msg>(mut c: Carry, move m: CarryMsg, mut cmds: ui.Cmds<Msg>) {
+    match move m {
+        .Lift { id, from, start_x, start_y, x, y } => {
+            c.dropped = false
+            c.held = .Some(Held { id: move id, from, grab_x: start_x - from.x, grab_y: start_y - from.y, x, y })
+        }
+        .Move { x, y } => c.go(x, y)
+        .Drop { x, y } => {
+            c.go(x, y)
+            c.dropped = c.held is .Some(_)
+        }
+        .Cancel => { let _ = c.take() }
+        .Creep { scroll, axis, offset, pull, now } => {
+            let since = now.saturating_sub(c.crept)
+            c.crept = now
+            // The first frame near the edge only starts the clock.
+            if since > PAUSE_NS { return }
+            let to = offset + pull * since.to_f32() / 1.0e9
+            cmds.scroll(scroll, if axis is .Down { .To { y: to } } else { .To { y: 0.0, x: to } }, false)
+        }
+    }
+}
+priv const PAUSE_NS: u64 = 100_000_000
+priv fn Carry.go(mut c: Carry, x: f32, y: f32) {
+    if c.dropped { return }
+    let .Some(h) = std.mem.replace(mut c.held, .None) else { return }
+    c.held = .Some(Held { x, y, ..move h })
+}
+
+/// What is under the hand. It stays there for the frame after the drop, in which its place says where it went.
+pub fn Carry.held(c: Carry) -> Option<view Held> from { c } {
+    match c.held { .Some(h) => .Some(h), .None => .None }
+}
+pub fn Carry.holds(c: Carry, id: str) -> bool { match c.held { .Some(h) => h.id == id, .None => false } }
+
+/// Ends the drag and gives what was dropped. Call it when a `land` message comes. `.None`: it was cancelled, or
+/// another place was first.
+pub fn Carry.take(mut c: Carry) -> Option<Held> {
+    c.dropped = false
+    std.mem.replace(mut c.held, .None)
+}
+
+/// The box `id` if the hand carries something over it.
+pub fn Carry.over<Msg>(c: Carry, mut v: ui.View<Msg>, id: ui.Id) -> Option<ui.Rect> {
+    let .Some(h) = c.held else { return .None }
+    let .Some(place) = v.place_of(id) else { return .None }
+    if place.seen.contains(h.x, h.y) { .Some(place.rect) } else { .None }
+}
+
+/// Sends `msg` if it was dropped. For the place that `over` said it is over.
+pub fn Carry.land<Msg>(c: Carry, mut v: ui.View<Msg>, move msg: Msg) { if c.dropped { v.tell(move msg) } }
+
+/// Sends `msg` if it was dropped in none of the places, and lets Escape put it back. Draw it after them all.
+pub fn Carry.finish<Msg>(c: Carry, mut v: ui.View<Msg>, move nowhere: Msg, send: |move CarryMsg| -> Msg) {
+    if c.held is .None { return }
+    v.key(.Escape, ui.Mods {}, send(.Cancel))
+    c.land(mut v, move nowhere)
+}
+
+/// Scrolls a list while something is held near an end of it. `scroll` is the scroll view and `inner` the only box
+/// in it. Call it while `over` says the hand is there.
+pub fn Carry.creep<Msg>(
+    c: Carry, mut v: ui.View<Msg>, scroll: ui.Id, inner: ui.Id, axis: Axis, send: |move CarryMsg| -> Msg
+) {
+    let .Some(h) = c.held else { return }
+    let .Some(view) = v.place_of(scroll) else { return }
+    let .Some(all) = v.place_of(inner) else { return }
+    let (r, a) = (view.rect, all.rect)
+    let (at, start, end, first, last) = if axis is .Down {
+        (h.y, r.y, r.bottom(), a.y, a.bottom())
+    } else {
+        (h.x, r.x, r.right(), a.x, a.right())
+    }
+    let by = pull(at, start, end)
+    if by < 0.0 && first < start - 0.5 || by > 0.0 && last > end + 0.5 {
+        v.tell(send(.Creep { scroll, axis, offset: start - first, pull: by, now: v.now_ns }))
+    }
+}
+
+/// What a press on something that can be dragged does. `Press` comes as the button goes down, `Click` when
+/// it goes up and nothing was dragged.
+pub enum Tap<Msg> { Press(Msg), Click(Msg), Nothing }
+
+/// Lets the node just closed be dragged as `id`. Give it `on_click` too, for the keyboard and VoiceOver.
+pub fn grab<Msg: std.Clone>(
+    mut v: ui.View<Msg>, c: Carry, id: str, tap: Tap<Msg>, send: |move CarryMsg| -> Msg
+) {
+    let lifted = c.holds(id)
+    v.on_drag(|e: ui.DragEvent| -> Option<Msg> {
+        match e.kind {
+            .Start => if tap is .Press(m) { .Some(m.clone()) } else { .None }
+            .Move => if lifted {
+                .Some(send(.Move { x: e.x, y: e.y }))
+            } else if e.strayed >= SLOP {
+                let (start_x, start_y) = (e.start_x, e.start_y)
+                .Some(send(.Lift { id: id.clone(), from: e.rect, start_x, start_y, x: e.x, y: e.y }))
+            } else { .None }
+            .End => if lifted {
+                .Some(send(.Drop { x: e.x, y: e.y }))
+            } else if tap is .Click(m) && e.rect.contains(e.x, e.y) { .Some(m.clone()) } else { .None }
+            .Cancel => if lifted { .Some(send(.Cancel)) } else { .None }
+        }
+    })
+}
