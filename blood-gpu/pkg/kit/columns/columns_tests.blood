@@ -33,7 +33,7 @@ impl ui.App<PageMsg> for Page {
             s.columns.draw(s.carry, p, mut v, ui.Size { w: W, h: H }, |move m: Msg| -> PageMsg {
                 .Columns(move m)
             }, { c, i => item(c, i, s.many) }) { mut v, move part =>
-                if part is .Preview { .. } { v.text("preview", "Preview", ui.StyleId.none()) }
+                if part is .Preview { w, .. } { v.text("preview", "Preview ${w.to_u64()}", ui.StyleId.none()) }
             }
             s.columns.draw_carried(s.carry, p, mut v)
             s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
@@ -99,7 +99,7 @@ test "what is chosen opens the next column, and another choice closes those behi
     assert d.page.columns.path() == ["", "Alpha", "Alpha/Beta"] && d.page.columns.active() == "Alpha"
     assert d.page.columns.chosen() == ["Alpha/Beta"]
     press(mut d, "Alpha/Beta/c.txt")
-    assert d.page.columns.previews && d.shows("Preview")
+    assert d.page.columns.previews && d.shows("Preview 260")
     // The newest is in sight: three columns and the preview are wider than the box.
     let c: view State = d.page.columns
     assert c.wide() == 3.0 * 220.0 + PREVIEW && c.slide.target() == c.wide() - W
@@ -108,6 +108,8 @@ test "what is chosen opens the next column, and another choice closes those behi
     // All of them fit again.
     press(mut d, "c.txt")
     assert d.page.columns.path() == [""] && d.page.columns.chosen() == ["c.txt"]
+    // With room to spare the preview has all of it.
+    assert d.shows("Preview 480")
 }
 
 test "Right goes into the next column and Left back out, with the keyboard" {

@@ -37,6 +37,8 @@ pub fn Picks.count(s: Picks) -> u64 {
     n
 }
 pub fn Picks.at(s: Picks) -> Option<u64> { s.cursor }
+/// The first chosen row.
+fn Picks.first(s: Picks) -> Option<u64> { if s.runs.is_empty() { .None } else { .Some(s.runs[0].from) } }
 /// The chosen rows, from the top.
 pub fn Picks.rows(s: Picks) -> Vec<u64> {
     let out = Vec.with_capacity<u64>(s.count())

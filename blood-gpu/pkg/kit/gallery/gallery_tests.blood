@@ -1,0 +1,212 @@
+/// The gallery as a person uses it.
+namespace kit.gallery
+
+priv const W: f32 = 800.0
+priv const H: f32 = 500.0
+
+enum PageMsg { Gallery(Msg), Carry(kit.reorder.CarryMsg) }
+struct Page {
+    gallery: State
+    carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    said: Vec<str> = []
+}
+/// Every fifth one is a folder.
+priv fn name_of(id: str) -> str { if id.ends_with("0") || id.ends_with("5") { "Folder $id" } else { "Picture $id.png" } }
+priv fn item(id: str) -> Item {
+    let name = name_of(id)
+    let folder = !name.contains(".")
+    Item { name: move name, takes: folder, whole: folder }
+}
+impl ui.App<PageMsg> for Page {
+    fn draw(s: Page, mut v: ui.View<PageMsg>) {
+        let p = kit.palette(false)
+        v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            s.gallery.draw(s.carry, p, mut v, ui.Size { w: W, h: H }, |move m: Msg| -> PageMsg {
+                .Gallery(move m)
+            }, { i => item(s.gallery.ids[i]) }) { mut v, move part =>
+                match part {
+                    .Panel { at, .. } => v.text("panel", "About ${s.gallery.ids[at]}", ui.StyleId.none())
+                    _ => {}
+                }
+            }
+            s.gallery.draw_carried(s.carry, p, mut v)
+            s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
+        }
+    }
+    fn on(mut s: Page, msg: PageMsg, mut c: ui.Cmds<PageMsg>) {
+        match msg.clone() {
+            .Carry(m) => s.carry.on(m.clone(), mut c)
+            .Gallery(m) => match s.hear(m.clone(), mut c) {
+                .Some(.Carry(m)) => s.carry.on(m.clone(), mut c)
+                .Some(.Opened(id)) => s.said.push("open $id")
+                .Some(.Menu(id)) => s.said.push("menu ${id ?? "none"}")
+                .Some(.Edited { id, name }) => s.said.push("$id is $name")
+                .Some(.Sprung(id)) => {
+                    s.said.push("spring $id")
+                    s.gallery.show(["in $id 1", "in $id 2", "in $id 5"])
+                }
+                .Some(.Dropped(to)) => {
+                    let _ = s.carry.take()
+                    s.said.push(match to { .On(id) => "on $id", .Inside => "inside" })
+                }
+                _ => {}
+            }
+        }
+    }
+}
+priv fn Page.hear(mut s: Page, move m: Msg, mut c: ui.Cmds<PageMsg>) -> Option<Out> {
+    let ids = s.gallery.ids.clone()
+    s.gallery.on(move m, mut c) { i => item(ids[i]) }
+}
+priv fn page(count: u64, move o: Options = Options {}) -> kit.testing.Desk<Page, PageMsg> {
+    let g = State.new("Pictures", move o)
+    g.show(["$i" for i in 1..count + 1])
+    kit.testing.Desk.open(W, H, Page { gallery: move g })
+}
+/// The middle of a square in the strip, by its number.
+priv fn at(d: kit.testing.Desk<Page, PageMsg>, i: u64) -> (f32, f32) {
+    let g: view State = d.page.gallery
+    (g.lead(g.strip.view) + (i.to_f32() + 0.5) * STEP - g.strip.at(d.scene.now_ns), H - STRIP / 2.0)
+}
+priv fn press(mut d: kit.testing.Desk<Page, PageMsg>, i: u64) {
+    let (x, y) = at(d, i)
+    d.click_at(x, y)
+    // So that the next one isn't a double click, and what glides stands.
+    d.wait(550)
+}
+
+test "the first is shown large until something is chosen, and arrows go through the strip" {
+    let d = page(40)
+    assert d.page.gallery.current() == .Some("1") && d.page.gallery.chosen() == [] && d.shows("About 1")
+    press(mut d, 2)
+    assert d.page.gallery.chosen() == ["3"] && d.shows("About 3") && d.shows("Picture 3.png")
+    d.key(.Right)
+    d.key(.Right, ui.Mods { shift: true })
+    assert d.page.gallery.chosen() == ["4", "5"] && d.page.gallery.current() == .Some("5")
+    d.key(.End)
+    d.wait(600)
+    let g: view State = d.page.gallery
+    assert g.current() == .Some("40") && g.strip.at(d.scene.now_ns) == g.strip.most()
+    d.key(.Home)
+    d.kind("picture 7")
+    d.wait(600)
+    assert d.page.gallery.chosen() == ["7"]
+    // Space, Up and Down are the window's.
+    let now = d.scene.now_ns + 2_000_000_000
+    for k in [ui.KeyIn.Space, ui.KeyIn.Up, ui.KeyIn.Down] { assert !d.page.gallery.takes(k, ui.Mods {}, now) }
+}
+
+test "a double click opens, in the strip and on the preview, and a right click asks for a menu" {
+    let d = page(12)
+    let (x, y) = at(d, 1)
+    d.click_at(x, y)
+    d.click_at(x, y)
+    d.wait(600)
+    d.click_at(200.0, 200.0)
+    d.click_at(200.0, 200.0)
+    d.wait(600)
+    d.right_click_at(x + STEP, y)
+    assert d.page.said == ["open 2", "open 2", "menu 3"] && d.page.gallery.chosen() == ["3"]
+}
+
+test "a name is edited under the preview" {
+    let d = page(12)
+    press(mut d, 1)
+    d.key(.Enter)
+    d.frames(3)
+    assert d.focus().contains("Name")
+    d.kind("Lake")
+    d.key(.Enter)
+    assert d.page.said == ["2 is Lake.png"] && d.scene.focused() == d.page.gallery.focus_id()
+    // A click on the name does it too, and one on another picture keeps what was typed.
+    d.click_at((W - 260.0) / 2.0, H - STRIP - TITLE / 2.0)
+    d.frames(3)
+    d.kind("Hill")
+    press(mut d, 3)
+    assert d.page.said[1] == "2 is Hill.png" && d.page.gallery.current() == .Some("4")
+    assert d.page.gallery.edit is .None
+}
+
+test "several are dragged to a folder, which opens under them" {
+    let d = page(9)
+    press(mut d, 0)
+    d.key(.Right, ui.Mods { shift: true })
+    d.wait(600)
+    let (x, y) = at(d, 1)
+    d.send(.Down { x, y })
+    d.send(.Move { x: x + 10.0, y })
+    let (to, _) = at(d, 4)
+    d.send(.Move { x: to, y })
+    d.wait(800)
+    assert d.page.said == ["spring 5"] && d.page.gallery.dragged() == ["1", "2"]
+    let (inner, _) = at(d, 2)
+    d.send(.Move { x: inner, y })
+    d.send(.Up { x: inner, y })
+    d.frames(3)
+    assert d.page.said[1] == "on in 5 5" && d.page.carry.held() is .None
+}
+
+test "the panel is resized at its edge, and hides when there is no room" {
+    let d = page(3)
+    let x = W - 260.0
+    d.send(.Move { x, y: 100.0 })
+    d.send(.Down { x, y: 100.0 })
+    d.send(.Move { x: x - 60.0, y: 100.0 })
+    d.send(.Up { x: x - 60.0, y: 100.0 })
+    d.frames(2)
+    assert d.page.gallery.panel_width() == 320.0 && d.page.gallery.strip.view == W - 320.0
+    d.page.gallery.set_panel(false)
+    d.redraw()
+    d.frames(2)
+    assert !d.shows("About 1") && d.page.gallery.strip.view == W
+}
+
+test "100,000 pictures draw those in sight, from the one that is chosen on" {
+    let g = State.new("Pictures")
+    g.show(["$i" for i in 1..100_001])
+    g.choose("60001", 0)
+    let d = kit.testing.Desk.open(W, H, Page { gallery: move g })
+    let (x, _) = at(d, 60_000)
+    assert (x - (W - 260.0) / 2.0).abs() < 1.0 && d.scene.read_aloud().len() < 60
+    press(mut d, 60_000)
+    d.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    assert d.page.gallery.picks.count() == 100_000 && d.page.gallery.current() == .Some("60001")
+}
+
+test "the gallery fits together whatever is pressed, typed, dragged and shown" {
+    verify.property(seed: 921, trials: 100) { mut t =>
+        let d = page(t.pick(30))
+        for _ in 0..t.pick(25) {
+            let (x, y) = (t.pick(810).to_f32(), if t.bool() { H - 40.0 } else { t.pick(510).to_f32() })
+            match t.pick(10) {
+                0 | 1 => d.click_at(x, y)
+                2 => d.send(.Down { x, y })
+                3 | 4 => d.send(.Move { x, y })
+                5 => d.send(.Up { x, y })
+                6 => d.send(.Wheel { x, y: H - 40.0, dy: 0.0, dx: x - 400.0, precise: t.bool() })
+                7 => d.kind(["p", "f", "/"][t.pick(3)])
+                8 => {
+                    let from = t.pick(9)
+                    d.page.gallery.show(["$i" for i in from..from + t.pick(30)])
+                    d.redraw()
+                }
+                _ => {
+                    let keys: [ui.KeyIn; 6] = [.Left, .Right, .Enter, .End, .Home, .Escape]
+                    d.key(keys[t.pick(6)], ui.Mods { shift: t.pick(3) == 0 })
+                }
+            }
+            d.frames(t.pick(50))
+            let g: view State = d.page.gallery
+            let n = g.ids.len()
+            let bad = if g.chosen().len() != g.picks.count() { "picks" } else if (g.large() is .None) != (n == 0) {
+                "large"
+            } else if g.strip.target() > std.num.max(g.wide() - g.strip.view, 0.0) + 0.5 { "scroll" } else if
+                g.edit is .Some(e) && g.find(e.id) is .None { "edit" } else { "" }
+            if !bad.is_empty() {
+                t.show("wrong", bad)
+                return false
+            }
+        }
+        true
+    }
+}

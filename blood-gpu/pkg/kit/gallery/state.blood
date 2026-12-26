@@ -1,0 +1,462 @@
+/// A gallery, as the Finder's: one thing large, all of them small in a strip below, and a panel at the side. The
+/// strip has the keyboard, and draws only the pictures in sight. All of its squares are the same size, so a
+/// picture that arrives late moves nothing. The owner says what the things are called, and draws the small
+/// pictures, the large preview and the panel. The gallery knows of names and ids only.
+///
+/// `gallery_tests.blood` has a complete owner.
+namespace kit.gallery
+
+pub struct Options {
+    /// More than one can be chosen. The large preview is of the last one.
+    pub many: bool = true
+    /// Names can be edited: Return does it, and a click on the name under the preview. Otherwise Return opens.
+    pub edits: bool = true
+    pub drags: bool = true
+    pub empty: str = "No Items"
+}
+
+/// One of the things, as its owner knows it.
+pub struct Item {
+    pub name: str
+    /// Something can be dropped on it, and it opens when that is held over it for a moment.
+    pub takes: bool = false
+    /// The name has no ending, so all of it is selected when it is edited.
+    pub whole: bool = false
+    /// It is there and yet not: hidden, or cut.
+    pub faint: bool = false
+}
+
+/// What the owner draws, into the open stack. `at` is a number in the ids.
+@derive(Copy) pub enum Part {
+    /// A picture in the strip, in a square.
+    Small { at: u64, side: f32, chosen: bool, front: bool }
+    Large { at: u64, w: f32, h: f32 }
+    /// The panel at the side.
+    Panel { at: u64, w: f32, h: f32 }
+}
+
+pub struct State {
+    priv name: str
+    priv o: Options
+    priv ids: Vec<str> = []
+    priv picks: kit.list.Picks
+    priv strip: kit.scroll.Held = kit.scroll.Held.new()
+    priv box: ui.Id = ui.Id.none()
+    priv calm: bool = false
+    /// The strip hasn't been drawn yet. Then what is chosen comes to its middle.
+    priv fresh: bool = true
+    priv typed: kit.list.Typed = kit.list.Typed.new()
+    priv panel: Panel = Panel {}
+    priv edge: Option<Edge> = .None
+    priv grab: Option<Grab> = .None
+    /// What was taken from here last. It stays in the hand when other things are shown.
+    priv hand: Hand = Hand {}
+    priv aim: Option<Aim> = .None
+    priv crept: u64 = 0
+    priv edit: Option<Edit> = .None
+}
+@derive(Copy) struct Panel { shows: bool = true, w: f32 = 260.0 }
+/// The edge of the panel in the hand: how wide it was, and where the hand was.
+@derive(Copy) struct Edge { w: f32, x: f32 }
+/// The cell under the button of the mouse.
+@derive(Copy) struct Grab {
+    cell: u64
+    from: Spot
+    /// It is one of several, and is chosen alone only when the button goes up without a drag.
+    late: bool
+    moved: bool = false
+    /// The cell isn't shown any more. Only the hand still has it.
+    gone: bool = false
+}
+struct Hand { id: str = "", name: str = "", ids: Vec<str> = [] }
+@derive(Copy) struct Aim { cell: u64, since: u64, done: bool = false }
+struct Edit { id: str, name: kit.Renaming }
+
+/// The pointer in the strip, and where the strip is in the window.
+@derive(Copy) pub struct Spot { priv x: f32, priv y: f32, priv left: f32, priv top: f32 }
+@derive(Copy, Eq) pub enum Target { On(u64), Inside }
+
+pub enum Msg {
+    Sized { box: ui.Id, w: f32, calm: bool }
+    Roll(kit.scroll.HeldMsg)
+    Press { cell: Option<u64>, at: Spot, clicks: u32, mods: ui.Mods }
+    Pull(Spot)
+    Release(Spot)
+    /// Something took the press away.
+    LetGo
+    /// The hand is near the left or right end.
+    Creep { pull: f32, now: u64 }
+    /// VoiceOver pressed the cell.
+    Take(u64)
+    Menu { cell: Option<u64>, keys: bool }
+    Key { key: ui.KeyIn, mods: ui.Mods }
+    Type(str)
+    /// A click on the large preview, or two.
+    Large { clicks: u32 }
+    Rename
+    TakeEdge { w: f32, x: f32 }
+    PullEdge(f32)
+    DropEdge
+    SetPanel(f32)
+    Aim(Option<u64>)
+    Spring
+    Land(Target)
+    Field(kit.FieldEvent)
+    FieldWaits
+    FieldSeen
+    FieldLeft
+}
+
+/// Where something was dropped.
+@derive(Eq, Show) pub enum Place {
+    On(str)
+    /// Somewhere else in the strip.
+    Inside
+}
+
+/// What the owner should do or know. The things are named by their ids.
+@derive(Eq) pub enum Out {
+    /// See `State.chosen` and `State.current`.
+    Chose
+    /// A double click, or Return where names aren't edited.
+    Opened(str)
+    /// Answer with `cmds.context_menu`. Without an id it is the menu of the gallery.
+    Menu(Option<str>)
+    /// Somebody types a name. `State.set_problem` says what is wrong with it, if anything is.
+    Typed { id: str, name: str }
+    /// It has another name now. The gallery shows what the owner says it is called.
+    Edited { id: str, name: str }
+    /// For the window's `kit.reorder.Carry`.
+    Carry(kit.reorder.CarryMsg)
+    /// `Carry.take` says what it was, and if it came from here, `State.dragged` has all of it.
+    Dropped(Place)
+    /// Something is held over this one: open it.
+    Sprung(str)
+    /// `State.panel_width` is worth keeping.
+    Resized
+}
+
+/// The strip: squares of `SMALL` points, `STEP` from one to the next, and room at both ends.
+const SMALL: f32 = 56.0
+const STEP: f32 = 68.0
+const SIDE: f32 = 8.0
+const STRIP: f32 = 88.0
+const PANEL_LEAST: f32 = 180.0
+priv const PANEL_MOST: f32 = 600.0
+
+pub fn State.new(name: str, move o: Options = Options {}) -> State {
+    let picks = kit.list.Picks.new(o.many)
+    State { name: name.clone(), o: move o, picks }
+}
+
+/// The things in their order. What was chosen and still is there stays chosen.
+pub fn State.show(mut s: State, move ids: Vec<str>) {
+    if ids == s.ids { return }
+    let old = std.mem.replace(mut s.ids, move ids)
+    let places = std.Map.new<str, u64>()
+    if !s.picks.is_new() || s.grab is .Some(_) { for i in 0..s.ids.len() { places.insert(s.ids[i].clone(), i) } }
+    s.picks.moved({ i => places.lookup(old[i]) })
+    if s.grab is .Some(g) {
+        let to: Option<u64> = if g.gone { .None } else { places.lookup(old[g.cell]) }
+        s.grab = match to {
+            .Some(cell) => .Some(Grab { cell, ..g })
+            .None => if g.moved { .Some(Grab { cell: 0, gone: true, ..g }) } else { .None }
+        }
+    }
+    if s.edit is .Some(e) && s.find(e.id) is .None { s.edit = .None }
+    s.aim = .None
+    s.strip.all = s.wide()
+    if s.strip.target() != s.strip.roll.target() { s.strip.put(s.strip.target()) }
+}
+
+pub fn State.ids(s: State) -> [str] { s.ids.view_of() }
+/// In their order.
+pub fn State.chosen(s: State) -> Vec<str> { [s.ids[i].clone() for i in s.picks.rows()] }
+/// What was dragged from here last, also when other things are shown by now.
+pub fn State.dragged(s: State) -> [str] { s.hand.ids.view_of() }
+/// What is shown large: the one with the keyboard, or the first as long as nothing is chosen.
+pub fn State.current(s: State) -> Option<str> {
+    let i = s.large()?
+    .Some(s.ids[i].clone())
+}
+fn State.large(s: State) -> Option<u64> {
+    if s.picks.at() is .Some(i) && i < s.ids.len() && s.picks.has(i) { return .Some(i) }
+    if s.picks.first() is .Some(i) { return .Some(i) }
+    if s.ids.is_empty() { .None } else { .Some(0) }
+}
+fn State.find(s: State, id: str) -> Option<u64> { s.ids.find_index({ one => one == id }) }
+/// Chooses one and brings it to the middle of the strip.
+pub fn State.choose(mut s: State, id: str, now: u64) { s.choose_all([id.clone()], now) }
+/// Chooses all of these that are here, as after a change from another view, and shows the first.
+pub fn State.choose_all(mut s: State, ids: [str], now: u64) {
+    let wanted: Set<str> = Set.new()
+    for id in ids { let _ = wanted.insert(id.clone()) }
+    let rows = if wanted.is_empty() { [] } else { [i for i in 0..s.ids.len() if wanted.contains(s.ids[i])] }
+    s.picks.these(rows)
+    if !rows.is_empty() { s.center(rows[0], now) }
+}
+/// What takes the keyboard, for `cmds.focus`.
+pub fn State.focus_id(s: State) -> ui.Id { cells_of(s.box) }
+
+/// Shows or hides the panel at the side. A gallery without room for it doesn't show it in any case.
+pub fn State.set_panel(mut s: State, on: bool) { s.panel.shows = on }
+pub fn State.has_panel(s: State) -> bool { s.panel.shows }
+pub fn State.set_panel_width(mut s: State, w: f32) {
+    s.panel.w = std.num.clamp(std.f32.round(w), PANEL_LEAST, PANEL_MOST)
+}
+pub fn State.panel_width(s: State) -> f32 { s.panel.w }
+
+/// Edits the name under the large preview.
+pub fn State.begin_rename<M>(mut s: State, id: str, item: Item, mut cmds: ui.Cmds<M>) {
+    let .Some(i) = s.find(id) else { return }
+    if s.large() != .Some(i) { s.picks.only(i) }
+    s.center(i, cmds.now())
+    s.edit = .Some(Edit { id: id.clone(), name: kit.Renaming.of(item.name, item.whole) })
+    cmds.focus(s.focus_id())
+}
+/// What is wrong with the name that is typed, or "".
+pub fn State.set_problem(mut s: State, problem: str) {
+    let .Some(e) = s.edit else { return }
+    let name = kit.Renaming { problem: problem.clone(), ..e.name.clone() }
+    s.edit = .Some(Edit { id: e.id.clone(), name: move name })
+}
+priv fn State.end_edit(mut s: State, keep: bool, about: |u64| -> Item) -> Option<Out> {
+    let e = std.mem.replace(mut s.edit, .None)?
+    if !keep { return .None }
+    let name = e.name.result(about(s.find(e.id)?).name)?
+    .Some(.Edited { id: e.id.clone(), name: move name })
+}
+priv fn State.type_in(mut s: State, change: ui.FieldChange) -> Option<Out> {
+    let .Some(e) = s.edit else { return .None }
+    let field = e.name.field.clone()
+    let _ = field.apply_change(change)
+    let out: Out = .Typed { id: e.id.clone(), name: field.value.clone() }
+    let name = kit.Renaming { field: move field, seen: e.name.seen }
+    s.edit = .Some(Edit { id: e.id.clone(), name: move name })
+    .Some(move out)
+}
+
+// Where the squares are
+
+fn State.wide(s: State) -> f32 { s.ids.len().to_f32() * STEP + SIDE * 2.0 }
+/// Few of them stand in the middle.
+fn State.lead(s: State, w: f32) -> f32 { SIDE + std.num.max((w - s.wide()) / 2.0, 0.0) }
+/// The cell at `x` in a strip of this width that is scrolled by `at`.
+fn State.hit(s: State, x: f32, w: f32, at: f32) -> Option<u64> {
+    let along = x + at - s.lead(w)
+    if along < 0.0 { return .None }
+    let i = (along / STEP).to_u64()
+    if i < s.ids.len() { .Some(i) } else { .None }
+}
+priv fn State.center(mut s: State, i: u64, now: u64) {
+    if s.strip.view <= 0.0 {
+        s.fresh = true
+        return
+    }
+    let to = std.num.clamp(s.middle(i, s.strip.view), 0.0, s.strip.most())
+    if s.calm { s.strip.put(to) } else if to != s.strip.target() { s.strip.glide(to, now) }
+}
+priv fn State.middle(s: State, i: u64, w: f32) -> f32 { SIDE + (i.to_f32() + 0.5) * STEP - w / 2.0 }
+/// How far a strip of this width is scrolled, also before `Sized` has arrived.
+fn State.along(s: State, w: f32, now: u64) -> f32 {
+    let most = std.num.max(s.wide() - w, 0.0)
+    if s.fresh { return std.num.clamp(s.middle(s.large() ?? 0, w), 0.0, most) }
+    if s.strip.view == w { s.strip.at(now) } else { std.num.min(s.strip.at(now), most) }
+}
+
+// What a person does
+
+/// It takes the owner's own `cmds`. `about` says what something is, by its number in the ids.
+pub fn State.on<M>(mut s: State, move m: Msg, mut cmds: ui.Cmds<M>, about: |u64| -> Item) -> Option<Out> {
+    let now = cmds.now()
+    match move m {
+        .Sized { box, w, calm } => {
+            let at = s.along(w, now)
+            s.box = box
+            s.calm = calm
+            s.strip.all = s.wide()
+            s.strip.view = w
+            s.strip.put(at)
+            s.fresh = false
+        }
+        .Roll(m) => s.strip.on(m, now)
+        .Press { cell, at, clicks, mods } => {
+            cmds.focus(s.focus_id())
+            return s.press(cell, at, clicks, mods, now)
+        }
+        .Pull(to) => return s.pull(to, now, about)
+        .Release(at) => {
+            let g = std.mem.replace(mut s.grab, .None)?
+            if g.moved { return .Some(.Carry(.Drop { x: at.left + at.x, y: at.top + at.y })) }
+            if g.late {
+                s.picks.only(g.cell)
+                return .Some(.Chose)
+            }
+        }
+        .LetGo => if std.mem.replace(mut s.grab, .None) is .Some(g) && g.moved { return .Some(.Carry(.Cancel)) }
+        .Creep { pull, now: at } => {
+            let since = at.saturating_sub(s.crept)
+            s.crept = at
+            // The first frame near an end only starts the clock.
+            if since < CREEP_PAUSE { s.strip.put(s.strip.at(now) + pull * since.to_f32() / 1.0e9) }
+        }
+        .Take(cell) => if cell < s.ids.len() {
+            cmds.focus(s.focus_id())
+            s.picks.only(cell)
+            return .Some(.Chose)
+        }
+        .Menu { cell, keys } => {
+            let .Some(i) = cell else { return .Some(.Menu(.None)) }
+            if i >= s.ids.len() { return .None }
+            if keys { s.center(i, now) }
+            if !s.picks.has(i) { s.picks.only(i) }
+            return .Some(.Menu(.Some(s.ids[i].clone())))
+        }
+        .Key { key, mods } => return s.key(key, mods, mut cmds, about)
+        .Type(text) => return s.letters(text, now, about)
+        .Large { clicks } => {
+            cmds.focus(s.focus_id())
+            if clicks == 2 && s.current() is .Some(id) { return .Some(.Opened(move id)) }
+        }
+        .Rename => if s.o.edits && s.edit is .None && s.large() is .Some(i) {
+            let id = s.ids[i].clone()
+            s.begin_rename(id, about(i), mut cmds)
+        }
+        .TakeEdge { w, x } => s.edge = .Some(Edge { w, x })
+        .PullEdge(x) => if s.edge is .Some(e) { s.set_panel_width(e.w + e.x - x) }
+        .DropEdge => if std.mem.replace(mut s.edge, .None) is .Some(_) { return .Some(.Resized) }
+        .SetPanel(w) => {
+            s.set_panel_width(w)
+            return .Some(.Resized)
+        }
+        .Aim(cell) => s.aim = match cell { .Some(cell) => .Some(Aim { cell, since: now }), .None => .None }
+        .Spring => if s.aim is .Some(a) && !a.done && a.cell < s.ids.len() {
+            s.aim = .Some(Aim { done: true, ..a })
+            return .Some(.Sprung(s.ids[a.cell].clone()))
+        }
+        .Land(t) => {
+            s.aim = .None
+            return .Some(.Dropped(match t {
+                .On(i) => if i < s.ids.len() { .On(s.ids[i].clone()) } else { .Inside }
+                .Inside => .Inside
+            }))
+        }
+        .Field(.Edit(change)) => return s.type_in(change)
+        .Field(.Enter) => {
+            if s.edit is .Some(e) && !e.name.problem.is_empty() { return .None }
+            cmds.focus(s.focus_id())
+            return s.end_edit(true, about)
+        }
+        .Field(.Escape) => {
+            cmds.focus(s.focus_id())
+            return s.end_edit(false, about)
+        }
+        .FieldWaits => if s.edit is .Some(_) { cmds.focus_caret(s.field_id()) }
+        .FieldSeen => if s.edit is .Some(e) {
+            s.edit = .Some(Edit { id: e.id.clone(), name: kit.Renaming { seen: true, ..e.name.clone() } })
+        }
+        .FieldLeft => return s.end_edit(true, about)
+    }
+    .None
+}
+priv const CREEP_PAUSE: u64 = 100_000_000
+
+fn State.field_id(s: State) -> ui.Id { kit.field_id(s.box.child("edit").child("at").child("name")) }
+
+priv fn State.press(
+    mut s: State, cell: Option<u64>, at: Spot, clicks: u32, mods: ui.Mods, now: u64,
+) -> Option<Out> {
+    s.typed.forget()
+    s.grab = .None
+    // Beside the squares nothing changes: something is always shown large.
+    let i = cell?
+    if i >= s.ids.len() { return .None }
+    let plain = !mods.cmd && !mods.shift
+    if clicks == 2 && plain { return .Some(.Opened(s.ids[i].clone())) }
+    let had = s.picks.has(i)
+    let alone = had && s.picks.count() == 1
+    let late = plain && had && !alone
+    s.grab = .Some(Grab { cell: i, from: at, late })
+    if late || plain && alone { return .None }
+    s.picks.press(i, mods)
+    // One that is cut at an end comes into sight. The others stay under the hand, for a second click.
+    let left = SIDE + i.to_f32() * STEP
+    if s.strip.view > 0.0 { s.strip.reveal(left, left + STEP, now) }
+    .Some(.Chose)
+}
+
+priv fn State.pull(mut s: State, to: Spot, now: u64, about: |u64| -> Item) -> Option<Out> {
+    let g = s.grab?
+    let (x, y) = (to.left + to.x, to.top + to.y)
+    if g.moved { return .Some(.Carry(.Move { x, y })) }
+    let f = g.from
+    let far = (f.x - to.x).abs() >= kit.reorder.SLOP || (f.y - to.y).abs() >= kit.reorder.SLOP
+    // Command may have taken it out with this press.
+    if !far || !s.o.drags || !s.picks.has(g.cell) { return .None }
+    s.grab = .Some(Grab { moved: true, ..g })
+    let left = s.lead(s.strip.view) + g.cell.to_f32() * STEP - s.strip.at(now)
+    let from = ui.Rect.new(f.left + left, f.top, STEP, STRIP)
+    let id = s.ids[g.cell].clone()
+    s.hand = Hand { id: id.clone(), name: about(g.cell).name.clone(), ids: s.chosen() }
+    .Some(.Carry(.Lift { id, node: ui.NO_KEY, from, start_x: f.left + f.x, start_y: f.top + f.y, x, y }))
+}
+
+priv const SELECT_ALL: u32 = 'a'
+
+/// Whether a key is the gallery's. All others go on to the owner.
+fn State.takes(s: State, key: ui.KeyIn, mods: ui.Mods, now: u64) -> bool {
+    if mods.ctrl || mods.opt { return false }
+    if s.edit is .Some(_) { return !mods.cmd && key is .Enter | .Escape | .Space | .Backspace | .Delete }
+    match key {
+        .Left | .Right | .Home | .End | .PageUp | .PageDown => !mods.cmd
+        .Enter => !mods.cmd && !mods.shift && !s.ids.is_empty()
+        .Space => !mods.cmd && !mods.shift && s.typed.goes_on(now)
+        .Char { ch } => ch == SELECT_ALL && mods.cmd && !mods.shift && s.o.many
+        _ => false
+    }
+}
+priv fn State.key<M>(
+    mut s: State, key: ui.KeyIn, mods: ui.Mods, mut cmds: ui.Cmds<M>, about: |u64| -> Item,
+) -> Option<Out> {
+    let now = cmds.now()
+    if s.edit is .Some(e) {
+        let typed = e.name.early(key)?
+        return s.on(.Field(move typed), mut cmds, about)
+    }
+    let at = s.large()?
+    let last = s.ids.len() - 1
+    // What is shown large as long as nothing is chosen counts as the one that the arrows go on from.
+    let page = std.num.max((s.strip.view / STEP).to_u64(), 1)
+    let to = match key {
+        .Space => return s.letters(" ", now, about)
+        .Enter => {
+            let id = s.ids[at].clone()
+            if !s.o.edits { return .Some(.Opened(move id)) }
+            if s.picks.count() <= 1 { s.begin_rename(id, about(at), mut cmds) }
+            return .None
+        }
+        .Char { .. } => {
+            s.picks.all(last + 1, 0)
+            return .Some(.Chose)
+        }
+        .Left => at.saturating_sub(1), .Right => std.num.min(at + 1, last)
+        .Home => 0, .End => last
+        .PageUp => at.saturating_sub(page), .PageDown => std.num.min(at + page, last)
+        _ => return .None
+    }
+    if mods.shift { s.picks.stretch(to) } else { s.picks.only(to) }
+    s.center(to, now)
+    .Some(.Chose)
+}
+priv fn State.letters(mut s: State, text: str, now: u64, about: |u64| -> Item) -> Option<Out> {
+    if s.edit is .Some(e) {
+        let .Edit(change) = e.name.typing(text) else { return .None }
+        return s.type_in(change)
+    }
+    let i = s.typed.next(text, now, s.ids.len(), s.picks.at()) { i, letters =>
+        kit.list.begins(about(i).name, letters)
+    }?
+    s.picks.only(i)
+    s.center(i, now)
+    .Some(.Chose)
+}

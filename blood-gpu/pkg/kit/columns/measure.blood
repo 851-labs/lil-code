@@ -1,0 +1,37 @@
+/// How long a frame with columns of 100,000 rows takes: `./b bench pkg/kit/columns/measure.blood`. At 120 Hz there
+/// are 8.3 ms for one.
+namespace kit.columns
+
+@derive(Eq) enum MeasureMsg { Columns }
+struct Measured { columns: State, carry: kit.reorder.Carry }
+impl ui.App<MeasureMsg> for Measured {
+    fn draw(s: Measured, mut v: ui.View<MeasureMsg>) {
+        v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let size = ui.Size { w: 1400.0, h: 900.0 }
+            s.columns.draw(s.carry, kit.palette(false), mut v, size, |move _m: Msg| -> MeasureMsg { .Columns }, {
+                _column, i => Item { name: "A file with a rather long name $i.png" }
+            }) { mut _v, move _part => }
+        }
+    }
+    fn on(mut _s: Measured, _msg: MeasureMsg, mut _c: ui.Cmds<MeasureMsg>) {}
+}
+/// Ten columns, which scroll sideways by 40 points in every frame.
+pub fn bench_sideways(mut b: std.perf.Bencher) -> u64 {
+    let c = State.new("Files")
+    c.start("0", ["1/$i" for i in 0..100_000])
+    for k in 1..10 {
+        let _ = c.open("$k/7", ["${k + 1}/$i" for i in 0..100_000], 0)
+    }
+    c.slide.view = 1400.0
+    let page = Measured { columns: move c, carry: kit.reorder.Carry.new() }
+    let scene = ui.Scene.open<MeasureMsg>(4096, 1400.0, 900.0)
+    let shell = ui.FakeShell {}
+    let at: f32 = 0.0
+    while b.step() {
+        at = if at + 40.0 > page.columns.slide.most() { 0.0 } else { at + 40.0 }
+        page.columns.slide.put(at)
+        scene.invalidate()
+        let _ = scene.step(page, mut shell, ui.OutlineText {})
+    }
+    at.to_u64()
+}

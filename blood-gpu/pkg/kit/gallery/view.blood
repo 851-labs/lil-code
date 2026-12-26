@@ -1,0 +1,327 @@
+/// Draws the large preview with its name, the squares of the strip in sight, and the panel.
+namespace kit.gallery
+
+/// Squares this far outside the strip are drawn too, so that their pictures are there when they come into sight.
+priv const BEYOND: f32 = 120.0
+/// The name under the large preview.
+priv const TITLE: f32 = 32.0
+priv const FIELD: f32 = 22.0
+priv const FIELD_LEAST: f32 = 200.0
+/// With less than this beside it, the panel isn't shown.
+priv const ROOM: f32 = 240.0
+priv const GRIP: f32 = 8.0
+/// How far the arrow keys of a screen reader move the edge of the panel.
+priv const NUDGE: f32 = 10.0
+priv const FAINT: f32 = 0.5
+priv const SPRING_NS: u64 = 700_000_000
+
+/// What the parts of a frame share: the strip is `w` wide, `at` points along, and `large` is shown.
+@derive(Copy) struct Frame { p: kit.Palette, w: f32, h: f32, at: f32, large: Option<u64>, front: bool }
+fn Frame.top(f: Frame) -> f32 { std.num.max(f.h - STRIP, 0.0) }
+
+/// Draws the gallery in the open stack. `c` is what the window's hand holds. `about` says what something is, and
+/// `part` draws a small picture, the large preview or the panel. Both are asked only for what is in sight or
+/// close to it.
+pub fn State.draw<M: std.Clone>(
+    s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>, size: ui.Size, send: |move Msg| -> M from {},
+    about: |u64| -> Item, part: |mut ui.View<M>, move Part| -> (),
+) {
+    let now = v.now_ns
+    let h = size.h
+    let side = if s.panel.shows && size.w - PANEL_LEAST >= ROOM { std.num.min(s.panel.w, size.w - ROOM) } else { 0.0 }
+    let w = size.w - side
+    let calm = p.reduce_motion || !(v.springs.pref is .Full)
+    let box = v.scope_id().child("box")
+    if s.box != box || s.strip.view != w || s.calm != calm || s.fresh { v.tell(send(.Sized { box, w, calm })) }
+    if s.strip.busy(now) { v.keep_moving() }
+    let front = v.is_focused(cells_of(box)) && p.key
+    let f = Frame { p, w, h, at: ui.engine.on_pixels(s.along(w, now)), large: s.large(), front }
+    let target = s.hand(mut v, c, f, send, about)
+    s.wait(mut v, target, send)
+    let lifted = !s.hand.id.is_empty() && c.holds(s.hand.id)
+
+    let all = v.open_stack("box", ui.Box {
+        w: .Fixed(size.w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true })
+    })
+    s.draw_large(mut v, f, send, about, part)
+    s.draw_strip(mut v, f, target, lifted, send, about, part)
+    if side > 0.0 { s.draw_panel(mut v, f, side, send, part) }
+    s.draw_field(mut v, f, send)
+    if s.strip.knob_across(ui.Rect.new(0.0, f.top(), w, STRIP), s.wide(), f.at, now, v.scrollers_take_room)
+        is .Some(k) { s.strip.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> M { send(.Roll(m)) }) }
+    v.end(move all)
+    v.describe_role(.Group)
+    v.describe_name(s.name)
+}
+
+fn cells_of(box: ui.Id) -> ui.Id { box.child("strip").child("cells") }
+
+/// What the hand took from here, over everything in the window.
+pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>) {
+    if !s.hand.id.is_empty() && c.holds(s.hand.id) {
+        kit.list.draw_hand(mut v, p, c, s.hand.name, .None, s.hand.ids.len())
+    }
+}
+
+priv fn State.draw_large<M: std.Clone>(
+    s: State, mut v: ui.View<M>, f: Frame, send: |move Msg| -> M from {}, about: |u64| -> Item,
+    part: |mut ui.View<M>, move Part| -> (),
+) {
+    let p = f.p
+    let line = p.line(.Body)
+    let .Some(i) = f.large else {
+        kit.place_text(
+            mut v, "empty", s.o.empty, ui.Rect.new(0.0, (f.h - line) / 2.0, f.w, line), p.centered(.Body), p.secondary,
+        )
+        return
+    }
+    let item = about(i)
+    let h = std.num.max(f.top() - TITLE, 0.0)
+    // Keyed by what it shows, so that a preview keeps nothing of the one before it.
+    let own = v.open_stack_at("large", s.ids[i].hash(), ui.Box {
+        w: .Fixed(f.w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true })
+    })
+    part(mut v, .Large { at: i, w: f.w, h })
+    v.end(move own)
+    v.describe_role(.Image)
+    v.describe_name(item.name)
+    v.on_input { move e => with_send(match e.kind {
+        .Down { button, clicks } => if button is .Right || button is .Left && e.mods.ctrl {
+            .Menu(.Menu { cell: .Some(i), keys: false })
+        } else if button is .Left { .Send(.Large { clicks }) } else { .Pass }
+        _ => .Pass
+    }, send) }
+    v.skip_tab()
+    v.keep_focus()
+    if s.edit is .Some(_) { return }
+    let font = p.font(.Headline)
+    let short = kit.shorten(mut v, item.name, font, std.num.max(f.w - SIDE * 4.0, 0.0), .Middle)
+    let wide = std.f32.ceil(v.measure_text(short, font)) + 1.0
+    let tall = p.line(.Headline)
+    let hold = kit.open_at(mut v, "title", std.num.max((f.w - wide) / 2.0, 0.0), h + (TITLE - tall) / 2.0)
+    let words = v.open_stack("words", ui.Box { w: .Fixed(wide), h: .Fixed(tall) })
+    let _ = v.paint_text(short, ui.PaintText { at: ui.Rect.new(0.0, 0.0, wide, tall), color: p.label, font })
+    v.end(move words)
+    v.describe_role(.Label)
+    v.describe_name(item.name)
+    if s.o.edits {
+        v.on_click(send(.Rename))
+        v.skip_tab()
+        v.keep_focus()
+    }
+    v.end(move hold)
+}
+
+priv fn State.draw_strip<M: std.Clone>(
+    s: State, mut v: ui.View<M>, f: Frame, to: Option<Target>, lifted: bool, send: |move Msg| -> M from {},
+    about: |u64| -> Item, part: |mut ui.View<M>, move Part| -> (),
+) {
+    let p = f.p
+    let strip = v.open_stack("strip", ui.Box {
+        w: .Fixed(f.w), h: .Fixed(f.top() + STRIP), pad: ui.Insets { left: 0.0, right: 0.0, top: f.top(), bottom: 0.0 }
+        style: v.style(ui.Style { clip_children: true })
+    })
+    let room = ui.Box { w: .Fixed(f.w), h: .Fixed(STRIP) }
+    let lead = s.lead(f.w)
+    let cells = v.open_stack("cells", room)
+    let n = s.ids.len()
+    let first = (std.num.max(f.at - BEYOND - lead, 0.0) / STEP).to_u64()
+    let end = std.num.min((std.num.max(f.at + f.w + BEYOND - lead, 0.0) / STEP).to_u64() + 1, n)
+    for i in first..end {
+        let look = Look {
+            x: lead + i.to_f32() * STEP - f.at, aimed: to == .Some(.On(i))
+            pale: about(i).faint || lifted && s.hand.ids.contains(s.ids[i])
+        }
+        s.draw_cell(mut v, f, i, look, send, about, part)
+    }
+    v.end(move cells)
+    v.describe_role(.List)
+    v.describe_name(s.name)
+    let now = v.now_ns
+    v.on_input { move e => with_send(s.on_keys(move e, now), send) }
+    v.always_tab()
+
+    let layer = v.open_stack("pointer", room)
+    if to is .Some(.Inside) {
+        let at = ui.Rect.new(0.0, 0.0, f.w, STRIP)
+        let _ = v.paint_rect(ui.PaintRect { at, fill: ui.Color.clear(), border_w: 2.0, border_color: p.accent })
+    }
+    v.end(move layer)
+    v.on_input { move e => with_send(s.on_pointer(e, f), send) }
+    v.skip_tab()
+    v.keep_focus()
+    v.decorative()
+    v.end(move strip)
+}
+@derive(Copy) struct Look { x: f32, aimed: bool, pale: bool }
+
+priv fn State.draw_cell<M: std.Clone>(
+    s: State, mut v: ui.View<M>, f: Frame, i: u64, look: Look, send: |move Msg| -> M from {},
+    about: |u64| -> Item, part: |mut ui.View<M>, move Part| -> (),
+) {
+    let p = f.p
+    let x = look.x
+    // One that starts left of the strip keeps its end where it is.
+    let shown = std.num.clamp(if x < 0.0 { x + STEP } else { STEP }, 0.0, STEP)
+    let pad = ui.Insets { left: std.num.max(x, 0.0), right: 0.0, top: 0.0, bottom: 0.0 }
+    let hold = v.open_row_at("cell", s.ids[i].hash(), ui.Box {
+        w: .Fixed(pad.left + shown), h: .Fixed(STRIP), pad, justify: if x < 0.0 { .End } else { .Start }
+        style: v.style(ui.Style { clip_children: true, opacity: if look.pale { FAINT } else { 1.0 } })
+    })
+    let own = v.open_stack("own", ui.Box { w: .Fixed(STEP), h: .Fixed(STRIP) })
+    // What is shown large looks chosen, also as long as nothing is.
+    let chosen = s.picks.has(i) || f.large == .Some(i)
+    let edge = (STEP - SMALL) / 2.0
+    let top = (STRIP - SMALL) / 2.0
+    if chosen || look.aimed {
+        let at = ui.Rect.new(edge - 4.0, top - 4.0, SMALL + 8.0, SMALL + 8.0)
+        let fill = p.selection(f.front || look.aimed).fill
+        let _ = v.paint_rect(ui.PaintRect { at, fill, radius: p.corner(PLATE_RADIUS) })
+    }
+    kit.place(mut v, "picture", ui.Rect.new(edge, top, SMALL, SMALL)) { mut v =>
+        part(mut v, .Small { at: i, side: SMALL, chosen, front: f.front })
+    }
+    v.decorative()
+    v.end(move own)
+    v.describe_role(.ListItem)
+    v.describe_name(about(i).name)
+    v.describe(if chosen { ui.SELECTED } else { 0u8 }, "")
+    v.describe_place(i + 1, s.ids.len())
+    v.on_click(send(.Take(i)))
+    v.skip_tab()
+    v.keep_focus()
+    v.end(move hold)
+}
+priv const PLATE_RADIUS: f32 = 6.0
+
+priv fn State.draw_panel<M>(
+    s: State, mut v: ui.View<M>, f: Frame, w: f32, send: |move Msg| -> M from {},
+    part: |mut ui.View<M>, move Part| -> (),
+) {
+    let p = f.p
+    let hold = kit.open_at(mut v, "panel", f.w, 0.0)
+    let own = v.open_stack("room", ui.Box {
+        w: .Fixed(w), h: .Fixed(f.h), style: v.style(ui.Style { clip_children: true })
+    })
+    if f.large is .Some(i) { part(mut v, .Panel { at: i, w, h: f.h }) }
+    v.end(move own)
+    v.end(move hold)
+    let held = s.edge is .Some(_)
+    let at = kit.open_at(mut v, "edge", f.w - GRIP / 2.0, 0.0)
+    let id = v.scope_id().child("grip")
+    let g = v.open_stack("grip", ui.Box { w: .Fixed(GRIP), h: .Fixed(f.h) })
+    let line = ui.Rect.new(GRIP / 2.0, 0.0, 1.0, f.h)
+    let _ = v.paint_rect(ui.PaintRect { at: line, fill: if held { p.accent } else { p.separator } })
+    v.end(move g)
+    v.describe_role(.Splitter)
+    v.describe_name("Resize panel")
+    v.describe_u64(0u8, std.f32.round(w).to_u64())
+    if v.is_hovered(id) || held { v.pointer(.ResizeEW) }
+    v.on_input { move e => with_send(match e.kind {
+        .Down { button, .. } => if button is .Left { .Send(.TakeEdge { w, x: e.rect.x + e.x }) } else { .Pass }
+        .Move => if held { .Send(.PullEdge(e.rect.x + e.x)) } else { .Pass }
+        .Up { .. } | .Cancel => if held { .Send(.DropEdge) } else { .Pass }
+        // VoiceOver's more and less.
+        .Key { key: .Up, .. } => .Send(.SetPanel(w + NUDGE))
+        .Key { key: .Down, .. } => .Send(.SetPanel(w - NUDGE))
+        _ => .Pass
+    }, send) }
+    v.skip_tab()
+    v.keep_focus()
+    v.end(move at)
+}
+
+/// The field for a name, where the name is.
+priv fn State.draw_field<M>(s: State, mut v: ui.View<M>, f: Frame, send: |move Msg| -> M from {}) {
+    let .Some(e) = s.edit else { return }
+    let font = f.p.font(.Body)
+    let most = std.num.max(f.w - SIDE * 2.0, 40.0)
+    let wide = std.num.min(std.num.max(v.measure_text(e.name.field.value, font) + 24.0, FIELD_LEAST), most)
+    let y = std.num.max(f.top() - TITLE, 0.0) + (TITLE - FIELD) / 2.0
+    kit.place(mut v, "edit", ui.Rect.new((f.w - wide) / 2.0, y, wide, FIELD)) { mut v =>
+        let id = kit.field_id(v.scope_id().child("name"))
+        let look = kit.Field { w: wide, h: FIELD, problem: e.name.problem.clone() }
+        kit.owned_field(mut v, "name", "Name", e.name.field, look, f.p) { move c => send(.Field(move c)) }
+        let here = v.is_focused(id)
+        let at = v.focused_id()
+        // Somebody may have gone elsewhere in the meantime.
+        if !here && !e.name.seen {
+            v.tell(send(if at.is_none() || at == s.focus_id() { .FieldWaits } else { .FieldLeft }))
+        }
+        if here && !e.name.seen { v.tell(send(.FieldSeen)) }
+        if !here && e.name.seen { v.tell(send(.FieldLeft)) }
+    }
+}
+
+// What the hand and the clock do
+
+/// Where what the hand holds would go, if it is over the strip. Near an end the strip scrolls.
+priv fn State.hand<M>(
+    s: State, mut v: ui.View<M>, c: kit.reorder.Carry, f: Frame, send: |move Msg| -> M from {}, about: |u64| -> Item,
+) -> Option<Target> {
+    let r = c.over(mut v, s.box)?
+    let h = c.held()?
+    let x = h.x - r.x
+    if x > f.w || h.y - r.y < f.top() { return .None }
+    let pull = kit.reorder.pull(x, 0.0, f.w)
+    if pull < 0.0 && f.at > 0.0 || pull > 0.0 && f.at < s.strip.most() {
+        v.tell(send(.Creep { pull, now: v.now_ns }))
+        v.keep_moving()
+    }
+    let own = h.id == s.hand.id
+    let on: Option<Target> = match s.hit(x, f.w, f.at) {
+        .Some(i) => if about(i).takes && !(own && s.hand.ids.contains(s.ids[i])) { .Some(.On(i)) } else { .None }
+        .None => .None
+    }
+    // What is here already doesn't move.
+    let to: Target = if on is .Some(t) { t } else if own && s.find(h.id) is .Some(_) { return .None } else { .Inside }
+    c.land(mut v, send(.Land(to)))
+    .Some(to)
+}
+priv fn State.wait<M>(s: State, mut v: ui.View<M>, to: Option<Target>, send: |move Msg| -> M from {}) {
+    let over: Option<u64> = match to { .Some(.On(i)) => .Some(i), _ => .None }
+    let was: Option<u64> = match s.aim { .Some(a) => .Some(a.cell), .None => .None }
+    if over != was { v.tell(send(.Aim(over))) } else if s.aim is .Some(a) && !a.done {
+        if v.now_ns >= a.since + SPRING_NS { v.tell(send(.Spring)) } else { v.keep_moving() }
+    }
+}
+
+// Input
+
+priv fn State.on_pointer(s: State, e: ui.InputEvent, f: Frame) -> ui.Reply<Msg> {
+    let at = Spot { x: e.x, y: e.y, left: e.rect.x, top: e.rect.y }
+    let busy = s.grab is .Some(_)
+    match e.kind {
+        .Down { button, clicks } => {
+            let cell = s.hit(e.x, f.w, f.at)
+            if button is .Right || button is .Left && e.mods.ctrl { return .Menu(.Menu { cell, keys: false }) }
+            if button is .Left { .Send(.Press { cell, at, clicks, mods: e.mods }) } else { .Pass }
+        }
+        .Move => if busy { .Send(.Pull(at)) } else { .Pass }
+        .Up { .. } => if busy { .Send(.Release(at)) } else { .Pass }
+        .Cancel => if busy { .Send(.LetGo) } else { .Pass }
+        .Wheel { dx, dy, precise, phase, momentum } => {
+            // A wheel that only goes up and down moves the strip too.
+            let by = if dx.abs() >= dy.abs() { dx } else { dy }
+            if s.strip.most() <= 0.0 { return .Pass }
+            .Send(.Roll(.Wheel { by, precise, phase, momentum, at_ns: e.time_ns }))
+        }
+        _ => .Pass
+    }
+}
+priv fn State.on_keys(s: State, move e: ui.InputEvent, now: u64) -> ui.Reply<Msg> {
+    match e.kind {
+        .Key { key, .. } => {
+            if key is .F { n } && n == 10 && e.mods.shift || key is .Enter && e.mods.ctrl {
+                return .Menu(.Menu { cell: s.large(), keys: true })
+            }
+            if s.takes(key, e.mods, now) { .Send(.Key { key, mods: e.mods }) } else { .Pass }
+        }
+        .Text { text } => if text.is_empty() { .Pass } else { .Send(.Type(move text)) }
+        _ => .Pass
+    }
+}
+/// The reply with the owner's message.
+priv fn with_send<M>(move r: ui.Reply<Msg>, send: |move Msg| -> M from {}) -> ui.Reply<M> from {} {
+    match move r { .Send(a) => .Send(send(move a)), .Menu(a) => .Menu(send(move a)), .Take => .Take, .Pass => .Pass }
+}

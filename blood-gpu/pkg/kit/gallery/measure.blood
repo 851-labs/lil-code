@@ -1,0 +1,37 @@
+/// How long a frame with 100,000 pictures in the strip takes: `./b bench pkg/kit/gallery/measure.blood`. At 120 Hz
+/// there are 8.3 ms for one.
+namespace kit.gallery
+
+@derive(Eq) enum MeasureMsg { Gallery }
+struct Measured { gallery: State, carry: kit.reorder.Carry }
+impl ui.App<MeasureMsg> for Measured {
+    fn draw(s: Measured, mut v: ui.View<MeasureMsg>) {
+        v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let size = ui.Size { w: 1400.0, h: 900.0 }
+            s.gallery.draw(s.carry, kit.palette(false), mut v, size, |move _m: Msg| -> MeasureMsg { .Gallery }, { i =>
+                Item { name: "A picture with a rather long name $i.png" }
+            }) { mut _v, move _part => }
+        }
+    }
+    fn on(mut _s: Measured, _msg: MeasureMsg, mut _c: ui.Cmds<MeasureMsg>) {}
+}
+/// The strip scrolls on by 40 points in every frame, with everything chosen.
+pub fn bench_strip(mut b: std.perf.Bencher) -> u64 {
+    let g = State.new("Pictures")
+    g.show(["$i" for i in 0..100_000])
+    g.picks.all(100_000, 0)
+    g.fresh = false
+    g.strip.all = g.wide()
+    g.strip.view = 1400.0 - g.panel_width()
+    let page = Measured { gallery: move g, carry: kit.reorder.Carry.new() }
+    let scene = ui.Scene.open<MeasureMsg>(4096, 1400.0, 900.0)
+    let shell = ui.FakeShell {}
+    let at: f32 = 0.0
+    while b.step() {
+        at = if at + 40.0 > page.gallery.strip.most() { 0.0 } else { at + 40.0 }
+        page.gallery.strip.put(at)
+        scene.invalidate()
+        let _ = scene.step(page, mut shell, ui.OutlineText {})
+    }
+    at.to_u64()
+}

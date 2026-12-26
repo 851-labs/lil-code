@@ -60,7 +60,7 @@ pub fn State.draw<M: std.Clone>(
         at += one.w
     }
     if s.previews && at < w {
-        let wide = std.num.max(w - std.num.max(at, w - PREVIEW), PREVIEW)
+        let wide = std.num.max(w - std.num.max(at, 0.0), PREVIEW)
         let hold = kit.open_at(mut v, "preview", std.num.max(at, 0.0), 0.0)
         let g = v.open_stack("room", ui.Box { w: .Fixed(wide), h: .Fixed(h) })
         part(mut v, .Preview { w: wide, h })
