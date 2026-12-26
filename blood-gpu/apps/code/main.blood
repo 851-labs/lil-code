@@ -38,7 +38,7 @@ pub fn main() -> u8 {
         provide { interface_icons.Shapes } { interface_icons.use_everywhere() }
         let home = std.sys.Env.var("HOME") ?? ""
         let s = State { home: home.clone() }
-        let problem = configure(mut s, args, std.sys.Fs.resolve(".") ?? "")
+        let problem = configure(mut s, args, try std.sys.Fs.resolve("."))
         if problem.len > 0 {
             std.sys.Stdio.eprintln("code: $problem")
             return 1
@@ -71,6 +71,7 @@ pub fn main() -> u8 {
         }
         defer replay.tools.close_unseen()
         let data = data_folder(args, home)
+        // On the first start it isn't there yet.
         s.data = std.sys.Fs.resolve(data) ?? data.clone()
         let (line, way) = code.project.live.line()
         let (kept_line, kept_way) = settings.files.line()

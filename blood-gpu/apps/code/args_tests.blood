@@ -1,0 +1,12 @@
+/// What the command line asks for.
+namespace code
+
+test "a folder by its name needs to know which folder it is in" {
+    provide { std.sys.MemFs } {
+        let s = State {}
+        assert configure(mut s, ["notes"], .Some("/work")) == "" && s.first == "/work/notes"
+        let lost = State {}
+        assert configure(mut lost, ["notes"], .None).contains("whole path") && lost.first == ""
+        assert configure(mut lost, ["/work/notes"], .None) == "" && lost.first == "/work/notes"
+    }
+}

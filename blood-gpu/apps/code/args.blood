@@ -2,7 +2,7 @@
 namespace code
 
 /// Reads it into the state. Gives what is wrong with it, or an empty text.
-fn configure(mut s: State, args: [str], here: str) -> str needs { std.sys.Fs } {
+fn configure(mut s: State, args: [str], here: Option<str>) -> str needs { std.sys.Fs } {
     let read = try replay.options.read(mut s.tools, args) { option, _value =>
         match option {
             "--data" => .Value
@@ -22,7 +22,12 @@ fn configure(mut s: State, args: [str], here: str) -> str needs { std.sys.Fs } {
         return ""
     }
     if o.names.len() > 1 { return "one folder at a time" }
-    if !o.names.is_empty() { s.first = if o.names[0].starts_with("/") { o.names[0].clone() } else { "$here/${o.names[0]}" } }
+    if !o.names.is_empty() {
+        let name = o.names[0]
+        s.first = if name.starts_with("/") { name.clone() } else if here is .Some(folder) { "$folder/$name" } else {
+            return "the folder you are in can't be found, so give the whole path of $name"
+        }
+    }
     match try o.start(mut s.tools, "", "") {
         .Ok(_) => ""
         .Err(problem) => problem.line()
