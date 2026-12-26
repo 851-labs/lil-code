@@ -87,7 +87,7 @@ priv fn switch_side<Msg>(mut v: ui.View<Msg>, id: ui.Id, w: f32) -> Option<bool>
     pub use: Use = Use {}
 }
 
-priv const BOX: f32 = 16.0
+const BOX: f32 = 16.0
 priv const LABEL_AT: f32 = 22.0
 
 /// The room of a mark with its title: as wide as the title, and as tall as its lines.
@@ -159,7 +159,7 @@ pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, state: Check, c:
 }
 
 /// The check runs down the short arm and up the long one.
-priv fn paint_mark(mut c: ui.canvas.Ctx, check: f32, dash: f32, ink: ui.Color) {
+fn paint_mark(mut c: ui.canvas.Ctx, check: f32, dash: f32, ink: ui.Color) {
     let st = ui.canvas.StrokeStyle { width: 1.9, ink, caps: ui.CAP_ROUND }
     let a = ui.canvas.Pt.new(4.0, 8.9)
     let b = ui.canvas.Pt.new(6.9, 12.0)

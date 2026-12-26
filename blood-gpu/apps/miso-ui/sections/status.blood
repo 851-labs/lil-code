@@ -1,9 +1,9 @@
 /// How far something is, and whether it works.
 namespace miso_ui.status
 
-pub enum Msg { Start, Tick(u64), Open }
+pub enum Msg { Start, Tick(u64), Open, Back, Next }
 
-pub struct State { done: f32 = 0.65, turn: u64 = 0, open: bool = false }
+pub struct State { done: f32 = 0.65, turn: u64 = 0, open: bool = false, step: u64 = 1 }
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
@@ -26,6 +26,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             f.slot(mut v, side) { mut v => kit.spinner(mut v, "spinner", "Loading", side, p) }
         }
     }
+    rings(s, w, p, mut v)
     miso_ui.shelf(mut v, "Connected or not", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
         f.slot(mut v, 110.0) { mut v => kit.status_line(mut v, "on", .CheckmarkCircleFill, "Connected", p.green, p) }
@@ -48,6 +49,40 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 
+const STEPS: [str; 4] = ["Account", "Tools", "Projects", "Done"]
+
+priv fn rings(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = miso_ui.shelf_width(w)
+    miso_ui.shelf(mut v, "Rings", 48.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 48.0, gap: 16.0 }
+        for side in [16.0f32, 24.0, 48.0] {
+            f.slot(mut v, side) { mut v =>
+                kit.progress_ring(mut v, "ring", "Copying", .Some(s.done), kit.ProgressRing { side, says: true }, p)
+            }
+        }
+        for side in [16.0f32, 24.0, 48.0] {
+            f.slot(mut v, side) { mut v =>
+                kit.progress_ring(mut v, "ring", "Searching", .None, kit.ProgressRing { side }, p)
+            }
+        }
+        f.slot(mut v, 48.0) { mut v =>
+            let look = kit.ProgressRing { side: 48.0, says: true, use: kit.Use { enabled: false } }
+            kit.progress_ring(mut v, "off", "Copying, off", .Some(s.done), look, p)
+        }
+    }
+    miso_ui.shelf(mut v, "Steps", 24.0, w, p) { mut v =>
+        v.col("setup", ui.Box { w: .Hug, gap: 12.0 }) { mut v =>
+            kit.step_progress(mut v, "steps", "Setup", STEPS, s.step, kit.StepProgress { w: 400.0 }, p)
+            v.row("buttons", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+                let back = kit.Button { use: kit.Use { enabled: s.step > 0 } }
+                kit.button(mut v, "back", "Back", back, p, .Back)
+                let next = kit.Button { use: kit.Use { enabled: s.step < STEPS.len() } }
+                kit.button(mut v, "next", "Continue", next, p, .Next)
+            }
+        }
+    }
+}
+
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match msg {
         .Start => {
@@ -60,6 +95,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.done = std.f32.min(1.0, s.done + 0.1)
             if s.done < 1.0 { cmds.after(std.time.millis(300), .Tick(turn)) }
         }
+        .Back => s.step = s.step.saturating_sub(1)
+        .Next => s.step = std.num.min(s.step + 1, STEPS.len())
         .Open => s.open = !s.open
     }
 }

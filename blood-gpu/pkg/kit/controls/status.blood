@@ -7,9 +7,8 @@ priv const BAR_H: f32 = 8.0
 
 /// A bar filled to `value`, or a segment that travels along it when there is no telling.
 pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: Option<f32>, o: Progress, p: Palette) {
-    let (w, u) = (o.w, o.use)
-    let live = feel(mut v, ui.Id.none(), u, p).front && u.enabled
-    let fill = if live { p.accent } else { ui.Color.from_rgb(0xAAAAAA, 1.0) }
+    let w = o.w
+    let fill = progress_ink(mut v, o.use, p)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(BAR_H) }) { mut v =>
         let r = ui.Rect.new(0.0, 0.0, w, BAR_H)
         plate(mut v, r, BAR_H, p.ink(if p.dark { 0.078 } else { 0.059 }))
@@ -19,7 +18,7 @@ pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: Option<f3
         match value {
             .Some(to) => {
                 let t = ui.clamp01(v.spring("value", ui.clamp01(to), ui.motion.REFLOW))
-                v.describe_u64(0u8, std.f32.round(ui.clamp01(to) * 100.0).to_u64())
+                v.describe_u64(0u8, percent(ui.clamp01(to)))
                 if t > 0.0 {
                     ornament(
                         mut v, "fill", ui.Rect.new(0.0, 0.0, std.num.max(w * t, BAR_H), BAR_H),
@@ -28,9 +27,11 @@ pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: Option<f3
                 }
             }
             .None => v.canvas("travel", ui.Size { w, h: BAR_H }) { mut c, _ =>
-                let st = ui.canvas.StrokeStyle {
-                    width: BAR_H, ink: fill, caps: ui.CAP_ROUND, s0: 0.0, s1: 0.3,
-                    drift: .Slide { period_ns: 1_400_000_000 }
+                let line = ui.canvas.StrokeStyle { width: BAR_H, ink: fill, caps: ui.CAP_ROUND }
+                let st = if p.reduce_motion {
+                    ui.canvas.StrokeStyle { drift: .Breathe { period_ns: BREATH, low: 0.3 }, ..line }
+                } else {
+                    ui.canvas.StrokeStyle { s0: 0.0, s1: 0.3, drift: .Slide { period_ns: 1_400_000_000 }, ..line }
                 }
                 c.line(ui.canvas.Pt.new(BAR_H / 2.0, BAR_H / 2.0), ui.canvas.Pt.new(w - BAR_H / 2.0, BAR_H / 2.0), st)
             }

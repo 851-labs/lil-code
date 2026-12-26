@@ -86,7 +86,7 @@ fn slider_thumb<Msg>(mut v: ui.View<Msg>, x: f32, held: f32, id: ui.Id, f: Feel,
 /// What VoiceOver hears of the `touch` just drawn.
 fn describe_slider<Msg>(mut v: ui.View<Msg>, now: f32) {
     v.describe_role(.Slider)
-    v.describe_u64(0u8, std.f32.round(now * 100.0).to_u64())
+    v.describe_u64(0u8, percent(now))
 }
 
 /// Where each key takes a thumb that is at `now`.

@@ -233,7 +233,7 @@ fn catalog() -> Vec<Section> {
             group: "Conversation", id: "status", title: "Progress and Status",
             symbol: .GaugeWithDotsNeedle50percent
             note: "How far something is, and whether it works."
-            words: "spinner progress disclosure connected"
+            words: "spinner progress ring steps disclosure connected"
             draw: { l, w, p, mut v =>
                 v.scope("status", LiveMsg.Status) { mut v => status.draw(l.status, w, p, mut v) }
             }
