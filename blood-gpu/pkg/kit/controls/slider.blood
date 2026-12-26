@@ -29,7 +29,7 @@ priv fn slider_value(x: f32, w: f32) -> f32 {
 
 /// `send` gets the new value. Pressing the track moves the thumb there and holds it.
 pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, s: Slider, p: Palette, send: |f32| -> Msg) {
-    let w = std.num.max<f32>(s.w, SLIDER_KNOB * 2.0)
+    let w = std.num.max(s.w, SLIDER_KNOB * 2.0)
     let u = s.use
     let now = ui.clamp01(value)
     let id = touch_id(v.scope_id().child(key))

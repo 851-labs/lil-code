@@ -43,17 +43,17 @@ priv const JOINT: Shade = Shade { usual: 0.2, light: 0.8, dark: 0.8 }
 /// What a chosen segment adds to the control in a window behind others.
 priv const SEGMENT_BEHIND: Shade = Shade { usual: 0.141, light: 0.367, dark: 0.319 }
 
-fn Segment.label(g: Segment) -> str { if g.name != "" { g.name.clone() } else { g.title.clone() } }
+fn Segment.label(g: Segment) -> str { if !g.name.is_empty() { g.name.clone() } else { g.title.clone() } }
 priv fn is_in(list: [u64], i: u64) -> bool { for x in list { if x == i { return true } }; false }
 
 /// The room of a segment's symbol and what is between it and the title.
 fn Segment.lead(g: Segment) -> f32 {
-    if g.symbol.is_none() { 0.0 } else { g.symbol.width(BODY) + if g.title != "" { SYMBOL_GAP } else { 0.0 } }
+    if g.symbol.is_none() { 0.0 } else { g.symbol.width(BODY) + if !g.title.is_empty() { SYMBOL_GAP } else { 0.0 } }
 }
 
 /// How much of a segment its symbol and title take.
 priv fn segment_ink<Msg>(mut v: ui.View<Msg>, g: Segment) -> f32 {
-    g.lead() + if g.title != "" { half_up(v.measure_text(g.title, Text.Body.font())) } else { 0.0 }
+    g.lead() + if !g.title.is_empty() { half_up(v.measure_text(g.title, Text.Body.font())) } else { 0.0 }
 }
 
 /// The width of each segment. In a fixed width, one that needs more than its share gets it from the others.
@@ -61,14 +61,14 @@ priv fn segmented_widths<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segmente
     let out: Vec<f32> = []
     let most: f32 = 0.0
     for g in items {
-        let w = if g.title == "" { s.size.height() } else { segment_ink(mut v, g) + s.size.pad() * 2.0 }
+        let w = if g.title.is_empty() { s.size.height() } else { segment_ink(mut v, g) + s.size.pad() * 2.0 }
         out.push(w)
-        most = std.num.max<f32>(most, w)
+        most = std.num.max(most, w)
     }
     let n = items.len()
     if s.w > 0.0 {
         let share = fair_share(out, s.w)
-        for i in 0..n { out[i] = std.num.max<f32>(out[i], share) }
+        for i in 0..n { out[i] = std.num.max(out[i], share) }
     } else if s.equal { for i in 0..n { out[i] = most } } else if n > 0 {
         // AppKit makes the whole a round number of points and gives the rest to the first.
         let all: f32 = 0.0
@@ -117,7 +117,7 @@ pub fn segmented<Msg>(
     for i in 0..n { ids.push(segment_id(id, i)); live.push(s.use.enabled && items[i].enabled) }
     let slides = !(s.choosing is .Momentary)
     let feels = track(mut v, ids, live, slides, s.use, p)
-    let stop = track_stop(mut v, ids, live, if chosen.len() > 0 { .Some(chosen[0]) } else { .None })
+    let stop = track_stop(mut v, ids, live, if !chosen.is_empty() { .Some(chosen[0]) } else { .None })
     let front = feels[0].front
     // With Increase Contrast the fill is dark enough for white words in a window behind others too.
     let white_on = front || p.contrast
@@ -128,7 +128,7 @@ pub fn segmented<Msg>(
             v.describe_role(.RadioGroup)
             v.describe(
                 if s.use.enabled { 0u8 } else { ui.DISABLED },
-                if chosen.len() > 0 && chosen[0] < n { items[chosen[0]].label() } else { "" }
+                if !chosen.is_empty() && chosen[0] < n { items[chosen[0]].label() } else { "" }
             )
         }
         plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p.shade(CONTROL))
@@ -195,7 +195,7 @@ priv fn segment_color(lit: bool, live: bool, p: Palette) -> ui.Color {
 }
 
 priv fn segment_title<Msg>(mut v: ui.View<Msg>, g: Segment, r: ui.Rect, ink: ui.Color) {
-    if g.title == "" { return }
+    if g.title.is_empty() { return }
     line(mut v, g.title, r.x + (r.w - segment_ink(mut v, g)) / 2.0 + g.lead(), r.w, Text.Body.font(), ink)
 }
 

@@ -60,7 +60,7 @@ priv const TINT: Shade = Shade { usual: 0.024, light: 0.086, dark: 0.073 }
 priv const PUSHED: Shade = Shade { usual: 0.1, light: 0.35, dark: 0.3 }
 /// The accent, or red, of a control that is off. AppKit fades it in the screen's own colors, which
 /// leaves more red in the blue than sRGB can say.
-fn faded(c: ui.Color) -> ui.Color { ui.Color { r: std.num.max<f32>(c.r, 0.01), ..c }.with_alpha(c.a * FADED) }
+fn faded(c: ui.Color) -> ui.Color { ui.Color { r: std.num.max(c.r, 0.01), ..c }.with_alpha(c.a * FADED) }
 /// The accent of a chosen segment or a switch that is on.
 fn Palette.tinted(p: Palette, c: ui.Color) -> ui.Color {
     ui.Color { a: c.a, ..ui.Color.over_srgb(c, p.ink(1.0), p.amount(TINT)) }
@@ -93,20 +93,20 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 /// Paints a rounded rect on the open group. Any radius above half the height is a capsule.
 fn plate<Msg>(mut v: ui.View<Msg>, at: ui.Rect, radius: f32, fill: ui.Color) {
     let _ = v.paint_rect(ui.PaintRect {
-        at, fill, radius: std.num.min<f32>(radius, std.num.min<f32>(at.w, at.h) / 2.0)
+        at, fill, radius: std.num.min(radius, std.num.min(at.w, at.h) / 2.0)
     })
 }
 
 fn stroke<Msg>(mut v: ui.View<Msg>, at: ui.Rect, radius: f32, w: f32, ink: ui.Color) {
     let _ = v.paint_rect(ui.PaintRect {
-        at, fill: ui.Color.clear(), radius: std.num.min<f32>(radius, std.num.min<f32>(at.w, at.h) / 2.0), border_w: w,
+        at, fill: ui.Color.clear(), radius: std.num.min(radius, std.num.min(at.w, at.h) / 2.0), border_w: w,
         border_color: ink
     })
 }
 
 /// The focus ring, for a pinned pose. The engine draws the live one.
 fn pinned_ring<Msg>(mut v: ui.View<Msg>, f: Feel, at: ui.Rect, radius: f32, p: Palette) {
-    if f.ring { stroke(mut v, at.inset(-3.0), std.num.min<f32>(radius, at.h / 2.0) + 3.0, 3.0, p.focus) }
+    if f.ring { stroke(mut v, at.inset(-3.0), std.num.min(radius, at.h / 2.0) + 3.0, 3.0, p.focus) }
 }
 
 /// Paints one line of text, centered on the open group's height.
@@ -126,7 +126,7 @@ fn touch<Msg>(mut v: ui.View<Msg>, label: str, u: Use, move msg: Msg) {
     if !u.enabled { rest(mut v) }
     let (name, keys) = tip_parts(label)
     v.button_box("touch", name, .Fill, .Fill, st, move msg)
-    if keys != "" { v.describe_help(name, keys) }
+    if !keys.is_empty() { v.describe_help(name, keys) }
     // As on the Mac, a click on a control leaves the caret in the text field it was in.
     v.keep_focus()
     if !u.tab { v.skip_tab() }

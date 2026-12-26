@@ -2,14 +2,14 @@
 namespace kit
 
 /// A control's name with its shortcut, two spaces apart.
-pub fn tip_text(name: str, shortcut: str) -> str { if shortcut == "" { name.clone() } else { "$name  $shortcut" } }
+pub fn tip_text(name: str, shortcut: str) -> str { if shortcut.is_empty() { name.clone() } else { "$name  $shortcut" } }
 
 fn is_shortcut(hint: str) -> bool { ["⌘", "⌃", "⌥", "⇧"].any { k => hint.contains(k) } }
 
 /// The name and the shortcut of a `tip_text`. Other words have no shortcut.
 pub fn tip_parts(text: str) -> (str, str) {
-    let at = text.find("  ") ?? text.len
-    if at == text.len { return (text.clone(), "") }
+    let at = text.find("  ") ?? text.len()
+    if at == text.len() { return (text.clone(), "") }
     let keys = text[at + 2..].trim()
     if is_shortcut(keys) { (text[..at].clone(), keys.clone()) } else { (text.clone(), "") }
 }

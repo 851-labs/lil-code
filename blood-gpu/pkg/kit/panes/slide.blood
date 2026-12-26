@@ -20,11 +20,11 @@ pub fn Slide.target(s: Slide) -> Widths { s.to }
 pub fn Slide.go(mut s: Slide, to: Widths, now: u64) {
     if s.to == to { return }
     let from = s.at(now)
-    let far = std.f32.max((to.left - from.left).abs(), (to.right - from.right).abs())
+    let far = std.num.max((to.left - from.left).abs(), (to.right - from.right).abs())
     s.from = from
     s.to = to
     s.start = if now > LEAD_NS { now - LEAD_NS } else { 0 }
-    s.long = (std.f32.max(0.10, 0.245 * std.f32.min(1.0, far / 240.0)) * 1_000_000_000.0).to_u64()
+    s.long = (std.num.max(0.10, 0.245 * std.num.min(1.0, far / 240.0)) * 1_000_000_000.0).to_u64()
 }
 /// Puts both at `to` at once, as under a hand.
 pub fn Slide.put(mut s: Slide, to: Widths) { s = Slide.at_rest(to) }

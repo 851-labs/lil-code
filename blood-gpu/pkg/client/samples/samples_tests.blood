@@ -88,7 +88,7 @@ test "Every workspace is its own" {
     one.perform(.Write("Only here"))
     one.perform(.Send)
     assert one.s.is_playing() && !two.s.is_playing()
-    assert two.s.work.app.draft().text == "" && two.s.work.app.threads.len() + 1 == one.s.work.app.threads.len()
+    assert two.s.work.app.draft().text.is_empty() && two.s.work.app.threads.len() + 1 == one.s.work.app.threads.len()
 }
 
 test "Drafts stay with their conversations, and Back finds the way" {
@@ -98,7 +98,7 @@ test "Drafts stay with their conversations, and Back finds the way" {
     b.perform(.Choose(.Select(.new("pinned-threads"))))
     b.perform(.Write("A reply"))
     b.perform(.Choose(.Select(.new("split-panes"))))
-    assert b.s.work.app.draft().text == "" && b.s.work.can_go(.Back) && !b.s.work.can_go(.Forward)
+    assert b.s.work.app.draft().text.is_empty() && b.s.work.can_go(.Back) && !b.s.work.can_go(.Forward)
     b.s.work.go(.Back, 0)
     assert b.s.work.app.selected == .Some(.new("pinned-threads")) && b.s.work.app.draft().text == "A reply" && b.s.work.can_go(.Forward)
     b.s.work.go(.Back, 0)
@@ -127,7 +127,7 @@ test "Sample folders keep their IDs, and permissions never move with a draft" {
     b.perform(.Choose(.AddProject))
     assert b.s.driver.take_news() == .Some("All sample projects added")
     b.perform(.Choose(.NewThread))
-    assert b.s.work.app.state.project_id is .None && b.s.work.app.draft().text == ""
+    assert b.s.work.app.state.project_id is .None && b.s.work.app.draft().text.is_empty()
 }
 
 test "A sample message asks once, and only for the turn that allowed it" {
@@ -144,7 +144,7 @@ test "A sample message asks once, and only for the turn that allowed it" {
     b.perform(.Write("Thanks"))
     b.perform(.Send)
     assert b.s.work.app.selected == .Some(thread.clone()) && b.s.work.app.phase() == model.conversation.Phase.Idle
-        && b.s.work.app.draft().text == ""
+        && b.s.work.app.draft().text.is_empty()
     assert b.s.work.app.state.threads.len() == 1 && b.s.work.app.state.threads[0].messages.len() == 4
 }
 
@@ -174,7 +174,7 @@ test "Text that another draft pushes out can be reopened" {
     let b = bench(example(Start { project: .Some(fieldbook()), input: model.conversation.Input { text: "First" } }))
     b.perform(.Choose(.Account(.new("claude"))))
     b.perform(.Choose(.Account(.new("codex"))))
-    assert b.s.work.app.state.notice == "" && b.s.work.app.draft().text == "First"
+    assert b.s.work.app.state.notice.is_empty() && b.s.work.app.draft().text == "First"
     b.perform(.Choose(.Project(.Some(.new("home")))))
     b.perform(.Write(""))
     b.perform(.Choose(.Project(.Some(.new("work")))))

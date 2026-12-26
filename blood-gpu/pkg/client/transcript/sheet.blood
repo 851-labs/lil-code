@@ -222,7 +222,7 @@ priv fn picture(p: kit.Palette, mut v: ui.View<SheetMsg>, image: model.conversat
     let pad = ui.Insets { left: EDGE, top: kit.SPACE_XS, right: EDGE, bottom: EDGE }
     let (w, h) = (size.w - pad.left - pad.right, size.h - PREVIEW_BAR - pad.top - pad.bottom)
     let ratio = if image.width > 0 && image.height > 0 { image.width.to_f32() / image.height.to_f32() } else { 1.0 }
-    let iw = std.f32.min(w, h * ratio)
+    let iw = std.num.min(w, h * ratio)
     let ih = iw / ratio
     let look = v.style(ui.Style { bg: .Some(p.quaternary), clip_children: true })
     v.col("image", ui.Box { h: .Fill, align: .Center, justify: .Center, pad }) { mut v =>

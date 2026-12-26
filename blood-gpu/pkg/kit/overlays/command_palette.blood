@@ -108,7 +108,7 @@ pub fn CommandPalette.on<Msg>(
         }
         .Move { by, list } => {
             let found = matching_actions(actions, s.query, titles_first)
-            if found.len() == 0 { return .None }
+            if found.is_empty() { return .None }
             s.at = wrapped(s.at, by, found.len())
             s.turn += 1
             c.scroll(list.child("rows").child("action:${found[s.at]}"), .Reveal, false)
@@ -138,15 +138,15 @@ fn CommandPalette.run<Msg>(
 
 /// Where the panel is in a space of `room`, and how tall its list is. Filtering never moves the field.
 priv fn palette_frame(room: ui.Size, count: u64) -> (ui.Rect, f32) {
-    let w = std.num.min<f32>(PALETTE_W, std.num.max<f32>(1.0, room.w - 28.0))
+    let w = std.num.min(PALETTE_W, std.num.max(1.0, room.w - 28.0))
     let full = MENU_HEADER + PALETTE_ROWS * PALETTE_ROW + MENU_INSET
-    let y = std.f32.round(std.num.max<f32>(12.0, std.num.min<f32>(room.h * 0.19, room.h - full - 12.0)))
-    let left = std.num.max<f32>(0.0, room.h - y - MENU_HEADER - MENU_INSET - 12.0)
-    let most = std.num.min<f32>(PALETTE_ROWS, std.f32.floor(left / PALETTE_ROW))
+    let y = std.f32.round(std.num.max(12.0, std.num.min(room.h * 0.19, room.h - full - 12.0)))
+    let left = std.num.max(0.0, room.h - y - MENU_HEADER - MENU_INSET - 12.0)
+    let most = std.num.min(PALETTE_ROWS, std.f32.floor(left / PALETTE_ROW))
     let list = if count == 0 {
-        std.num.min<f32>(left, 52.0)
+        std.num.min(left, 52.0)
     } else {
-        std.num.min<f32>(most, count.to_f32()) * PALETTE_ROW
+        std.num.min(most, count.to_f32()) * PALETTE_ROW
     }
     (ui.Rect.new((room.w - w) / 2.0, y, w, list + MENU_HEADER + MENU_INSET), list)
 }
@@ -201,7 +201,7 @@ pub fn command_palette<Msg: std.Clone>(
             pad: ui.Insets { left: 0.0, top: MENU_HEADER, right: 0.0, bottom: 0.0 }
         }
     )
-    if found.len() > 0 {
+    if !found.is_empty() {
         palette_list(mut v, s, actions, found, o.label, ui.Size { w: r.w, h: list_h }, p, send)
     } else {
         // Over the middle by the inset under the list and as much again, as in the Mac app.
@@ -248,7 +248,7 @@ priv fn palette_list<Msg: std.Clone>(
         v.col("rows", ui.Box { h: .Hug, style: v.style(ui.Style { swap_children: true }) }) { mut v =>
             for i in 0..found.len() {
                 let a = actions[found[i]]
-                let spoken = if a.hint == "" { a.title.clone() } else if is_shortcut(a.hint) {
+                let spoken = if a.hint.is_empty() { a.title.clone() } else if is_shortcut(a.hint) {
                     tip_text(a.title, a.hint)
                 } else { "${a.title}, ${a.hint}" }
                 menu_row(

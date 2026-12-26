@@ -215,7 +215,7 @@ priv fn State.draw_files(s: State, now: u64, p: kit.Palette, mut v: ui.View<Msg>
     let rows: f32 = kit.SPACE_S
     for item in s.list.items() { rows += item.height }
     // The list takes a third of the inspector, and the patch gets the rest.
-    let top = BAR + kit.SPACE_XS + std.f32.min(rows, std.f32.max(50.0, h * 0.35))
+    let top = BAR + kit.SPACE_XS + std.num.min(rows, std.num.max(50.0, h * 0.35))
     v.col("files", ui.Box { h: .Fill }) { mut v =>
         v.stack("list at", ui.Box { h: .Fixed(top), pad: ui.Insets { left: 1.0 } }) { mut v =>
             v.scope("list", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v =>
@@ -238,7 +238,7 @@ priv fn State.draw_files(s: State, now: u64, p: kit.Palette, mut v: ui.View<Msg>
         }
         v.stack("patch", ui.Box { h: .Fill }) { mut v =>
             v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Patch(move m) }) { mut v =>
-                s.patch.draw(p, mut v, w, std.f32.max(0.0, h - top - 1.0 - NAME_H - EDGE))
+                s.patch.draw(p, mut v, w, std.num.max(0.0, h - top - 1.0 - NAME_H - EDGE))
             }
         }
         v.describe_name("File patch")

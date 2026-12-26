@@ -51,11 +51,11 @@ fn Composer.on_place(
     }
     let pick = pick ?? return .Nothing
     // Hiding and showing keeps the menu open, for the next one.
-    if pick.page != "" && pick.id != "add" {
+    if !pick.page.is_empty() && pick.id != "add" {
         c.hidden = toggled_projects(app, pick.id, shown, c.hidden)
         return .Nothing
     }
-    if pick.page != "" { c.bar.project.dismiss(mut cmds) }
+    if !pick.page.is_empty() { c.bar.project.dismiss(mut cmds) }
     c.returns = true
     let action: Option<model.window.Action> = match place {
         .Host => if host_named(pick.id) is .Some(h) { .Some(.Choose(.Host(h))) } else { .None }

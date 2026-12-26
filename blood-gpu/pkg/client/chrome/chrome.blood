@@ -27,12 +27,12 @@ pub fn line<Msg>(mut v: ui.View<Msg>, key: str, words: str, l: Line, ink: ui.Col
 /// an odd one goes half a point to the right and up. The words beside it say the same.
 pub fn symbol<Msg>(mut v: ui.View<Msg>, key: str, symbol: kit.Symbol, side: f32, pt: f32, ink: ui.Color) {
     let wide = symbol.width(pt)
-    let fit = std.num.min<f32>(side / wide, 1.0)
+    let fit = std.num.min(side / wide, 1.0)
     let odd = fit == 1.0 && std.f32.round((side - wide) / 2.0) * 2.0 != side - wide
     let pad = if odd { ui.Insets { left: 1.0, bottom: 1.0 } } else { ui.Insets.zero() }
     v.col(key, ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, pad }) { mut v =>
         // What a symbol has around it may reach out of the square.
-        let room = std.num.max<f32>(side, pt * 1.5)
+        let room = std.num.max(side, pt * 1.5)
         v.system_symbol("image", symbol.name(), room, pt * fit, 0u8, .Color { color: ink })
         v.decorative()
     }

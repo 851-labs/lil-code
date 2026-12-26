@@ -130,7 +130,7 @@ pub fn Motion.fade(m: Motion, s: ui.Style) -> ui.Style {
 /// Item `i` of a reveal: it rises and fades in a moment after the one before it. All of them fade
 /// out together.
 pub fn Motion.reveal(m: Motion, i: u64, s: ui.Style) -> ui.Style {
-    let turn = std.num.min<u64>(i, STAGGER_ROWS).to_f32()
+    let turn = std.num.min(i, STAGGER_ROWS).to_f32()
     let after = 0.001 + if m.calm { 0.0 } else { STAGGER * turn * m.pace() }
     ui.Style { enter_dy: if m.calm { 0.0 } else { 8.0 }, enter_after: after, ..m.appear(m.on(s, LAYOUT)) }
 }

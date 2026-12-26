@@ -71,7 +71,7 @@ pub fn ComboBox.on<Msg>(mut s: ComboBox, move m: ComboMsg, menu: ComboMenu, mut 
     if !s.pop.is_open() { return .None }
     if inner is .Leave { s.dismiss(mut c); return .None }
     let pick = s.list.on(move inner, menu, mut c)?
-    if pick.page != "" { return .Some(move pick) }
+    if !pick.page.is_empty() { return .Some(move pick) }
     if menu.page_of(pick.id) {
         s.list = ComboState { page: move pick.id }
         return .None
@@ -89,7 +89,7 @@ priv fn face_of(menu: ComboMenu, b: ComboButton) -> ComboFace {
             out = ComboFace { title: o.title.clone(), symbol: if b.bare { .None } else { o.symbol.clone() } }
         }
     }
-    if b.title != "" { out.title = b.title.clone() }
+    if !b.title.is_empty() { out.title = b.title.clone() }
     out
 }
 priv fn face_width<Msg>(mut v: ui.View<Msg>, f: ComboFace) -> f32 {
@@ -148,7 +148,7 @@ pub fn combo_button<Msg>(
     }
     place_named_text(
         mut v, "title", face.title,
-        ui.Rect.new(x, COMBO_H / 2.0 - 8.0, std.num.max<f32>(w - x - 12.0, 0.0) + 1.0, 16.0), Text.Body.font(), ink
+        ui.Rect.new(x, COMBO_H / 2.0 - 8.0, std.num.max(w - x - 12.0, 0.0) + 1.0, 16.0), Text.Body.font(), ink
     )
     v.end(move g)
 }

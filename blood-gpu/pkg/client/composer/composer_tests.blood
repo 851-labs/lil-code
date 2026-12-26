@@ -70,7 +70,7 @@ test "typing reaches the draft, Return sends it and the turn plays" {
     d.kind("Check the titles")
     assert d.page.s.work.app.draft().text == "Check the titles"
     d.send(.Key { key: .Enter })
-    assert d.page.sent == 1 && d.page.c.text() == ""
+    assert d.page.sent == 1 && d.page.c.text().is_empty()
     assert d.page.s.work.app.selected is .Some(_) && d.page.s.work.app.phase() is .Streaming
     let setup = d.page.c.setup(d.page.s.work.app)
     assert setup.primary == kit.composer.Primary.Stop && setup.allowed && !d.page.c.has_context(d.page.s.work.app)
@@ -83,12 +83,12 @@ test "each conversation keeps its text and its undo" {
     go(mut d, "composer")
     d.kind("first")
     go(mut d, "split-panes")
-    assert d.page.c.text() == ""
+    assert d.page.c.text().is_empty()
     d.kind("second")
     go(mut d, "composer")
     assert d.page.c.text() == "first"
     d.send(.Key { key: .Char { ch: 122 }, mods: ui.Mods { cmd: true } })
-    assert d.page.c.text() == "" && d.page.s.work.app.draft().text == ""
+    assert d.page.c.text().is_empty() && d.page.s.work.app.draft().text.is_empty()
     go(mut d, "split-panes")
     assert d.page.c.text() == "second"
 }
@@ -197,7 +197,7 @@ test "a connected message leaves the editor when it is answered, not when it is 
     s.work.perform(action, 0)
     assert c.sync(s.work.app, mut cmds) is .None && c.text() == "Hello"
     s.run(mut ui.Cmds.new<client.samples.Msg>())
-    assert c.sync(s.work.app, mut cmds) == .Some("Hello") && c.text() == ""
+    assert c.sync(s.work.app, mut cmds) == .Some("Hello") && c.text().is_empty()
     // It is told once.
     assert c.sync(s.work.app, mut cmds) is .None
 }

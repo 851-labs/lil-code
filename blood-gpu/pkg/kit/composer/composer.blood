@@ -24,7 +24,9 @@ pub struct Pick {
     title: str, short: str = "", symbol: kit.Symbol = .None, enabled: bool = true
     help: str = "", spoken: str = "", value: str = "", menu: kit.ComboMenu = kit.ComboMenu { options: [] }
 }
-fn Pick.titled(p: Pick, short: bool) -> str { if short && p.short != "" { p.short.clone() } else { p.title.clone() } }
+fn Pick.titled(p: Pick, short: bool) -> str {
+    if short && !p.short.is_empty() { p.short.clone() } else { p.title.clone() }
+}
 
 /// A line above the controls. `inline` fits the panel at rest; otherwise the panel makes room.
 pub struct Notice { title: str, inline: bool = false, action: bool = false }
@@ -96,8 +98,8 @@ pub enum Msg {
 pub fn has_message(text: str) -> bool {
     let b: [u8] = text
     let i: u64 = 0u64
-    while i < b.len {
-        let (cp, step) = ui.utf8_scalar(b, i, b.len)
+    while i < b.len() {
+        let (cp, step) = ui.utf8_scalar(b, i, b.len())
         if !std.text.is_whitespace(std.text.Char(cp)) { return true }
         i += step
     }
@@ -165,7 +167,7 @@ priv fn notice_h(setup: Setup) -> f32 {
 pub fn height(lines: u64, setup: Setup) -> f32 {
     let extra = notice_h(setup)
     let least = if extra > 20.0 { REST + extra } else { REST }
-    std.num.max<f32>(least, std.num.min<f32>(MOST, lines.to_f32() * LINE + 66.0) + extra) + files_h(setup)
+    std.num.max(least, std.num.min(MOST, lines.to_f32() * LINE + 66.0) + extra) + files_h(setup)
 }
 
 priv fn area_look(setup: Setup, p: kit.Palette) -> ui.AreaLook {
@@ -216,7 +218,7 @@ pub fn draw(mut v: ui.View<Msg>, key: str, s: State, setup: Setup, o: Panel, p: 
     let above = v.spring("${key} files", files, kit.GROW)
     let text_id = focus_id(v.scope_id(), key)
     let text_w = w - TEXT_X * 2.0
-    let empty = s.editor.shown().len == 0u64
+    let empty = s.editor.shown().len() == 0u64
     let hint = ui.clamp01(v.spring("${key} hint", if empty { 1.0 } else { 0.0 }, ui.motion.SETTLE))
     let fit = fit(mut v, setup, w)
     v.glass_panel(key, o.glass, ui.Box { w: .Fixed(w), h: .Fixed(h) }, kit.RADIUS_COMPOSER) { mut v =>

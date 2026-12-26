@@ -27,7 +27,7 @@ pub enum SecretMsg {
 priv const DOT_STEP: f32 = 8.125
 const DOT: f32 = 5.75
 
-pub fn Secret.is_empty(s: Secret) -> bool { s.text.len == 0 }
+pub fn Secret.is_empty(s: Secret) -> bool { s.text.is_empty() }
 /// Hands the text over and forgets it.
 pub fn Secret.take(mut s: Secret) -> str {
     s.anchor = 0
@@ -38,20 +38,20 @@ pub fn Secret.take(mut s: Secret) -> str {
 /// How many characters there are.
 pub fn Secret.count(s: Secret) -> u64 {
     let (n, i): (u64, u64) = (0, 0)
-    while i < s.text.len { i = s.text.next_grapheme(i); n += 1 }
+    while i < s.text.len() { i = s.text.next_grapheme(i); n += 1 }
     n
 }
 /// The byte where character `n` starts.
 fn Secret.byte(s: Secret, n: u64) -> u64 {
     let i: u64 = 0
-    for _ in 0..n { if i < s.text.len { i = s.text.next_grapheme(i) } }
+    for _ in 0..n { if i < s.text.len() { i = s.text.next_grapheme(i) } }
     i
 }
 
 fn Secret.replace(mut s: Secret, lo: u64, hi: u64, with: str) {
     let (from, to) = (s.byte(lo), s.byte(hi))
     let before = s.count()
-    s.text = "${s.text[0..from]}${with}${s.text[to..s.text.len]}"
+    s.text = "${s.text[0..from]}${with}${s.text[to..s.text.len()]}"
     let left = before - (hi - lo)
     let now = s.count()
     s.head = lo + if now > left { now - left } else { 0 }
@@ -64,12 +64,12 @@ pub fn Secret.on(mut s: Secret, move msg: SecretMsg) -> SecretOut {
     match move msg {
         .Insert(t) => {
             let line = ui.field_single_line(t)
-            if line.len == 0 { return .Nothing }
-            s.replace(std.num.min<u64>(s.anchor, s.head), std.num.max<u64>(s.anchor, s.head), line)
+            if line.is_empty() { return .Nothing }
+            s.replace(std.num.min(s.anchor, s.head), std.num.max(s.anchor, s.head), line)
             out = .Edited
         }
         .Erase(lo, hi) => { if lo < hi && hi <= n { s.replace(lo, hi, ""); out = .Edited } }
-        .Select(a, b) => { s.anchor = std.num.min<u64>(a, n); s.head = std.num.min<u64>(b, n) }
+        .Select(a, b) => { s.anchor = std.num.min(a, n); s.head = std.num.min(b, n) }
         .Press(a, b, grip) => { s.focused = true; s.grip = grip; s.anchor = a; s.head = b }
         .LetGo => { s.grip = .None }
         // Tab into a field selects what is in it. A press says where the caret goes itself.
@@ -84,7 +84,7 @@ pub fn Secret.on(mut s: Secret, move msg: SecretMsg) -> SecretOut {
 /// What a key does. Words don't show in a secret, so a word step goes to the end.
 priv fn secret_key(s: Secret, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<SecretMsg> {
     let n = s.count()
-    let (lo, hi) = (std.num.min<u64>(s.anchor, s.head), std.num.max<u64>(s.anchor, s.head))
+    let (lo, hi) = (std.num.min(s.anchor, s.head), std.num.max(s.anchor, s.head))
     if key is .Enter { return .Send(.Submit) }
     match ui.edit_key(key, mods) {
         .Move { unit, right, extend } => {
@@ -94,7 +94,7 @@ priv fn secret_key(s: Secret, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<SecretMs
             } else if lo != hi && !extend {
                 if right { hi } else { lo }
             } else if right {
-                std.num.min<u64>(s.head + 1, n)
+                std.num.min(s.head + 1, n)
             } else {
                 s.head.saturating_sub(1)
             }
@@ -107,7 +107,7 @@ priv fn secret_key(s: Secret, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<SecretMs
             }
             .Send(
                 if right {
-                    SecretMsg.Erase(s.head, std.num.min<u64>(s.head + 1, n))
+                    SecretMsg.Erase(s.head, std.num.min(s.head + 1, n))
                 } else {
                     SecretMsg.Erase(s.head.saturating_sub(1), s.head)
                 }
@@ -126,7 +126,7 @@ pub fn secure_field(mut v: ui.View<SecretMsg>, key: str, label: str, s: Secret, 
     let n = s.count()
     let room = o.w - FIELD_TEXT.left - FIELD_TEXT.right
     // The caret stays in sight.
-    let slide = std.num.max<f32>(s.head.to_f32() * DOT_STEP + 1.0 - room, 0.0)
+    let slide = std.num.max(s.head.to_f32() * DOT_STEP + 1.0 - room, 0.0)
     v.stack(
         key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id }) }
     ) { mut v =>
@@ -150,8 +150,8 @@ pub fn secure_field(mut v: ui.View<SecretMsg>, key: str, label: str, s: Secret, 
         v.describe(if o.use.enabled { 0u8 } else { ui.DISABLED }, "•".repeat(n))
         if !o.use.enabled { return }
         v.on_input(|move ev| -> ui.Reply<SecretMsg> {
-            let at = std.num.min<u64>(
-                std.f32.round(std.num.max<f32>(ev.x - FIELD_TEXT.left + slide, 0.0) / DOT_STEP).to_u64(), n
+            let at = std.num.min(
+                std.f32.round(std.num.max(ev.x - FIELD_TEXT.left + slide, 0.0) / DOT_STEP).to_u64(), n
             )
             match move ev.kind {
                 .Down { button, clicks } => {
@@ -182,7 +182,7 @@ pub fn secure_field(mut v: ui.View<SecretMsg>, key: str, label: str, s: Secret, 
 }
 
 priv fn secret_dots(mut v: ui.View<SecretMsg>, s: Secret, n: u64, slide: f32, enabled: bool, p: Palette) {
-    let (lo, hi) = (std.num.min<u64>(s.anchor, s.head), std.num.max<u64>(s.anchor, s.head))
+    let (lo, hi) = (std.num.min(s.anchor, s.head), std.num.max(s.anchor, s.head))
     let top = FIELD_TEXT.top
     if s.focused && enabled && hi > lo {
         let _ = v.paint_rect(ui.PaintRect {
@@ -195,7 +195,7 @@ priv fn secret_dots(mut v: ui.View<SecretMsg>, s: Secret, n: u64, slide: f32, en
         plate(mut v, ui.Rect.new(x + (DOT_STEP - DOT) / 2.0, top + 8.3 - DOT / 2.0, DOT, DOT), DOT, p.words(enabled))
     }
     if s.focused && enabled && lo == hi && p.key {
-        let at = ui.Rect.new(std.num.max<f32>(s.head.to_f32() * DOT_STEP - slide - 0.5, 0.0), top, 1.0, 16.0)
+        let at = ui.Rect.new(std.num.max(s.head.to_f32() * DOT_STEP - slide - 0.5, 0.0), top, 1.0, 16.0)
         let _ = v.paint_rect(ui.PaintRect { at, fill: p.accent, radius: 0.5, beat: s.beat })
     }
 }

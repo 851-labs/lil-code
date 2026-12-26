@@ -42,7 +42,7 @@ test "A letter of several parts is never split" {
             let left = shown(
                 "$family$family$family$family$family$family", w.to_f32(), cut
             ).replace("…", "").replace(family, "")
-            assert left == ""
+            assert left.is_empty()
         }
     }
 }

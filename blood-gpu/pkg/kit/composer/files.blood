@@ -67,7 +67,7 @@ priv fn draw_file(mut v: ui.View<Msg>, setup: Setup, i: u64, row: ui.Id, most: f
     let last = setup.files.len() - 1
     let me = file_id(row, i)
     let picture = file.kind is .Image
-    let w = std.num.min<f32>(most, if picture { picture_w(file) } else { CHIP_W })
+    let w = std.num.min(most, if picture { picture_w(file) } else { CHIP_W })
     let look = v.style(ui.Style {
         radius: FILE_RADIUS, clip_children: true, bg: .Some(p.quaternary), fade_enter: true, focus_for: me
     })
@@ -81,11 +81,11 @@ priv fn draw_file(mut v: ui.View<Msg>, setup: Setup, i: u64, row: ui.Id, most: f
     v.describe_name("${file.name}, attachment ${i + 1} of ${last + 1}")
     v.describe(0u8, if setup.read_only { "" } else { "Press Delete to remove it" })
     v.on_click(.File { index: i, act: .Walk { to: me } })
-    let next = if last == 0 { text } else { file_id(row, std.num.min<u64>(i, last - 1)) }
+    let next = if last == 0 { text } else { file_id(row, std.num.min(i, last - 1)) }
     for key in [ui.KeyIn.Backspace, ui.KeyIn.Delete] {
         v.on_key(key, ui.Mods {}, .File { index: i, act: .Remove { next } })
     }
-    for (key, to) in [(ui.KeyIn.Left, i.saturating_sub(1)), (ui.KeyIn.Right, std.num.min<u64>(i + 1, last))] {
+    for (key, to) in [(ui.KeyIn.Left, i.saturating_sub(1)), (ui.KeyIn.Right, std.num.min(i + 1, last))] {
         v.on_key(key, ui.Mods {}, .File { index: i, act: .Walk { to: file_id(row, to) } })
     }
     kit.images.copies(mut v, .File { index: i, act: .Copy })

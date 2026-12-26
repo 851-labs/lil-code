@@ -21,7 +21,7 @@ fn arrange(w: f32, attach: bool, want: Wants) -> Row {
     let gap: f32 = if w < TIGHT { 3.0 } else { 8.0 }
     let from = EDGE + if attach { FACE_H + kit.SPACE_XXS } else { 0.0 }
     let between = w - EDGE - ROUND - gap - from - want.access - gap
-    let reserved = std.num.min<f32>(want.harness, w * 0.25)
+    let reserved = std.num.min(want.harness, w * 0.25)
     let model = std.num.clamp(between - reserved - gap, 0.0, want.model)
     let left = if want.model > 0.0 { between - model - gap } else { between }
     Row { access: want.access, harness: std.num.clamp(left, 0.0, want.harness), model, gap }
@@ -192,11 +192,11 @@ fn Desk.face(d: Desk, mut v: ui.View<Msg>, which: Picker, pick: Pick, title: str
     kit.quiet(mut v, which.key(), w, FACE_H, d.t.quiet(pick.enabled)) { mut v, words =>
         let me = v.scope_id()
         let says = kit.ComboVoice {
-            name: which.name(), value: if pick.value == "" { pick.title.clone() } else { pick.value.clone() }
-            help: if pick.spoken == "" { pick.help.clone() } else { pick.spoken.clone() }, enabled: pick.enabled
+            name: which.name(), value: if pick.value.is_empty() { pick.title.clone() } else { pick.value.clone() }
+            help: if pick.spoken.is_empty() { pick.help.clone() } else { pick.spoken.clone() }, enabled: pick.enabled
         }
         kit.combo_opens(mut v, d.s.box(which), says) { move m => .Menu(which, move m) }
-        if pick.help != "" { kit.tip_for(mut v, me, d.s.tips, pick.help) { move m => .Tip(move m) } }
+        if !pick.help.is_empty() { kit.tip_for(mut v, me, d.s.tips, pick.help) { move m => .Tip(move m) } }
         label_of(pick.symbol).draw(mut v, pick.symbol, title, w, FACE_H, words)
     }
 }
@@ -207,7 +207,7 @@ fn Desk.notice(d: Desk, mut v: ui.View<Msg>, n: Notice, most: f32) {
     let hover = ui.Color.mix_srgb(t.plate, t.down, 0.45)
     let lit = kit.Quiet { rest: t.full, fill: t.plate, hover, ..t.quiet(true) }
     let look = if n.action { lit } else { t.quiet(false) }
-    let w = std.num.min<f32>(face_w(mut v, n.title, .ExclamationmarkCircle), most)
+    let w = std.num.min(face_w(mut v, n.title, .ExclamationmarkCircle), most)
     let fades = v.style(ui.Style { fade_enter: true, fade_exit: true })
     v.stack("notice", ui.Box { w: .Fixed(w), h: .Fixed(24.0), style: fades }) { mut v =>
         kit.quiet(mut v, "button", w, 24.0, look) { mut v, words =>
@@ -246,7 +246,7 @@ pub fn primary(
         if on { v.on_click(.Press) }
         v.describe_role(.Button)
         let said = kit.tip_parts(tip).1
-        v.describe_help(if does is .Stop { "Stop" } else { "Send" }, if said == "" { tip } else { said })
+        v.describe_help(if does is .Stop { "Stop" } else { "Send" }, if said.is_empty() { tip } else { said })
         v.describe(if on { 0u8 } else { ui.DISABLED }, "")
         let me = v.scope_id()
         kit.tip_for(mut v, me, tips, tip) { move m => .Tip(move m) }

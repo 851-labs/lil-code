@@ -50,13 +50,13 @@ priv fn faces(c: ContextChoices) -> Vec<Face> {
 /// Narrows the pickers until they fit, one after the other as `turn` ranks them. Nobody gets less than
 /// 78 points while there is room for that.
 priv fn fit(mut faces: Vec<Face>, room: f32) {
-    let least = std.num.min<f32>(78.0, std.f32.floor(room / faces.len().to_f32()))
+    let least = std.num.min(78.0, std.f32.floor(room / faces.len().to_f32()))
     let over = -room
     for f in faces { over += f.w }
     for turn in 0..4 {
         let .Some(i) = faces.find_index({ f => f.turn == turn }) else { continue }
         if over <= 0.0 { break }
-        let less = std.num.min<f32>(over, std.num.max<f32>(0.0, faces[i].w - least))
+        let less = std.num.min(over, std.num.max(0.0, faces[i].w - least))
         faces[i].w -= less
         over -= less
     }
@@ -79,7 +79,7 @@ pub fn Composer.draw_context(
     for i in 0..all.len() { all[i].w = all[i].label().width(mut v, all[i].title) }
     let gap: f32 = if w < 500.0 { kit.SPACE_XXS } else { kit.SPACE_XS }
     let spare = kit.SPACE_XXS * 2.0 + gap * (all.len() - 1).to_f32()
-    fit(mut all, std.num.max<f32>(0.0, std.f32.floor(w) - spare))
+    fit(mut all, std.num.max(0.0, std.f32.floor(w) - spare))
     let look = ui.Style { corners: .Capsule, bg: .Some(p.fill_strong), border_w: 0.5, border: .Some(p.separator) }
     let bar = ui.Box {
         w: .Hug, h: .Fixed(h), max_w: w, align: .Center, pad: ui.Insets.xy(kit.SPACE_XXS, 0.0), style: v.style(look)
@@ -114,7 +114,7 @@ priv fn picker(bar: Bar, f: Face, p: kit.Palette, mut v: ui.View<Msg>) {
             let title = f.title.clone()
             // Folders are told apart by both ends of their name.
             if place is .Project {
-                let room = std.num.max<f32>(1.0, label.room(f.w) + 2.0)
+                let room = std.num.max(1.0, label.room(f.w) + 2.0)
                 title = kit.shorten(mut v, title, kit.Text.Body.font(), room, .Middle)
             }
             label.draw(mut v, f.symbol, title, f.w, 26.0, words)

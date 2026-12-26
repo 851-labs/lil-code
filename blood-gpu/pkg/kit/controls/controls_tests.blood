@@ -192,7 +192,7 @@ test "a key shows its press for a moment, then the window rests" {
     b.key(.Space)
     assert b.page.presses == 1
     let most = rest
-    for _ in 0..20 { b.frames(1); most = std.num.max<f32>(most, fill(b)) }
+    for _ in 0..20 { b.frames(1); most = std.num.max(most, fill(b)) }
     assert most > rest + 0.05
     b.frames(100)
     assert fill(b) == rest && b.scene.eph.tap.is_none()
@@ -212,12 +212,12 @@ test "clearing a search, by its button or by Escape, keeps the caret" {
     let field = ui.key("page").child("7").child("find").child("field")
     b.click_at(60.0, 334.0)
     b.click_at(187.0, 334.0)
-    assert b.page.find == "" && b.scene.eph.focus == field && b.scene.eph.caret is .Some(_)
+    assert b.page.find.is_empty() && b.scene.eph.focus == field && b.scene.eph.caret is .Some(_)
     b.key(.Char { ch: 'd' })
     b.key(.Char { ch: 'e' })
     assert b.page.find == "de"
     b.key(.Escape)
-    assert b.page.find == "" && b.scene.eph.focus == field
+    assert b.page.find.is_empty() && b.scene.eph.focus == field
     b.key(.Char { ch: 'f' })
     assert b.page.find == "f"
 }
@@ -286,7 +286,7 @@ test "the thumb stretches on its way and lands on its title" {
     let first = plate(b, "2", "tabs", 1).w
     b.click_at(180.0, 92.0)
     let widest: f32 = 0.0
-    for _ in 0..30 { b.frames(1); widest = std.num.max<f32>(widest, plate(b, "2", "tabs", 1).w) }
+    for _ in 0..30 { b.frames(1); widest = std.num.max(widest, plate(b, "2", "tabs", 1).w) }
     b.frames(150)
     let last = plate(b, "2", "tabs", 1).w
     assert last > first && widest > last + 8.0

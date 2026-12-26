@@ -20,10 +20,10 @@ pub struct Placement {
 pub fn Placement.frame(
     p: Placement, anchor: ui.Rect, window: ui.Rect, rtl: bool, fit: |ui.Size| -> ui.Size
 ) -> Option<ui.Rect> {
-    let m = std.num.max<f32>(p.inset, 0.0)
+    let m = std.num.max(p.inset, 0.0)
     if window.w <= 2.0 * m || window.h <= 2.0 * m || !overlap(anchor, window) { return .None }
     let area = window.inset(m)
-    let gap = std.num.max<f32>(p.gap, 0.0)
+    let gap = std.num.max(p.gap, 0.0)
     let above = anchor.y - gap - area.y
     let below = area.y + area.h - (anchor.y + anchor.h + gap)
     let ideal = fit(ui.Size { w: area.w, h: area.h })
@@ -35,15 +35,15 @@ pub fn Placement.frame(
     let room = if on_top { above } else { below }
     if room <= 0.0 { return .None }
     let size = if ideal.h > room { fit(ui.Size { w: area.w, h: room }) } else { ideal }
-    let w = std.num.min<f32>(area.w, size.w)
-    let h = std.num.min<f32>(room, size.h)
+    let w = std.num.min(area.w, size.w)
+    let h = std.num.min(room, size.h)
     if w <= 0.0 || h <= 0.0 { return .None }
     let left = match p.along {
         .Center => anchor.x + (anchor.w - w) / 2.0
         .Leading => if rtl { anchor.x + anchor.w - w } else { anchor.x }
         .Trailing => if rtl { anchor.x } else { anchor.x + anchor.w - w }
     }
-    let x = std.num.min<f32>(std.num.max<f32>(left, area.x), area.x + area.w - w)
+    let x = std.num.min(std.num.max(left, area.x), area.x + area.w - w)
     .Some(ui.Rect.new(x, if on_top { anchor.y - gap - h } else { anchor.y + anchor.h + gap }, w, h))
 }
 

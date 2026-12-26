@@ -22,7 +22,7 @@ fn menu_field<Msg>(mut v: ui.View<Msg>, query: str, w: f32, glass: u32, p: Palet
         v.system_symbol("image", Symbol.Magnifyingglass.name(), 18.0, 13.5, 0u8, .Color { color: p.secondary })
     }
     let pad = ui.Insets { left: MENU_INSET + 28.0, top: MENU_INSET + 6.0, right: MENU_INSET + 10.0, bottom: 6.0 }
-    let style = bare_field(mut v, if query == "" { p.secondary } else { p.label }, pad, p)
+    let style = bare_field(mut v, if query.is_empty() { p.secondary } else { p.label }, pad, p)
     ui.FieldSpec { w: .Fill, h: .Fixed(MENU_HEADER - MENU_INSET), style }
 }
 
@@ -143,14 +143,14 @@ priv fn menu_face<Msg>(mut v: ui.View<Msg>, r: MenuRow, w: f32, lit: bool, p: Pa
     let whole = v.measure_text(r.title, font) + CELL * 2.0
     // AppKit puts a line of text on whole points.
     let top = std.f32.round(mid - 8.0)
-    if r.detail != "" && !(r.checked && whole > end - start) {
+    if !r.detail.is_empty() && !(r.checked && whole > end - start) {
         let text = v.measure_text(r.detail, small)
-        let dw = std.num.min<f32>(std.f32.ceil(text) + CELL * 2.0, (end - start) * 0.55)
-        let shown = std.num.min<f32>(text, dw - CELL * 2.0)
+        let dw = std.num.min(std.f32.ceil(text) + CELL * 2.0, (end - start) * 0.55)
+        let shown = std.num.min(text, dw - CELL * 2.0)
         place_named_text(mut v, "detail", r.detail, ui.Rect.new(end - CELL - shown, top, shown, 13.0), small, quiet)
         end -= dw + 7.0
     }
-    let room = std.num.max<f32>(end - start - CELL * 2.0, 0.0)
+    let room = std.num.max(end - start - CELL * 2.0, 0.0)
     let title = shorten(mut v, r.title, font, room, if r.middle { .Middle } else { .End })
     place_named_text(mut v, "title", title, ui.Rect.new(start + CELL, top, room, 16.0), font, ink)
 }

@@ -47,8 +47,8 @@ pub fn switch<Msg>(
         }) }
         // An overshoot squeezes against the end instead of leaving the track.
         let x = 2.0 + pos * (w - 4.0 - kw)
-        let left = std.num.max<f32>(x, 2.0)
-        let right = std.num.min<f32>(x + kw, w - 2.0)
+        let left = std.num.max(x, 2.0)
+        let right = std.num.min(x + kw, w - 2.0)
         if lit < 1.0 { knob(mut v, ui.Rect.new(left, 2.0, right - left, h - 4.0), u.enabled, p) }
         if lit > 0.0 {
             lens(mut v, w, h, ui.Rect.new(2.0 + t * (w - 4.0 - kw) - 8.0, -3.0, kw + 16.0, h + 6.0), lit, p) { mut v =>
@@ -95,7 +95,7 @@ fn Labeled.room(c: Labeled) -> ui.Box { ui.Box { w: .Hug, h: .Hug, min_w: BOX, m
 
 /// The title beside a mark, which stays on the first line.
 priv fn choice_title<Msg>(mut v: ui.View<Msg>, label: str, c: Labeled, p: Palette) {
-    if label == "" { return }
+    if label.is_empty() { return }
     v.text_box("title", label, .Hug, .Hug, v.style(ui.Style {
         font: Text.Body.font(), color: .Some(p.words(c.use.enabled)), pad: ui.Insets { left: LABEL_AT }
     }))
@@ -198,7 +198,7 @@ priv fn radio_in<Msg>(
         let t = v.spring("on", flag(on), THROW)
         let press = ui.clamp01(v.spring("press", flag(f.press || tapped), PRESS))
         mark_fills(mut v, ui.clamp01(t), press, f, u, BOX, p)
-        let dot = std.num.max<f32>(0.0, 5.0 * t)
+        let dot = std.num.max(0.0, 5.0 * t)
         plate(mut v, ui.Rect.new((BOX - dot) / 2.0, (BOX - dot) / 2.0, dot, dot), dot, mark_ink(f, u, p))
         choice_title(mut v, label, c, p)
         touch(mut v, label, u, move msg)
@@ -253,7 +253,7 @@ pub fn explained_radios<Msg>(
                 let one = choices[i]
                 v.col("choice-$i", ui.Box { w: .Hug, h: .Hug, max_w: c.max_w, gap: SPACE_XS }) { mut v =>
                     radio_in(mut v, "radio", one.label, i == selected, c, .Some((id, i == now)), p, send(i))
-                    if one.about.trim() != "" {
+                    if !one.about.trim().is_empty() {
                         let pad = ui.Insets { left: ABOUT_AT }
                         let look = ui.Style { font: Text.Subheadline.font(), color: .Some(p.secondary), pad }
                         v.text_box("about", one.about, .Hug, .Hug, v.style(look))
@@ -268,7 +268,7 @@ pub fn explained_radios<Msg>(
 priv fn choice_keys<Msg>(mut v: ui.View<Msg>, now: u64, n: u64, send: |u64| -> Msg) {
     let none = ui.Mods {}
     let back = if now >= n { n - 1 } else if now > 0 { now - 1 } else { 0 }
-    let next = if now >= n { 0 } else { std.num.min<u64>(now + 1, n - 1) }
+    let next = if now >= n { 0 } else { std.num.min(now + 1, n - 1) }
     for key in [ui.KeyIn.Left, ui.KeyIn.Up] { v.on_key(key, none, send(back)) }
     for key in [ui.KeyIn.Right, ui.KeyIn.Down] { v.on_key(key, none, send(next)) }
     v.on_key(.Home, none, send(0))

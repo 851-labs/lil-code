@@ -71,14 +71,14 @@ pub fn Tools.toggle_hud(mut k: Tools) {
     k.hud = !k.hud
     k.hud_drawn = 0
     k.hud_seq = 0
-    if k.bench.len == 0 { k.log = replay.hud.FrameLog {} }
+    if k.bench.is_empty() { k.log = replay.hud.FrameLog {} }
 }
 
 /// Checks the steps and runs them from the next turn on. Gives what is wrong with them, or an empty text.
 pub fn Tools.start(mut k: Tools) -> str {
     let n = k.steps.len()
     if n == 0 { return "the script has no steps" }
-    if k.bench.len > 0 {
+    if !k.bench.is_empty() {
         if k.steps[n - 1].at_ms > LONGEST_BENCH_MS {
             return "a bench may take ${LONGEST_BENCH_MS / 1000} seconds at most"
         }
@@ -292,7 +292,7 @@ pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Tu
     needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let sleep = SLEEP_MS
     k.pace(mut w)
-    if k.hot.len > 0 {
+    if !k.hot.is_empty() {
         sleep = 50
         if !k.reload && (std.sys.Fs.exists("${k.hot}/${k.image}.dylib") ?? false) {
             k.reload = true
@@ -304,7 +304,7 @@ pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Tu
     if t.seq != 0 || t.moving || w.wants_frame_now() || k.other is .Some(o) && o.moving { k.last_busy = now }
     if k.log.cap == 0 && k.log.samples.is_empty() {
         k.log.refresh_ms = 1000.0 / ui.ProbeHost.refresh_hz(sh.host_handle()).to_f64()
-        if k.bench.len == 0 { k.log.cap = replay.hud.HUD_FRAMES }
+        if k.bench.is_empty() { k.log.cap = replay.hud.HUD_FRAMES }
     }
     k.log.turn(t)
     drain(mut k)
@@ -326,14 +326,14 @@ pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Tu
             k.started = now + WARM_UP
             k.began = k.started
         }
-        if k.bench.len > 0 && k.next < k.steps.len() && now > k.began + LONGEST_BENCH_MS * MS {
+        if !k.bench.is_empty() && k.next < k.steps.len() && now > k.began + LONGEST_BENCH_MS * MS {
             k.next = k.steps.len()
             k.settling = 0
             k.cut_short = true
         }
         let next = if k.next < k.steps.len() {
             play(mut k, mut sh, w)
-        } else if k.bench.len > 0 {
+        } else if !k.bench.is_empty() {
             measure_idle(mut k, sh)
         } else {
             SLEEP_MS

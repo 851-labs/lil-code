@@ -161,8 +161,8 @@ priv fn Settings.handle(
         .Show(to) => return s.select(to, work, now)
         .Beside(to) => {
             let i = SECTIONS.find_index({ to => to == s.section() }) ?? 0
-            let step = match to { .Next => 1, .Previous => SECTIONS.len - 1 }
-            return s.select(SECTIONS[(i + step) % SECTIONS.len], work, now)
+            let step = match to { .Next => 1, .Previous => SECTIONS.len() - 1 }
+            return s.select(SECTIONS[(i + step) % SECTIONS.len()], work, now)
         }
         .Close => return .Close
         .Starts => ()

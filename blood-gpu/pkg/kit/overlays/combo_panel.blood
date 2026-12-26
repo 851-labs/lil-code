@@ -62,7 +62,7 @@ priv fn ComboMenu.help_of(m: ComboMenu, page: str) -> str {
     ""
 }
 /// The checked option. A page has none.
-fn ComboMenu.checked(m: ComboMenu, page: str) -> str { if page == "" { m.selected.clone() } else { "" } }
+fn ComboMenu.checked(m: ComboMenu, page: str) -> str { if page.is_empty() { m.selected.clone() } else { "" } }
 
 /// Tells one set of options from another.
 priv fn stamp_of(options: Vec<ComboOption>, selected: str) -> u64 {
@@ -77,11 +77,11 @@ priv fn stamp_of(options: Vec<ComboOption>, selected: str) -> u64 {
 
 /// The place of the highlight among `found`.
 fn ComboState.index(s: ComboState, options: Vec<ComboOption>, selected: str, found: [u64]) -> u64 {
-    let plain_list = std.text.trim(s.query) == ""
+    let plain_list = std.text.trim(s.query).is_empty()
     // New options or a new choice start again from the choice, but a search keeps its place.
     let kept = !plain_list || s.stamp == stamp_of(options, selected)
     let wanted = if kept && s.at is .Some(id) { id.clone() } else if plain_list { selected.clone() } else { return 0 }
-    for i in 0..found.len { if options[found[i]].id == wanted { return i } }
+    for i in 0..found.len() { if options[found[i]].id == wanted { return i } }
     0
 }
 
@@ -104,7 +104,7 @@ pub fn ComboState.on<Msg>(
             s.reveal(options, now[..], s.index(options, selected, now[..]), list, mut c)
         }
         .Move { by, list } => {
-            if found.len() == 0 { return .None }
+            if found.is_empty() { return .None }
             let to = wrapped(s.index(options, selected, found[..]), by, found.len())
             s.at = .Some(options[found[to]].id.clone())
             s.stamp = stamp_of(options, selected)
@@ -112,7 +112,7 @@ pub fn ComboState.on<Msg>(
         }
         .Point(id) => { s.at = .Some(move id); s.stamp = stamp_of(options, selected) }
         .Choose => {
-            if found.len() > 0 {
+            if !found.is_empty() {
                 return .Some(ComboPick {
                     id: options[found[s.index(options, selected, found[..])]].id.clone(), page: s.page.clone()
                 })
@@ -139,7 +139,7 @@ fn ComboState.reveal<Msg>(
 ) {
     if i == 0 {
         c.scroll(list, .Start, false)
-    } else if i < found.len {
+    } else if i < found.len() {
         c.scroll(list.child("rows").child(option_key(options[found[i]].id)), .Reveal, false)
     }
 }
@@ -149,30 +149,30 @@ pub fn combo_size<Msg>(mut v: ui.View<Msg>, options: Vec<ComboOption>, o: ComboP
     let normal = Text.Body.font()
     let small = Text.Subheadline.font()
     let margins = 2.0 * (MENU_INSET + 10.0)
-    let w = std.num.max<f32>(194.0, std.f32.ceil(v.measure_text(o.prompt, normal)) + 58.0)
+    let w = std.num.max(194.0, std.f32.ceil(v.measure_text(o.prompt, normal)) + 58.0)
     let rows = options.len()
     let section = ""
     for x in options {
-        if x.section != section && x.section != "" {
+        if x.section != section && !x.section.is_empty() {
             rows += 1
-            w = std.num.max<f32>(w, margins + 8.0 + std.f32.ceil(v.measure_text(x.section, small)))
+            w = std.num.max(w, margins + 8.0 + std.f32.ceil(v.measure_text(x.section, small)))
         }
         section = x.section.clone()
         if w >= o.max_w { continue }
         let icon: f32 = if x.symbol.is_none() { 0.0 } else { 25.0 }
-        let detail = if x.detail == "" { 0.0 } else { std.f32.ceil(v.measure_text(x.detail, small)) + 11.0 }
-        w = std.num.max<f32>(w, margins + icon + std.f32.ceil(v.measure_text(x.title, normal)) + 4.0 + detail + 23.0)
+        let detail = if x.detail.is_empty() { 0.0 } else { std.f32.ceil(v.measure_text(x.detail, small)) + 11.0 }
+        w = std.num.max(w, margins + icon + std.f32.ceil(v.measure_text(x.title, normal)) + 4.0 + detail + 23.0)
     }
-    let n = std.num.max<u64>(1, std.num.min<u64>(COMBO_ROWS, rows))
-    ui.Size { w: std.num.min<f32>(o.max_w, w), h: MENU_HEADER + n.to_f32() * MENU_ROW + MENU_INSET }
+    let n = std.num.max(1, std.num.min(COMBO_ROWS, rows))
+    ui.Size { w: std.num.min(o.max_w, w), h: MENU_HEADER + n.to_f32() * MENU_ROW + MENU_INSET }
 }
 
 /// The options and the headings over them.
 priv fn rows_in(options: Vec<ComboOption>, found: [u64]) -> u64 {
-    let n = found.len
+    let n = found.len()
     let section = ""
     for i in found {
-        if options[i].section != section && options[i].section != "" { n += 1 }
+        if options[i].section != section && !options[i].section.is_empty() { n += 1 }
         section = options[i].section.clone()
     }
     n
@@ -183,7 +183,7 @@ fn combo_fit(size: ui.Size, room: ui.Size) -> ui.Size {
     let fixed = MENU_HEADER + MENU_INSET
     let rows = std.f32.floor((room.h - fixed) / MENU_ROW)
     if rows < 1.0 { return ui.Size { w: 0.0, h: 0.0 } }
-    ui.Size { w: std.num.min<f32>(size.w, room.w), h: std.num.min<f32>(size.h, fixed + rows * MENU_ROW) }
+    ui.Size { w: std.num.min(size.w, room.w), h: std.num.min(size.h, fixed + rows * MENU_ROW) }
 }
 
 /// Draws the list on glass of its own, as large as `size`: `kit.combo_size`.
@@ -213,7 +213,7 @@ fn combo_contents<Msg: std.Clone>(
             pad: ui.Insets { left: 0.0, top: MENU_HEADER, right: 0.0, bottom: 0.0 }
         }
     )
-    if found.len() > 0 {
+    if !found.is_empty() {
         kit.scroll.area(
             mut v, "list", p, ui.Box { w: .Fixed(w), h: .Fixed(h - MENU_HEADER) },
             kit.scroll.Spec { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: MENU_INSET } }
@@ -248,7 +248,7 @@ priv fn combo_head<Msg: std.Clone>(
     let spec = menu_field(mut v, query, w, o.glass, p)
     v.field("field", o.prompt, query, spec) { move text => send(.Query { text: move text, list }) }
     menu_keys(mut v, o.prompt, send(.Move { by: -1, list }), send(.Move { by: 1, list }), send(.Choose), send(.Leave))
-    if query != "" { menu_clear(mut v, p, send(.Query { text: "", list })) }
+    if !query.is_empty() { menu_clear(mut v, p, send(.Query { text: "", list })) }
 }
 
 priv fn combo_rows<Msg: std.Clone>(
@@ -258,22 +258,22 @@ priv fn combo_rows<Msg: std.Clone>(
     // A search can leave room under the last row. Then it doesn't touch the glass.
     let full = rows_in(options, found).to_f32() * MENU_ROW >= room.h
     let section = ""
-    for i in 0..found.len {
+    for i in 0..found.len() {
         let x = options[found[i]]
-        if x.section != section && x.section != "" {
+        if x.section != section && !x.section.is_empty() {
             menu_row(
                 mut v, "heading:${x.id}", MenuRow { title: x.section.clone(), heading: true }, room.w, false, p,
                 send(.Choose), send(.Choose)
             )
         }
         section = x.section.clone()
-        let checked = x.id == selected && selected != ""
+        let checked = x.id == selected && !selected.is_empty()
         let spoken = x.title.clone()
-        if x.detail != "" { spoken.push(", ${x.detail}") }
+        if !x.detail.is_empty() { spoken.push(", ${x.detail}") }
         if checked { spoken.push(", Current value") }
         let row = MenuRow {
             title: x.title.clone(), symbol: x.symbol.clone(), bright: true, detail: x.detail.clone(), checked,
-            middle: true, spoken, place: .Some((i + 1, found.len)), last: full && i + 1 == found.len
+            middle: true, spoken, place: .Some((i + 1, found.len())), last: full && i + 1 == found.len()
         }
         menu_row(
             mut v, option_key(x.id), row, room.w, i == lit, p, send(.Point(x.id.clone())), send(.Pick(x.id.clone()))

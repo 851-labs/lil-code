@@ -21,7 +21,7 @@ test "a search needs every word, in any case and without accents" {
     // The accent as a letter of its own.
     assert found("cafe\u{301}") == "one"
     assert found("branches land") == "three"
-    assert found("nothing") == ""
+    assert found("nothing").is_empty()
 }
 
 priv fn actions() -> Vec<kit.PaletteAction> {

@@ -26,7 +26,7 @@ struct Placed { hold: ui.Group, own: ui.Group }
 
 fn open_place<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, style: ui.StyleId) -> Placed {
     let hold = open_at(mut v, key, r.x, r.y)
-    let box = ui.Box { w: .Fixed(std.num.max<f32>(r.w, 0.0)), h: .Fixed(std.num.max<f32>(r.h, 0.0)), style }
+    let box = ui.Box { w: .Fixed(std.num.max(r.w, 0.0)), h: .Fixed(std.num.max(r.h, 0.0)), style }
     Placed { hold: move hold, own: v.open_stack("at", box) }
 }
 
@@ -47,7 +47,7 @@ pub fn place_at<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: |mut u
 /// `place_at` for a body that doesn't fit a closure. End the group.
 pub fn open_at<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32) -> ui.Group {
     // Padding can't be negative: what starts left of the stack or over it goes to its edge.
-    let pad = ui.Insets { left: std.num.max<f32>(x, 0.0), top: std.num.max<f32>(y, 0.0), right: 0.0, bottom: 0.0 }
+    let pad = ui.Insets { left: std.num.max(x, 0.0), top: std.num.max(y, 0.0), right: 0.0, bottom: 0.0 }
     v.open_stack(key, ui.Box { h: .Fill, pad })
 }
 
@@ -56,7 +56,7 @@ pub fn open_at<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32) -> ui.Group {
 fn place_text<Msg>(
     mut v: ui.View<Msg>, key: str, text: str, r: ui.Rect, font: ui.Font, color: ui.Color, heading: u8 = 0,
 ) {
-    if r.w < 1.0 || text == "" { return }
+    if r.w < 1.0 || text.is_empty() { return }
     place(mut v, key, r) { mut v =>
         v.text_box("t", text, .Fill, .Hug, v.style(ui.Style { font, color: .Some(color) }))
         if heading > 0 { v.describe_heading(heading) }
@@ -64,7 +64,7 @@ fn place_text<Msg>(
 }
 /// The same for words that a control's name already says. VoiceOver doesn't hear them twice.
 fn place_named_text<Msg>(mut v: ui.View<Msg>, key: str, text: str, r: ui.Rect, font: ui.Font, color: ui.Color) {
-    if r.w < 1.0 || text == "" { return }
+    if r.w < 1.0 || text.is_empty() { return }
     place_text(mut v, key, text, r, font, color)
     v.decorative()
 }

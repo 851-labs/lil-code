@@ -60,7 +60,7 @@ priv fn key_code(name: str) -> i32 fails { std.Malformed } {
         "up" => 0xF700, "down" => 0xF701, "left" => 0xF702, "right" => 0xF703
         "delete" => 0xF728, "home" => 0xF729, "end" => 0xF72B, "pageup" => 0xF72C, "pagedown" => 0xF72D
         _ => {
-            if name.len != 1 { fail std.Malformed { at: 0 } }
+            if name.len() != 1 { fail std.Malformed { at: 0 } }
             name.byte(0).to_i32()
         }
     }
@@ -150,16 +150,16 @@ priv fn Verb.takes(v: Verb) -> Takes {
 
 priv fn add_line(mut out: Vec<Step>, line: str) fails { std.Malformed } {
     let words: Vec<str> = []
-    for w in move line.split(" ") { if w.len > 0 { words.push(move w) } }
+    for w in move line.split(" ") { if !w.is_empty() { words.push(move w) } }
     if words.len() < 2 { fail std.Malformed { at: 0 } }
     let at = (seconds(words[0])? * 1000.0).round().to_u64()
-    let after = line[words[0].len..line.len].trim()
-    let rest = after[words[1].len..after.len].trim()
+    let after = line[words[0].len()..line.len()].trim()
+    let rest = after[words[1].len()..after.len()].trim()
     let verb = Verb.called(words[1]) ?? fail std.Malformed { at: 0 }
     let n: Vec<f64> = []
     match verb.takes() {
         .Nothing => {}
-        .Words => if rest.len == 0 { fail std.Malformed { at: 0 } }
+        .Words => if rest.is_empty() { fail std.Malformed { at: 0 } }
         .Numbers(wanted) => {
             if words.len() != wanted + 2 { fail std.Malformed { at: 0 } }
             for i in 0..wanted { n.push(number(words[i + 2])?) }
@@ -236,7 +236,7 @@ pub fn parse(text: str) -> Result<Vec<Step>, u64> {
     for raw in text.lines() {
         number += 1
         let line = raw.trim()
-        if line.len == 0 || line.starts_with("#") { continue }
+        if line.is_empty() || line.starts_with("#") { continue }
         try { add_line(mut out, line)? } catch { std.Malformed { .. } => return .Err(number) }
     }
     // The sort is stable: lines of the same moment stay in order.

@@ -27,8 +27,8 @@ pub fn read(mut k: replay.tools.Tools, args: [str], own: |str, str| -> Own) -> O
     needs { std.sys.Fs } fails { Problem } {
     let o = Options {}
     let i: u64 = 0
-    while i < args.len {
-        let value = if i + 1 < args.len { args[i + 1].clone() } else { "" }
+    while i < args.len() {
+        let value = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
         // Most options are followed by a value.
         let used: u64 = 2
         match args[i] {

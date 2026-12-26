@@ -32,19 +32,19 @@ pub fn search<Msg: std.Clone>(
         let lead: f32 = if o.size is .Large { 28.0 } else { 24.0 }
         if u.enabled {
             let pad = ui.Insets { left: lead, top: (h - 16.0) / 2.0, right: 24.0, bottom: (h - 16.0) / 2.0 }
-            let st = bare_field(mut v, if value == "" { p.secondary } else { p.label }, pad, p)
+            let st = bare_field(mut v, if value.is_empty() { p.secondary } else { p.label }, pad, p)
             v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
             v.describe_role(.SearchField)
-            if o.name != "" { v.describe_name(o.name) }
-            if value != "" && o.escape { v.on_key(.Escape, ui.Mods {}, send("")) }
+            if !o.name.is_empty() { v.describe_name(o.name) }
+            if !value.is_empty() && o.escape { v.on_key(.Escape, ui.Mods {}, send("")) }
         } else {
             v.stack("field", ui.Box { h: .Fill }) { mut v =>
                 line(
-                    mut v, if value == "" { o.prompt } else { value }, lead, w - lead - 8.0, Text.Body.font(),
+                    mut v, if value.is_empty() { o.prompt } else { value }, lead, w - lead - 8.0, Text.Body.font(),
                     p.shade(DIM)
                 )
                 v.describe_role(.SearchField)
-                v.describe_name(if o.name == "" { o.prompt } else { o.name })
+                v.describe_name(if o.name.is_empty() { o.prompt } else { o.name })
                 v.describe(ui.DISABLED, value)
             }
         }
@@ -54,8 +54,8 @@ pub fn search<Msg: std.Clone>(
                 .Color { color: if u.enabled { p.secondary } else { p.shade(DIM) } }
             )
         }
-        let shown = v.spring("clear", flag(value != "" && u.enabled), ui.motion.POP)
-        if value != "" && u.enabled || shown > 0.01 {
+        let shown = v.spring("clear", flag(!value.is_empty() && u.enabled), ui.motion.POP)
+        if !value.is_empty() && u.enabled || shown > 0.01 {
             let hold = v.style(ui.Style {
                 pad: ui.Insets { left: w - 22.0 + 6.0 * (1.0 - shown), top: (h - 18.0) / 2.0, right: 0.0, bottom: 0.0 },
                 opacity: ui.clamp01(shown)

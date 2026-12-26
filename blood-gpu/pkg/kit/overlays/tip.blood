@@ -109,9 +109,9 @@ priv fn tip_while<Msg>(mut v: ui.View<Msg>, over: bool, id: ui.Id, s: Tips, text
 /// window, and always inside the window.
 fn tip_frame(x: f32, y: f32, size: ui.Size, window: ui.Size) -> ui.Rect {
     let edge: f32 = 4.0
-    let left = std.num.max<f32>(edge, std.num.min<f32>(x, window.w - size.w - edge))
+    let left = std.num.max(edge, std.num.min(x, window.w - size.w - edge))
     let under = y + TIP_DROP
-    let top = if under + size.h > window.h - edge { std.num.max<f32>(edge, y - size.h - 4.0) } else { under }
+    let top = if under + size.h > window.h - edge { std.num.max(edge, y - size.h - 4.0) } else { under }
     ui.Rect.new(std.f32.round(left), std.f32.round(top), size.w, size.h)
 }
 
@@ -132,8 +132,8 @@ pub fn tip_layer<Msg>(mut v: ui.View<Msg>, s: Tips, p: Palette, send: |move TipM
 priv fn tip_box<Msg>(mut v: ui.View<Msg>, text: str, pointer: (f32, f32), p: Palette) {
     let font = Text.Subheadline.font()
     let window = ui.Size { w: v.width(), h: v.height() }
-    let room = std.num.min<f32>(TIP_W, window.w - SPACE_S - TIP_PAD_X * 2.0)
-    let flow = v.wrap_rich(text, [ui.RichSpan { end: text.len.to_u32(), font }], room)
+    let room = std.num.min(TIP_W, window.w - SPACE_S - TIP_PAD_X * 2.0)
+    let flow = v.wrap_rich(text, [ui.RichSpan { end: text.len().to_u32(), font }], room)
     let size = ui.Size {
         w: std.f32.ceil(flow.width) + TIP_PAD_X * 2.0, h: flow.lines.len().to_f32() * TIP_LINE + TIP_PAD_Y * 2.0
     }

@@ -78,7 +78,7 @@ test "what is pasted into the text goes to the owner" {
     assert last(r) == .Files(items.clone())
     paste(mut r, [])
     assert last(r) == .Files([])
-    assert r.page.c.editor.text == ""
+    assert r.page.c.editor.text.is_empty()
 }
 
 test "the panel takes a drag with a file for it, and refuses any other" {

@@ -76,7 +76,7 @@ priv fn answer(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let all = menu(s)
             if s.box.on(move m, all, mut cmds) is .Some(pick) {
                 s.log.push("${pick.page}/${pick.id}")
-                if pick.page == "" { s.selected = pick.id.clone() }
+                if pick.page.is_empty() { s.selected = pick.id.clone() }
             }
         }
         .Palette(m) => {
@@ -132,7 +132,7 @@ test "the arrow keys go round and Escape gives the keyboard back" {
     d.key(.Up)
     assert (d.page.box.list.at ?? "") == "b"
     d.key(.Escape)
-    assert !d.page.box.is_open() && d.scene.focused() == find() && d.page.log.len() == 0
+    assert !d.page.box.is_open() && d.scene.focused() == find() && d.page.log.is_empty()
 }
 
 test "the button closes its menu, and a press elsewhere still lands" {
@@ -153,7 +153,8 @@ test "a page takes the menu's place and stays open" {
     open(mut d)
     d.kind("man")
     d.key(.Enter)
-    assert d.page.box.is_open() && d.page.box.list.page == "c" && d.page.box.list.query == "" && d.page.log.len() == 0
+    assert d.page.box.is_open() && d.page.box.list.page == "c"
+    assert d.page.box.list.query.is_empty() && d.page.log.is_empty()
     d.key(.Enter)
     assert d.page.log == ["c/a"] && d.page.box.is_open() && d.scene.focused() == field()
 }
@@ -254,7 +255,7 @@ test "a press beside the palette only closes it" {
     d.say(.Palette(.Open { query: "" }))
     d.frames(3)
     d.click_at(20.0, 175.0)
-    assert !d.page.palette.is_open() && d.page.log.len() == 0 && d.scene.focused() == find()
+    assert !d.page.palette.is_open() && d.page.log.is_empty() && d.scene.focused() == find()
 }
 
 test "a tip waits for the pointer to rest, and a press hides it" {
@@ -315,7 +316,7 @@ test "Control-N and Control-P move the highlight, and the clear button empties t
     d.kind("rel")
     let r = d.scene.rect_of(clear) ?? ui.Rect.zero()
     d.click_at(r.x + 9.0, r.y + 9.0)
-    assert d.page.box.is_open() && d.page.box.list.query == "" && d.scene.focused() == field()
+    assert d.page.box.is_open() && d.page.box.list.query.is_empty() && d.scene.focused() == field()
 }
 
 test "the palette opens with a search, and what is beside it is out of reach" {
@@ -328,7 +329,7 @@ test "the palette opens with a search, and what is beside it is out of reach" {
     d.send(.Wheel { x: 20.0, y: 300.0, dy: 50.0, dx: 0.0, phase: .Changed, momentum_phase: .None, precise: true })
     d.frames(5)
     assert (d.scene.rect_of(page) ?? ui.Rect.zero()) == before
-    assert d.page.palette.is_open() && d.page.log.len() == 0
+    assert d.page.palette.is_open() && d.page.log.is_empty()
     d.key(.Enter)
     assert d.page.log == ["ran 2"]
 }

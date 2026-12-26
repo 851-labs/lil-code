@@ -72,7 +72,7 @@ test "Return sends once there is something to send" {
     r.key(.Enter, ui.Mods {})
     assert last(r) == .Send
     assert kit.composer.sent(mut r.page.c) == "  hi"
-    assert r.page.c.editor.text == ""
+    assert r.page.c.editor.text.is_empty()
 }
 
 test "Shift-Return breaks the line" {
@@ -174,7 +174,7 @@ test "controls keep apart at every width" {
         let r = kit.composer.arrange(w, true, want)
         // The margins, the attach button and the round one, and a gap on both sides of the harness and the model.
         assert 12.0 + 26.0 + 2.0 + r.access + r.gap * 3.0 + r.harness + r.model + 30.0 + 12.0 <= w + 0.01
-        assert r.harness >= std.num.min<f32>(210.0, w * 0.25) - 60.0
+        assert r.harness >= std.num.min(210.0, w * 0.25) - 60.0
     }
     // The Mac app's own numbers: they all fit.
     let r = kit.composer.arrange(640.0, false, kit.composer.Wants { access: 145.0, ..want })

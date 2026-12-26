@@ -54,7 +54,7 @@ fn matching_options(options: Vec<ComboOption>, query: str) -> Vec<u64> {
     let found: Vec<u64> = []
     for i in 0..options.len() {
         let o = options[i]
-        if terms.len() == 0 || has_all(plain("${o.title} ${o.detail} ${o.section} ${o.keywords}"), terms) {
+        if terms.is_empty() || has_all(plain("${o.title} ${o.detail} ${o.section} ${o.keywords}"), terms) {
             found.push(i)
         }
     }
@@ -66,11 +66,11 @@ fn matching_options(options: Vec<ComboOption>, query: str) -> Vec<u64> {
 fn matching_actions(actions: [PaletteAction], query: str, titles_first: bool) -> Vec<u64> {
     let terms = std.text.split_whitespace(std.text.lower(query))
     let found: Vec<u64> = []
-    for i in 0..actions.len {
+    for i in 0..actions.len() {
         let a = actions[i]
-        if terms.len() == 0 || has_all(std.text.lower("${a.title} ${a.hint} ${a.keywords}"), terms) { found.push(i) }
+        if terms.is_empty() || has_all(std.text.lower("${a.title} ${a.hint} ${a.keywords}"), terms) { found.push(i) }
     }
-    if !titles_first || terms.len() == 0 { return found }
+    if !titles_first || terms.is_empty() { return found }
     let name = std.text.join(terms, " ")
     let ranked: Vec<u64> = []
     for rank in 0u64..4 {

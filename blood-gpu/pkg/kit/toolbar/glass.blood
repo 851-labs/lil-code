@@ -12,7 +12,7 @@ fn Palette.glass_ink(p: Palette, enabled: bool) -> ui.Color {
 }
 
 /// How far a capsule reaches past its edges when it is held all the way.
-fn glass_swell(w: f32, h: f32) -> f32 { std.num.min<f32>(w, h * 2.0) * GLASS_LIFT / 2.0 }
+fn glass_swell(w: f32, h: f32) -> f32 { std.num.min(w, h * 2.0) * GLASS_LIFT / 2.0 }
 
 /// A capsule of glass, `id` unique in the window, that swells about its middle while `held`.
 /// `body` draws on it, in a box of `w` by `h`.

@@ -22,7 +22,7 @@ pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: Option<f3
                 v.describe_u64(0u8, std.f32.round(ui.clamp01(to) * 100.0).to_u64())
                 if t > 0.0 {
                     ornament(
-                        mut v, "fill", ui.Rect.new(0.0, 0.0, std.num.max<f32>(w * t, BAR_H), BAR_H),
+                        mut v, "fill", ui.Rect.new(0.0, 0.0, std.num.max(w * t, BAR_H), BAR_H),
                         ui.Style { corners: .Capsule, bg: .Some(fill) }
                     ) { mut _v => }
                 }
@@ -66,7 +66,7 @@ pub fn spinner<Msg>(mut v: ui.View<Msg>, key: str, label: str, side: f32, p: Pal
 pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, tone: Tone, u: Use, p: Palette) {
     let live = feel(mut v, ui.Id.none(), u, p).front && u.enabled
     let font = Text.Subheadline.centered(ui.FACE_MEDIUM)
-    let want = std.num.max<f32>(16.0, std.f32.ceil(v.measure_text(text, font)) + 10.0)
+    let want = std.num.max(16.0, std.f32.ceil(v.measure_text(text, font)) + 10.0)
     let loud = !(tone is .Quiet) && live
     v.stack(key, ui.Box { w: .Fixed(want), h: .Fixed(16.0) }) { mut v =>
         let w = v.spring("w", want, ui.motion.POP)

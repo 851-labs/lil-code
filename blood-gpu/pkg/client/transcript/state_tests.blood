@@ -57,7 +57,7 @@ test "a question's form sends an answer only when it is complete" {
     r.key(.Space)
     // The choices are one stop, and the arrows walk them. Nothing is chosen at first.
     assert r.focus().starts_with("Which format") && r.focus().contains("radio group")
-    assert r.page.s.sheet is .Question(none) && none.answers()[0] == ""
+    assert r.page.s.sheet is .Question(none) && none.answers()[0].is_empty()
     r.key(.Down)
     r.key(.Down)
     assert r.page.s.sheet is .Question(second) && second.answers()[0] == "Detailed"
