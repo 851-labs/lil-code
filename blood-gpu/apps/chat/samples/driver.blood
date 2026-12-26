@@ -139,7 +139,7 @@ priv fn Driver.receive(
     mut d: Driver, intent: chat.window.workspace.WindowIntent, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>
 ) {
     if d.source is .Simulated { return }
-    let answer = d.snapshots.receive(intent, w.app.state, w.app.drafts.value)
+    let answer = d.snapshots.receive(intent, w.app.state, w.app.drafts.window())
     match move answer {
         .Nothing => ()
         .Said(message) => { d.news = .Some(message) }
@@ -152,7 +152,7 @@ priv fn Driver.receive(
             d.show(state, mut w, mut cmds)
         }
         .Move { state, window } => {
-            w.app.bind(chat.drafts.WindowDrafts.new(window, false))
+            w.app.bind(chat.drafts.WindowDrafts.new(window))
             d.show(state, mut w, mut cmds)
         }
     }
@@ -218,7 +218,7 @@ priv fn Driver.decide(
 priv fn Driver.show(
     mut d: Driver, state: chat.window.workspace.ConnectedState, mut w: chat.window.Workspace, mut cmds: ui.Cmds<Msg>
 ) {
-    let next = d.snapshots.snapshot(state, w.app.drafts.value)
+    let next = d.snapshots.snapshot(state, w.app.drafts.window())
     w.apply(move next, cmds.now())
     d.run(mut w, mut cmds)
 }

@@ -35,7 +35,7 @@ test "a snapshot keeps the window's own text and selection" {
     let state = page("")
     state.threads = [chat.window.workspace.ConversationRow { id: .new("one"), title: "One", model: "Fast" }]
     let app = App.connect(
-        state.clone(), chat.drafts.WindowDrafts.new(chat.drafts.SavedWindow { selected: .Some(.new("one")) }, false)
+        state.clone(), chat.drafts.WindowDrafts.new(chat.drafts.SavedWindow { selected: .Some(.new("one")) })
     )
     let _ = app.perform(.Write("Unsent"))
     state.selected = .None
@@ -53,7 +53,7 @@ test "a snapshot keeps the window's own text and selection" {
 test "while an account is checked, only the text of a new message changes" {
     let state = page("")
     state.mode = .Connecting(.Codex)
-    let app = App.connect(state.clone(), chat.drafts.WindowDrafts.new(typed("Hi"), false))
+    let app = App.connect(state.clone(), chat.drafts.WindowDrafts.new(typed("Hi")))
     let _ = app.perform(.Write("Hi there"))
     assert app.draft().text == "Hi there" && app.perform(.Access(.ReadOnly)).is_empty() && app.perform(.Send).is_empty()
     let _ = app.apply(chat.window.workspace.ConnectedState { mode: .Locked, ..state })
@@ -63,7 +63,7 @@ test "while an account is checked, only the text of a new message changes" {
 test "typed text outlives the next snapshot, whatever the workspace allows by then" {
     let state = page("")
     state.can_request_approval = true
-    let app = App.connect(state.clone(), chat.drafts.WindowDrafts.new(typed("Hi"), true))
+    let app = App.connect(state.clone(), chat.drafts.WindowDrafts.lasting(typed("Hi"), ""))
     let _ = app.perform(.Access(.Ask))
     assert app.draft().access == chat.drafts.Access.Ask
     // Approvals are gone, and then the account is checked again.
@@ -84,7 +84,7 @@ test "a reply can be typed while an account is checked" {
     state.threads = [chat.window.workspace.ConversationRow { id: .new("one"), title: "One", model: "Fast" }]
     state.mode = .Connecting(.Codex)
     let open = chat.drafts.SavedWindow { selected: .Some(.new("one")) }
-    let app = App.connect(state.clone(), chat.drafts.WindowDrafts.new(move open, false))
+    let app = App.connect(state.clone(), chat.drafts.WindowDrafts.new(move open))
     let _ = app.perform(.Write("Reply"))
     let _ = app.apply(state)
     assert app.draft().text == "Reply"

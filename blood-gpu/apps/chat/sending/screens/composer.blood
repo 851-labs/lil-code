@@ -101,7 +101,7 @@ priv fn Composer.has_left(mut c: Composer, app: chat.window.App) -> Option<Sendi
     let sent = std.mem.replace(mut c.sending, .None) ?? return .None
     let key: view chat.window.DraftKey = sent.key
     let left = if key.thread is .Some(id) { app.thread(id) is .Some(t) && t.draft.text.is_empty() }
-        else if app.connected { app.drafts.value.fresh.text.is_empty() }
+        else if app.connected { app.drafts.window().fresh.text.is_empty() }
         // The simulated client opens the new conversation at once.
         else { app.selected is .Some(_) || app.draft().text.is_empty() }
     if left { .Some(move sent) } else { .None }

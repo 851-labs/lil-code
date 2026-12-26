@@ -13,16 +13,16 @@ pub enum Wish {
 @derive(Copy, Eq) pub struct Revision { pub number: u64 = 0 }
 
 pub struct WindowDrafts {
-    pub value: SavedWindow = SavedWindow {}
+    priv value: SavedWindow = SavedWindow {}
     /// Samples stay in memory. A verified workspace saves.
-    pub persistent: bool = false
+    priv persistent: bool = false
     /// Counts edits, so that a slow save can't pass for a newer one.
-    pub revision: Revision = Revision {}
+    priv revision: Revision = Revision {}
     /// The last save failed.
-    pub problem: bool = false
+    priv problem: bool = false
     /// Starts every request ID. A server remembers those across launches, so a
     /// live window puts something random here.
-    pub session: str = ""
+    priv session: str = ""
     /// Numbers the editor's requests.
     priv requests: u64 = 0
     priv saving: Option<Saving> = .None
@@ -38,17 +38,29 @@ priv struct RequestSave { window: SavedWindow, revision: Revision }
 /// Nothing typed, and nothing to save it.
 pub fn WindowDrafts.empty() -> WindowDrafts { WindowDrafts {} }
 
-/// Drafts that stay in memory unless a verified workspace saves them. That
-/// one also sets `session`.
-pub fn WindowDrafts.new(move value: SavedWindow, persistent: bool) -> WindowDrafts {
-    WindowDrafts { value: move value, persistent }
-}
+/// Drafts that stay in memory. Nothing saves them.
+pub fn WindowDrafts.new(move value: SavedWindow) -> WindowDrafts { WindowDrafts { value: move value } }
 
 /// Drafts that outlive the app. `session` has to be new each time: requests are counted from 1
 /// again, and the server takes an ID it has seen for the message it came with.
 pub fn WindowDrafts.lasting(move value: SavedWindow, move session: str) -> WindowDrafts {
     WindowDrafts { value: move value, persistent: true, session: move session }
 }
+/// The same when the ones on the disk can't be read. Then saving has a problem from the start.
+pub fn WindowDrafts.unreadable(move value: SavedWindow, move session: str) -> WindowDrafts {
+    WindowDrafts { problem: true, ..WindowDrafts.lasting(move value, move session) }
+}
+
+/// What is typed, and the conversation that is open.
+pub fn WindowDrafts.window(d: WindowDrafts) -> view SavedWindow { d.value }
+/// Whether they are saved at all.
+pub fn WindowDrafts.is_lasting(d: WindowDrafts) -> bool { d.persistent }
+/// The last edit. `save_due` wants it.
+pub fn WindowDrafts.newest(d: WindowDrafts) -> Revision { d.revision }
+/// Whether the last save failed.
+pub fn WindowDrafts.has_problem(d: WindowDrafts) -> bool { d.problem }
+/// Whether requests of a launch can be told from those of another one.
+pub fn WindowDrafts.has_session(d: WindowDrafts) -> bool { !d.session.is_empty() }
 
 pub fn WindowDrafts.select(mut d: WindowDrafts, id: Option<chat.ids.ThreadId>) {
     if d.value.selected == id { return }

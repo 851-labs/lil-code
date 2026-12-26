@@ -350,7 +350,7 @@ priv fn Floor.change(mut f: Floor, i: u64, move action: chat.window.Action) {
 /// Types a new text over the one that is there.
 priv fn Floor.write(mut f: Floor, i: u64) {
     let text = "text ${f.next()}"
-    let selected = f.windows[i].app.drafts.value.selected.clone()
+    let selected = f.windows[i].app.drafts.window().selected.clone()
     let old = f.windows[i].app.drafts.input(selected).text
     let app = f.windows[i].app
     let takes_text = !app.browsing() && app.state.accepts_draft_edits()
@@ -382,7 +382,7 @@ priv fn Floor.is_quiet(f: Floor) -> bool {
 }
 priv fn Floor.keeps(f: Floor, text: str) -> bool {
     f.taken.values().contains(text) || f.disk.view_of().any({ d => holds(d.1, text) })
-        || f.windows.view_of().any({ w => holds(w.app.drafts.value, text) })
+        || f.windows.view_of().any({ w => holds(w.app.drafts.window(), text) })
 }
 priv fn holds(w: chat.drafts.SavedWindow, text: str) -> bool {
     w.fresh.text == text || w.threads.values().view_of().any({ d => d.text == text })
@@ -411,8 +411,8 @@ priv fn Floor.find_again(mut f: Floor) -> Vec<str> fails { std.json.Bad } {
                 f.rest()?
             }
             for w in f.windows {
-                let drafts = w.app.drafts.value.threads.values()
-                drafts.push(w.app.drafts.value.fresh.clone())
+                let drafts = w.app.drafts.window().threads.values()
+                drafts.push(w.app.drafts.window().fresh.clone())
                 for d in drafts { found.push(d.text.clone()) }
             }
             while !f.windows.is_empty() { f.close(0) }

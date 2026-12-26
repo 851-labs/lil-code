@@ -33,7 +33,7 @@ pub fn example(start: Start) -> Sample {
     let first = sample.snapshot(state, window)
     let _ = sample.arrange(.Group(start.grouping))
     first.directory = sample.lists.shown()
-    let s = Sample.of(chat.window.App.connect(first, chat.drafts.WindowDrafts.new(window, false)))
+    let s = Sample.of(chat.window.App.connect(first, chat.drafts.WindowDrafts.new(window)))
     s.driver = Driver { source: .Snapshots, snapshots: move sample }
     s
 }

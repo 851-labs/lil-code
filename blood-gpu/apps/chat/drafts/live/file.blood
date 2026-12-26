@@ -44,6 +44,7 @@ pub fn DraftScope.without_account(s: DraftScope) -> DraftScope { DraftScope { ac
 
 /// The window's drafts as the model keeps them, in the place of `value`.
 pub fn LoadedDrafts.editor(l: LoadedDrafts, move value: chat.drafts.SavedWindow) -> chat.drafts.WindowDrafts {
+    if l.unreadable { return chat.drafts.WindowDrafts.unreadable(move value, l.session.clone()) }
     chat.drafts.WindowDrafts.lasting(move value, l.session.clone())
 }
 

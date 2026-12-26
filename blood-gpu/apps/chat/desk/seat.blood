@@ -45,7 +45,7 @@ fn Seat.goes_to(s: Seat, project: Option<chat.ids.ProjectId>, account: Option<ch
     s.project == project && s.account == account
 }
 priv fn Seat.scope(s: Seat, app: chat.window.App) -> chat.connection.view.WindowScope {
-    let selected = app.drafts.value.selected
+    let selected = app.drafts.window().selected
     chat.connection.view.WindowScope {
         project: s.project.clone(), account: s.account.clone(), selected: selected.clone()
         unconfirmed: app.drafts.input(selected).request is .Some(_)
@@ -58,7 +58,7 @@ fn Seat.leave(
     mut s: Seat, app: chat.window.App, project: Option<chat.ids.ProjectId>, account: Option<chat.ids.AccountId>
     thread: Option<chat.ids.ThreadId>
 ) {
-    let window = app.drafts.value.clone()
+    let window = app.drafts.window().to_owned()
     let unsent = window.selected is .None && window.fresh.request is .None
         && wording.has_message(window.fresh.text)
     let carried: Option<Carried> = if thread is .None && unsent && s.bound is .Some(scope) {
@@ -114,7 +114,7 @@ pub fn Desk.show(
         let (text, recovery) = trouble.notice()
         state.notice = text
         state.recovery = .Some(recovery)
-    } else if app.drafts.problem {
+    } else if app.drafts.has_problem() {
         state.notice = "Draft not saved · Try again"
         state.recovery = .Some(.Refresh)
     }
@@ -214,7 +214,6 @@ pub fn Desk.bind(
     d.windows[i].selected = value.selected.clone()
     errands.append_move(d.remember(loaded.scope))
     app.bind(loaded.editor(move value))
-    app.drafts.problem = loaded.unreadable
     if !d.windows[i].others.is_empty() && app.notice is .None {
         app.notice = .Some(chat.window.workspace.WindowNotice { text: "Reopen Saved Draft", action: .Some(.ReopenDraft) })
     }

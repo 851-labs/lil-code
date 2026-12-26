@@ -145,7 +145,7 @@ pub fn Desk.close(mut d: Desk, window: chat.connection.WindowId, app: chat.windo
     let left = d.windows.try_remove(i) ?? return []
     d.waiting.retain { w => w.window != .Some(window) }
     d.order.forget(window)
-    if app.drafts.value.reopening_draft() is .Some(_) {
+    if app.drafts.window().reopening_draft() is .Some(_) {
         for seat in mut d.windows {
             if seat.bound == left.bound && !left.is_moving() && left.saved is .Some(id) {
                 seat.others.push(id.clone())
@@ -215,7 +215,7 @@ pub fn Desk.handle(
             }
             // A window on its way saved its newest drafts when it left. A message that waited for its
             // save is refused then, and what is older must not come after them.
-            let latest = if d.windows[i].is_moving() { app.drafts.value.clone() } else { drafts.clone() }
+            let latest = if d.windows[i].is_moving() { app.drafts.window().to_owned() } else { drafts.clone() }
             let ticket = d.wait(window, .Save)
             Handled { errands: [d.save(ticket, scope, latest)] }
         }
@@ -258,7 +258,7 @@ priv fn Desk.intend(
         .Recover(.SignIn) => return d.start_sign_in(i)
 
         .ListBranches(project) => return Handled { errands: [.ListBranches(project.clone())] }
-        .Recover(.Refresh) if app.drafts.problem => return Handled { effects: app.perform(.RetrySave) }
+        .Recover(.Refresh) if app.drafts.has_problem() => return Handled { effects: app.perform(.RetrySave) }
         .Recover(.Refresh | .Reconnect) => {
             app.notice = .None
             return Handled { deliveries: [.Everyone], errands: [.Connect] }
@@ -295,7 +295,7 @@ priv fn Desk.intend(
 fn Desk.save_before_leaving(mut d: Desk, window: chat.connection.WindowId, app: chat.window.App) -> Vec<Errand> {
     let i = d.index(window) ?? return []
     let .Some(scope) = d.windows[i].bound.clone() else { return [] }
-    [d.save(d.ticket(), scope, app.drafts.value.clone())]
+    [d.save(d.ticket(), scope, app.drafts.window().to_owned())]
 }
 /// The only way to a save, so that every read under way hears of it.
 fn Desk.save(

@@ -22,7 +22,7 @@ pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
         .SaveDue { revision } => keep(app.drafts.save_due(revision))
         .Saved { ok } => app.saved(ok)
         .Write(text) => app.write(text)
-        .RetrySave => if app.busy() || !app.drafts.problem { [] } else { keep(app.drafts.flush()) }
+        .RetrySave => if app.busy() || !app.drafts.has_problem() { [] } else { keep(app.drafts.flush()) }
         .Branch(value) => {
             if !app.can_choose_location() || !app.branches().contains(value) { return [] }
             app.set_draft(chat.conversation.Draft { branch: move value, ..app.draft().to_owned() })
@@ -94,7 +94,7 @@ pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
 /// Hands an answer to the owner.
 priv fn App.decide(mut app: App, move thread: chat.ids.ThreadId, move reply: chat.decisions.Reply) -> Vec<Effect> {
     // The window is on its way to another conversation.
-    if !(app.drafts.value.selected is .Some(id) && id == thread) { return [] }
+    if !(app.drafts.window().selected is .Some(id) && id == thread) { return [] }
     app.notice = .None
     [.Decide { thread, reply }, .Changed]
 }

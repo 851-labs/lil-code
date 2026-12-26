@@ -43,7 +43,7 @@ fn App.row(app: App, id: chat.ids.ThreadId) -> Option<view chat.window.workspace
 /// tool call or a scroll position survives every snapshot. `entries` are the messages of the open conversation.
 /// `state` has no copy of them: there is a snapshot every 35 ms while an answer is written.
 priv fn App.project_window(mut app: App, move entries: Vec<chat.conversation.Entry>) {
-    let window = app.drafts.value.clone()
+    let window = app.drafts.window().to_owned()
     app.selected = window.selected.clone()
     app.state.selected = window.selected.clone()
     app.state.fresh = window.fresh.input()

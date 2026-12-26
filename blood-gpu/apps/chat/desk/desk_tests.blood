@@ -154,8 +154,8 @@ test "a window takes the first account, reads its drafts, and only then accepts 
     assert p.app.state.locked() && p.errands.is_empty()
     let _ = d.hear_link(.Snapshot(snapshot()?))
     d.play(window, mut p, [])
-    assert !p.app.state.locked() && p.app.state.account_id == .Some(.new("work")) && p.app.drafts.persistent
-        && !p.app.drafts.session.is_empty()
+    assert !p.app.state.locked() && p.app.state.account_id == .Some(.new("work")) && p.app.drafts.is_lasting()
+        && p.app.drafts.has_session()
 }
 
 test "text typed before the first account moves to it, and is on the disk before" {
@@ -247,7 +247,7 @@ test "a follow-up is sent whether it was typed before or after its conversation 
 test "an account that is chosen again leaves the unsent text where it was, once" {
     let (d, window, p) = seated([])?
     let _ = d.act(window, mut p, .Write("hello"))
-    let left = p.app.drafts.value.clone()
+    let left = p.app.drafts.window().to_owned()
     let account = p.app.state.account_id.clone() ?? fail NotFound {}
     let _ = d.handle(window, mut p.app, .Send(.ChooseAccount(account.clone())))
     p.errands = []
@@ -296,7 +296,7 @@ test "drafts that were read for another client are not shown" {
 test "a message that waits for its save can't undo what was typed when the window leaves" {
     let (d, window, p) = seated([])?
     let _ = p.app.perform(.Write("Message"))
-    let running = p.app.perform(.SaveDue { revision: p.app.drafts.revision })
+    let running = p.app.perform(.SaveDue { revision: p.app.drafts.newest() })
     assert running.len() == 1
     assert d.handle(window, mut p.app, running[0]).errands.len() == 1
     assert p.app.perform(.Send).len() == 1
@@ -359,7 +359,7 @@ test "changing the account of a new conversation brings its text, without its ac
     d.play(
         window, mut p
         [chat.drafts.SavedWindow {
-            id: p.app.drafts.value.id.clone(), fresh: chat.drafts.SavedDraft { text: "older" }
+            id: p.app.drafts.window().id.clone(), fresh: chat.drafts.SavedDraft { text: "older" }
         }]
     )
     assert p.app.drafts.input(.None).text == "unsent" && p.app.state.account_id == .Some(.new("home"))
@@ -410,7 +410,7 @@ test "a closed window’s unsent text can be reopened once" {
     let q = Played { app: new_app() }
     d.play(second, mut q, [])
     let _ = q.app.perform(.Write("left behind"))
-    let left = q.app.drafts.value.clone()
+    let left = q.app.drafts.window().to_owned()
     assert !d.can_reopen(first)
     let _ = d.close(second, q.app)
     assert d.can_reopen(first)

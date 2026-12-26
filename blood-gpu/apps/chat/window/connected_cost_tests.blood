@@ -44,7 +44,7 @@ test "a window keeps the messages of a snapshot without a copy" {
     let took: Vec<u64> = []
     let one = page("")
     one.threads = [chat.window.workspace.ConversationRow { id: .new("one"), title: "One", model: "Fast" }]
-    let drafts = chat.drafts.WindowDrafts.new(chat.drafts.SavedWindow { selected: .Some(.new("one")) }, false)
+    let drafts = chat.drafts.WindowDrafts.new(chat.drafts.SavedWindow { selected: .Some(.new("one")) })
     let app = App.connect(one.clone(), drafts)
     for n in [20u64, 2_000] {
         let state = one.clone()
