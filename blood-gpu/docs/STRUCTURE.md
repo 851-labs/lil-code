@@ -108,7 +108,7 @@ In the feature's folder:
 
 1. Declare it in `WindowHost` in `ui/host/abi.blood`, with its C name, and write it in `ui/mac/shell_mac.m` or an `.inc` beside it.
 2. Run `./b headers`, and add the C name to `all_blood_ui_syms` in `ui/window_host_tests.blood`, in the order of `WindowHost`.
-3. What only one package needs is no host function: that package has a `.m` file and an `extern service` of its own.
+3. What only one package needs is no host function: that package has a `.m` file and an `extern service` of its own. Each function in it has an `@autoreleasepool` around its body, because Blood's threads never empty one. `disk.is_tidy` tests that.
 
 ### A symbol
 

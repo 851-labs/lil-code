@@ -4,7 +4,7 @@ Package {
     name: "disk"
     caps: [.Env, .Fs]
     ffi: Ffi {
-        symbols: ["disk_*"]
+        symbols: ["disk_*", "objc_autoreleasePool*"]
         macos: Link {
             c_sources: ["disk.m", "watch.m"]
             c_flags: ["-std=c23", "-fobjc-arc"]

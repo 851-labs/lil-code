@@ -1,0 +1,47 @@
+/// The calls of the Mac are made by threads that live as long as the app.
+namespace file_explorer.browser.live
+
+test "the Mac's own calls leave nothing behind on their thread" {
+    provide { std.sys.Host, Mac, disk.Pools } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        // The letters matter: the text of a plain name needs no copy.
+        let folder = "${camp.home}/été 日本"
+        let gone = "$folder/not there"
+        std.sys.Fs.make_dir_all(folder)?
+        let left: Vec<str> = []
+        let files: u64 = 0
+        if !disk.is_tidy({ => files = Mac.make("${camp.home}\0") }) { left.push("make") }
+        assert files != 0
+        let ids: [u64; 2] = [0u64; 2]
+        let head: [u64; 5] = [0u64; 5]
+        if !disk.is_tidy({ => Mac.look(files, 1, "$folder\0") }) { left.push("look") }
+        if !disk.is_tidy({ => let _ = Mac.wait(files, mut head) }) { left.push("wait") }
+        if !disk.is_tidy({ => take_one(files, head) }) { left.push("take") }
+        if !disk.is_tidy({ => Mac.resolve(files, 2, folder) }) { left.push("resolve") }
+        if !disk.is_tidy({ => Mac.details(files, 3, folder) }) { left.push("details") }
+        if !disk.is_tidy({ => Mac.measure(files, 4, folder) }) { left.push("measure") }
+        if !disk.is_tidy({ => Mac.find(files, 5, folder, 0, "é") }) { left.push("find") }
+        if !disk.is_tidy({ => Mac.known(files, 6, "$folder\0") }) { left.push("known") }
+        // Nobody opens what isn't there.
+        if !disk.is_tidy({ => Mac.open(files, 7, "$gone\0", "") }) { left.push("open") }
+        if !disk.is_tidy({ => Mac.apps(files, 8, folder) }) { left.push("apps") }
+        if !disk.is_tidy({ => Mac.eject(files, 9, folder) }) { left.push("eject") }
+        if !disk.is_tidy({ => Mac.volumes(files, folder) }) { left.push("volumes") }
+        if !disk.is_tidy({ => let _ = Mac.allows(files, folder) }) { left.push("allows") }
+        if !disk.is_tidy({ => let _ = Mac.stays(files, folder) }) { left.push("stays") }
+        if !disk.is_tidy({ => let _ = Mac.id(files, folder, mut ids) }) { left.push("id") }
+        if !disk.is_tidy({ => Mac.leave(files, 1) }) { left.push("leave") }
+        if !disk.is_tidy({ => let _ = Mac.is_stopped(files, 1) }) { left.push("is_stopped") }
+        if !disk.is_tidy({ => Mac.forget(files, 1) }) { left.push("forget") }
+        if !disk.is_tidy({ => Mac.stop(files) }) { left.push("stop") }
+        if !disk.is_tidy({ => Mac.free(files) }) { left.push("free") }
+        assert left == []
+    }
+}
+priv fn take_one(files: u64, head: [u64]) needs { Mac } {
+    let numbers: Vec<u64> = Vec.filled(head[3], 0)
+    let text: Vec<u8> = Vec.filled(head[4], 0)
+    let _ = Mac.take(files, mut numbers, mut text)
+}

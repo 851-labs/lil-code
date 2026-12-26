@@ -216,70 +216,74 @@ static void on_events(ConstFSEventStreamRef stream, void *info, size_t count, vo
 
 // 0 without folders to stay in.
 uint64_t files_new(const uint8_t *folders, size_t length) {
-    NSMutableData *fence = fence_make(text_of(folders, length));
-    if (!fence) return 0;
-    // Each folder on the way down is held open, and an app from the Finder starts with 256 files.
-    struct rlimit most;
-    if (getrlimit(RLIMIT_NOFILE, &most) == 0 && most.rlim_cur < OPEN_MAX) {
-        most.rlim_cur = most.rlim_max < OPEN_MAX ? most.rlim_max : OPEN_MAX;
-        setrlimit(RLIMIT_NOFILE, &most);
+    @autoreleasepool {
+        NSMutableData *fence = fence_make(text_of(folders, length));
+        if (!fence) return 0;
+        // Each folder on the way down is held open, and an app from the Finder starts with 256 files.
+        struct rlimit most;
+        if (getrlimit(RLIMIT_NOFILE, &most) == 0 && most.rlim_cur < OPEN_MAX) {
+            most.rlim_cur = most.rlim_max < OPEN_MAX ? most.rlim_max : OPEN_MAX;
+            setrlimit(RLIMIT_NOFILE, &most);
+        }
+        MisoFiles *f = [MisoFiles new];
+        f->fence = fence;
+        f->rest = [NSCondition new];
+        f->news = [NSMutableArray new];
+        f->looks = [NSMutableDictionary new];
+        f->stopped = [NSMutableSet new];
+        f->classes = [NSMutableDictionary new];
+        f->originals = [NSMutableDictionary new];
+        return (uint64_t)(uintptr_t)CFBridgingRetain(f);
     }
-    MisoFiles *f = [MisoFiles new];
-    f->fence = fence;
-    f->rest = [NSCondition new];
-    f->news = [NSMutableArray new];
-    f->looks = [NSMutableDictionary new];
-    f->stopped = [NSMutableSet new];
-    f->classes = [NSMutableDictionary new];
-    f->originals = [NSMutableDictionary new];
-    return (uint64_t)(uintptr_t)CFBridgingRetain(f);
 }
 
 // Looks at one folder, or at several in one. `paths` have a 0 after each.
 void files_look(uint64_t handle, uint64_t ticket, const uint8_t *paths, size_t length) {
-    MisoFiles *f = files_of(handle);
-    MisoLook *l = [MisoLook new];
-    l->files = f;
-    l->ticket = ticket;
-    l->own = -1;
-    l->queue = dispatch_queue_create("miso.files.look", DISPATCH_QUEUE_SERIAL);
-    l->folders = [NSMutableArray new];
-    l->changed = [NSMutableSet new];
-    NSMutableArray<NSString *> *asked = [[text_of(paths, length) componentsSeparatedByString:@"\0"] mutableCopy];
-    [asked removeObject:@""];
-    @synchronized(f->looks) { f->looks[@(ticket)] = l; }
-    dispatch_async(l->queue, ^{
-        @autoreleasepool {
-            int why = ENOENT;
-            for (NSString *path in asked) {
-                int outside = fence_through(f, path.UTF8String);
-                NSString *real = outside ? nil : real_path(path);
-                if (real) [l->folders addObject:real];
-                else if (l->folders.count == 0) why = outside ?: errno;
-            }
-            if (l->folders.count == 0) {
-                failed(f, ticket, why);
-                return;
-            }
-            // Before it is read, so that no change is missed.
-            watch(l);
-            if (l->folders.count == 1) {
-                l->own = open(l->folders[0].UTF8String, O_EVTONLY | O_CLOEXEC);
-                if (![l->folders[0] isEqualToString:asked[0]]) {
-                    MisoNews *n = [MisoNews kind:NEWS_WENT ticket:ticket];
-                    [n chars:l->folders[0].UTF8String];
-                    [f post:n];
+    @autoreleasepool {
+        MisoFiles *f = files_of(handle);
+        MisoLook *l = [MisoLook new];
+        l->files = f;
+        l->ticket = ticket;
+        l->own = -1;
+        l->queue = dispatch_queue_create("miso.files.look", DISPATCH_QUEUE_SERIAL);
+        l->folders = [NSMutableArray new];
+        l->changed = [NSMutableSet new];
+        NSMutableArray<NSString *> *asked = [[text_of(paths, length) componentsSeparatedByString:@"\0"] mutableCopy];
+        [asked removeObject:@""];
+        @synchronized(f->looks) { f->looks[@(ticket)] = l; }
+        dispatch_async(l->queue, ^{
+            @autoreleasepool {
+                int why = ENOENT;
+                for (NSString *path in asked) {
+                    int outside = fence_through(f, path.UTF8String);
+                    NSString *real = outside ? nil : real_path(path);
+                    if (real) [l->folders addObject:real];
+                    else if (l->folders.count == 0) why = outside ?: errno;
                 }
+                if (l->folders.count == 0) {
+                    failed(f, ticket, why);
+                    return;
+                }
+                // Before it is read, so that no change is missed.
+                watch(l);
+                if (l->folders.count == 1) {
+                    l->own = open(l->folders[0].UTF8String, O_EVTONLY | O_CLOEXEC);
+                    if (![l->folders[0] isEqualToString:asked[0]]) {
+                        MisoNews *n = [MisoNews kind:NEWS_WENT ticket:ticket];
+                        [n chars:l->folders[0].UTF8String];
+                        [f post:n];
+                    }
+                }
+                why = read_all(f, l, false);
+                if (why != 0) {
+                    unwatch(l);
+                    failed(f, ticket, why);
+                    return;
+                }
+                tell_room(f, l);
             }
-            why = read_all(f, l, false);
-            if (why != 0) {
-                unwatch(l);
-                failed(f, ticket, why);
-                return;
-            }
-            tell_room(f, l);
-        }
-    });
+        });
+    }
 }
 static void end_look(MisoLook *l) {
     dispatch_async(l->queue, ^{
@@ -290,72 +294,86 @@ static void end_look(MisoLook *l) {
 }
 // Ends a look, and stops anything else that has this ticket.
 void files_leave(uint64_t handle, uint64_t ticket) {
-    MisoFiles *f = files_of(handle);
-    @synchronized(f->stopped) { [f->stopped addObject:@(ticket)]; }
-    MisoLook *l;
-    @synchronized(f->looks) {
-        l = f->looks[@(ticket)];
-        [f->looks removeObjectForKey:@(ticket)];
+    @autoreleasepool {
+        MisoFiles *f = files_of(handle);
+        @synchronized(f->stopped) { [f->stopped addObject:@(ticket)]; }
+        MisoLook *l;
+        @synchronized(f->looks) {
+            l = f->looks[@(ticket)];
+            [f->looks removeObjectForKey:@(ticket)];
+        }
+        if (l) end_look(l);
     }
-    if (l) end_look(l);
 }
 // The ticket is done, so nobody has to remember that it was told to stop.
 void files_forget(uint64_t handle, uint64_t ticket) {
-    MisoFiles *f = files_of(handle);
-    @synchronized(f->stopped) { [f->stopped removeObject:@(ticket)]; }
-    @synchronized(f->originals) { [f->originals removeObjectForKey:@(ticket)]; }
+    @autoreleasepool {
+        MisoFiles *f = files_of(handle);
+        @synchronized(f->stopped) { [f->stopped removeObject:@(ticket)]; }
+        @synchronized(f->originals) { [f->originals removeObjectForKey:@(ticket)]; }
+    }
 }
-bool files_is_stopped(uint64_t handle, uint64_t ticket) { return [files_of(handle) isStopped:ticket]; }
+bool files_is_stopped(uint64_t handle, uint64_t ticket) {
+    @autoreleasepool { return [files_of(handle) isStopped:ticket]; }
+}
 
 // Waits for news and says what it is: kind, ticket, `extra`, how many numbers and how many bytes of text. False when it
 // is over.
 bool files_wait(uint64_t handle, uint64_t *head, size_t count) {
-    MisoFiles *f = files_of(handle);
-    if (count != 5) return false;
-    [f->rest lock];
-    while (!f->over && f->news.count == 0) [f->rest wait];
-    bool any = !f->over;
-    if (any) {
-        MisoNews *n = f->news[0];
-        head[0] = n->kind;
-        head[1] = n->ticket;
-        head[2] = n->extra;
-        head[3] = n->numbers.length / 8;
-        head[4] = n->text.length;
+    @autoreleasepool {
+        MisoFiles *f = files_of(handle);
+        if (count != 5) return false;
+        [f->rest lock];
+        while (!f->over && f->news.count == 0) [f->rest wait];
+        bool any = !f->over;
+        if (any) {
+            MisoNews *n = f->news[0];
+            head[0] = n->kind;
+            head[1] = n->ticket;
+            head[2] = n->extra;
+            head[3] = n->numbers.length / 8;
+            head[4] = n->text.length;
+        }
+        [f->rest unlock];
+        return any;
     }
-    [f->rest unlock];
-    return any;
 }
 // Takes what `files_wait` told of.
 bool files_take(uint64_t handle, uint64_t *numbers, size_t count, uint8_t *text, size_t length) {
-    MisoFiles *f = files_of(handle);
-    [f->rest lock];
-    MisoNews *n = f->news.firstObject;
-    bool fits = n && n->numbers.length / 8 == count && n->text.length == length;
-    if (fits) {
-        if (count) memcpy(numbers, n->numbers.bytes, count * 8);
-        if (length) memcpy(text, n->text.bytes, length);
-        [f->news removeObjectAtIndex:0];
+    @autoreleasepool {
+        MisoFiles *f = files_of(handle);
+        [f->rest lock];
+        MisoNews *n = f->news.firstObject;
+        bool fits = n && n->numbers.length / 8 == count && n->text.length == length;
+        if (fits) {
+            if (count) memcpy(numbers, n->numbers.bytes, count * 8);
+            if (length) memcpy(text, n->text.bytes, length);
+            [f->news removeObjectAtIndex:0];
+        }
+        [f->rest unlock];
+        return fits;
     }
-    [f->rest unlock];
-    return fits;
 }
 // Ends `files_wait`, every look and every job.
 void files_stop(uint64_t handle) {
-    MisoFiles *f = files_of(handle);
-    NSArray *looks;
-    @synchronized(f->looks) {
-        looks = f->looks.allValues;
-        [f->looks removeAllObjects];
+    @autoreleasepool {
+        MisoFiles *f = files_of(handle);
+        NSArray *looks;
+        @synchronized(f->looks) {
+            looks = f->looks.allValues;
+            [f->looks removeAllObjects];
+        }
+        for (MisoLook *l in looks) end_look(l);
+        if (f->volumes) dispatch_source_cancel(f->volumes);
+        f->volumes = nil;
+        [f->rest lock];
+        f->over = true;
+        [f->news removeAllObjects];
+        [f->rest broadcast];
+        [f->rest unlock];
     }
-    for (MisoLook *l in looks) end_look(l);
-    if (f->volumes) dispatch_source_cancel(f->volumes);
-    f->volumes = nil;
-    [f->rest lock];
-    f->over = true;
-    [f->news removeAllObjects];
-    [f->rest broadcast];
-    [f->rest unlock];
 }
 // What still runs has its own hold on it.
-void files_free(uint64_t handle) { CFBridgingRelease((void *)(uintptr_t)handle); }
+void files_free(uint64_t handle) {
+    @autoreleasepool { CFBridgingRelease((void *)(uintptr_t)handle); }
+}

@@ -59,3 +59,20 @@ test "a watch tells about each of its folders, also one that comes later" {
         assert watch.next() is .None
     }
 }
+test "waiting for changes leaves nothing behind on its thread" {
+    provide { std.sys.Host, Calls, Pools } {
+        let dir = std.r#test.TempDir.with_prefix("miso-watch")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        // The letters matter: the text of a plain name needs no copy.
+        let folder = "$top/été 日本"
+        std.sys.Fs.make_dir_all(folder)?
+        let watch = Watch.new()
+        defer watch.free()
+        assert is_tidy({ => let _ = watch.open([folder.clone()]) })
+        std.sys.Fs.write("$folder/x", [])?
+        assert is_tidy({ => let _ = watch.next() })
+        assert is_tidy({ => watch.close() })
+        assert is_tidy({ => let _ = rename("$folder/x", "$folder/é") })
+    }
+}

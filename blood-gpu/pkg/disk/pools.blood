@@ -1,0 +1,18 @@
+/// For the tests of what is written in Objective-C. A thread of Blood has no pool that is ever emptied, so whatever a
+/// call leaves for one stays for as long as the thread lives.
+namespace disk
+
+/// The system's own, from `objc-internal.h`.
+pub shareable extern service Pools {
+    fn push() -> u64 = "objc_autoreleasePoolPush"
+    fn pop(pool: u64) = "objc_autoreleasePoolPop"
+}
+/// Whether a call cleans up behind itself. A pool that is begun right after another one has the next place.
+pub fn is_tidy(call: () -> ()) -> bool needs { Pools } {
+    let all = Pools.push()
+    let before = Pools.push()
+    call()
+    let after = Pools.push()
+    Pools.pop(all)
+    after == before + 8
+}
