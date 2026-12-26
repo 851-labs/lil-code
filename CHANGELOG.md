@@ -71,6 +71,7 @@
 - Keep a commit in Miso Git when you quit while its hooks still run, and ask before quitting on it. Say when what shows can be out of date, in the Metal prototype.
 - Let two apps save the same settings, drafts or keys at once without an error, and remove what a save left that was cut off, in the Metal prototype.
 - Say so when an option of a command has nothing after it, so that `./b code --data` can’t open your own settings, in the Metal prototype.
+- Write “1 GB” for a file of 999,999,999 bytes instead of “1000 MB”, in the Metal prototype.
 
 ## 0.2.0 · 2026-12-24
 
