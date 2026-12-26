@@ -190,7 +190,8 @@ test "whatever is done to it, content covers its room or sits in the middle, and
         let (left, top, scale) = d.page.z.corner(d.scene.now_ns)
         let (room, all) = (d.page.room, d.page.content)
         for (at, size, span) in [(left, all.w * scale, room.w), (top, all.h * scale, room.h)] {
-            let fits = if size <= span + 0.1 { (at - (span - size) / 2.0).abs() < 0.6 } else { at < 0.6 && at + size > span - 0.6 }
+            let middle = (at - (span - size) / 2.0).abs() < 0.6
+            let fits = if size <= span + 0.1 { middle } else { at < 0.6 && at + size > span - 0.6 }
             if !fits {
                 t.show("at", at.to_i64())
                 t.show("size", size.to_i64())

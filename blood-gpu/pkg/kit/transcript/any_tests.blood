@@ -1,0 +1,126 @@
+/// A conversation that changes on its own while someone reads, scrolls and selects in it.
+namespace kit.transcript
+
+priv const PIECES: [str; 10] = [
+    "Some words. ", "\n\n", "**bold", "** ", "`code", "` ", "\n```sh\nls -la\n", "\n```\n", "\n- a point 👩‍🚀 é\n", "\n| a | b |\n|---|---|\n| 1 | 2 |\n"
+]
+
+/// A row as the owner has it. `sent` is what the page was last told of it.
+priv struct Told { key: u64, kind: u64, text: str, live: bool = false, sent: str = "" }
+priv fn Told.row(o: Told) -> Row {
+    let row = match o.kind {
+        0 => Row.prompt(o.text)
+        1 | 2 => if o.live { Row.reply(o.text).writing() } else { Row.reply(o.text) }
+        3 => Row.work(Step {
+            id: .Some(.lasting(o.key + 1000)), title: "Worked", steps: [
+                Step { id: .Some(.lasting(o.key + 2000)), title: "Read a file", symbol: .Book, detail: o.text.clone() }
+                Step { id: .Some(.lasting(o.key + 3000)), title: o.text.clone(), symbol: .Book }
+            ]
+        })
+        4 => Row.actions(o.text)
+        5 => Row.status("Working")
+        6 => Row.note(o.text)
+        _ => Row.code("a.sh", o.text)
+    }
+    (move row).with_id(.lasting(o.key))
+}
+
+/// What is wrong with it, or "".
+priv fn fault(s: State, told: Vec<Told>) -> str {
+    if s.rows.len() != told.len() { return "count" }
+    for i in 0..told.len() {
+        if s.rows[i].id != RowId.lasting(told[i].key) { return "row $i" }
+        if told[i].kind <= 2 && s.rows[i].source != told[i].text { return "text of $i" }
+        if told[i].kind <= 2 && s.rows[i].doc is .Some(doc) {
+            let fresh = s.rows[i].read(s.assets)
+            if doc.text != fresh.text { return "document of $i" }
+        }
+    }
+    if s.at is .Row { row, .. } && row > 0 && row >= told.len() { return "place" }
+    if s.selection is .Some(chosen) {
+        for p in [chosen.from, chosen.to, chosen.head] {
+            if p.row >= told.len() { return "selected row" }
+            if p.at == std.u32.MAX { continue }
+            let words = s.text_of(p.row)
+            if p.at.to_u64() > words.len() || !words.is_char_boundary(p.at.to_u64()) { return "selected letter" }
+        }
+    }
+    let _ = s.selected_text()
+    ""
+}
+
+test "whatever comes, grows and goes, the page shows what the owner has, and rests in the end" {
+    verify.property(seed: 901, trials: 120) { mut t =>
+        let made: u64 = 0
+        let told: Vec<Told> = []
+        let d = desk_of(State.new())
+        let down = false
+        for _ in 0..t.pick(40) {
+            let (x, y) = (200.0 + t.pick(600).to_f32(), t.pick(H.to_u64()).to_f32())
+            let does = t.pick(16)
+            t.show("does", does)
+            if does < 8 {
+                match does {
+                    0 | 1 => for _ in 0..1 + t.pick(4) {
+                        made += 1
+                        let text = "Row $made. ${PIECES[t.pick(PIECES.len())]}"
+                        let at = if t.pick(4) == 0 { t.pick(told.len() + 1) } else { told.len() }
+                        told.insert(at, Told { key: made, kind: t.pick(8), text, live: t.bool() }) ?? ()
+                    }
+                    2 | 3 | 4 => if !told.is_empty() {
+                        let i = if t.bool() { told.len() - 1 } else { t.pick(told.len()) }
+                        told[i].text.push(PIECES[t.pick(PIECES.len())])
+                    }
+                    5 => if !told.is_empty() { let _ = told.try_remove(t.pick(told.len())) }
+                    6 => if !told.is_empty() {
+                        let i = t.pick(told.len())
+                        told[i].kind = t.pick(8)
+                    }
+                    _ => if !told.is_empty() { told.truncate(t.pick(told.len() + 1)) }
+                }
+                let keeps = t.bool()
+                let next: Vec<Next> = []
+                for o in mut told {
+                    let now = "${o.kind} ${o.live} ${o.text}"
+                    next.push(if keeps && o.sent == now { .Keep(.lasting(o.key)) } else { .Row(o.row()) })
+                    o.sent = now
+                }
+                d.page.view.sync(move next, d.scene.now_ns)
+                if t.bool() { d.redraw() }
+            } else {
+                match does {
+                    8 => d.send(.Wheel { x, y, dy: t.pick(1200).to_f32() - 700.0, precise: true })
+                    9 => if !down {
+                        d.send(.Down { x, y })
+                        down = true
+                    }
+                    10 | 11 => d.send(.Move { x: if t.pick(6) == 0 { W - 4.0 } else { x }, y })
+                    12 => if down {
+                        d.send(.Up { x, y })
+                        down = false
+                    }
+                    13 => {
+                        let keys: [ui.KeyIn; 8] = [.Up, .Down, .Left, .Right, .Home, .End, .PageUp, .Tab]
+                        d.key(keys[t.pick(8)], ui.Mods { shift: t.bool(), opt: t.pick(4) == 0, cmd: t.pick(4) == 0 })
+                    }
+                    14 => if !down { d.click_at(x, y) }
+                    _ => d.wait(t.pick(600))
+                }
+            }
+            let wrong = fault(d.page.view, told)
+            if !wrong.is_empty() {
+                t.show("wrong", wrong)
+                return false
+            }
+        }
+        if down { d.send(.Up { x: 1.0, y: 1.0 }) }
+        // Only a turn that runs may keep the page moving.
+        for one in mut told { one.live = false }
+        told.retain { o => o.kind != 5 }
+        d.page.view.sync([.Row(o.row()) for o in told], d.scene.now_ns)
+        d.redraw()
+        d.wait(6000)
+        t.show("wakes", if d.scene.wants_frame() { 1u64 } else { 0u64 })
+        !d.scene.wants_frame()
+    }
+}
