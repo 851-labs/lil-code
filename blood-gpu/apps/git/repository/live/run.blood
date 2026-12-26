@@ -56,6 +56,7 @@ fn Setup.found(s: Setup) -> Setup needs { std.sys.Process, std.sys.Clock, std.sy
         std.sys.IoError { .. } | Stopped {} => return same
     }
     let program = "${std.text.from_utf8_lossy(a.out).trim()}/git"
+    // One that can't be looked at is left alone, and the shim finds git by itself.
     if a.code != 0 || !program.starts_with("/") || !(std.sys.Fs.exists(program) ?? false) { return same }
     Setup { program, ..same }
 }
@@ -73,7 +74,7 @@ fn Setup.run(s: Setup, move o: Order, goes_on: || -> bool) -> Answer
     if input.is_empty() { how.stdin = .Null }
     let child = std.sys.spawn_io(cmd, how)?
     if !input.is_empty() {
-        // It can end before it has read all of it, and then its answer says why.
+        // A git that ends before it has read all of it closes its input. Its code and its words say why.
         let _ = try child.write_all(input)
         child.close_stdin()
     }

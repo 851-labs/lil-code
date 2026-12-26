@@ -9,38 +9,39 @@ namespace git.repository.reading
     pub stage: u64 = 0
 }
 
-/// `git ls-files --stage -z`: "100644 ID 0", a tab and the path.
-pub fn index_entries(d: [u8]) -> Vec<IndexEntry> {
+/// `git ls-files --stage -z`: "100644 ID 0", a tab and the path. Nothing when it isn't that: a path that is left out
+/// would look as if git didn't follow it.
+pub fn index_entries(d: [u8]) -> Option<Vec<IndexEntry>> {
     let out: Vec<IndexEntry> = []
     let at: u64 = 0
     while at < d.len() {
         let one = field(d, mut at)
         let tab = std.bytes.find_byte(one, 0, one.len(), '\t')
-        if tab >= one.len() { continue }
+        if tab >= one.len() { return .None }
         let about = path_of(one[0..tab]).split(" ")
-        if about.len() != 3 { continue }
+        if about.len() != 3 { return .None }
         out.push(IndexEntry {
             path: path_of(one[tab + 1..one.len()]), mode: about[0].clone(), id: about[1].clone()
-            stage: std.num.max(number(about[2]), 0).to_u64()
+            stage: count(about[2])?
         })
     }
-    out
+    .Some(move out)
 }
 /// `git diff-index --raw --no-renames -z`: ":100644 100644 ID ID M", and then the path. Each has what the commit has,
 /// and nothing for a path that isn't in it.
-pub fn raw_changes(d: [u8]) -> Vec<IndexEntry> {
+pub fn raw_changes(d: [u8]) -> Option<Vec<IndexEntry>> {
     let out: Vec<IndexEntry> = []
     let at: u64 = 0
     while at < d.len() {
         let about = path_of(field(d, mut at)).split(" ")
         let path = path_of(field(d, mut at))
-        if about.len() != 5 || !about[0].starts_with(":") { continue }
+        if about.len() != 5 || !about[0].starts_with(":") { return .None }
         let mode = about[0][1..].clone()
         out.push(if mode == "000000" { IndexEntry { path, mode: "", id: "" } } else {
             IndexEntry { path, mode, id: about[2].clone() }
         })
     }
-    out
+    .Some(move out)
 }
 /// Paths with a zero after each.
 pub fn paths_in(d: [u8]) -> Vec<str> {
@@ -52,11 +53,14 @@ pub fn paths_in(d: [u8]) -> Vec<str> {
 
 test "the index and what a commit has instead" {
     let (a, b) = (std.text.repeat("a", 40), std.text.repeat("0", 40))
-    let all = index_entries(std.bytes.of_str("100644 $a 0\tdeep er/x\0120000 $a 2\ta\tb\0"))
+    let all = index_entries(std.bytes.of_str("100644 $a 0\tdeep er/x\0120000 $a 2\ta\tb\0")) ?? []
     assert [e.path.clone() for e in all] == ["deep er/x", "a\tb"] && all[1].stage == 2 && all[1].mode == "120000"
-    let raw = raw_changes(std.bytes.of_str(":100755 100644 $a $b M\0x y\0:000000 100644 $b $a A\0new\0"))
+    let raw = raw_changes(std.bytes.of_str(":100755 100644 $a $b M\0x y\0:000000 100644 $b $a A\0new\0")) ?? []
     assert raw == [
         IndexEntry { path: "x y", mode: "100755", id: a.clone() }, IndexEntry { path: "new", mode: "", id: "" }
     ]
+    for wrong in ["100644 $a 0", "100644 $a x\tp\0", "$a\tp\0"] {
+        assert index_entries(std.bytes.of_str(wrong)) is .None && raw_changes(std.bytes.of_str(wrong)) is .None
+    }
     assert paths_in(path_list(["a", "", "ü"])) == ["a", "", "ü"]
 }

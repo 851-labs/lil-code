@@ -25,6 +25,7 @@ struct Shop {
     ran: Vec<git.repository.Ran> = []
 }
 
+const NO_SENSE: str = "Git’s answer makes no sense."
 fn fault(kind: git.repository.FaultKind, text: str = "") -> git.repository.Fault {
     git.repository.Fault { kind, text: text.clone() }
 }
@@ -78,7 +79,7 @@ fn Shop.find(mut s: Shop, folder: str, goes_on: || -> bool) -> Places
     let words: Vec<str> = [
         "rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"
     ]
-    let env = s.setup.reading_env(s.fence, quiet([]) ?? [])
+    let env = s.setup.reading_env(s.fence, quiet([]) ?? fail fault(.Git, STRANGE))
     let a = s.run(Order { words: move words, folder: folder.clone(), env: move env }, goes_on)?
     if a.code != 0 { fail said(a) }
     let lines = (std.text.from_utf8_slice(a.out) ?? fail fault(.NoRepository)).lines()
@@ -95,7 +96,7 @@ fn Shop.find(mut s: Shop, folder: str, goes_on: || -> bool) -> Places
 fn Shop.learn(mut s: Shop, p: Places, goes_on: || -> bool) -> (Vec<str>, Vec<git.repository.reading.Setting>)
     needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
     let words: Vec<str> = ["config", "--list", "--includes", "--show-scope", "-z"]
-    let env = s.setup.reading_env(s.fence, quiet([]) ?? [])
+    let env = s.setup.reading_env(s.fence, quiet([]) ?? fail fault(.Git, STRANGE))
     in_places(mut env, p)
     let a = s.run(Order { words: move words, folder: p.root.clone(), env: move env }, goes_on)?
     if a.code != 0 { fail said(a) }

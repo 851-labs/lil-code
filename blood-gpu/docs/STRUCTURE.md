@@ -136,7 +136,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `apps/file-trial` | Does a list of jobs with the files of a throwaway folder, for `./b crash-trials` | `file_explorer.browser.live`, `file_explorer.browser`, `disk`, `worker`, `core` |
 | `apps/pixelbook` | Every part of the app on a page of its own | `chat.window.screens`, `replay`, `kit`, `chat.window`, `chat.conversation`, `chat.ids`, `chat.decisions`, `chat.drafts`, `chat.sidebar`, `chat.accounts`, `chat.server`, `chat.chrome`, `chat.changes.screens`, `chat.conversation.screens`, `chat.accounts.screens`, `chat.server.screens`, `chat.settings`, `chat.files`, `chat.settings.screens`, `chat.sidebar.screens`, `chat.sending.screens`, `chat.samples`, `chat.shortcuts`, `text`, `ui` |
 | `apps/code` | Miso Code, an editor for the files of one folder | `replay`, `kit`, `code.project.live`, `code.definitions.live`, `settings.files`, `code.project`, `code.definitions`, `settings`, `disk`, `worker`, `text`, `core`, `ui`, `tree_icons`, `interface_icons` |
-| `apps/git` | Miso Git, a window on a git repository with Lazygit's panels and keys | `git.repository.screens`, `block`, `replay`, `kit`, `git.repository`, `ui` |
+| `apps/git` | Miso Git, a window on a git repository with Lazygit's panels and keys | `git.repository.live`, `git.repository.screens`, `block`, `disk`, `replay`, `trial`, `worker`, `kit`, `git.repository`, `ui` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `tree_icons`, `file_icons`, `text`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |

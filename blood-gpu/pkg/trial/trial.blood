@@ -54,9 +54,23 @@ priv const MARKER: str = ".miso-throwaway"
 pub struct Place { pub path: str, pub marked: bool }
 pub fn place_of(args: [str], option: str) -> Place needs { std.sys.Fs } {
     let path = folder_of(args, option)
-    // Without a marker that can be read it is no folder for a trial.
-    let marked = !path.is_empty() && (std.sys.Fs.read_text("$path/$MARKER") ?? "") == path
+    let marked = !path.is_empty() && is_marked(path)
     Place { path: move path, marked }
+}
+priv fn is_marked(path: str) -> bool needs { std.sys.Fs } {
+    // Without a marker that can be read it is no folder for a trial.
+    (std.sys.Fs.read_text("$path/$MARKER") ?? "") == path
+}
+/// The nearest marked folder at or above the one that follows this option, for a folder that has to stay as it is.
+/// Without any it is that folder itself.
+pub fn place_around(args: [str], option: str) -> Place needs { std.sys.Fs } {
+    let path = folder_of(args, option)
+    let at = path.clone()
+    while !at.is_empty() && at != "/" {
+        if is_marked(at) { return Place { path: at, marked: true } }
+        at = std.path.parent(at) ?? ""
+    }
+    Place { path: move path, marked: false }
 }
 
 /// Why this folder is none for a trial, or an empty text.

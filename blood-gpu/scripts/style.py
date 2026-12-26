@@ -60,7 +60,6 @@ ALONE = {
     "pkg/file_icons": "a set of icons for any app, which Miso UI shows",
     "pkg/settings/files": "the chat keeps its preferences with it once it has a main",
     "pkg/shell": "no app uses it yet",
-    "pkg/trial": "Miso Git opens real repositories with it next",
 }
 # Enums of which a place picks a few, like numbers or words: a new one changes nothing for the others.
 PICKED = {"HighlightRole", "Icon", "Key", "Language", "Symbol"}

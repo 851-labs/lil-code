@@ -15,6 +15,20 @@ test "a marker counts only in the folder that it names" {
         assert !place_of(["--home", "$root/none"], "--home").marked && place_of(["--home"], "--home").path == ""
     }
 }
+test "a folder is known by the nearest marked one around it" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-box")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("$root/one/deep/er")?
+        assert place_around(["--repo", "$root/one/deep/er"], "--repo").path == "$root/one/deep/er"
+        assert !place_around(["--repo", "$root/one/deep/er"], "--repo").marked && !place_around([], "--repo").marked
+        std.sys.write_text("$root/one/$MARKER", "$root/one")?
+        std.sys.write_text("$root/one/deep/$MARKER", "a copy of another")?
+        let around = place_around(["--repo", "$root/one/deep/er"], "--repo")
+        assert around.marked && around.path == "$root/one"
+    }
+}
 test "the system knows the home and the folders for temporary files" {
     provide { std.sys.Host, Users } {
         let l = limits()

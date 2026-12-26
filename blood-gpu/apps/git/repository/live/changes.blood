@@ -54,19 +54,43 @@ priv fn Shop.on_paths(mut s: Shop, words: Vec<str>, paths: Vec<str>)
     let all = words.clone()
     all.push("--pathspec-from-file=-")
     all.push("--pathspec-file-nul")
+    // Each means itself, also with a "*" in it.
+    s.must(move all, git.repository.reading.path_list([":(top,literal)$p" for p in paths]), with_paths(words, paths))?
+}
+priv fn with_paths(words: Vec<str>, paths: Vec<str>) -> Vec<str> {
     let told = words.clone()
     told.push("--")
     for p in paths.slice(0, std.num.min(paths.len(), TOLD)) { told.push(p.clone()) }
     if paths.len() > TOLD { told.push("…") }
-    // Each means itself, also with a "*" in it.
-    s.must(move all, git.repository.reading.path_list([":(top,literal)$p" for p in paths]), move told)?
+    told
 }
 
-/// `add` with a path that is gone stages that it is gone.
+/// What `git add -A` does with these paths. That one compares every path with every file, which takes it half a minute
+/// for ten thousand of them. A path that is gone is staged as gone.
 fn Shop.stage(mut s: Shop, paths: Vec<str>)
     needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
     s.ready()?
-    s.on_paths(["add", "-A"], paths)?
+    if paths.is_empty() { return }
+    s.are_there(paths)?
+    // A repository in this one is listed as a folder, and its commit is staged.
+    let plain = [if p.ends_with("/") { p[..p.len() - 1].clone() } else { p.clone() } for p in paths]
+    let words: Vec<str> = ["update-index", "--add", "--remove", "--replace", "-z", "--stdin"]
+    s.must(move words, git.repository.reading.path_list(plain), with_paths(["add", "-A"], paths))?
+}
+/// Git says nothing about a path that neither the disk nor the index has.
+priv fn Shop.are_there(mut s: Shop, paths: Vec<str>)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    let .Some(o) = s.open else { fail fault(.NoRepository) }
+    let root = o.places.root.clone()
+    let gone: Vec<str> = []
+    for p in paths { if on_disk("$root/$p")? is .None { gone.push(p.clone()) } }
+    if gone.is_empty() { return }
+    let a = s.look(["ls-files", "--stage", "-z", "--full-name"], { => true })?
+    if a.code != 0 || a.cut { fail said(a) }
+    let index = git.repository.reading.index_entries(a.out) ?? fail fault(.Git, NO_SENSE)
+    let known: Set<str> = Set.new()
+    for e in index { let _ = known.insert(e.path.clone()) }
+    if gone.any({ p => !known.contains(p) }) { fail fault(.Missing) }
 }
 fn Shop.unstage(mut s: Shop, paths: Vec<str>)
     needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {

@@ -99,7 +99,7 @@ priv fn State.draw_status(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>)
     let front = s.front is .Status && v.is_focused(id) && p.key
     let head: view git.repository.Head = s.status.head
     let words = match s.status.doing {
-        .Nothing => track_words(head), .Merging => "Merging", .Rebasing { step, of } => "Rebasing, $step of $of"
+        .Nothing => track_words(head), .Merging => "Merging", .Rebasing { step, of } => if of == 0 { "Rebasing" } else { "Rebasing, $step of $of" }
         .Picking => "Cherry-picking", .Reverting => "Reverting", .Bisecting => "Bisecting"
     }
     let on = p.selection(true)

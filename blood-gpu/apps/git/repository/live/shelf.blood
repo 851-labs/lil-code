@@ -67,7 +67,7 @@ fn Shop.lose_branch(mut s: Shop, branch: git.repository.Branch, alone: u64)
     if line != at { fail fault(.Git, if line.starts_with(at) { CHECKED_OUT } else { MOVED }) }
     if s.alone(branch, { => true })? != alone { fail fault(.Git, MOVED) }
     s.must(["update-ref", "-d", name, at], [], ["branch", "-D", branch.name.clone()])?
-    // Git forgets what it follows too. Without such settings there is nothing to forget.
+    // Git forgets what it follows too. It fails when there is nothing to forget, and the branch is gone either way.
     let _ = s.change(["config", "--local", "--remove-section", "branch.${branch.name}"])?
 }
 priv const CHECKED_OUT: str = "This branch is checked out."

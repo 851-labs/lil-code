@@ -137,8 +137,7 @@ priv fn State.on_list(mut s: State, t: Tab, move act: kit.list.Act, mut cmds: ui
 /// Does the command with this name, from a menu, a key or the palette.
 pub fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
     needs {
-        git.repository.Look, git.repository.Stage, git.repository.Record, git.repository.Names, git.repository.Shelf,
-        git.repository.Lose
+        git.repository.Look, git.repository.Stage, git.repository.Names, git.repository.Shelf
     } {
     let .Some(a) = act_called(command) else { return [] }
     if !s.can(a) { return [] }

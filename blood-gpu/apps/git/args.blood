@@ -1,0 +1,45 @@
+/// The command line.
+namespace git
+
+/// Which repository it shows.
+@derive(Eq, Show) enum Source {
+    Samples
+    /// A real one, somewhere in a folder that was made for trials and that stands in for a home.
+    Real { repo: str, box: str }
+    Wrong(str)
+}
+/// What `--repo` asks for. `box` is the marked folder around it.
+fn real(repo: str, box: trial.Place, l: trial.Limits, unseen: bool) -> Source {
+    if !unseen { return .Wrong("--repo needs --headless") }
+    let why = trial.refusal("--repo", box, l)
+    if !why.is_empty() { return .Wrong(why) }
+    .Real { repo: repo.clone(), box: box.path.clone() }
+}
+
+/// Reads the command line into the state. Gives what is wrong with it, or an empty text.
+fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
+    let read = try replay.options.read(mut s.tools, args) { option, _value =>
+        match option { "--repo" => .Value, _ => .Unknown }
+    }
+    let o = match move read {
+        .Ok(o) => o
+        .Err(problem) => return problem.line()
+    }
+    s.look = o.look
+    if o.pictures { return "it has no approved pictures" }
+    if !o.names.is_empty() { return "a repository goes after --repo" }
+    match try o.start(mut s.tools, "git", "") {
+        .Ok(_) => ""
+        .Err(problem) => problem.line()
+    }
+}
+
+test "a real repository needs a marked folder in a temporary one, and no window" {
+    let l = trial.Limits { homes: ["/Users/sam"], roots: ["/tmp"] }
+    let box = trial.Place { path: "/tmp/box/home", marked: true }
+    assert real("/tmp/box/home/x", box, l, true) == Source.Real { repo: "/tmp/box/home/x", box: "/tmp/box/home" }
+    assert real("/tmp/box/home/x", box, l, false) is .Wrong(_)
+    for at in [("/tmp/x", false), ("/Users/sam", true), ("/Users/sam/x", true), ("/srv/x", true), ("", false)] {
+        assert real(at.0, trial.Place { path: at.0.clone(), marked: at.1 }, l, true) is .Wrong(_)
+    }
+}

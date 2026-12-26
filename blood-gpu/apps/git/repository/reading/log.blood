@@ -11,7 +11,7 @@ pub fn log(d: [u8]) -> Vec<git.repository.Commit> {
     while at < d.len() {
         let (id, parents) = (words(d, mut at), ids(words(d, mut at)))
         let author = git.repository.Person { name: words(d, mut at), email: words(d, mut at) }
-        let (when, names) = (number(words(d, mut at)), names_of(path_of(field(d, mut at))))
+        let (when, names) = (time(words(d, mut at)), names_of(path_of(field(d, mut at))))
         let (subject, body) = (words(d, mut at), words(d, mut at).trim().clone())
         out.push(
             git.repository.Commit { id: git.repository.Oid { hex: id }, parents, author, when, subject, body, names }
@@ -56,7 +56,7 @@ pub fn steps(d: [u8]) -> Vec<git.repository.Step> {
 }
 priv fn time_in(place: str) -> i64 {
     let start = place.rfind("@{") ?? return 0
-    number(place[start + 2..].clone().replace("}", ""))
+    time(place[start + 2..].clone().replace("}", ""))
 }
 /// A stash is such a place too: "On main: for later", or "WIP on main: 1234567 The last commit".
 pub fn stashes(d: [u8]) -> Vec<git.repository.Stash> {

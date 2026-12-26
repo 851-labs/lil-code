@@ -21,7 +21,7 @@ fn Shop.status(mut s: Shop, goes_on: || -> bool) -> git.repository.Status
     ], goes_on)?
     if a.code != 0 { fail said(a) }
     if a.cut { fail fault(.Git, "Too many files changed.") }
-    let out = git.repository.reading.status(a.out) ?? fail fault(.Git, "Git’s answer makes no sense.")
+    let out = git.repository.reading.status(a.out) ?? fail fault(.Git, NO_SENSE)
     out.doing = doing(git_there)?
     s.leave_out_unsure(mut out, goes_on)?
     s.fresh.clear()
@@ -72,6 +72,7 @@ priv fn doing(git: str) -> git.repository.Doing needs { std.sys.Fs } fails { git
     if is_there("$git/BISECT_LOG")? { .Bisecting } else { .Nothing }
 }
 priv fn is_there(path: str) -> bool needs { std.sys.Fs } fails { git.repository.Fault } { on_disk(path)? is .Some(_) }
+/// 0 when it isn't there, as at the start and the end of a rebase. Then nobody says how far it is.
 priv fn number_in(path: str) -> u64 needs { std.sys.Fs } {
     std.num.parse_u64((small_file(path) ?? return 0).trim()) ?? 0
 }
@@ -82,7 +83,7 @@ fn Shop.refs(mut s: Shop, goes_on: || -> bool) -> git.repository.Refs
     let a = s.look(["for-each-ref", format, "refs/heads", "refs/remotes", "refs/tags"], goes_on)?
     if a.code != 0 { fail said(a) }
     let .Some(o) = s.open else { fail fault(.NoRepository) }
-    git.repository.reading.refs(a.out, git.repository.reading.remotes(o.settings))
+    git.repository.reading.refs(a.out, git.repository.reading.remotes(o.settings)) ?? fail fault(.Git, NO_SENSE)
 }
 
 /// The words that name a tip, so that none of them can be an option or another kind of ref.

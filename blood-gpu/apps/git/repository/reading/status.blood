@@ -9,7 +9,7 @@ pub fn status(d: [u8]) -> Option<git.repository.Status> {
         let line = field(d, mut at)
         if line.is_empty() { return .None }
         match line[0] {
-            '#' => read_head(path_of(line), mut out.head)
+            '#' => read_head(path_of(line), mut out.head)?
             '1' => out.files.push(changed(line, 8)?)
             '2' => {
                 let c = changed(line, 9)?
@@ -28,23 +28,25 @@ pub fn status(d: [u8]) -> Option<git.repository.Status> {
     out.files.sort_by { a, b => std.Ord.cmp(a.path, b.path) }
     .Some(move out)
 }
-priv fn read_head(line: str, mut head: git.repository.Head) {
+/// Nothing when the counts make no sense: "nothing to push" would be a lie.
+priv fn read_head(line: str, mut head: git.repository.Head) -> Option<()> {
     let words = line.split(" ")
-    if words.len() < 3 { return }
+    if words.len() < 3 { return .Some(()) }
     match words[1] {
         "branch.oid" => if words[2] != "(initial)" { head.at = .Some(git.repository.Oid { hex: words[2].clone() }) }
         "branch.head" => if words[2] != "(detached)" { head.branch = words[2].clone() }
         // Until its counts follow, the branch that it follows isn't there.
         "branch.upstream" => head.track = .Some(git.repository.Track { name: words[2].clone(), is_gone: true })
         "branch.ab" => {
-            let .Some(t) = head.track else { return }
-            let (ahead, behind) = (number(words[2]), if words.len() > 3 { number(words[3]) } else { 0 })
-            // The second has a minus.
-            let counts = (std.num.max(ahead, 0).to_u64(), std.num.max(-behind, 0).to_u64())
+            let .Some(t) = head.track else { return .None }
+            if words.len() != 4 { return .None }
+            let counts = (count(rest_of(words[2], "+")?)?, count(rest_of(words[3], "-")?)?)
             head.track = .Some(git.repository.Track { name: t.name.clone(), ahead: counts.0, behind: counts.1 })
         }
+        // Git may tell more one day.
         _ => ()
     }
+    .Some(())
 }
 /// What comes after so many spaces.
 priv fn after(line: [u8], spaces: u64) -> Option<[u8]> from { line } {

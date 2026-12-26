@@ -74,7 +74,7 @@ test "refs come with the branch in use first, tags with what they lead to, and b
         "refs/remotes/up/x/b|$ID||||||10|Two|\nrefs/remotes/old/z|$ID||||||10|Two|\n"
         "refs/tags/v1|$ID|$TWO|||||5|Words|\nrefs/tags/v2|$ID||||||6|Two|\n"
     ])
-    let r = refs(d, [Far { name: "up", url: "u" }, Far { name: "up/x", url: "x" }])
+    let r = refs(d, [Far { name: "up", url: "u" }, Far { name: "up/x", url: "x" }]) ?? git.repository.Refs {}
     assert [b.name.clone() for b in r.branches] == ["b", "c", "a"] && r.branches[0].is_head
     assert r.branches[0].track == .Some(git.repository.Track { name: "up/x/b", ahead: 3, behind: 4 })
     assert r.branches[1].track == .Some(git.repository.Track { name: "up/x/c", is_gone: true })
@@ -112,4 +112,10 @@ test "a filter of the repository does nothing, unless the person has one of that
     ]
     assert remotes(all) == [Far { name: "o", url: "https://h.example/x@y" }] && value_of(all, "x.y") == .Some("true")
     assert settings([0x6c, 0, 0xff, 0]) is .None
+}
+test "counts that make no sense are trouble, and not nothing to push" {
+    for (counts, fine) in [("+1 -2", true), ("+x -2", false), ("+1", false), ("1 2", false)] {
+        let d = std.bytes.of_str("# branch.upstream origin/main\0# branch.ab $counts\0")
+        assert (status(d) is .Some(_)) == fine
+    }
 }

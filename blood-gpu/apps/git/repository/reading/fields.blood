@@ -10,7 +10,14 @@ fn field(d: [u8], mut at: u64) -> [u8] from { d } {
 }
 /// The same as words for people. What is no UTF-8 in them shows as "�".
 fn words(d: [u8], mut at: u64) -> str { std.text.from_utf8_lossy(field(d, mut at)) }
-fn number(text: str) -> i64 { std.num.parse_i64(text) ?? 0 }
+/// Seconds since 1970. Git has none for a tag of something else than a commit, or for a commit with a broken date, and
+/// either is still worth showing.
+fn time(text: str) -> i64 { std.num.parse_i64(text) ?? 0 }
+/// A count or a stage. Nothing if it is none.
+fn count(text: str) -> Option<u64> {
+    let n: Option<u64> = try std.num.parse_u64(text)
+    n
+}
 /// The commits in a list with spaces between them.
 fn ids(text: str) -> Vec<git.repository.Oid> {
     [git.repository.Oid { hex: hex.clone() } for hex in text.split(" ") if !hex.is_empty()]

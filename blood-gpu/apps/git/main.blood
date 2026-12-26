@@ -2,11 +2,17 @@
 /// See docs/TOOLS.md for --light, --dark, --shot and --script.
 namespace git
 
+shareable extern service Bell { fn wake() = "git_ring" }
+/// The task that runs git rings here.
+layer Ringing: worker.Wake needs { Bell } { fn ring() { Bell.wake() } }
+
 const USAGE: str = """
 Usage: git
 
 Shows a git repository and does with it what git does, by the keys of Lazygit. For now the repository is made up and on
 no disk, and no git runs.
+--repo FOLDER shows a real one instead, for trials without a window. It has to be in the home that ./b drive box makes,
+whose .gitconfig git then uses. All others are refused.
 --light, --dark, --theme, --hud, --shot and --script are explained in docs/TOOLS.md.
 """
 
@@ -17,8 +23,19 @@ pub fn main() -> u8 {
             replay.tools.print(USAGE)
             return 0
         }
+        let source = if args.contains("--repo") {
+            let limits = provide { trial.Users } { trial.limits() }
+            real(trial.folder_of(args, "--repo"), trial.place_around(args, "--repo"), limits, args.contains("--headless"))
+        } else { Source.Samples }
+        if source is .Wrong(why) {
+            std.sys.Stdio.eprintln("git: $why")
+            return 1
+        }
         let world = git.repository.samples.harbor()
-        let s = State.new(world.repo.root, world.now)
+        let s = match source {
+            .Real { repo, .. } => State.new(repo, seconds())
+            .Samples | .Wrong(_) => State.new(world.repo.root, world.now)
+        }
         let problem = configure(mut s, args)
         if problem.len > 0 {
             std.sys.Stdio.eprintln("git: $problem")
@@ -33,23 +50,64 @@ pub fn main() -> u8 {
             ui.app.Runner.headless<WinId, Msg>(s.tools.unseen.scale)
         } else { ui.app.Runner.new<WinId, Msg>() }
         // What the block runs on is decided here and nowhere else.
-        let held = std.sync.Mutex.new(move world)
-        provide {
-            git.repository.samples.MockLook(held), git.repository.samples.MockStage(held),
-            git.repository.samples.MockRecord(held)
-            git.repository.samples.MockNames(held), git.repository.samples.MockShelf(held),
-            git.repository.samples.MockLose(held)
-            git.repository.samples.MockNews(held)
-        } {
-            while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (bool, u64) {
-                turn(mut s, mut sh, mut w, t)
-            }) {}
-            r.close()
+        if source is .Real { box, .. } {
+            let fence = git.repository.live.Fence.around(box) ?? {
+                std.sys.Stdio.eprintln("git: $box can't be fenced in")
+                r.close()
+                return 1
+            }
+            // Whoever commits is in the box's own settings, and nothing of this Mac's is used.
+            let setup = git.repository.live.Setup { home: box.clone(), more: ["GIT_CONFIG_NOSYSTEM=1"] }
+            let (line, way) = git.repository.live.line()
+            let held = std.sync.Mutex.new(git.repository.live.GitLink.new(line))
+            provide { std.tasks.PoolTasks, Bell, Ringing, disk.Calls } {
+                scope {
+                    let work = fork { git.repository.live.serve(way, fence, setup) }
+                    // A change that git is at goes on to its end without us.
+                    defer std.tasks.Task.cancel(move work)
+                    provide {
+                        git.repository.live.Looks(held), git.repository.live.Stages(held)
+                        git.repository.live.Records(held), git.repository.live.RefNames(held)
+                        git.repository.live.Shelves(held), git.repository.live.Losses(held)
+                        git.repository.live.GitNews(held)
+                    } {
+                        while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (
+                            bool, u64
+                        ) {
+                            s.is_busy = held.with({ mut l => l.awaits() })
+                            s.block.tick(seconds())
+                            turn(mut s, mut sh, mut w, t)
+                        }) {}
+                        r.close()
+                    }
+                    let until = worker.clock_millis() + worker.LAST_SAVES_MS
+                    if !held.with({ mut l => l.settle(until) }) {
+                        std.sys.Stdio.eprintln("git: something was still going on at the end")
+                    }
+                }
+            }
+            line.close(move way)
+            let _ = std.sync.Mutex.into_inner(move held)
+        } else {
+            let held = std.sync.Mutex.new(move world)
+            provide {
+                git.repository.samples.MockLook(held), git.repository.samples.MockStage(held),
+                git.repository.samples.MockRecord(held)
+                git.repository.samples.MockNames(held), git.repository.samples.MockShelf(held),
+                git.repository.samples.MockLose(held)
+                git.repository.samples.MockNews(held)
+            } {
+                while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (bool, u64) {
+                    turn(mut s, mut sh, mut w, t)
+                }) {}
+                r.close()
+            }
+            let _ = std.sync.Mutex.into_inner(move held)
         }
-        let _ = std.sync.Mutex.into_inner(move held)
         0
     }
 }
+priv fn seconds() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
 priv fn turn(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs {
         git.repository.Look, git.repository.Stage, git.repository.Record, git.repository.Names, git.repository.Shelf,
@@ -62,21 +120,6 @@ priv fn turn(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) 
         ui.dispatch_with(mut w, mut s, .Heard(move news), framed, on)
         return (false, 0)
     }
-    s.tools.awaits = s.block.is_waiting()
+    s.tools.awaits = s.is_busy || s.block.is_waiting()
     replay.tools.turn(mut s.tools, mut sh, mut w, t)
-}
-/// Reads the command line into the state. Gives what is wrong with it, or an empty text.
-priv fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
-    let read = try replay.options.read(mut s.tools, args) { _option, _value => .Unknown }
-    let o = match move read {
-        .Ok(o) => o
-        .Err(problem) => return problem.line()
-    }
-    s.look = o.look
-    if o.pictures { return "it has no approved pictures" }
-    if !o.names.is_empty() { return "it shows only a made-up repository for now" }
-    match try o.start(mut s.tools, "git", "") {
-        .Ok(_) => ""
-        .Err(problem) => problem.line()
-    }
 }

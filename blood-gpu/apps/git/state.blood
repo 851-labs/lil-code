@@ -33,6 +33,8 @@ pub struct State {
     look: ui.Appearance = .System
     tools: replay.tools.Tools = replay.tools.Tools.new()
     block: git.repository.screens.State
+    /// Something that was asked of git is still to come.
+    is_busy: bool = false
     quick: kit.CommandPalette = kit.CommandPalette.new()
     /// What the palette lists, from when it opened: all commands, or those with a key that works here.
     actions: Vec<kit.PaletteAction> = []

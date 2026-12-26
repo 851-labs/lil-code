@@ -26,10 +26,17 @@ fn Shop.discard(mut s: Shop, files: Vec<git.repository.Change>, what: Part) -> g
     needs { std.sys.Process, std.sys.Clock, std.sys.Fs, disk.Calls } fails { git.repository.Fault, Stopped } {
     s.ready()?
     let now = s.status({ => true })?
+    let known: Map<str, Vec<u64>> = Map.new()
+    for i in 0..now.files.len() {
+        let all = known.remove(now.files[i].path) ?? []
+        all.push(i)
+        known.insert(now.files[i].path.clone(), move all)
+    }
     for f in files {
         if f.conflict is .Some(_) { fail fault(.Git, "“${f.path}” is in conflict. Nothing was discarded.") }
         if f.path.ends_with("/") { fail fault(.Git, "“${f.path}” is a repository of its own. $STAYS") }
-        if !now.files.any({ n => n == f }) { fail fault(.Git, "“${f.path}” isn’t what it was a moment ago. $STAYS") }
+        let is_same = known.get_view(f.path) is .Some(all) && all.any({ i => now.files[i] == f })
+        if !is_same { fail fault(.Git, "“${f.path}” isn’t what it was a moment ago. $STAYS") }
         // Git knows only their names, so there is no version to go back to.
         let is_promised = f.unstaged is .Renamed | .Copied || f.unstaged is .Added && !f.is_new
         if is_promised { fail fault(.Git, "Stage “${f.path}” first. $STAYS") }
@@ -93,7 +100,8 @@ priv fn Shop.entries(mut s: Shop, paths: Vec<str>) -> Vec<Entry>
     let wanted: Map<str, u64> = Map.new()
     for i in 0..paths.len() { wanted.insert(paths[i].clone(), i) }
     let out = [Entry {} for _ in paths]
-    for e in git.repository.reading.index_entries(a.out) {
+    let index = git.repository.reading.index_entries(a.out) ?? fail fault(.Git, NO_SENSE)
+    for e in index {
         let .Some(i) = wanted.lookup(e.path) else { continue }
         if e.stage != 0 { fail fault(.Git, "“${e.path}” is in conflict.") }
         out[i] = Entry { mode: e.mode.clone(), id: e.id.clone() }
@@ -115,7 +123,8 @@ priv fn Shop.staged_changes(mut s: Shop) -> Map<str, Entry>
     let a = s.look(["diff-index", "--cached", "--raw", "--no-renames", "--no-abbrev", "-z", base, "--"], { => true })?
     if a.code != 0 || a.cut { fail said(a) }
     let out: Map<str, Entry> = Map.new()
-    for e in git.repository.reading.raw_changes(a.out) { out.insert(e.path.clone(), Entry { mode: e.mode, id: e.id }) }
+    let changes = git.repository.reading.raw_changes(a.out) ?? fail fault(.Git, NO_SENSE)
+    for e in changes { out.insert(e.path.clone(), Entry { mode: e.mode, id: e.id }) }
     out
 }
 
@@ -203,6 +212,7 @@ priv fn has_way(root: str, path: str) -> bool needs { std.sys.Fs } fails { git.r
     let at = "$root/$path"
     while at.len() > root.len() {
         at = std.path.parent(at) ?? return false
+        // A folder whose real path nobody knows is no way.
         if on_disk(at)? is .Some(kind) { return kind is .Dir && (std.sys.Fs.resolve(at) ?? "") == at }
     }
     false
@@ -252,13 +262,15 @@ fn Shop.bring_back(mut s: Shop, name: str)
         let to = "$root/${items[i].path}"
         if (try std.path.parent(to)) is .Ok(around) {
             let made = try std.sys.Fs.make_dir_all(around)
+            // The same goes for one that can't be made.
             let is_ours = made is .Ok(_) && (std.sys.Fs.resolve(around) ?? "") == around
             if !is_ours { fail fault(.Git, "The folder of “${items[i].path}” is gone. Its file is in “$place”.") }
         }
         let code = disk.rename("$place/files/$i", to)
         if code != 0 { fail fault(.Git, "${moved_badly(items[i].path, code).text} The other version is in “$place”.") }
     }
-    // Only versions that git has are left in it. One that can't go is in nobody's way.
+    // Everything is back, and what a leftover still holds is in git too. It only takes room, and bringing it back a
+    // second time is refused, because its files are gone.
     let _ = try std.sys.Fs.remove_tree(place)
 }
 
