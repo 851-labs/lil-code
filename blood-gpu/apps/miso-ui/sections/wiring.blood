@@ -317,6 +317,13 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Content", id: "icon-grid", file: "icon_grids", title: "Icon Grid", symbol: .SquareGrid2x2
+            words: "finder icons files thumbnails gallery groups rename drag rubber band"
+            draw: { l, r, p, mut v =>
+                part(mut v, "icon-grid", LiveMsg.IconGrids) { mut v => icon_grids.draw(l.icon_grids, r, p, mut v) }
+            }
+        }
+        Section {
             group: "Content", id: "tables", title: "Tables", symbol: .RectangleSplit3x1
             words: "table grid columns header sort resize spreadsheet cells"
             draw: { l, r, p, mut v =>
@@ -528,6 +535,7 @@ struct Live {
     glass: glass.State = glass.State {}
     lists: lists.State = lists.start()
     trees: trees.State = trees.start()
+    icon_grids: icon_grids.State = icon_grids.start()
     tables: tables.State = tables.start()
     symbols: symbols.State = symbols.State {}
     tree_marks: tree_marks.State = tree_marks.State {}
@@ -596,6 +604,7 @@ enum LiveMsg {
     Glass(glass.Msg)
     Lists(lists.Msg)
     Trees(trees.Msg)
+    IconGrids(icon_grids.Msg)
     Tables(tables.Msg)
     Symbols(symbols.Msg)
     TreeIcons(tree_marks.Msg)
@@ -634,6 +643,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     v.scope("lists", LiveMsg.Lists) { mut v => lists.draw_over(l.lists, p, mut v) }
     v.scope("strips", LiveMsg.Strips) { mut v => strips.draw_over(l.strips, p, mut v) }
     v.scope("trees", LiveMsg.Trees) { mut v => trees.draw_over(l.trees, p, mut v) }
+    v.scope("icon-grid", LiveMsg.IconGrids) { mut v => icon_grids.draw_over(l.icon_grids, p, mut v) }
     v.scope("tables", LiveMsg.Tables) { mut v => tables.draw_over(l.tables, p, mut v) }
     v.scope("docks", LiveMsg.Docks) { mut v => docks.draw_over(l.docks, p, mut v) }
     v.scope("images", LiveMsg.Images) { mut v => images.draw_over(l.images, p, mut v) }
@@ -688,6 +698,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Glass(m) => glass.on(mut l.glass, move m)
         .Lists(m) => cmds.scope(LiveMsg.Lists) { mut c => lists.on(mut l.lists, move m, mut c) }
         .Trees(m) => cmds.scope(LiveMsg.Trees) { mut c => trees.on(mut l.trees, move m, mut c) }
+        .IconGrids(m) => cmds.scope(LiveMsg.IconGrids) { mut c => icon_grids.on(mut l.icon_grids, move m, mut c) }
         .Tables(m) => cmds.scope(LiveMsg.Tables) { mut c => tables.on(mut l.tables, move m, mut c) }
         .Symbols(m) => cmds.scope(LiveMsg.Symbols) { mut c => symbols.on(mut l.symbols, move m, mut c) }
         .TreeIcons(m) => cmds.scope(LiveMsg.TreeIcons) { mut c => tree_marks.on(mut l.tree_marks, move m, mut c) }

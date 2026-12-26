@@ -1,0 +1,247 @@
+/// Grids of icons with an owner that has no disk: files go into folders, change their places and get other names.
+namespace miso_ui.icon_grids
+
+pub enum Msg {
+    Grid { board: u64, m: kit.grid.Msg }
+    Carry(kit.reorder.CarryMsg)
+    /// Edits the name of what is chosen in a grid.
+    Rename(u64)
+    /// All files as they were.
+    Reset
+}
+
+@derive(Copy, Eq) enum Sort { Folder, Document, Picture }
+/// The id is the name at the start.
+struct File { id: str, name: str, sort: Sort = .Document, note: str = "", hidden: bool = false, holds: u64 = 0 }
+struct Board { grid: kit.grid.State, files: Vec<File>, grouped: bool = false }
+
+pub struct State {
+    boards: Vec<Board>
+    carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    /// The grid that the hand took something from.
+    from: u64 = 0
+    said: str = ""
+}
+
+// The numbers of the grids. The sizes are the last ones.
+const GROUPS: u64 = 0
+const BESIDE: u64 = 1
+const CHOSEN: u64 = 2
+const ORDER: u64 = 3
+const EMPTY: u64 = 4
+priv const SIZED: u64 = 5
+priv const SIZES: [f32; 3] = [32.0, 64.0, 96.0]
+
+priv fn folder(name: str, holds: u64) -> File { File { id: name.clone(), name: name.clone(), sort: .Folder, holds } }
+priv fn document(name: str, note: str) -> File { File { id: name.clone(), name: name.clone(), note: note.clone() } }
+priv fn picture(name: str) -> File { File { id: name.clone(), name: name.clone(), sort: .Picture } }
+
+priv fn Board.new(name: str, move files: Vec<File>, look: kit.grid.Look, move o: kit.grid.Options) -> Board {
+    let b = Board { grid: kit.grid.State.new(name, look, move o), files: move files }
+    b.show()
+    move b
+}
+/// Tells the grid what there is now.
+priv fn Board.show(mut b: Board) {
+    let groups: Vec<kit.grid.Group> = []
+    if b.grouped {
+        for (title, sort) in [("Folders", Sort.Folder), ("Documents", .Document), ("Pictures", .Picture)] {
+            groups.push(kit.grid.Group { title: title.clone(), count: b.files.count({ f => f.sort == sort }) })
+        }
+    }
+    b.grid.show([f.id.clone() for f in b.files], move groups)
+}
+
+pub fn start() -> State {
+    let all = Board {
+        grouped: true
+        ..Board.new("Files", [
+            folder("Drafts", 4), folder("Garden", 12), folder("Receipts", 31), document("Budget.csv", "")
+            document("Notes from the first walk through the garden.md", ""), document("Plan.pdf", "")
+            document("package.json", ""), document("lamps.sh", ""), picture("Beds.png"), picture("Gate.jpg")
+            picture("Pond in the morning.jpg"), picture("Shed.svg")
+        ], kit.grid.Look {}, kit.grid.Options {})
+    }
+    all.show()
+    all.grid.choose("Plan.pdf", 0)
+    let beside = Board.new("Files with details", [
+        folder("Garden", 12), document("Plan.pdf", "2.4 MB"), document("Budget.csv", "18 KB")
+        document("package.json", "1 KB"), document("Pond.jpg", "3.1 MB"), document("lamps.sh", "240 bytes")
+    ], kit.grid.Look { icon: 32.0, names: .Beside, notes: true }, kit.grid.Options { edits: false })
+    let chosen = Board.new("Files to choose", [
+        folder("Garden", 12), document("Plan.pdf", ""), document("Budget.csv", ""), picture("Beds.png")
+        File { hidden: true, ..document(".gitignore", "") }, document("lamps.sh", "")
+    ], kit.grid.Look { icon: 48.0 }, kit.grid.Options { edits: false, drags: false })
+    chosen.grid.choose_all(["Plan.pdf", "Budget.csv", ".gitignore"], 0)
+    let order = Board.new("Files in any order", [
+        picture("1 Gate.jpg"), picture("2 Beds.png"), picture("3 Pond.jpg"), picture("4 Shed.svg")
+        picture("5 Well.png")
+    ], kit.grid.Look { icon: 48.0 }, kit.grid.Options { edits: false, between: true })
+    let none = Board.new("No files", [], kit.grid.Look {}, kit.grid.Options {})
+    let boards: Vec<Board> = [move all, move beside, move chosen, move order, move none]
+    for side in SIZES {
+        let o = kit.grid.Options { edits: false, drags: false }
+        let files: Vec<File> = [folder("Garden", 12), picture("Gate.jpg")]
+        boards.push(Board.new("Files, ${side.to_u64()} points", move files, kit.grid.Look { icon: side }, move o))
+    }
+    State { boards: move boards }
+}
+
+pub fn draw(s: State, r: miso_ui.Room, p: kit.Palette, mut v: ui.View<miso_ui.Part<Msg>>) {
+    miso_ui.large(mut v, "Groups", "", r, p) { mut v =>
+        v.col("in", ui.Box { gap: kit.SPACE_M }) { mut v =>
+            v.row("acts", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                let one = kit.Use { enabled: s.boards[GROUPS].grid.count_chosen() == 1 }
+                kit.button(mut v, "rename", "Rename", kit.Button { use: one }, p, .Rename(GROUPS))
+                kit.button(mut v, "reset", "Put Back", kit.Button {}, p, .Reset)
+                miso_ui.words(mut v, "said", if s.said.is_empty() { "Drop files on a folder" } else { s.said }, p)
+            }
+            board(s, GROUPS, ui.Size { w: r.wide(), h: 470.0 }, p, mut v)
+        }
+    }
+    miso_ui.large(mut v, "Sizes", "", r, p) { mut v =>
+        let c = miso_ui.Cells.of(r.wide(), SIZES.len, 236.0, 400.0, 160.0)
+        for i in 0..SIZES.len {
+            c.cell(mut v, "${SIZES[i].to_u64()} pt", p) { mut v, w =>
+                board(s, SIZED + i, ui.Size { w, h: 160.0 }, p, mut v)
+            }
+        }
+    }
+    miso_ui.group(mut v, "Names beside", "With details", 24.0, r, p) { mut v =>
+        board(s, BESIDE, ui.Size { w: r.shelf(), h: 122.0 }, p, mut v)
+    }
+    miso_ui.group(mut v, "Selection", "${s.boards[CHOSEN].grid.count_chosen()} chosen", 24.0, r, p) { mut v =>
+        board(s, CHOSEN, ui.Size { w: r.shelf(), h: 110.0 }, p, mut v)
+    }
+    miso_ui.group(mut v, "Own order", "Drop between two", 24.0, r, p) { mut v =>
+        board(s, ORDER, ui.Size { w: r.shelf(), h: 110.0 }, p, mut v)
+    }
+    miso_ui.group(mut v, "Empty", "", 24.0, r, p) { mut v =>
+        board(s, EMPTY, ui.Size { w: r.shelf(), h: 90.0 }, p, mut v)
+    }
+}
+
+priv fn board(s: State, n: u64, size: ui.Size, p: kit.Palette, mut v: ui.View<Msg>) {
+    let look = v.style(ui.Style {
+        bg: .Some(p.content), radius: p.m.radii.row, clip_children: true, border_w: 1.0, border: .Some(p.separator)
+    })
+    let b: view Board = s.boards[n]
+    // What comes from another grid can't go here.
+    let nothing = kit.reorder.Carry.new()
+    let hand = if s.from == n { s.carry } else { nothing }
+    v.stack("board $n", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: look }) { mut v =>
+        b.grid.draw(hand, p, mut v, size, { move m => .Grid { board: n, m: move m } }, { i => about(b.files, i) }) {
+            mut v, move c =>
+            let f: view File = b.files[c.at]
+            let symbol = file_icons.symbol(f.name, if f.sort is .Folder { .Folder } else { .File })
+            // A symbol of 13 points is 16 wide.
+            let icon = kit.IconLook { x: c.side / 2.0, pt: c.side * 13.0 / 16.0, ink: p.secondary }
+            kit.icon_at(mut v, "icon", symbol, icon, p)
+        }
+    }
+}
+/// What a cell says of its file.
+priv fn about(files: [File], i: u64) -> kit.grid.Item {
+    if i >= files.len() { return kit.grid.Item { name: "" } }
+    let f: view File = files[i]
+    let folder = f.sort is .Folder
+    kit.grid.Item {
+        name: f.name.clone(), note: if folder { "${f.holds} items" } else { f.note.clone() }, takes: folder
+        whole: folder, faint: f.hidden
+    }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    s.boards[s.from].grid.draw_carried(s.carry, p, mut v)
+    s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Grid { board, m } => {
+            let files = s.boards[board].files.clone()
+            let out = s.boards[board].grid.on(move m, mut cmds) { i => about(files, i) }
+            if move out is .Some(o) { s.heed(board, move o, mut cmds) }
+        }
+        .Carry(m) => s.carry.on(move m, mut cmds)
+        .Rename(board) => {
+            let chosen = s.boards[board].grid.chosen()
+            if chosen.len() != 1 { return }
+            let .Some(i) = s.boards[board].files.find_index({ f => f.id == chosen[0] }) else { return }
+            let item = about(s.boards[board].files, i)
+            s.boards[board].grid.begin_rename(chosen[0], item, mut cmds)
+        }
+        .Reset => {
+            let fresh = start()
+            for i in 0..s.boards.len() {
+                s.boards[i].files = fresh.boards[i].files.clone()
+                s.boards[i].show()
+            }
+            s.said = ""
+        }
+    }
+}
+priv fn State.heed(mut s: State, board: u64, move out: kit.grid.Out, mut cmds: ui.Cmds<Msg>) {
+    match move out {
+        .Chose => {}
+        .Opened(id) => s.said = "${s.boards[board].name_of(id)} is open"
+        .Sprung(id) => s.said = "${s.boards[board].name_of(id)} springs open"
+        .Menu(id) => {
+            if board != GROUPS || id is .None { return }
+            let m = ui.Menu.new<Msg>()
+            m.item("Rename…", .Rename(board))
+            kit.menu_symbol(mut m, .Pencil)
+            cmds.context_menu(move m)
+        }
+        .Typed { id, name } => {
+            let taken = s.boards[board].files.any({ f => f.name == name && f.id != id })
+            s.boards[board].grid.set_problem(
+                if name.contains("/") { "A name has no slash" } else if taken { "This name is taken" } else { "" }
+            )
+        }
+        .Edited { id, name } => {
+            for f in mut s.boards[board].files { if f.id == id { f.name = name.clone() } }
+            s.said = "It is called $name"
+        }
+        .Carry(m) => {
+            s.from = board
+            s.carry.on(move m, mut cmds)
+        }
+        .Dropped(to) => {
+            let _ = s.carry.take()
+            match to {
+                .On(id) => {
+                    let n = s.boards[board].put_into(id)
+                    let what = if n == 1 { "1 item is" } else { "$n items are" }
+                    s.said = "$what in ${s.boards[board].name_of(id)} now"
+                }
+                .Before(i) => s.boards[board].put_before(i)
+                .Inside => {}
+            }
+        }
+    }
+}
+fn Board.name_of(b: Board, id: str) -> str {
+    for f in b.files { if f.id == id { return f.name.clone() } }
+    ""
+}
+/// Everything that was dragged goes into a folder. Says how many that were.
+priv fn Board.put_into(mut b: Board, folder: str) -> u64 {
+    let gone = b.grid.dragged().to_vec()
+    let was = b.files.len()
+    b.files.retain({ f => f.id == folder || !gone.contains(f.id) })
+    let n = was - b.files.len()
+    for f in mut b.files { if f.id == folder { f.holds += n } }
+    b.show()
+    n
+}
+/// The same to before the cell that has the number `at` now.
+priv fn Board.put_before(mut b: Board, at: u64) {
+    let moved = b.grid.dragged().to_vec()
+    let all: Vec<File> = []
+    for f in b.files[0..at] { if !moved.contains(f.id) { all.push(f.clone()) } }
+    for f in b.files { if moved.contains(f.id) { all.push(f.clone()) } }
+    for f in b.files[at..b.files.len()] { if !moved.contains(f.id) { all.push(f.clone()) } }
+    b.files = move all
+    b.show()
+}

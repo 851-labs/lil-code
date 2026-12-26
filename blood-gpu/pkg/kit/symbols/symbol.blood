@@ -255,7 +255,7 @@ priv fn tinted_at<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, x: f32, pt
     let (dx, dy) = symbol.nudge(pt, weight)
     // Padding can't start left of the group, so near its edge the square is smaller. Above and below
     // it goes past a low group.
-    let side = std.num.min(SYMBOL_ROOM, (x + dx) * 2.0)
+    let side = std.num.min(std.num.max(SYMBOL_ROOM, symbol.width(pt)), (x + dx) * 2.0)
     let pad = ui.Insets {
         left: x + dx - side / 2.0, top: std.num.max(dy * 2.0, 0.0), right: 0.0,
         bottom: std.num.max(dy * -2.0, 0.0)
