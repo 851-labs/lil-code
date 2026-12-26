@@ -33,7 +33,7 @@ struct Played { app: model.window.App, errands: Vec<Errand> = [] }
 /// Shows the window, and gives it `drafts` if it asks for any.
 fn Desk.play(mut d: Desk, window: connection.WindowId, mut p: Played, drafts: Vec<model.workspace.SavedWindow>) {
     for _ in 0..2 {
-        let (state, errands) = d.show(window, p.app, 0)
+        let (state, errands) = d.show(window, p.app, .new(), 0)
         let _ = p.app.apply(move state)
         for errand in errands {
             p.errands.push(errand.clone())
@@ -129,7 +129,7 @@ test "text typed without an account, in a window that was closed, opens with the
     let window = d.open(.None)
     let _ = d.hear_link(.Snapshot(snapshot()?))
     let p = Played { app: new_app() }
-    let (_, errands) = d.show(window, p.app, 0)
+    let (_, errands) = d.show(window, p.app, .new(), 0)
     let .Some(.Load { ticket, scope }) = errands.get_cloned(0) else { fail NotFound {} }
     let early = model.workspace.SavedWindow { id: "w", fresh: model.workspace.SavedDraft { text: "hello there" } }
     let drafts = connection.sync.LoadedDrafts.played(scope, [], [early], "s-")
@@ -226,7 +226,7 @@ test "drafts that were read for another client are not shown" {
     // The window is still waiting for its drafts when the server knows this Mac under a new name.
     for client in ["c", "d"] {
         let _ = d.hear_link(.Snapshot(connection.link.Snapshot { client_id: client.clone(), ..snapshot()? }))
-        let (state, errands) = d.show(window, p.app, 0)
+        let (state, errands) = d.show(window, p.app, .new(), 0)
         let _ = p.app.apply(move state)
         for errand in errands { if errand is .Load { ticket, scope } { asked.push((ticket, scope.clone())) } }
     }
@@ -240,7 +240,7 @@ test "drafts that were read for another client are not shown" {
         // Nobody waits for the first read any more.
         assert found.len() == (if scope.client == "c" { 0 } else { 1 })
         for f in found { if f is .Drafts { drafts: loaded, .. } { let _ = d.bind(window, mut p.app, loaded) } }
-        let (state, _) = d.show(window, p.app, 0)
+        let (state, _) = d.show(window, p.app, .new(), 0)
         let _ = p.app.apply(move state)
         assert p.app.state.locked() == (scope.client == "c")
         assert p.app.drafts.input(.None).text == (if scope.client == "c" { "" } else { "d" })
@@ -341,55 +341,24 @@ test "answers find the window and the request that asked" {
     assert d.hear_link(.Answer(.Conversation { ticket, result: .Err(.Changed) })).0.is_empty()
 }
 
-test "sidebar edits show at once, go one by one, and follow a new section’s real ID" {
+test "a window shows the sidebar’s edits, and a conversation that one archives can only be read" {
     let (d, window, p) = seated([])?
-    let first = d.handle(window, mut p.app, .Send(.Organize(.Create { id: .new("temporary"), name: "Work" })), 0)
-    let second = d.handle(
-        window, mut p.app
-        .Send(.Organize(.Place { thread: .new("t"), destination: .Section { id: .new("temporary"), spot: .End } })), 0
-    )
+    let _ = d.handle(window, mut p.app, .Send(.Select(.Some(.new("t")))), 0)
     d.play(window, mut p, [])
-    let ticket = ticket_of(first.errands)
-    assert first.errands.len() == 1 && ticket != .new(0) && second.errands.is_empty()
-    assert p.app.state.directory is .Some(shown) && shown.sections.len() == 1 && shown.sections[0].members == [.new("t")]
-    let (_, next) = d.hear_link(.Answer(.Sidebar { ticket, section: .Some(.new("real")) }))
-    assert next[0] is .Send(.Arrange { edit: .Place { destination: .Section { id: to, .. }, .. }, .. }) && to.text == "real"
-    let _ = d.hear_link(.Answer(.Sidebar { ticket: ticket_of(next), failure: .Some(.Offline) }))
-    d.play(window, mut p, [])
-    assert p.app.state.directory is .Some(left) && left.sections[0].members.is_empty()
+    let edit: model.workspace.WindowIntent = .Organize(.Archive { thread: .new("t"), archived: true })
+    assert d.handle(window, mut p.app, .Send(edit.clone()), 0).rest is .Some(.Send(back)) && back == edit
+    let (state, _) = d.show(window, p.app, archived_lists(d.view.directory()), 0)
+    assert state.browsing() && state.directory is .Some(shown) && shown.entries[0].archived
 }
-
-test "a refused section takes what was to go in it along, with one notice" {
-    let (d, window, p) = seated([])?
-    let asked = d.handle(window, mut p.app, .Send(.Organize(.Create { id: .new("temporary"), name: "Work" })), 0)
-    let _ = d.handle(
-        window, mut p.app
-        .Send(.Organize(.Place { thread: .new("t"), destination: .Section { id: .new("temporary"), spot: .End } })), 0
-    )
-    let _ = d.handle(window, mut p.app, .Send(.Organize(.Pin { thread: .new("t"), pinned: true })), 0)
-    let (told, next) = d.hear_link(.Answer(.Sidebar { ticket: ticket_of(asked.errands), failure: .Some(.Offline) }))
-    told.retain { t => t is .Notice { .. } }
-    assert told.len() == 1
-    assert next[0] is .Send(.Arrange { edit: .Pin { .. }, .. })
-}
-
-test "an accepted sidebar edit stays until a read that began afterwards" {
-    let (d, window, p) = seated([])?
-    let asked = d.handle(window, mut p.app, .Send(.Organize(.Pin { thread: .new("t"), pinned: true })), 0)
-    let _ = d.hear_link(.Answer(.Sidebar { ticket: ticket_of(asked.errands), begun: 3 }))
-    // The view from before comes again when the connection breaks, and a read that ran already can end.
-    for (pass, phase) in [
-        (1u64, connection.link.Phase.Retrying { failure: .Offline }), (1, .Connecting), (3, .Ready)
-    ] {
-        let _ = d.hear_link(.Snapshot(connection.link.Snapshot {
-            generation: 2, pass, phase: phase.clone(), ..snapshot()?
-        }))
-        d.play(window, mut p, [])
-        assert p.app.state.directory is .Some(shown) && shown.pinned == [.new("t")]
+priv fn archived_lists(directory: model.sidebar.Directory) -> model.sidebar.Lists {
+    let lists = model.sidebar.Lists.new()
+    let held = std.sync.Mutex.new(model.sidebar.samples.SidebarWorld.new(directory))
+    provide { model.sidebar.samples.SidebarMock(held) } {
+        for heard in move model.sidebar.Service.take() { let _ = lists.hear(heard) }
+        let _ = lists.arrange(.Archive { thread: .new("t"), archived: true })
     }
-    let _ = d.hear_link(.Snapshot(connection.link.Snapshot { generation: 3, pass: 4, ..snapshot()? }))
-    d.play(window, mut p, [])
-    assert p.app.state.directory is .Some(shown) && shown.pinned.is_empty()
+    let _ = std.sync.Mutex.into_inner(move held)
+    lists
 }
 
 test "a closed window’s unsent text can be reopened once" {
@@ -504,7 +473,7 @@ test "a conversation without an account stays open" {
     let _ = d.handle(window, mut p.app, .Send(.Select(.Some(.new("t")))), 0)
     // Its drafts arrive before the window is drawn again.
     d.play(window, mut p, [])
-    let (state, _) = d.show(window, p.app, 0)
+    let (state, _) = d.show(window, p.app, .new(), 0)
     assert state.selected == .Some(.new("t")) && state.account_id is .None
 }
 
@@ -525,7 +494,7 @@ test "a failed save is offered again, and a second press doesn’t repeat it" {
     let _ = p.app.perform(.Write("unsaved"))
     let _ = p.app.drafts.flush()
     let _ = p.app.perform(.Saved { ok: false })
-    let (state, _) = d.show(window, p.app, 0)
+    let (state, _) = d.show(window, p.app, .new(), 0)
     assert state.notice.starts_with("Draft not saved") && state.recovery == .Some(.Refresh)
     let again = d.handle(window, mut p.app, .Send(.Recover(.Refresh)), 0)
     assert again.effects.len() == 1 && again.effects[0] is .Save { .. } && again.errands.is_empty()

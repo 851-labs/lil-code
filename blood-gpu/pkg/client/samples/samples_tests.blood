@@ -183,3 +183,17 @@ test "Text that another draft pushes out can be reopened" {
     b.perform(.Choose(.Project(.Some(.new("work")))))
     assert b.s.work.app.draft().text == "Second"
 }
+
+test "a sample workspace makes one section after another, and fills each at once" {
+    let b = bench(example(Start { sample_history: true }))
+    for (id, name, thread) in [("one", "Work", "map"), ("two", "Home", "keys")] {
+        b.perform(.Choose(.Organize(.Create {
+            section: model.sidebar.SectionName { id: .new(id), name: name.clone() }, moving: .Some(.new(thread))
+        })))
+    }
+    let sections = b.s.work.app.sections.clone()
+    assert [s.name.clone() for s in sections] == ["Work", "Home"]
+    for (i, thread) in [(0u64, "map"), (1, "keys")] {
+        assert b.s.work.app.thread(.new(thread)) is .Some(t) && t.section_id == Option.Some(sections[i].id.clone())
+    }
+}

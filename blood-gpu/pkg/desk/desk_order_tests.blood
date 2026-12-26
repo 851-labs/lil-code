@@ -1,5 +1,5 @@
 /// Up to three windows at a desk whose disk and server answer when they like, and whose first account may
-/// come late. Whatever the order, no text and no accepted change is lost, no message goes twice, and no
+/// come late. Whatever the order, no text is lost, no message goes twice, and no
 /// window waits for ever.
 namespace live.desk
 
@@ -34,9 +34,6 @@ struct Floor {
     begun: u64 = 0
     /// Whether the server has accounts yet.
     has_accounts: bool = false
-    /// Whether the server has the first conversation pinned, and each change of that which wasn't refused.
-    pinned: bool = false
-    pins: Vec<(core.Ticket, bool)> = []
     made: u64 = 0
     /// What went wrong first.
     wrong: str = ""
@@ -55,7 +52,7 @@ priv fn Floor.at(f: Floor, window: connection.WindowId) -> Option<u64> { f.windo
 /// The app draws every window again, which is also when the desk asks for drafts.
 priv fn Floor.draw(mut f: Floor) {
     for i in 0..f.windows.len() {
-        let (state, errands) = f.desk.show(f.windows[i].id, f.windows[i].app, 0)
+        let (state, errands) = f.desk.show(f.windows[i].id, f.windows[i].app, .new(), 0)
         let _ = f.windows[i].app.apply(move state)
         f.run(move errands)
     }
@@ -68,10 +65,6 @@ priv fn Floor.draw(mut f: Floor) {
         let s = f.windows[i].app.state.clone()
         let own = a.bound is .Some(scope) && scope.account == s.account_id
         f.check(s.locked() || s.selected is .Some(_) || own, "a window shows drafts of another account")
-        if s.directory is .Some(shown) && f.has_seen_threads() {
-            let asked = if f.pins.is_empty() { false } else { f.pins[f.pins.len() - 1].1 }
-            f.check(shown.pinned.contains(core.ThreadId.new("t")) == asked, "a change of the sidebar was undone")
-        }
     }
 }
 priv fn Floor.run(mut f: Floor, move errands: Vec<Errand>) {
@@ -155,15 +148,6 @@ priv fn Floor.turn_disk(mut f: Floor) {
 priv fn Floor.turn_server(mut f: Floor) fails { std.json.Bad } {
     if f.jobs.is_empty() { return }
     let .Some(job) = f.jobs.try_remove(f.rng.below(f.jobs.len())) else { return }
-    if job is .Arrange { ticket, edit } {
-        if edit is .Pin { pinned, .. } && f.rng.below(4) > 0 {
-            f.pinned = pinned
-            f.news.push(.Answer(.Sidebar { ticket, begun: f.begun }))
-        } else {
-            f.news.push(.Answer(.Sidebar { ticket, failure: .Some(.Offline) }))
-        }
-        return
-    }
     let (ticket, id, prompt) = match job {
         .Start { ticket, id, prompt, .. } | .Reply { ticket, id, prompt, .. } => {
             (ticket, id.text.clone(), prompt.clone())
@@ -210,7 +194,6 @@ priv fn Floor.turn_server(mut f: Floor) fails { std.json.Bad } {
 priv fn Floor.hear(mut f: Floor) {
     if f.news.is_empty() { return }
     let .Some(update) = f.news.try_remove(f.rng.below(f.news.len())) else { return }
-    if update is .Answer(.Sidebar { ticket, failure: .Some(_), .. }) { f.pins.retain { p => p.0 != ticket } }
     let (deliveries, errands) = f.desk.hear_link(move update)
     f.run(move errands)
     f.deliver(move deliveries)
@@ -220,7 +203,6 @@ priv fn Floor.save_edit(mut f: Floor) {
     let .Some((window, revision)) = f.edits.try_remove(f.rng.below(f.edits.len())) else { return }
     f.act(window, .SaveDue { revision })
 }
-priv fn Floor.has_seen_threads(f: Floor) -> bool { !f.view.threads.is_empty() }
 
 /// A read begins, unless one runs. Then that one ends, and the desk hears of it.
 priv fn Floor.read(mut f: Floor) fails { std.json.Bad } {
@@ -237,7 +219,6 @@ priv fn Floor.read(mut f: Floor) fails { std.json.Bad } {
         w.threads = []
         w.transcripts = Map.new()
     }
-    if f.pinned { w.sidebar.pinned_thread_ids = [.new("t")] }
     let page = with_project()?.transcripts.get_cloned(core.ThreadId.new("t")) ?? return
     for t in f.threads {
         w.threads.push(t.clone())
@@ -284,7 +265,7 @@ priv fn Floor.person(mut f: Floor) fails { std.json.Bad } {
     if f.windows.is_empty() { return f.open() }
     let i = f.rng.below(f.windows.len())
     let window = f.windows[i].id
-    match f.rng.below(13) {
+    match f.rng.below(12) {
         0 | 1 | 2 => f.write(i)
         9 => f.change(i, .Access(model.conversation.Access.values()[f.rng.below(3)]))
         3 | 4 => f.send(i)
@@ -308,11 +289,6 @@ priv fn Floor.person(mut f: Floor) fails { std.json.Bad } {
             f.write(i)
             f.rest()?
             f.send(i)
-        }
-        12 => {
-            let (before, pinned) = (f.desk.edits.len(), f.rng.below(2) == 0)
-            f.act(window, .Choose(.Organize(.Pin { thread: .new("t"), pinned })))
-            if f.desk.edits.len() > before { f.pins.push((f.desk.edits[before].ticket, pinned)) }
         }
         5 => f.act(window, .RetryPending)
         6 => f.act(window, .Choose(.Account(.new(if f.rng.below(2) == 0 { "work" } else { "home" }))))
@@ -443,7 +419,6 @@ test "whatever order the answers come in, no text is lost, sent twice or left wa
     f.read()?
     f.rest()?
     assert f.wrong == "" && f.is_quiet() && f.desk.waiting.is_empty()
-    assert !(f.desk.edits.any { e => e.accepted is .None })
     for text in f.texts { assert f.keeps(text) }
     for w in f.windows { assert !w.app.busy() && !w.app.state.locked() && !w.app.drafts.busy() }
     let found = f.find_again()?

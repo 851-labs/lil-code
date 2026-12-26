@@ -74,7 +74,6 @@ pub struct Desk {
     pub view: connection.link.Snapshot = connection.link.Snapshot {}
     priv windows: Vec<Seat> = []
     priv waiting: Vec<Waiting> = []
-    priv edits: Vec<PendingEdit> = []
     priv order: connection.sync.DraftOrder = connection.sync.DraftOrder.new()
     priv opened: connection.link.Shown = connection.link.Shown {}
     /// Where a window went last, as it is saved.
@@ -182,7 +181,6 @@ fn Desk.hear_link(mut d: Desk, move update: connection.link.Update) -> (Vec<Deli
     match move update {
         .Snapshot(snapshot) => {
             d.view = snapshot
-            d.edits.retain { e => !(e.accepted is .Some(begun) && d.view.pass > begun) }
             ([.Everyone], [])
         }
         .Saved { ticket, ok } => {
@@ -199,13 +197,13 @@ fn Desk.hear_link(mut d: Desk, move update: connection.link.Update) -> (Vec<Deli
             }
             ([.Act { window, action: .Reply { ticket: asked, result } }], [.Refresh])
         }
-        .Answer(.Sidebar { ticket, failure: .Some(_), .. }) => d.refused(ticket)
-        .Answer(.Sidebar { ticket, section, begun, .. }) => d.accepted(ticket, section, begun)
+        // `live.sidebar` hears these.
+        .Answer(.Sidebar { .. }) => ([], [])
     }
 }
 
 /// Carries out what a window's model asks of the workspace. Returns what the window has to do
-/// next, and hands back an effect that only the app can carry out, such as a sheet.
+/// next, and hands back an effect that isn't the desk's, such as a sheet, or an edit for `model.sidebar.Lists`.
 pub fn Desk.handle(
     mut d: Desk, window: connection.WindowId, mut app: model.window.App, effect: model.window.Effect, now: u64
 ) -> Handled {
@@ -266,7 +264,6 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.window.App, intent: mode
             d.windows[i].choosing = true
             return Handled { deliveries: [.Everyone], rest: .Some(.Send(.AddProject)) }
         }
-        .Organize(edit) => return d.organize(d.windows[i].id, edit)
         .LoadOlder(thread) => return Handled { errands: [.Older(thread.clone())] }
         .Recover(.Refresh) if app.drafts.problem => return Handled { effects: app.perform(.RetrySave) }
         .Recover(.Refresh | .Reconnect) => {

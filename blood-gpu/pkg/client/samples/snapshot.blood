@@ -30,7 +30,7 @@ fn SampleWorkspace.snapshot(
         if a.updated_at == b.updated_at { a.id.text.cmp(b.id.text) } else { b.updated_at.cmp(a.updated_at) }
     }
     let directory = w.directory(state, sources)
-    w.organization = .Some(directory.clone())
+    w.list(directory)
     let waiting = state.threads.find_index({ t =>
         state.selected == .Some(t.id.clone()) && t.status is .Approval { .. }
     }) is .Some(_)
@@ -82,7 +82,7 @@ priv fn SampleWorkspace.directory(
         })
     }
     let directory = model.sidebar.Directory { device_id: "sample", reader_id: "sample", entries }
-    if w.organization is .Some(before) {
+    if w.lists.shown() is .Some(before) {
         directory.grouping = before.grouping
         directory.pinned = before.pinned.clone()
         directory.sections = before.sections.clone()

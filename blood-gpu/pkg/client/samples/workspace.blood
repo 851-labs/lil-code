@@ -9,7 +9,8 @@ struct SampleWorkspace {
     saved: Map<SampleScope, SamplePage> = Map.new()
     /// Unsent text that another draft pushed out.
     displaced: Map<SampleScope, Vec<model.workspace.SavedDraft>> = Map.new()
-    organization: Option<model.sidebar.Directory> = .None
+    lists: model.sidebar.Lists = model.sidebar.Lists.new()
+    sidebar: Option<model.sidebar.samples.SidebarWorld> = .None
     made: u64 = 0
 }
 priv enum SampleAnswer {
@@ -85,6 +86,29 @@ priv fn shortcuts_row() -> model.workspace.ConversationRow {
     ] }
 }
 
+/// Has the mock carry out an edit of the sidebar. False when that doesn't fit.
+fn SampleWorkspace.arrange(mut w: SampleWorkspace, edit: model.sidebar.Edit) -> bool {
+    let .Some(world) = std.mem.replace(mut w.sidebar, .None) else { return false }
+    let held = std.sync.Mutex.new(move world)
+    let fits = provide { model.sidebar.samples.SidebarMock(held) } {
+        let fits = w.lists.arrange(edit) is .Some(_)
+        for heard in move model.sidebar.Service.take() { let _ = w.lists.hear(heard) }
+        fits
+    }
+    w.sidebar = .Some(std.sync.Mutex.into_inner(move held))
+    fits
+}
+/// The sample has other conversations now.
+fn SampleWorkspace.list(mut w: SampleWorkspace, directory: model.sidebar.Directory) {
+    let world = std.mem.replace(mut w.sidebar, .None) ?? model.sidebar.samples.SidebarWorld.new(directory)
+    world.list(directory)
+    let held = std.sync.Mutex.new(move world)
+    provide { model.sidebar.samples.SidebarMock(held) } {
+        for heard in move model.sidebar.Service.take() { let _ = w.lists.hear(heard) }
+    }
+    w.sidebar = .Some(std.sync.Mutex.into_inner(move held))
+}
+
 /// Answers one intent of the window that shows `state` and holds the drafts in `window`.
 fn SampleWorkspace.receive(
     mut w: SampleWorkspace, intent: model.workspace.WindowIntent, state: model.workspace.ConnectedState
@@ -94,10 +118,7 @@ fn SampleWorkspace.receive(
     let same = SampleVisit { account: state.account_id.clone(), project: state.project_id.clone() }
     match intent {
         .Organize(edit) => {
-            let .Some(directory) = w.organization.clone() else { return .Nothing }
-            if !directory.apply(edit) { return .Nothing }
-            w.organization = .Some(move directory)
-            .Show { state: next, message: "" }
+            if w.arrange(edit) { .Show { state: next, message: "" } } else { .Nothing }
         }
         .AddProject => {
             if window.selected is .Some(_) { return .Nothing }

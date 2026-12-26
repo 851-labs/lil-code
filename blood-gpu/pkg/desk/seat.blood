@@ -82,9 +82,9 @@ pub fn changes_view(action: model.window.Action, had_problem: bool) -> bool {
     had_problem || !(action is .Saved { ok } && ok)
 }
 
-/// What the window shows of the workspace, and what the link has to do for it.
+/// What the window shows of the workspace, with the sidebar as `lists` has it, and what the link has to do for it.
 pub fn Desk.show(
-    mut d: Desk, window: connection.WindowId, app: model.window.App, now: u64
+    mut d: Desk, window: connection.WindowId, app: model.window.App, lists: model.sidebar.Lists, now: u64
 ) -> (model.workspace.ConnectedState, Vec<Errand>) {
     let .Some(i) = d.index(window) else { return (model.workspace.ConnectedState { mode: .Locked }, []) }
     let errands = d.arrive(i, app)
@@ -97,7 +97,11 @@ pub fn Desk.show(
     }
     if app.busy() { scope.unconfirmed = false }
     let state = d.view.show(scope, now)
-    d.project_edits(mut state)
+    if lists.shown() is .Some(directory) {
+        let archived = state.selected is .Some(open) && directory.entry(open) is .Some(entry) && entry.archived
+        if archived && !state.browsing() { state.show_archived_conversation() }
+        state.directory = .Some(directory)
+    }
     if seat.is_moving() {
         state.mode = .Locked
     } else if seat.choosing {
