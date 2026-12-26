@@ -109,14 +109,14 @@ static NSArray *class_of(MisoFiles *f, const char *name, bool folder, bool runs)
     }
     return made;
 }
-static NSData *extra_of(const char *path, const char *name) {
+static NSData *extra_of(int file, const char *name) {
     char some[4096];
-    ssize_t n = getxattr(path, name, some, sizeof some, 0, XATTR_NOFOLLOW);
+    ssize_t n = fgetxattr(file, name, some, sizeof some, 0, 0);
     return n > 0 ? [NSData dataWithBytes:some length:(size_t)n] : nil;
 }
 // "Red\n6" for each tag, with a 0 after it.
-static void add_tags(MisoNews *into, const char *path) {
-    NSData *data = extra_of(path, "com.apple.metadata:_kMDItemUserTags");
+static void add_tags(MisoNews *into, int file) {
+    NSData *data = extra_of(file, "com.apple.metadata:_kMDItemUserTags");
     if (!data) return;
     NSArray *tags = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
     if (![tags isKindOfClass:NSArray.class]) return;
@@ -132,7 +132,21 @@ static uint64_t mix(uint64_t h, uint64_t v) {
 }
 static uint64_t date(struct timespec t) { return (uint64_t)((int64_t)t.tv_sec + DATE_FROM); }
 
-static void add_item(MisoFiles *f, MisoNews *into, const char *path, const char *name, const Fact *it, bool made_up) {
+// What a link leads to. One that leads out leads nowhere.
+static uint64_t link_kind(MisoFiles *f, int folder, const char *name, const char *path) {
+    struct stat target;
+    int file = openat(folder, name, O_EVTONLY | O_CLOEXEC | O_NONBLOCK);
+    if (file < 0 || fstat(file, &target) != 0) {
+        if (file >= 0) close(file);
+        return KIND_LINK_NOTHING;
+    }
+    bool is_dir = S_ISDIR(target.st_mode), inside = is_dir ? fence_holds(f, file) : fence_through(f, path) == 0;
+    close(file);
+    return !inside ? KIND_LINK_NOTHING : is_dir ? KIND_LINK_FOLDER : KIND_LINK_FILE;
+}
+// `at` is its name in the open folder, `path` and `name` are what is told.
+static void add_item(MisoFiles *f, MisoNews *into, int folder, const char *at, const char *path, const char *name,
+                     const Fact *it, bool made_up) {
     bool is_dir = it->type == VDIR, is_link = it->type == VLNK;
     bool extras = !(it->more & EF_NO_XATTRS);
     uint16_t finder = (uint16_t)(it->finder[8] << 8 | it->finder[9]);
@@ -141,9 +155,7 @@ static void add_item(MisoFiles *f, MisoNews *into, const char *path, const char 
     if (is_dir && (it->mount & DIR_MNTSTATUS_MNTPOINT || strcmp(path, "/") == 0)) kind = KIND_VOLUME;
     else if (is_dir) kind = [class[2] boolValue] || finder & 0x2000 ? KIND_PACKAGE : KIND_FOLDER;
     else if (is_link) {
-        struct stat target;
-        // One that leads out leads nowhere.
-        kind = fence_through(f, path) != 0 || stat(path, &target) != 0 ? KIND_LINK_NOTHING : S_ISDIR(target.st_mode) ? KIND_LINK_FOLDER : KIND_LINK_FILE;
+        kind = link_kind(f, folder, at, path);
     } else if (finder & 0x8000) kind = KIND_ALIAS;
 
     uint64_t flags = 0;
@@ -159,7 +171,8 @@ static void add_item(MisoFiles *f, MisoNews *into, const char *path, const char 
         char mark[PATH_MAX];
         const char *end = strrchr(name, '.');
         own_name = own_name || (end && strcmp(end, ".localized") == 0) ||
-                   (snprintf(mark, sizeof mark, "%s/.localized", path) < (int)sizeof mark && access(mark, F_OK) == 0);
+                   (snprintf(mark, sizeof mark, "%s/.localized", at) < (int)sizeof mark &&
+                    faccessat(folder, mark, F_OK, AT_SYMLINK_NOFOLLOW) == 0);
     }
     if (own_name) shown = [NSFileManager.defaultManager displayNameAtPath:@(path)];
     char title[1024];
@@ -171,7 +184,10 @@ static void add_item(MisoFiles *f, MisoNews *into, const char *path, const char 
     if (kind != KIND_FOLDER && kind != KIND_VOLUME && strlen(title) < strlen(name)) flags |= FLAG_SHORT;
 
     struct timespec opened = {0};
-    NSData *used = extras ? extra_of(path, "com.apple.lastuseddate#PS") : nil;
+    // Not to read it, which could fetch one that is only in iCloud.
+    int file = extras && (is_dir || is_link || it->type == VREG)
+                   ? openat(folder, at, O_EVTONLY | O_SYMLINK | O_CLOEXEC | O_NONBLOCK) : -1;
+    NSData *used = file >= 0 ? extra_of(file, "com.apple.lastuseddate#PS") : nil;
     if (used.length >= sizeof opened) memcpy(&opened, used.bytes, sizeof opened);
 
     uint64_t stamp = mix(mix(0, (uint64_t)it->modified.tv_sec), (uint64_t)it->modified.tv_nsec);
@@ -198,7 +214,10 @@ static void add_item(MisoFiles *f, MisoNews *into, const char *path, const char 
         [into chars:texts[i]];
     }
     size_t before = into->text.length;
-    if (extras) add_tags(into, path);
+    if (file >= 0) {
+        add_tags(into, file);
+        close(file);
+    }
     [into number:into->text.length - before];
     [into number:0];
 }
@@ -210,32 +229,16 @@ static void add_gone(MisoNews *into, const char *path) {
     [into chars:path];
 }
 
-static bool makes_up(const char *path, bool is_link) {
-    char around[PATH_MAX];
-    struct statfs volume;
-    // Asked for a link, the system tells of what it leads to.
-    size_t size = strlen(path) - (is_link ? strlen(strrchr(path, '/') ?: "") : 0);
-    if (size >= sizeof around) return false;
-    memcpy(around, path, size);
-    around[size] = 0;
-    return statfs(size ? around : "/", &volume) == 0 && disk_makes_up(&volume);
-}
-int item_read(MisoFiles *f, MisoNews *into, const char *path, bool gone) {
-    if (gone) {
-        add_gone(into, path);
-        return 0;
-    }
-    int outside = fence_at(f, path);
-    if (outside) return outside;
+int item_read_at(MisoFiles *f, MisoNews *into, const Held *h, const char *path) {
     char room[4096] __attribute__((aligned(8)));
     struct attrlist list = wanted(false);
-    if (getattrlistat(AT_FDCWD, path, &list, room, sizeof room, FSOPT_NOFOLLOW | FSOPT_ATTR_CMN_EXTENDED) != 0) return errno;
+    if (getattrlistat(h->folder, h->name, &list, room, sizeof room, FSOPT_NOFOLLOW | FSOPT_ATTR_CMN_EXTENDED) != 0) return errno;
     Fact it = fact_of(room);
-    bool made_up = makes_up(path, it.type == VLNK);
+    bool made_up = held_makes_up(h);
     const char *asked = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
     // "/" has the name of its volume.
     if (!it.name || !*asked) {
-        add_item(f, into, path, *asked ? asked : "/", &it, made_up);
+        add_item(f, into, h->folder, h->name, path, *asked ? asked : "/", &it, made_up);
         return 0;
     }
     // The disk doesn't tell capitals apart, and knows how the name is written. That of a volume is not that of its folder.
@@ -244,8 +247,20 @@ int item_read(MisoFiles *f, MisoNews *into, const char *path, bool gone) {
     if (!same || snprintf(real, sizeof real, "%.*s%s", (int)(asked - path), path, it.name) >= (int)sizeof real) {
         strlcpy(real, path, sizeof real);
     }
-    add_item(f, into, real, strrchr(real, '/') + 1, &it, made_up);
+    add_item(f, into, h->folder, h->name, real, strrchr(real, '/') + 1, &it, made_up);
     return 0;
+}
+int item_read(MisoFiles *f, MisoNews *into, const char *path, bool gone) {
+    if (gone) {
+        add_gone(into, path);
+        return 0;
+    }
+    Held h;
+    int why = hold_through(f, path, &h);
+    if (why) return why;
+    why = item_read_at(f, into, &h, path);
+    let_go(&h);
+    return why;
 }
 
 // The same for `jobs.blood`, which can't wait for news. Fills in how long the text is.
@@ -267,13 +282,13 @@ int32_t files_item(uint64_t handle, const uint8_t *path, size_t length, uint64_t
 int32_t files_id(uint64_t handle, const uint8_t *path, size_t length, uint64_t *id, size_t count) {
     @autoreleasepool {
         const char *at = text_of(path, length).UTF8String;
-        struct stat it;
+        Held h;
         if (count != 2) return EINVAL;
-        int outside = fence_at(files_of(handle), at);
-        if (outside) return outside;
-        if (lstat(at, &it) != 0) return errno;
-        id[0] = (uint64_t)(uint32_t)it.st_dev;
-        id[1] = number_of(&it, makes_up(at, S_ISLNK(it.st_mode)));
+        int why = hold_through(files_of(handle), at, &h);
+        if (why) return why;
+        id[0] = (uint64_t)(uint32_t)h.it.st_dev;
+        id[1] = number_of(&h.it, held_makes_up(&h));
+        let_go(&h);
         return 0;
     }
 }
@@ -312,7 +327,7 @@ int items_read(MisoFiles *f, uint64_t ticket, const char *folder, bool (^piece)(
                     }
                     into = [MisoNews kind:NEWS_LISTED ticket:ticket];
                 }
-                add_item(f, into, path, it.name, &it, made_up);
+                add_item(f, into, dir, it.name, path, it.name, &it, made_up);
             }
         }
         if (why) break;

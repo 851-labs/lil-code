@@ -289,7 +289,7 @@ test "a home that a link replaced, and an alias to what went out, tell nothing" 
         let swapped = Mac.allows(files, "$home/a")
         Mac.stop(files)
         Mac.free(files)
-        assert made == 0 && kind is .Failed && why == 1 && swapped == 1
+        assert "$made ${kind == .Failed} $why $swapped" == "0 true 1 1"
     }
 }
 test "a fence can't be wide" {
@@ -313,5 +313,139 @@ test "a fence can't be wide" {
             }
         }
         assert std.text.join(wide, " ") == ""
+    }
+}
+
+test "what has a second name elsewhere isn't changed, and an alias that leads out isn't opened" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir ../outside; echo a > ../outside/a; ln ../outside/a a; echo b > b") == ""
+        let red = model.browser.Tag { name: "Red", color: .Red }
+        let works: Vec<model.browser.Work> = [
+            .Tag([("$home/a", [red])]), .Lock { items: ["$home/a"], on: true }, .Comment([("$home/a", "x")])
+            .HideEnding { items: ["$home/a"], on: true }
+        ]
+        for o in tries(camp, works, .Stop, "") { assert o.troubles[0].why == .Shared }
+        assert sh(home, "xattr ../outside/a | grep -c metadata; ls -lO ../outside/a | grep -c uchg; true") == "0\n0\n"
+        let files = camp.fence().files()
+        let made = Hands.alias(files, "$home/b", "$home/alias")
+        let _ = sh(home, "mv b ../outside/b")
+        // No such app, so that a hole in the fence opens nothing.
+        Mac.open(files, 1, "$home/alias\0", "$home/none.app")
+        let (kind, why) = answer(files)
+        Mac.stop(files)
+        Mac.free(files)
+        assert "$made ${kind == .Failed} $why" == "0 true 1"
+    }
+}
+/// Starts a program that lets two paths change places over and over, until `stop` is there.
+priv const FLIP: str = """
+cat > flip.c <<'C'
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+int main(int n, char **v) {
+    for (int i = 0; access(v[3], F_OK) != 0 && i < 4000000; i++) {
+        renamex_np(v[1], v[2], RENAME_SWAP);
+        if (arc4random_uniform(4) == 0) usleep(arc4random_uniform(60));
+    }
+}
+C
+/usr/bin/clang -o flip flip.c
+"""
+test "copies stay inside while a folder and a link change places" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Mac, Hands, Shovel } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(camp.data, FLIP) == ""
+        let fill = "for i in 1 2 3 4 5 6 7 8 9; do echo mine > src/d/$$i; echo secret > ../outside/d/$$i; done"
+        let links = "ln -s $$PWD/../outside/d link; ln -s $$PWD/../outside/to tolink; echo x > one"
+        assert sh(home, "mkdir -p src/d to out ../outside/d ../outside/to; $fill; $links") == ""
+        let files = camp.fence().files()
+        let _ = sh(home, "'${camp.data}/flip' src/d link '${camp.data}/stop' >/dev/null 2>&1 & echo")
+        let much: [u64; 2] = [0u64; 2]
+        for n in 0..400 { let _ = Hands.copy(files, 1, "$home/src", "$home/out/$n", mut much) }
+        let _ = sh(home, "touch '${camp.data}/stop'; sleep 0.2; rm '${camp.data}/stop'")
+        let _ = sh(home, "'${camp.data}/flip' to tolink '${camp.data}/stop' >/dev/null 2>&1 & echo")
+        for n in 0..1500 { let _ = Hands.copy(files, 1, "$home/one", "$home/to/$n", mut much) }
+        for n in 0..200 {
+            let _ = Hands.alias(files, "$home/one", "$home/to/alias $n")
+            let _ = Hands.folder(files, "$home/to/folder $n", false)
+            let _ = Hands.shell(files, "$home/src", "$home/to/shell $n")
+        }
+        for n in 0..20 { let _ = Hands.pack(files, 1, "$home/one", true, "$home/to/$n.zip") }
+        let _ = sh(home, "touch '${camp.data}/stop'; sleep 0.2")
+        let read = sh(home, "grep -rl secret out | wc -l | tr -d ' \\n'")
+        let wrote = sh(home, "ls ../outside/to | wc -l | tr -d ' \\n'")
+        Mac.stop(files)
+        Mac.free(files)
+        assert "$read read, $wrote written" == "0 read, 0 written"
+    }
+}
+test "an archive has nothing of the folder around a file" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        assert sh(camp.home, "mkdir d; echo a > d/-a; echo b > d/b") == ""
+        let works: Vec<model.browser.Work> = [.Compress(["${camp.home}/d/-a"]), .Compress(["${camp.home}/d"])]
+        for o in tries(camp, works, .Stop, "") { assert o.troubles.is_empty() }
+        assert sh(camp.home, "zipinfo -1 d/-a.zip -x '__MACOSX*'") == "-a\n"
+        assert sh(camp.home, "zipinfo -1 d.zip -x '__MACOSX*' | sort") == "d/\nd/-a\nd/-a.zip\nd/b\n"
+    }
+}
+test "deleting stays inside while a folder and a link change places" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Mac, Hands, Shovel } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(camp.data, FLIP) == ""
+        let fill = "seq 2000 | split -l 1 -a 4 - x; cp x* ../../../outside/d"
+        assert sh(home, "mkdir -p src/d ../outside/d; ln -s $$PWD/../outside/d link; cd src/d; $fill") == ""
+        let files = camp.fence().files()
+        let _ = sh(home, "'${camp.data}/flip' src/d link '${camp.data}/stop' >/dev/null 2>&1 & echo")
+        for e in std.sys.Fs.list("${model.browser.folder_of(home)}/outside/d")? {
+            let _ = Shovel.remove(files, 1, 0, "$home/src/d/${e.name}", "", [0, 0])
+        }
+        let _ = sh(home, "touch '${camp.data}/stop'; sleep 0.2")
+        let left = sh(home, "ls ../outside/d | wc -l | tr -d ' \\n'")
+        Mac.stop(files)
+        Mac.free(files)
+        let gone = 2000 - std.sys.Fs.list("$home/src/d")?.len()
+        let gone2 = 2000 - std.sys.Fs.list("$home/link")?.len()
+        assert left == "2000" && gone + gone2 > 0
+    }
+}
+test "an app that starts leaves the copies of another one alone" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.link.Doorbell, Mac, Hands, Shovel, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let camp = pitch(dir.path())?
+        let home = camp.home.clone()
+        assert sh(home, "mkdir many to; cd many; seq 3000 | split -l 1 -a 4 -") == ""
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(FilesLink.new(line))
+        let troubles = scope {
+            let work = fork { serve_unseen(way, camp.fence()) }
+            defer std.tasks.Task.cancel(move work)
+            provide { MacJobs(held), MacNews(held) } {
+                let job = model.browser.Jobs.begin(.Copy { items: ["$home/many"], into: "$home/to" })
+                for _ in 0..200 {
+                    if model.browser.News.take().any({ h => h.event is .Progress(p) && p.items > 0 }) { break }
+                    connection.link.Bell.wait()
+                }
+                let _ = tries(camp, [.NewFolder { into: home.clone(), name: "x", holding: [] }], .Stop, "")
+                match until_asked(job) { .Some(o) => o.troubles.len(), .None => 99 }
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert troubles == 0 && sh(home, "ls to/many | wc -l | tr -d ' \\n'") == "3000"
     }
 }

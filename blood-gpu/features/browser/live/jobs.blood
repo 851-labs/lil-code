@@ -337,9 +337,16 @@ fn Shop.clean(s: Shop) needs { std.sys.Fs, Mac, Hands, Person, Shovel, disk.Call
         }
         let _ = save_unfinished(s.data, name, Unfinished { parts, asides })
     }
+    // An alias that didn't get to its place. It is only another word for a file.
+    for e in std.sys.Fs.list(s.data) ?? [] {
+        if !e.name.starts_with(ALIAS) || is_running(e.name[ALIAS.len()..e.name.len()]) { continue }
+        let _ = try std.sys.Fs.remove("${s.data}/${e.name}")
+    }
     let shells = "${s.data}/$SHELLS"
     for e in std.sys.Fs.list(shells) ?? [] {
         if !is_running(e.name) { let _ = Hands.clear(s.files, "$shells/${e.name}") }
     }
 }
 priv const SHELLS: str = "cleared"
+/// The same is in `files.h`.
+priv const ALIAS: str = "Alias-"

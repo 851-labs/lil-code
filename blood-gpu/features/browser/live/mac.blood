@@ -37,6 +37,8 @@ pub shareable extern service Hands {
     fn fits(files: u64, ticket: u64, path: [u8], folder: [u8]) -> i32 = "files_fits"
     fn count(files: u64, ticket: u64, path: [u8], mut out: [u64]) -> i32 = "files_count"
     fn check(files: u64, from: [u8], copy: [u8]) -> i32 = "files_check"
+    /// With `own`, others can't look into it.
+    fn folder(files: u64, path: [u8], own: bool) -> i32 = "files_folder"
     fn shell(files: u64, from: [u8], to: [u8]) -> i32 = "files_shell"
     fn clear(files: u64, path: [u8]) -> i32 = "files_clear"
     fn finish(files: u64, from: [u8], copy: [u8]) -> i32 = "files_finish"
@@ -103,6 +105,7 @@ fn fault_of(code: i32) -> model.browser.Fault {
         63 | 92 => .BadName
         16 => .Busy
         70 => .Changed
+        31 => .Shared
         // No such device, no answer, not connected, no way there.
         6 | 19 | 51 | 57 | 60 | 64 | 65 => .Gone
         _ => .Other

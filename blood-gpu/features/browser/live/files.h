@@ -27,6 +27,8 @@ enum { KIND_FOLDER, KIND_FILE, KIND_PACKAGE, KIND_VOLUME, KIND_LINK_FOLDER, KIND
 enum { FLAG_HIDDEN = 1, FLAG_LOCKED = 2, FLAG_READ_ONLY = 4, FLAG_SHORT = 8, FLAG_AWAY = 16 };
 // Copies are made under such a name, and nobody is shown one.
 #define PART_PREFIX ".miso-copy-"
+// In the app's own folder: an alias before it goes to its place. `jobs.blood` has the same.
+#define ALIAS_PREFIX "Alias-"
 
 @interface MisoNews : NSObject {
 @public
@@ -77,8 +79,49 @@ NSArray<NSString *> *fence_folders(MisoFiles *f);
 NSMutableData *fence_make(NSString *folders);
 void fence_free(NSMutableData *fence);
 
+// Something in a folder that is held open. `name` points into the path that it was made from.
+typedef struct {
+    int folder;
+    const char *name;
+    struct stat it;
+} Held;
+// Opens the folder of something inside and looks at it there: 0, or why not. No link may be on the way to it. Unless it
+// is 0, there is nothing to let go.
+int hold(MisoFiles *f, const char *path, Held *h);
+// The same where links on the way are fine: they are followed once.
+int hold_through(MisoFiles *f, const char *path, Held *h);
+// For a place where nothing is yet, so `it` says nothing.
+int hold_free(MisoFiles *f, const char *path, Held *h);
+void let_go(Held *h);
+// Whether the same thing is still there.
+bool is_still(const Held *h);
+// Opens a file, a folder or a link itself, to read it and to change what belongs to it. ESTALE if it isn't `it`.
+int open_at(int folder, const char *name, const struct stat *it, int *file);
+bool held_makes_up(const Held *h);
+// Sets the flags also of what can't be opened. 0, or why not.
+int flags_at(int folder, const char *name, uint32_t flags);
+// All names in an open folder, those with "._" last. With a 0 after each.
+int names_in(int folder, NSMutableArray<NSData *> *names);
+
+// What a walk comes to: a folder before and after what is in it, anything else, or what can't be read.
+enum { WALK_IN, WALK_OUT, WALK_ITEM, WALK_BAD };
+// From WALK_IN: don't look into that folder.
+enum { WALK_SKIP = -1 };
+typedef struct {
+    int what, folder;
+    const char *name, *path;
+    const struct stat *it;
+    // The open folder.
+    int file, level, why;
+} Visit;
+// Goes through something and all below it, never through a link. `path` is only for the words of it. With `stays`, disks
+// that are mounted in there are left out. Otherwise one outside ends it. Ends with what `visit` returns unless that is 0.
+int walk(MisoFiles *f, const Held *top, const char *path, bool stays, int (^visit)(const Visit *));
+
 // Adds what is at `path` to the news. 0, or why not. `gone` puts one without anything but its path there instead.
 int item_read(MisoFiles *f, MisoNews *into, const char *path, bool gone);
+// The same for something that is held.
+int item_read_at(MisoFiles *f, MisoNews *into, const Held *h, const char *path);
 // Reads a folder and gives each piece to `piece`, which returns whether to go on. 0, or why not.
 int items_read(MisoFiles *f, uint64_t ticket, const char *folder, bool (^piece)(MisoNews *));
 // Free and all bytes of the volume around `path`.

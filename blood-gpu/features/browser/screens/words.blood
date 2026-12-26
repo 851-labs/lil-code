@@ -94,7 +94,8 @@ fn fault_words(f: model.browser.Fault, what: str) -> str {
         .Inside => "$what can’t be put into itself.", .Locked => "$what is locked."
         .NoTrash => "The disk of $what has no Trash. Nothing was deleted.", .Busy => "$what is in use."
         .Gone => "The disk with $what isn’t there any more.", .TooLarge => "$what is too large for this disk."
-        .Changed => "Another program changed $what meanwhile.", .Other => "Something went wrong with $what."
+        .Changed => "Another program changed $what meanwhile."
+        .Shared => "$what is also in another place under a second name, and would change there too.", .Other => "Something went wrong with $what."
     }
 }
 

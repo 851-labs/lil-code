@@ -103,6 +103,8 @@ pub fn Outcome.follow(o: Outcome, path: str) -> Option<str> {
     TooLarge
     /// Another program changed it meanwhile.
     Changed
+    /// The file has another name somewhere, and would change there too.
+    Shared
     Other
 }
 

@@ -239,17 +239,14 @@ fn Shop.step(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, step: Step) needs {
         }
         .Alias { target: path, into } => {
             let real = s.itself(path)?
-            let _ = stat_at(real)?
             let folder = s.target(into)?
-            for _ in 0..1000 {
-                let to = free_path(folder, model.browser.name_of(path), .Alias)
-                let code = Hands.alias(s.files, real, to)
-                if code == disk.TAKEN { continue }
-                // Only its own empty file can be there.
-                check(code)?
-                return s.made(mut j, model.browser.join(into, model.browser.name_of(to)))?
+            let part = s.part(m, mut j, folder)
+            let code = Hands.alias(s.files, real, part)
+            if code != 0 {
+                s.drop_part(j, part)
+                fail fault_of(code)
             }
-            fail model.browser.Fault.Exists
+            s.settle(mut j, part, folder, model.browser.name_of(path), .Alias, into)?
         }
         .Pack(items) => s.pack(m, mut j, items)?
         .Folder { into, name, holding } => s.make_folder(mut j, into, name, holding)?
@@ -541,15 +538,15 @@ priv fn Shop.untrash(s: Shop, mut j: Job, path: str) needs { std.sys.Fs, Mac, di
 }
 
 priv fn Shop.make_folder(s: Shop, mut j: Job, into: str, name: str, holding: Vec<str>) needs {
-    std.sys.Fs, Mac
+    std.sys.Fs, Mac, Hands
 } fails { model.browser.Fault } {
     let wanted = if name.is_empty() { "untitled folder" } else { name.clone() }
     let _ = model.browser.disk_name(model.browser.typed(wanted))?
     let folder = s.target(into)?
     for _ in 0..1000 {
         let real = free_path(folder, wanted, .Next)
-        match try std.sys.Fs.create_dir_mode(real, 0x1ff) {
-            .Ok(_) => {
+        match Hands.folder(s.files, real, false) {
+            0 => {
                 let path = model.browser.join(into, model.browser.name_of(real))
                 s.made(mut j, path)?
                 let last_first = holding.clone()
@@ -561,7 +558,7 @@ priv fn Shop.make_folder(s: Shop, mut j: Job, into: str, name: str, holding: Vec
                 }
                 return
             }
-            .Err(e) => if e.kind != .Exists { fail fault_of(disk.code_of(e.kind)) }
+            code => if code != disk.TAKEN { fail fault_of(code) }
         }
     }
     fail model.browser.Fault.Exists
@@ -672,8 +669,7 @@ priv fn Shop.pack(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, items: Vec<str
     if !is_one {
         // Side by side in a folder of their own, wherever they are from. On most disks these copies take no room.
         source = s.part(m, mut j, folder)
-        let made = try std.sys.Fs.create_dir_mode(source, 0x1c0)
-        if made is .Err(e) { fail fault_of(disk.code_of(e.kind)) }
+        check(Hands.folder(s.files, source, true))?
         for path in items {
             let copied: [u64; 2] = [0u64; 2]
             let to = free_path(source, model.browser.name_of(path), .Next)
@@ -692,8 +688,16 @@ priv fn Shop.pack(s: Shop, m: std.sync.Mutex<Memory>, mut j: Job, items: Vec<str
         fail fault_of(code)
     }
     let name = if items.len() == 1 { "${model.browser.name_of(items[0])}.zip" } else { "Archive.zip" }
+    s.settle(mut j, part, folder, name, .Next, into)?
+}
+/// Gives a part that is whole the next free name in `folder`, which the person calls `into`.
+priv fn Shop.settle(
+    s: Shop, mut j: Job, part: str, folder: str, name: str, how: model.browser.Naming, into: str
+) needs {
+    std.sys.Fs, Mac, Hands, Shovel, Person, disk.Calls
+} fails { model.browser.Fault } {
     for _ in 0..1000 {
-        let to = free_path(folder, name, .Next)
+        let to = free_path(folder, name, how)
         let code = s.move_to(disk.Only {}, part, to)
         if code == disk.TAKEN { continue }
         if code != 0 { s.drop_part(j, part) }

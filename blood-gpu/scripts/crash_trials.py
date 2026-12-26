@@ -107,7 +107,7 @@ class Place:
                         if name[2:] not in folders + files:
                             out.append(f"attributes without a file {short}")
                     elif name in folders:
-                        if path != self.disk and mark_of(path) != b"folder" and not name.startswith("new"):
+                        if path != self.disk and mark_of(path) != b"folder" and " new" not in f" {name}":
                             out.append(f"bare folder {short}")
                     elif name not in ITS_OWN:
                         out += self.fault_of(path, short, known, found)
