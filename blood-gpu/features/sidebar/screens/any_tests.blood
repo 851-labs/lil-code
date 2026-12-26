@@ -1,0 +1,108 @@
+/// A sidebar under any use, of a workspace that carries out every change it asks for.
+namespace client.sidebar
+
+priv fn crowded() -> model.window.App {
+    let ids = ["a", "b", "c", "d", "e", "f"]
+    let entries = [
+        model.sidebar.Entry {
+            id: .new(ids[i]), owner_id: "mac", host: "Mac", project: if i % 2 == 0 { "Trails" } else { "" }
+            provider: .Claude, title: "Title ${ids[i]}"
+        } for i in 0..ids.len()
+    ]
+    let state = model.workspace.ConnectedState {
+        threads: [model.workspace.ConversationRow { id: .new(id), title: "Title $id", model: "Default" } for id in ids]
+        directory: .Some(model.sidebar.Directory {
+            device_id: "mac", reader_id: "me", entries, pinned: [.new("f")]
+            sections: [
+                model.sidebar.Section { id: .new("one"), name: "One", members: [.new("a"), .new("b")] }
+                model.sidebar.Section { id: .new("two"), name: "Two", members: [.new("c")] }
+            ]
+        })
+    }
+    model.window.App.connect(state, model.window.WindowDrafts.new(model.workspace.SavedWindow {}, false))
+}
+
+/// What is wrong with it, or "".
+priv fn fault(d: kit.testing.Desk<Page, Msg>) -> str {
+    let s: view Sidebar = d.page.s
+    let seen: Vec<str> = []
+    for r in s.rows {
+        let key = r.item().key()
+        if seen.contains(key) { return "$key is there twice" }
+        seen.push(key)
+    }
+    for i in s.list.items() { if !seen.contains(i.id) { return "the list still has ${i.id}" } }
+    if s.list.items().len() != s.rows.len() { return "the list lacks a row" }
+    ""
+}
+
+test "whatever is dragged, named, folded and pressed, each change fits and each row is there once" {
+    verify.property(seed: 951, trials: 80) { mut t =>
+        let d = desk(if t.pick(4) == 0 { mock() } else { crowded() })
+        for _ in 0..t.pick(25) {
+            let keys = [r.item().key() for r in d.page.s.rows]
+            if keys.is_empty() { return true }
+            let key = keys[t.pick(keys.len())].clone()
+            let there = d.page.s.list.rect(key, d.scene.now_ns)
+            let (x, y) = (t.pick(700).to_f32(), t.pick(600).to_f32())
+            let does = t.pick(10)
+            t.show("does", does)
+            t.show("key", key)
+            match does {
+                0 => if there is .Some(r) && r.y > 100.0 && r.bottom() < 590.0 { click(mut d, key) }
+                1 | 2 | 3 => if there is .Some(r) && r.y > 100.0 && r.bottom() < 590.0 {
+                    pull(mut d, key, 100.0 + t.pick(450).to_f32())
+                    if t.pick(5) == 0 { d.key(.Escape) }
+                    d.frames(t.pick(20))
+                    d.send(.Up { x: if t.pick(6) == 0 { OUTSIDE } else { ACROSS }, y })
+                    if d.page.s.list.carried() is .Some(_) {
+                        t.show("held", key)
+                        return false
+                    }
+                    d.frames(t.pick(40))
+                }
+                4 => {
+                    let ids = d.page.s.threads()
+                    let none = ids.is_empty() || t.bool()
+                    let moving: Option<core.ThreadId> = if none { .None } else { .Some(ids[t.pick(ids.len())].clone()) }
+                    d.say(.NameSection(moving))
+                    d.frames(3)
+                    d.kind(["Work", "Home", " ", "Pinned"][t.pick(4)])
+                    d.key(if t.pick(4) == 0 { .Escape } else { .Enter })
+                }
+                5 => if d.page.app.state.directory is .Some(all) && !all.sections.is_empty() {
+                    let id = all.sections[t.pick(all.sections.len())].id.clone()
+                    d.say(.RenameSection(id))
+                    d.frames(3)
+                    d.kind(["Work", "é", "Home"][t.pick(3)])
+                    d.key(if t.pick(4) == 0 { .Escape } else { .Enter })
+                }
+                6 => {
+                    let ids = d.page.s.threads()
+                    if !ids.is_empty() {
+                        let id = ids[t.pick(ids.len())].clone()
+                        let change: model.window.ThreadOrganization = match t.pick(2) {
+                            0 => .Pin { thread: id.clone(), pinned: t.bool() }
+                            _ => .Archive { thread: id.clone(), archived: t.bool() }
+                        }
+                        d.say(.Organize { change, reveal: .Some(id) })
+                    }
+                }
+                7 => {
+                    let all: [ui.KeyIn; 7] = [.Up, .Down, .Left, .Right, .Home, .End, .Enter]
+                    d.key(all[t.pick(7)])
+                }
+                8 => d.say(.Fold(key))
+                _ => d.wait(t.pick(400))
+            }
+            let wrong = fault(d)
+            if !wrong.is_empty() {
+                t.show("wrong", wrong)
+                return false
+            }
+        }
+        d.wait(6000)
+        t.show("wakes", if d.scene.wants_frame() { 1u64 } else { 0u64 })
+        !d.scene.wants_frame()
+    }
+}
