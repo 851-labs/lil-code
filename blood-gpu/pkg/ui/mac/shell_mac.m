@@ -3441,7 +3441,9 @@ static uint64_t blood_ui_poll_impl(
                             }
                             NSWindow *win = dst->window;
                             NSView *mv = dst->metal_view;
-                            bool need_key = !dst->is_panel && win && !win.isKeyWindow;
+                            // Command-click works in a window behind and leaves it there, as AppKit does.
+                            bool stays_behind = (e.modifierFlags & NSEventModifierFlagCommand) != 0;
+                            bool need_key = !dst->is_panel && win && !win.isKeyWindow && !stays_behind;
                             bool need_resign = win && mv && win.firstResponder != mv
                                 && [win.firstResponder isKindOfClass:[NSView class]]
                                 && hosted_sibling_for_view(dst, (NSView *)win.firstResponder);
