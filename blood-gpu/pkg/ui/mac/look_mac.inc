@@ -191,8 +191,7 @@ uint64_t blood_ui_look(uint64_t host, float *out, uint64_t count) {
         NSWorkspace *ws = s->headless ? nil : NSWorkspace.sharedWorkspace;
         if (ws.accessibilityDisplayShouldIncreaseContrast || look_forced("contrast")) flags |= LOOK_CONTRAST;
         if (ws.accessibilityDisplayShouldReduceMotion || look_forced("reduce-motion")) flags |= LOOK_REDUCE_MOTION;
-        s->look_opaque = ws.accessibilityDisplayShouldReduceTransparency || look_forced("reduce-transparency");
-        if (s->look_opaque) flags |= LOOK_REDUCE_TRANSPARENCY;
+        if (ws.accessibilityDisplayShouldReduceTransparency || look_forced("reduce-transparency")) flags |= LOOK_REDUCE_TRANSPARENCY;
         if (ws.accessibilityDisplayShouldDifferentiateWithoutColor || look_forced("differentiate")) flags |= LOOK_DIFFERENTIATE;
         if ((s->headless || NSScroller.preferredScrollerStyle == NSScrollerStyleOverlay) && !look_forced("legacy-scrollers")) flags |= LOOK_OVERLAY_SCROLLERS;
         if (!s->headless && [NSUserDefaults.standardUserDefaults boolForKey:@"AppleScrollerPagingBehavior"]) flags |= LOOK_SCROLLER_JUMPS;
@@ -214,13 +213,8 @@ uint64_t blood_ui_set_appearance(uint64_t host, uint64_t mode) {
             return 1;
         }
         win.appearance = own;
-        // These were given a fixed appearance when the window opened.
-        s->vibrancy.appearance = nil;
-        s->frost_view.appearance = nil;
-        s->glass_view.appearance = nil;
         NSAppearanceName name = [win.effectiveAppearance bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
         s->theme_light = ![name isEqualToString:NSAppearanceNameDarkAqua];
-        s->glass.appearance = s->theme_light ? GlassAppearance_Light : GlassAppearance_Dark;
         [win invalidateShadow];
         // The app reads the new look before its next frame.
         if (inbox_push(s, (HostEvent){ .kind = UI_EV_LOOK, .t_ns = shell_now_ns(s) })) post_wakeup_event();

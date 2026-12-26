@@ -23,7 +23,7 @@ static uint32_t draw(UiMetal *m, float red, float far) {
     glass.shadow = (blood_f16x4){ 0, 0, 1, 1 };
     quads[3] = glass;
     uint64_t drawn = ui_metal_render_frame(m, quads, 4u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u,
-                                           NULL, 0u, 0.0f, 0u);
+                                           NULL, 0u, 0u);
     CHECK(drawn != 0u);
     return ui_metal_test_glass_blurs(m);
 }

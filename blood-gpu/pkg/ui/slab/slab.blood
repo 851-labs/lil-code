@@ -1289,14 +1289,12 @@ pub const FADE_TEXT_MULTILINE: u8 = 2u8
 pub const FADE_TEXT_BACKDROP: u8 = 4u8
 
 /// True when a `fade_exit` node of kind `k` may spawn an exit ghost.
-/// `Spacer` renders nothing. Of the `Surface` slots only native panes fade (`ui.Pane`); a hosted
-/// view must not stay pinned after unmount or slot reuse.
+/// `Spacer` renders nothing, and a hosted view (`Surface`) must not stay pinned after unmount or slot reuse.
 @inline(always)
 @budget(max_heap_allocs: 0)
 pub fn is_ghostable_kind(k: ui.engine.Kind) -> bool {
     match k {
-        .Spacer => false
-        .Surface { slot } => ui.engine.is_pane(slot)
+        .Spacer | .Surface { slot: _ } => false
         _ => true
     }
 }

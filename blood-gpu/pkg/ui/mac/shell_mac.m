@@ -2,9 +2,6 @@
 // - Real NSWindow (fullSizeContentView, unified transparent titlebar, native traffic lights, native
 //   full screen) titled with the caller's title, or a borderless non-activating floating NSPanel
 // - Carbon system-wide hotkeys, delivered as UI_EV_HOTKEY events
-// - Real NSVisualEffectView behind the leading `sidebar_w` points the host presents with (none at 0)
-// - Native glass behind the whole window (blood_ui_set_glass): NSGlassEffectView on macOS 26 and
-//   later, a behind-window NSVisualEffectView before, and a frosted NSVisualEffectView under it
 // - External texture slots an app binds live textures to (blood_mac_set_external_texture)
 // - Real NSMenu named for the app: App (Quit), Edit (Undo/Redo/Cut/Copy/Paste/Select All),
 //   View (Enter Full Screen), and Window (Minimize/Zoom/Close)
@@ -51,17 +48,10 @@
 #define BENCH_MAX 512
 #define MAX_HOTKEYS 32
 #define OWN_KEYS_MAX 16
-#define UI_OVERLAY_INLINE_CAP 32u
 // Max lead accepted from CADisplayLink.targetTimestamp ahead of mach_absolute_time (covers 24-120 Hz
 // displays with triple buffering while rejecting stale or bogus post-sleep/mock timestamps).
 #define UI_DISPLAY_LINK_MAX_LEAD_NS 100000000uLL
 
-typedef struct {
-    float x;
-    float y;
-    float w;
-    float h;
-} UiOverlayRect;
 // 'BlUI': base signature for the per-shell/per-generation Carbon hotkey tags below.
 #define HOTKEY_SIGNATURE 0x426C5549u
 
@@ -126,43 +116,21 @@ typedef struct MacShell {
     NSWindow          *window;
     // Host-owned empty unified toolbar detached across native full screen (main thread only).
     NSToolbar         *fullscreen_toolbar;
-    NSVisualEffectView *vibrancy;
-    NSView            *content_bg;
-    // The widths at the left and right edge that native panes cover, kept clear of content_bg.
-    CGFloat            pane_left, pane_right;
     NSView            *metal_view;
-    // Lazily created transparent CAMetalLayer above hosted sibling NSViews. Once
-    // overlay_hits_explicit is set via blood_ui_set_overlay_hits, only overlay_hits_* capture
-    // input while decorative blocks_input: false overlays keep painting on top.
-    NSView            *overlay_metal_view;
-    // Guarded by s->mu: logical-point overlay hit rects (inline up to UI_OVERLAY_INLINE_CAP).
-    UiOverlayRect      overlay_hits_inline[UI_OVERLAY_INLINE_CAP];
-    UiOverlayRect     *overlay_hits_heap;
-    uint32_t           overlay_hits_len;
-    uint32_t           overlay_hits_blocking;
-    bool               overlay_hits_explicit;
     // Main-thread-only: true while pointer hover last routed to a hosted sibling (latches one leave event).
     bool               pointer_on_sibling;
     // Left-button drag owner latched at LeftMouseDown (main thread only): 0 none, 1 Blood, 2 hosted sibling.
     uint8_t            left_drag_owner;
     NSView            *left_drag_sibling;
-    // Native glass and frost behind the whole window, made the first time blood_ui_set_glass asks
-    // for them; glass_native says glass_view is an NSGlassEffectView rather than its fallback.
-    NSView            *glass_view;
-    NSVisualEffectView *frost_view;
-    bool               glass_native;
     bool               theme_light;
     uint64_t           look_input;  // As the app last read it (look_mac.inc).
-    bool               look_opaque; // Reduce Transparency, as the app last read it.
-    bool               glass_was_active;
-    GlassKnobs         glass;
     UiMetal         *metal;
     bool               metal_trace;
     // CADisplayLink instance on macOS 14.0+ (typed as id for pre-14 deployment-target safety).
     id                 display_link;
     bool               link_running;
-    // Windows with panes have no drawable to wait for (layer_ring_mac.inc). The frame just shown holds
-    // the next one back until the display link ticks, or until paced_until_ns if it doesn't.
+    // The frame just shown holds the next one back until the display link ticks, or until paced_until_ns if
+    // it doesn't. Without it frames would queue up and show late.
     bool               paced;
     uint64_t           paced_until_ns;
     // The link runs one tick longer than motion does, to end the last hold.
@@ -186,8 +154,6 @@ typedef struct MacShell {
     float              min_h_pt;
     uint32_t           w_pt;
     uint32_t           h_pt;
-    // The leading width the vibrancy view covers, as the last present asked.
-    float              side_w;
 
     pthread_mutex_t    mu;
     // Serializes a11y readers/update/announce against adopt; lock order is always a11y_mu -> s->mu.
@@ -253,7 +219,6 @@ static bool            g_key_is_bound = false;  // The person's own key bindings
 static NSEvent        *g_silent_key;            // The key being offered to an input method, if it types nothing by itself.
 static bool is_silent_key_text(NSString *text);
 static void push_command(struct MacShell *s, SEL selector);
-static bool is_pane_host(NSView *v);
 static bool            g_first_press = false;  // The press being sent finds a window without the keyboard.
 static NSMenu         *g_edit_menu = nil;
 static NSMenuItem     *g_close_menu_item = nil;
@@ -832,50 +797,15 @@ static void sync_metal_scale(MacShell *s) {
     float eff_scale = s->scale * ui_sc;
     ui_metal_resize(s->metal, s->w_pt, s->h_pt, eff_scale);
     sync_metal_view_layer(s, s->metal_view);
-    sync_metal_view_layer(s, s->overlay_metal_view);
 }
 
-// The vibrancy view covers the leading side_w points and the opaque backing the rest.
-static void layout_backdrop(MacShell *s, NSSize size) {
-    float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
-    CGFloat side = (CGFloat)(s->side_w * ui_sc);
-    if (side > size.width) side = size.width;
-    if (side < 0.0) side = 0.0;
-    if (s->vibrancy) {
-        s->vibrancy.frame = NSMakeRect(0, 0, side, size.height);
-        s->vibrancy.hidden = side <= 0.0;
-    }
-    CGFloat left = MAX(side, s->pane_left), right = size.width - s->pane_right;
-    if (s->content_bg) s->content_bg.frame = NSMakeRect(left, 0, MAX(right - left, 0.0), size.height);
-}
-
-static CGFloat clamp01(float v) { return !(v > 0.0f) ? 0.0 : (v >= 1.0f ? 1.0 : (CGFloat)v); }
-
-// The glass view: NSGlassEffectView from macOS 26, before that a behind-window NSVisualEffectView.
-static NSView *make_glass_view(NSRect frame, bool *native) {
-    if (@available(macOS 26.0, *)) {
-        *native = true;
-        return [[NSGlassEffectView alloc] initWithFrame:frame];
-    }
-    *native = false;
-    NSVisualEffectView *v = [[NSVisualEffectView alloc] initWithFrame:frame];
-    v.material = NSVisualEffectMaterialPopover;
-    v.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-    v.state = NSVisualEffectStateActive;
-    return v;
-}
-
-API_AVAILABLE(macos(26.0))
-static NSGlassEffectViewStyle glass_style(bool clear) {
-    return clear ? NSGlassEffectViewStyleClear : NSGlassEffectViewStyleRegular;
-}
-
-// Every frame starts from the content color, and the view behind has it for what a growing window shows before
-// Metal has drawn it. An overlay window has no such view and stays clear.
+// Every frame starts from the content color, and the window has it behind for what it shows while it grows, before
+// Metal has drawn there. An overlay window stays clear.
 static void set_content_color(MacShell *s, NSColor *color) {
-    NSColor *c = s->content_bg ? [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] : nil;
+    if (s->headless || s->is_overlay || !s->window) return;
+    NSColor *c = [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
     if (!c) return;
-    s->content_bg.layer.backgroundColor = c.CGColor;
+    s->window.contentView.layer.backgroundColor = c.CGColor;
     ui_metal_set_clear(s->metal, c.redComponent, c.greenComponent, c.blueComponent);
 }
 
@@ -885,99 +815,14 @@ static NSColor *content_color(bool light) {
     return [NSColor colorWithSRGBRed:grey green:grey blue:grey alpha:1.0];
 }
 
-// Syncs NSWindow chrome (Aqua/DarkAqua), backdrop vibrancy views (VibrantLight/VibrantDark),
-// and the opaque content backing to light. Returns true when the window appearance changed.
+// Gives the window the appearance and the color behind its content. Returns true when the appearance changed.
 static bool apply_appearance(MacShell *s, bool light) {
     if (!s || s->headless || !s->window) return false;
-    NSAppearanceName win_name = light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua;
-    NSAppearanceName vib_name = light ? NSAppearanceNameVibrantLight : NSAppearanceNameVibrantDark;
-    NSAppearance *win_ap = [NSAppearance appearanceNamed:win_name];
-    NSAppearance *vib_ap = [NSAppearance appearanceNamed:vib_name];
-    bool changed = ![s->window.appearance.name isEqualToString:win_name];
-    if (changed) s->window.appearance = win_ap;
-    if (s->vibrancy && ![s->vibrancy.appearance.name isEqualToString:vib_name]) s->vibrancy.appearance = vib_ap;
-    if (s->frost_view && ![s->frost_view.appearance.name isEqualToString:vib_name]) s->frost_view.appearance = vib_ap;
-    if (s->glass_view && ![s->glass_view.appearance.name isEqualToString:vib_name]) s->glass_view.appearance = vib_ap;
-    if (s->content_bg && (changed || !s->content_bg.layer.backgroundColor)) {
-        set_content_color(s, content_color(light));
-    }
+    NSAppearanceName name = light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua;
+    bool changed = ![s->window.appearance.name isEqualToString:name];
+    if (changed) s->window.appearance = [NSAppearance appearanceNamed:name];
+    if (changed || !s->window.contentView.layer.backgroundColor) set_content_color(s, content_color(light));
     return changed;
-}
-
-// Lays s->glass onto the window: glass and frost behind the Metal view at their opacities, tinted
-// and rounded, and the opaque backing hidden while either shows.
-static void apply_glass(MacShell *s) {
-    if (!s || s->headless || !s->window || !s->metal_view) return;
-    const GlassKnobs *k = &s->glass;
-    CGFloat gop = clamp01(k->glass_opacity);
-    CGFloat fop = clamp01(k->frost_opacity);
-    bool want_frost = fop > 0.002;
-    bool want_glass = gop > 0.002;
-    bool want = want_glass || want_frost;
-    NSView *root = s->window.contentView;
-    if (!root || (!want && !s->glass_view && !s->frost_view)) return;
-    NSRect full = root.bounds;
-    if (!s->frost_view && want_frost) {
-        NSVisualEffectView *fv = [[NSVisualEffectView alloc] initWithFrame:full];
-        fv.material = NSVisualEffectMaterialHUDWindow;
-        fv.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-        fv.state = NSVisualEffectStateActive;
-        fv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        [root addSubview:fv positioned:NSWindowBelow relativeTo:(s->glass_view ? s->glass_view : s->metal_view)];
-        s->frost_view = fv;
-    }
-    if (!s->glass_view && want_glass) {
-        bool native = false;
-        NSView *gv = make_glass_view(full, &native);
-        gv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        [root addSubview:gv positioned:NSWindowBelow relativeTo:s->metal_view];
-        s->glass_view = gv;
-        s->glass_native = native;
-    }
-    // Only sync appearance while glass/frost is active; turning glass/frost off restores the window's own theme.
-    bool ap_changed = want && apply_appearance(s, k->appearance == GlassAppearance_Light);
-    if (!want && s->glass_was_active) {
-        ap_changed = apply_appearance(s, s->theme_light);
-    }
-    s->glass_was_active = want;
-    float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
-    CGFloat radius = (isfinite(k->corner_radius) && k->corner_radius > 0.0f) ? (CGFloat)(k->corner_radius * ui_sc) : 0.0;
-    root.wantsLayer = YES;
-    root.layer.cornerRadius = radius;
-    root.layer.cornerCurve = kCACornerCurveContinuous;
-    root.layer.masksToBounds = radius > 0.0;
-
-    if (s->frost_view) {
-        s->frost_view.alphaValue = fop;
-        s->frost_view.hidden = !want_frost;
-    }
-    NSView *gv = s->glass_view;
-    if (gv) {
-        gv.alphaValue = gop;
-        gv.hidden = !want_glass;
-        NSColor *tint = nil;
-        if (k->tint_alpha > 0.002f) {
-            uint32_t rgb = k->tint_rgb;
-            tint = [NSColor colorWithSRGBRed:(CGFloat)((rgb >> 16) & 0xFFu) / 255.0
-                                       green:(CGFloat)((rgb >> 8) & 0xFFu) / 255.0
-                                        blue:(CGFloat)(rgb & 0xFFu) / 255.0
-                                       alpha:clamp01(k->tint_alpha)];
-        }
-        if (s->glass_native) {
-            if (@available(macOS 26.0, *)) {
-                NSGlassEffectView *glass = (NSGlassEffectView *)gv;
-                glass.style = glass_style(k->style == GlassStyle_Clear);
-                glass.cornerRadius = radius;
-                glass.tintColor = tint;
-            }
-        } else {
-            gv.wantsLayer = YES;
-            gv.layer.backgroundColor = tint ? tint.CGColor : NULL;
-        }
-    }
-    if (s->vibrancy) s->vibrancy.hidden = want || s->side_w <= 0.0f;
-    if (s->content_bg) s->content_bg.hidden = want;
-    if (s->is_panel || ap_changed) [s->window invalidateShadow];
 }
 
 static void on_icon_ready(void *ctx) {
@@ -1007,8 +852,7 @@ static void on_shader_ready(void *ctx) {
     if (!s->headless) post_wakeup_event();
 }
 
-// Milliseconds that events wait for the refresh of the frame just shown, or 0. A drawable does the
-// same in other windows. Without it a trackpad would render frames that no display can show.
+// Milliseconds that events wait for the refresh of the frame just shown, or 0. Without it a trackpad would render frames that no display can show.
 static uint64_t shell_hold_ms(MacShell *s) {
     if (!s || !s->paced || loop_is_shared()) return 0uLL;
     uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
@@ -1016,22 +860,19 @@ static uint64_t shell_hold_ms(MacShell *s) {
     return (s->paced_until_ns - now) / 1000000uLL + 1uLL;
 }
 
-// Frees spare surfaces a second after the window comes to rest, so that short pauses don't, and the
-// last ones four seconds later.
+// Frees what only a window in motion needs, some seconds after it came to rest.
 static void trim_later(MacShell *s) {
     if (s->trim_waits) return;
     s->trim_waits = true;
     uint64_t host = s->handle;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    uint32_t frame = ui_metal_frame(s->metal);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         BORROW_SHELL(t, host);
         if (!t) return;
         t->trim_waits = false;
         if (t->link_running && !t->link_lingers) return;
-        uint32_t frame = ui_metal_trim_layer_contents(t->metal);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            BORROW_SHELL(r, host);
-            if (r) ui_metal_rest(r->metal, frame);
-        });
+        if (ui_metal_frame(t->metal) == frame) ui_metal_rest(t->metal);
+        else trim_later(t);
     });
 }
 
@@ -1295,196 +1136,11 @@ static bool apply_view_cursor_update(uint64_t handle) {
     return false;
 }
 
-@interface UiOverlayMetalView : NSView
-@property (nonatomic, assign) uint64_t shellHandle;
-@end
-
-static inline const UiOverlayRect *shell_overlay_rects_locked(const MacShell *s) {
-    return (s->overlay_hits_len <= UI_OVERLAY_INLINE_CAP) ? s->overlay_hits_inline : s->overlay_hits_heap;
-}
-
-static bool shell_overlay_has_hits(MacShell *s) {
-    if (!s) return false;
-    pthread_mutex_lock(&s->mu);
-    bool has = s->overlay_hits_explicit && s->overlay_hits_len > 0u;
-    pthread_mutex_unlock(&s->mu);
-    return has;
-}
-
-// Logical-point tolerance covering integer-point round() sizing (0.5 / ui_scale), EV_RESIZE
-// 1/16 pt quantization, and float-to-double rounding at non-unit UI scales.
-static inline double shell_overlay_edge_eps(double ui_sc) {
-    return 0.5 / ui_sc + 0.0625;
-}
-
 static inline void shell_clear_pointer_latch(MacShell *s) {
     s->left_drag_owner = 0u;
     s->left_drag_sibling = nil;
     s->pointer_on_sibling = false;
 }
-
-// True when a visible overlay blocks keyboard/drag delivery to `view` (legacy callers without
-// blood_ui_set_overlay_hits block everything while visible; explicit callers block only when a
-// `blocks_input: true` rect in `0..overlay_hits_blocking` covers `view`'s visible bounds in metal_view).
-static bool shell_overlay_blocks_view(MacShell *s, bool overlay_active, NSView *view) {
-    if (!s || !overlay_active) return false;
-    NSView *mv = s->metal_view;
-    if (!view || !mv || view.window != mv.window) return false;
-    NSRect sr = NSIntersectionRect([mv convertRect:view.bounds fromView:view], mv.bounds);
-    double ui_sc = (s->ui_scale > 0.0f) ? (double)s->ui_scale : 1.0;
-    pthread_mutex_lock(&s->mu);
-    if (!s->overlay_hits_explicit) {
-        pthread_mutex_unlock(&s->mu);
-        return true;
-    }
-    bool blocked = false;
-    if (s->overlay_hits_blocking > 0u && !NSIsEmptyRect(sr)) {
-        double sx0 = sr.origin.x / ui_sc;
-        double sy0 = sr.origin.y / ui_sc;
-        double sx1 = (sr.origin.x + sr.size.width) / ui_sc;
-        double sy1 = (sr.origin.y + sr.size.height) / ui_sc;
-        double eps = shell_overlay_edge_eps(ui_sc);
-        const UiOverlayRect *rects = shell_overlay_rects_locked(s);
-        for (uint32_t i = 0u; i < s->overlay_hits_blocking; i++) {
-            UiOverlayRect r = rects[i];
-            if ((double)r.x <= sx0 + eps && (double)r.y <= sy0 + eps
-                && (double)r.x + (double)r.w >= sx1 - eps
-                && (double)r.y + (double)r.h >= sy1 - eps) {
-                blocked = true;
-                break;
-            }
-        }
-    }
-    pthread_mutex_unlock(&s->mu);
-    return blocked;
-}
-
-static bool shell_overlay_hits_point(uint64_t handle, NSPoint local_pt, bool has_pt, bool inclusive_bottom, NSRect bounds) {
-    BORROW_SHELL(s, handle);
-    if (!s) return false;
-    double ui_sc = (s->ui_scale > 0.0f) ? (double)s->ui_scale : 1.0;
-    double lx = local_pt.x / ui_sc;
-    double ly = local_pt.y / ui_sc;
-    bool has_bounds = !NSIsEmptyRect(bounds);
-    double max_pt_x = (double)NSMaxX(bounds);
-    double max_pt_y = (double)NSMaxY(bounds);
-    double max_x = max_pt_x / ui_sc;
-    double max_y = max_pt_y / ui_sc;
-    pthread_mutex_lock(&s->mu);
-    if (!s->overlay_hits_explicit) {
-        pthread_mutex_unlock(&s->mu);
-        return true;
-    }
-    bool hit = false;
-    if (has_pt && isfinite(lx) && isfinite(ly)) {
-        double eps = shell_overlay_edge_eps(ui_sc);
-        const UiOverlayRect *rects = shell_overlay_rects_locked(s);
-        for (uint32_t i = 0u; i < s->overlay_hits_len; i++) {
-            UiOverlayRect r = rects[i];
-            double rx2 = (double)r.x + (double)r.w;
-            double ry2 = (double)r.y + (double)r.h;
-            // Extend only rect edges already flush with the view's right/bottom bounds so the
-            // sub-pixel quantized/rounded-up strip never leaks past a modal (matching
-            // shell_overlay_blocks_view's eps). Compare flush edges in unscaled bounds coords
-            // so a 1-ULP division rounding near NSMaxX/NSMaxY cannot miss the edge.
-            bool flush_r = has_bounds && rx2 >= max_x - eps;
-            bool flush_b = has_bounds && ry2 >= max_y - eps;
-            bool hit_x = lx >= (double)r.x && (lx < rx2 || (flush_r && (double)local_pt.x < max_pt_x));
-            bool hit_y = ly >= (double)r.y && (ly < ry2 || (flush_b && ((double)local_pt.y < max_pt_y || (inclusive_bottom && (double)local_pt.y <= max_pt_y))));
-            if (hit_x && hit_y) {
-                hit = true;
-                break;
-            }
-        }
-    }
-    pthread_mutex_unlock(&s->mu);
-    return hit;
-}
-
-static void apply_overlay_cursor_rects(NSView *view, uint64_t handle) {
-    uint32_t kind = UI_CURSOR_DEFAULT;
-    float ui_sc = 1.0f;
-    bool is_explicit = false;
-    uint32_t n = 0u;
-    UiOverlayRect stack[UI_OVERLAY_INLINE_CAP];
-    UiOverlayRect *buf = NULL;
-    {
-        BORROW_SHELL(s, handle);
-        if (!s) return;
-        kind = atomic_load_explicit(&s->cursor_kind, memory_order_acquire);
-        if (kind == UI_CURSOR_DEFAULT) return;
-        ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
-        pthread_mutex_lock(&s->mu);
-        is_explicit = s->overlay_hits_explicit;
-        n = is_explicit ? s->overlay_hits_len : 0u;
-        if (n > 0u) {
-            const UiOverlayRect *src = shell_overlay_rects_locked(s);
-            if (n <= UI_OVERLAY_INLINE_CAP) {
-                memcpy(stack, src, (size_t)n * sizeof(UiOverlayRect));
-                buf = stack;
-            } else {
-                buf = (UiOverlayRect *)malloc((size_t)n * sizeof(UiOverlayRect));
-                if (buf) memcpy(buf, src, (size_t)n * sizeof(UiOverlayRect));
-                else n = 0u;
-            }
-        }
-        pthread_mutex_unlock(&s->mu);
-    }
-    NSCursor *cur = ns_cursor_for(kind);
-    NSRect bounds = view.bounds;
-    if (!NSIsEmptyRect(bounds)) {
-        if (!is_explicit) {
-            [view addCursorRect:bounds cursor:cur];
-        } else {
-            double max_pt_x = (double)NSMaxX(bounds);
-            double max_pt_y = (double)NSMaxY(bounds);
-            double max_x = max_pt_x / ui_sc;
-            double max_y = max_pt_y / ui_sc;
-            double eps = shell_overlay_edge_eps(ui_sc);
-            for (uint32_t i = 0u; i < n; i++) {
-                UiOverlayRect r = buf[i];
-                double x0 = (double)r.x * ui_sc;
-                double y0 = (double)r.y * ui_sc;
-                double rx2 = (double)r.x + (double)r.w;
-                double ry2 = (double)r.y + (double)r.h;
-                double x1 = (rx2 >= max_x - eps) ? max_pt_x : rx2 * ui_sc;
-                double y1 = (ry2 >= max_y - eps) ? max_pt_y : ry2 * ui_sc;
-                if (x1 > x0 && y1 > y0) {
-                    NSRect cr = NSIntersectionRect(bounds, NSMakeRect((CGFloat)x0, (CGFloat)y0, (CGFloat)(x1 - x0), (CGFloat)(y1 - y0)));
-                    if (!NSIsEmptyRect(cr)) [view addCursorRect:cr cursor:cur];
-                }
-            }
-        }
-    }
-    if (buf && buf != stack) free(buf);
-}
-
-@implementation UiOverlayMetalView
-- (CALayer *)makeBackingLayer { return [CAMetalLayer layer]; }
-- (BOOL)isFlipped { return YES; }
-- (BOOL)wantsUpdateLayer { return YES; }
-- (NSView *)hitTest:(NSPoint)point {
-    if (self.isHidden || !NSPointInRect(point, self.frame)) return nil;
-    NSPoint local = self.superview ? [self convertPoint:point fromView:self.superview] : point;
-    bool inclusive_bottom = (self.superview != nil && !self.superview.isFlipped
-        && local.y == self.bounds.origin.y + self.bounds.size.height);
-    return shell_overlay_hits_point(self.shellHandle, local, true, inclusive_bottom, self.bounds) ? self : nil;
-}
-- (void)resetCursorRects {
-    [super resetCursorRects];
-    if (!self.isHidden) apply_overlay_cursor_rects(self, self.shellHandle);
-}
-- (void)cursorUpdate:(NSEvent *)event {
-    if (!self.isHidden) {
-        bool has_pt = (event != nil);
-        NSPoint local = has_pt ? [self convertPoint:event.locationInWindow fromView:nil] : NSZeroPoint;
-        bool inclusive_bottom = (has_pt && local.y == NSMaxY(self.bounds));
-        if (shell_overlay_hits_point(self.shellHandle, local, has_pt, inclusive_bottom, self.bounds)
-            && apply_view_cursor_update(self.shellHandle)) return;
-    }
-    [super cursorUpdate:event];
-}
-@end
 
 #ifdef UI_METAL_TEST
 static _Thread_local bool tl_test_ime_skip_interpret = false;
@@ -1702,7 +1358,6 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
     if (s->resizing_programmatic) {
         s->sync_next_present = true;
         s->shadow_dirty = true;
-        layout_backdrop(s, newSize);
         sync_metal_scale(s);
         float ev_w = s->is_panel ? (float)s->w_pt : ((float)newSize.width / ui_sc);
         float ev_h = s->is_panel ? (float)s->h_pt : ((float)newSize.height / ui_sc);
@@ -1723,7 +1378,6 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
     }
     s->w_pt = nw;
     s->h_pt = nh;
-    layout_backdrop(s, newSize);
     sync_metal_scale(s);
     float ev_w = s->is_panel ? (float)s->w_pt : ((float)newSize.width / ui_sc);
     float ev_h = s->is_panel ? (float)s->h_pt : ((float)newSize.height / ui_sc);
@@ -2515,7 +2169,6 @@ static void detach_appkit(MacShell *s) {
     pthread_mutex_unlock(&s->a11y_mu);
     if (s->delegate) s->delegate.shellHandle = 0uLL;
     if ([s->metal_view isKindOfClass:[UiMetalView class]]) ((UiMetalView *)s->metal_view).shellHandle = 0uLL;
-    if ([s->overlay_metal_view isKindOfClass:[UiOverlayMetalView class]]) ((UiOverlayMetalView *)s->overlay_metal_view).shellHandle = 0uLL;
     s->fullscreen_toolbar = nil;
     s->entering_fullscreen = false;
     if (s->window) {
@@ -2528,15 +2181,9 @@ static void detach_appkit(MacShell *s) {
     s->display_link = nil;
     s->delegate = nil;
     s->window = nil;
-    if (s->metal) ui_metal_set_overlay_layer(s->metal, NULL);
-    s->overlay_metal_view = nil;
     s->left_drag_sibling = nil;
     s->pointer_on_sibling = false;
     s->metal_view = nil;
-    s->vibrancy = nil;
-    s->content_bg = nil;
-    s->glass_view = nil;
-    s->frost_view = nil;
 }
 
 static NSString *g_declared_name;  // The title of the first menu in the app's own menu bar.
@@ -2874,7 +2521,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
             win.backgroundColor = [NSColor clearColor];
         } else {
             // Standard titled windows keep default opaque window backing so NSThemeFrame preserves
-            // its native frame rim and shadow; behind-window vibrancy still punches through.
+            // its native frame rim and shadow.
             win.opaque = YES;
             win.backgroundColor = [NSColor windowBackgroundColor];
         }
@@ -2887,29 +2534,6 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
         root.wantsLayer = YES;
         win.contentView = root;
 
-        // Real NSVisualEffectView behind the leading sidebar_w points the host presents with
-        // (hidden until a present asks for one).
-        NSVisualEffectView *vev = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, 0.0, (CGFloat)s->h_pt)];
-        vev.hidden = YES;
-        vev.material = NSVisualEffectMaterialSidebar;
-        vev.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-        vev.state = NSVisualEffectStateFollowsWindowActiveState;
-        vev.appearance = [NSAppearance appearanceNamed:start_light ? NSAppearanceNameVibrantLight : NSAppearanceNameVibrantDark];
-        vev.autoresizingMask = NSViewHeightSizable;
-        [root addSubview:vev];
-
-        // Strictly opaque backing behind non-overlay content panes, so the desktop cannot bleed
-        // through; OverlayHud windows stay transparent so rounded Metal pills clip cleanly.
-        NSView *cbg = nil;
-        if (!s->is_overlay) {
-            cbg = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, (CGFloat)s->w_pt, (CGFloat)s->h_pt)];
-            cbg.wantsLayer = YES;
-            cbg.layer.opaque = YES;
-            cbg.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-            [root addSubview:cbg];
-        }
-
-        // Transparent CAMetalLayer view above the sidebar vibrancy + opaque content backing.
         // Set layerContentsPlacement before wantsLayer so AppKit initializes CAMetalLayer's
         // contentsGravity to top-left instead of kCAGravityResize (preventing frame stretch).
         UiMetalView *mv = [[UiMetalView alloc] initWithFrame:rect];
@@ -2922,8 +2546,6 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
         take_drops(mv);
 
         s->window = win;
-        s->vibrancy = vev;
-        s->content_bg = cbg;
         s->metal_view = mv;
         s->scale = (float)win.backingScaleFactor;
         if (s->scale < 1.0f) s->scale = 2.0f;
@@ -3030,7 +2652,6 @@ uint64_t blood_ui_set_theme(uint64_t host, uint64_t light) {
     BORROW_SHELL(s, host);
     if (!s || light > 1uLL) return 0;
     s->theme_light = (light != 0uLL);
-    s->glass.appearance = s->theme_light ? GlassAppearance_Light : GlassAppearance_Dark;
     if (s->headless || !s->window) return 1;
     @autoreleasepool {
         if (apply_appearance(s, s->theme_light)) [s->window invalidateShadow];
@@ -3292,7 +2913,7 @@ static uint64_t poll_headless_shell(
     return written;
 }
 
-// The views over the Metal view, without our own overlay.
+// The views of others over the Metal view, which may want input.
 static NSArray<NSView *> *views_above_metal(const MacShell *s) {
     if (!s || s->headless || !s->window || !s->metal_view) return @[];
     NSArray<NSView *> *subs = s->window.contentView.subviews;
@@ -3300,21 +2921,17 @@ static NSArray<NSView *> *views_above_metal(const MacShell *s) {
     if (metal_ix == NSNotFound) return @[];
     NSMutableArray<NSView *> *above = [NSMutableArray array];
     for (NSUInteger i = metal_ix + 1; i < subs.count; i++) {
-        if (subs[i] != s->overlay_metal_view && !subs[i].isHidden) [above addObject:subs[i]];
+        if (!subs[i].isHidden) [above addObject:subs[i]];
     }
     return above;
 }
 
-// Views of others that may want input. Our own glass takes none.
-static bool shell_has_sibling_above_metal(const MacShell *s) {
-    for (NSView *sub in views_above_metal(s)) if (!is_pane_host(sub)) return true;
-    return false;
-}
+static bool shell_has_sibling_above_metal(const MacShell *s) { return views_above_metal(s).count > 0; }
 
 static NSView *hosted_sibling_root(const MacShell *s, NSView *v) {
     if (!v) return nil;
     for (NSView *sub in views_above_metal(s)) {
-        if (!is_pane_host(sub) && (v == sub || [v isDescendantOf:sub])) return sub;
+        if (v == sub || [v isDescendantOf:sub]) return sub;
     }
     return nil;
 }
@@ -3323,14 +2940,13 @@ static bool hosted_sibling_for_view(const MacShell *s, NSView *v) {
     return hosted_sibling_root(s, v) != nil;
 }
 
-static bool shell_key_goes_to_sibling(MacShell *s, bool has_sibling, bool overlay_active) {
+static bool shell_key_goes_to_sibling(const MacShell *s, bool has_sibling) {
     if (!has_sibling || !s || !s->window || ![s->window.firstResponder isKindOfClass:[NSView class]]) return false;
-    NSView *fr_sib = hosted_sibling_root(s, (NSView *)s->window.firstResponder);
-    return fr_sib != nil && !shell_overlay_blocks_view(s, overlay_active, fr_sib);
+    return hosted_sibling_for_view(s, (NSView *)s->window.firstResponder);
 }
 
 // Hit-tests window-coordinate `win_pt` starting from the theme frame (so window chrome such as
-// traffic lights stays outside overlay_metal_view) while passing coordinates in `root`'s superview.
+// traffic lights comes first) while passing coordinates in `root`'s superview.
 static NSView *shell_hit_view(const MacShell *s, NSPoint win_pt) {
     if (!s || !s->window) return nil;
     NSView *cv = s->window.contentView;
@@ -3429,27 +3045,21 @@ static uint64_t blood_ui_poll_impl(
                     uint64_t ts = shell_now_ns(dst);
                     double inv_ui = (dst->ui_scale > 0.0f) ? (1.0 / (double)dst->ui_scale) : 1.0;
                     bool has_sibling = shell_has_sibling_above_metal(dst);
-                    bool overlay_active = dst->overlay_metal_view && !dst->overlay_metal_view.isHidden;
                     if (t == NSEventTypeMouseMoved || t == NSEventTypeLeftMouseDragged) {
                         if (t == NSEventTypeMouseMoved) {
                             dst->left_drag_owner = 0u;
                             dst->left_drag_sibling = nil;
                         }
                         bool send_to_sibling = false;
-                        bool hit_checked = false;
-                        NSView *hit_v = nil;
                         if (t == NSEventTypeLeftMouseDragged && dst->left_drag_owner != 0u) {
                             // Route drags by the owner latched at LeftMouseDown so drags crossing the
                             // Blood / hosted-NSView boundary never stall or get hijacked mid-gesture.
                             NSView *drag_sib = (dst->left_drag_owner == 2u && has_sibling)
                                 ? hosted_sibling_root(dst, dst->left_drag_sibling) : nil;
                             if (dst->left_drag_owner == 2u && drag_sib == nil) dst->left_drag_sibling = nil;
-                            send_to_sibling = (drag_sib != nil)
-                                && !shell_overlay_blocks_view(dst, overlay_active, drag_sib);
-                        } else if (overlay_active || has_sibling) {
-                            hit_v = shell_hit_view(dst, e.locationInWindow);
-                            hit_checked = true;
-                            send_to_sibling = has_sibling && hosted_sibling_for_view(dst, hit_v);
+                            send_to_sibling = drag_sib != nil;
+                        } else if (has_sibling) {
+                            send_to_sibling = hosted_sibling_for_view(dst, shell_hit_view(dst, e.locationInWindow));
                         }
                         if (send_to_sibling) {
                             if (t == NSEventTypeMouseMoved && !dst->pointer_on_sibling) {
@@ -3463,8 +3073,6 @@ static uint64_t blood_ui_poll_impl(
                             tl_live_poll.in_appkit_send = false;
                         } else {
                             bool sibling_drag = (t == NSEventTypeLeftMouseDragged && dst->left_drag_owner == 2u);
-                            if (!hit_checked && overlay_active) hit_v = shell_hit_view(dst, e.locationInWindow);
-                            bool over_overlay = overlay_active && hit_v == dst->overlay_metal_view;
                             if (dst->metal_view && !sibling_drag) {
                                 dst->pointer_on_sibling = false;
                                 NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
@@ -3472,8 +3080,8 @@ static uint64_t blood_ui_poll_impl(
                             }
                             // Forward standard-window motion to AppKit (matching LeftMouseDown/Up and
                             // RightMouse*) so native resize-edge tracking, titlebar hover, and cursor
-                            // rects stay live without leaking through an active overlay.
-                            if (!dst->is_panel && !over_overlay && !sibling_drag) {
+                            // rects stay live.
+                            if (!dst->is_panel && !sibling_drag) {
                                 end_shell_borrow(dst);
                                 dst = NULL;
                                 tl_live_poll.in_appkit_send = true;
@@ -3482,62 +3090,30 @@ static uint64_t blood_ui_poll_impl(
                             }
                         }
                     } else if (t == NSEventTypeLeftMouseDown) {
-                        NSView *hit_v = (overlay_active || has_sibling) ? shell_hit_view(dst, e.locationInWindow) : nil;
-                        bool over_overlay = overlay_active && hit_v == dst->overlay_metal_view;
-                        if (over_overlay) {
-                            dst->left_drag_owner = 1u;
-                            dst->left_drag_sibling = nil;
+                        NSView *sib_root = has_sibling ? hosted_sibling_root(dst, shell_hit_view(dst, e.locationInWindow)) : nil;
+                        bool hit_sibling = sib_root != nil;
+                        dst->left_drag_owner = hit_sibling ? 2u : 1u;
+                        dst->left_drag_sibling = sib_root;
+                        // Standard windows push EV_DOWN inside -[UiMetalView mouseDown:] so resize-edge
+                        // drags and traffic-light clicks (which AppKit tracks modally without calling
+                        // mouseDown:) never leave an unmatched phantom EV_DOWN in the inbox.
+                        if (dst->is_panel && !hit_sibling && dst->metal_view) {
                             dst->pointer_on_sibling = false;
-                            // Route clicks on an active Blood overlay straight to Blood without
-                            // forwarding to AppKit so they never leak through to occluded sibling NSViews.
-                            if (dst->metal_view) {
-                                NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
-                                bool first = !dst->is_panel && !dst->window.isKeyWindow;
-                                inbox_push(dst, (HostEvent){ .kind = 4u, .mods = first_press_mods(e, first), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
-                            }
-                            NSWindow *win = dst->window;
-                            NSView *mv = dst->metal_view;
-                            // Command-click works in a window behind and leaves it there, as AppKit does.
-                            bool stays_behind = (e.modifierFlags & NSEventModifierFlagCommand) != 0;
-                            bool need_key = !dst->is_panel && win && !win.isKeyWindow && !stays_behind;
-                            bool need_resign = win && mv && win.firstResponder != mv
-                                && [win.firstResponder isKindOfClass:[NSView class]]
-                                && hosted_sibling_for_view(dst, (NSView *)win.firstResponder);
-                            if (need_key || need_resign) {
-                                end_shell_borrow(dst);
-                                dst = NULL;
-                                tl_live_poll.in_appkit_send = true;
-                                if (need_key) [win makeKeyAndOrderFront:nil];
-                                if (need_resign) [win makeFirstResponder:mv];
-                                tl_live_poll.in_appkit_send = false;
-                            }
-                        } else {
-                            NSView *sib_root = has_sibling ? hosted_sibling_root(dst, hit_v) : nil;
-                            bool hit_sibling = sib_root != nil;
-                            dst->left_drag_owner = hit_sibling ? 2u : 1u;
-                            dst->left_drag_sibling = sib_root;
-                            // Standard windows push EV_DOWN inside -[UiMetalView mouseDown:] so resize-edge
-                            // drags and traffic-light clicks (which AppKit tracks modally without calling
-                            // mouseDown:) never leave an unmatched phantom EV_DOWN in the inbox.
-                            if (dst->is_panel && !hit_sibling && dst->metal_view) {
-                                dst->pointer_on_sibling = false;
-                                NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
-                                inbox_push(dst, (HostEvent){ .kind = 4u, .mods = press_mods(e), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
-                            }
-                            end_shell_borrow(dst);
-                            dst = NULL;
-                            tl_live_poll.in_appkit_send = true;
-                            // A press on the title bar asks acceptsFirstMouse: too, but never comes to mouseDown:.
-                            g_first_press = false;
-                            [NSApp sendEvent:e];
-                            g_first_press = false;
-                            tl_live_poll.in_appkit_send = false;
+                            NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
+                            inbox_push(dst, (HostEvent){ .kind = 4u, .mods = press_mods(e), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
                         }
+                        end_shell_borrow(dst);
+                        dst = NULL;
+                        tl_live_poll.in_appkit_send = true;
+                        // A press on the title bar asks acceptsFirstMouse: too, but never comes to mouseDown:.
+                        g_first_press = false;
+                        [NSApp sendEvent:e];
+                        g_first_press = false;
+                        tl_live_poll.in_appkit_send = false;
                     } else if (t == NSEventTypeLeftMouseUp) {
                         uint8_t drag_owner = dst->left_drag_owner;
                         dst->left_drag_owner = 0u;
                         dst->left_drag_sibling = nil;
-                        bool over_overlay = overlay_active && shell_hit_view(dst, e.locationInWindow) == dst->overlay_metal_view;
                         if (drag_owner == 2u) {
                             // Always finish a hosted-sibling drag in AppKit so the sibling never stays stuck pressed.
                             end_shell_borrow(dst);
@@ -3557,13 +3133,11 @@ static uint64_t blood_ui_poll_impl(
                                     dst->pointer_on_sibling = false;
                                 }
                             }
-                            if (!over_overlay) {
-                                end_shell_borrow(dst);
-                                dst = NULL;
-                                tl_live_poll.in_appkit_send = true;
-                                [NSApp sendEvent:e];
-                                tl_live_poll.in_appkit_send = false;
-                            }
+                            end_shell_borrow(dst);
+                            dst = NULL;
+                            tl_live_poll.in_appkit_send = true;
+                            [NSApp sendEvent:e];
+                            tl_live_poll.in_appkit_send = false;
                         }
                     } else if (t == NSEventTypeScrollWheel) {
                         if (has_sibling && hosted_sibling_for_view(dst, shell_hit_view(dst, e.locationInWindow))) {
@@ -3592,17 +3166,12 @@ static uint64_t blood_ui_poll_impl(
                             });
                         }
                     } else if (t == NSEventTypeRightMouseDown || t == NSEventTypeRightMouseUp || t == NSEventTypeRightMouseDragged) {
-                        bool over_overlay = overlay_active && shell_hit_view(dst, e.locationInWindow) == dst->overlay_metal_view;
-                        if (!over_overlay) {
-                            end_shell_borrow(dst);
-                            dst = NULL;
-                            tl_live_poll.in_appkit_send = true;
-                            [NSApp sendEvent:e];
-                            tl_live_poll.in_appkit_send = false;
-                        } else if (dst->metal_view && t != NSEventTypeRightMouseDragged) {
-                            push_button(dst_handle, dst->metal_view, e, t == NSEventTypeRightMouseDown ? 4u : 5u);
-                        }
-                    } else if (t == NSEventTypeKeyDown && shell_key_goes_to_sibling(dst, has_sibling, overlay_active)) {
+                        end_shell_borrow(dst);
+                        dst = NULL;
+                        tl_live_poll.in_appkit_send = true;
+                        [NSApp sendEvent:e];
+                        tl_live_poll.in_appkit_send = false;
+                    } else if (t == NSEventTypeKeyDown && shell_key_goes_to_sibling(dst, has_sibling)) {
                         bool pass_close = dst->tabbed;
                         bool is_key = (e.window == [NSApp keyWindow]);
                         bool suppress_nonkey_close = !is_key && pass_close
@@ -3698,7 +3267,7 @@ static uint64_t blood_ui_poll_impl(
                             }
                         }
                     } else if (t == NSEventTypeKeyUp) {
-                        if (shell_key_goes_to_sibling(dst, has_sibling, overlay_active)) {
+                        if (shell_key_goes_to_sibling(dst, has_sibling)) {
                             end_shell_borrow(dst);
                             dst = NULL;
                             tl_live_poll.in_appkit_send = true;
@@ -3821,79 +3390,6 @@ uint64_t blood_ui_gpu_fence(uint64_t host, uint64_t token) {
     return s ? ui_metal_gpu_fence(s->metal, token) : 0;
 }
 
-static bool frame_has_overlay(
-    const QuadInst *quads, uint32_t qn,
-    const TriInst *tris, uint32_t tn,
-    const IconRun *icons, uint32_t ic_n,
-    const TextRun *runs, uint32_t rn,
-    const StrokeInst *strokes, uint32_t sn,
-    const ImageInst *images, uint32_t img_n
-) {
-    for (uint32_t i = 0; i < qn; i++) if ((quads[i].flags & 4u) != 0u) return true;
-    for (uint32_t i = 0; i < tn; i++) if ((tris[i].meta[1] & 4u) != 0u) return true;
-    for (uint32_t i = 0; i < ic_n; i++) if ((icons[i].kind & 128u) != 0u) return true;
-    for (uint32_t i = 0; i < rn; i++) if ((runs[i].align & 128u) != 0u) return true;
-    for (uint32_t i = 0; i < sn; i++) if ((strokes[i].meta[2] & 4u) != 0u) return true;
-    for (uint32_t i = 0; i < img_n; i++) if ((images[i].flags & 4u) != 0u) return true;
-    return false;
-}
-
-// Ensures overlay_metal_view is mounted above all sibling subviews iff want_ov is true.
-// Tears down the view on dismiss so CoreAnimation releases the last presented front IOSurface
-// without assigning CAMetalLayer.contents = nil (which detaches CAImageQueue) and reopen starts
-// with a fresh layer even if the first frame drops or has no painted overlay primitives.
-// Returns true when visibility transitioned so the caller commits synchronously without flicker.
-static bool sync_overlay_metal_view_in(MacShell *s, NSView *root, bool want_ov) {
-    if (!want_ov) {
-        NSView *ov = s->overlay_metal_view;
-        if (!ov) return false;
-        bool was_vis = !ov.isHidden;
-        if ([ov isKindOfClass:[UiOverlayMetalView class]]) ((UiOverlayMetalView *)ov).shellHandle = 0uLL;
-        [CATransaction begin];
-        [CATransaction setDisableActions:YES];
-        [ov removeFromSuperview];
-        [CATransaction commit];
-        ui_metal_set_overlay_layer(s->metal, NULL);
-        s->overlay_metal_view = nil;
-        return was_vis;
-    }
-    if (!root) return false;
-    bool toggled = false;
-    NSView *ov = s->overlay_metal_view;
-    if (!ov) {
-        UiOverlayMetalView *fresh = [[UiOverlayMetalView alloc] initWithFrame:s->metal_view.frame];
-        fresh.shellHandle = s->handle;
-        fresh.layerContentsPlacement = NSViewLayerContentsPlacementTopLeft;
-        fresh.layerContentsRedrawPolicy = NSViewLayerContentsRedrawDuringViewResize;
-        fresh.wantsLayer = YES;
-        fresh.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        [root addSubview:fresh positioned:NSWindowAbove relativeTo:root.subviews.lastObject];
-        take_drops(fresh);
-        s->overlay_metal_view = fresh;
-        ov = fresh;
-        toggled = true;
-    } else {
-        if (!NSEqualRects(ov.frame, s->metal_view.frame)) {
-            [CATransaction begin];
-            [CATransaction setDisableActions:YES];
-            ov.frame = s->metal_view.frame;
-            [CATransaction commit];
-        }
-        if (root.subviews.lastObject != ov) {
-            [root addSubview:ov positioned:NSWindowAbove relativeTo:root.subviews.lastObject];
-        }
-    }
-    if (ov.layer) {
-        ui_metal_set_overlay_layer(s->metal, (__bridge void *)ov.layer);
-        sync_metal_view_layer(s, ov);
-    }
-    return toggled;
-}
-
-static bool sync_overlay_metal_view(MacShell *s, bool want_ov) {
-    if (!s || s->headless || !s->window || !s->metal_view) return false;
-    return sync_overlay_metal_view_in(s, s->window.contentView, want_ov);
-}
 #ifdef UI_METAL_TEST
 static _Thread_local uint32_t tl_test_last_present_flags = 0u;
 static _Thread_local bool tl_test_last_present_sync_tx = false;
@@ -3911,8 +3407,7 @@ uint64_t blood_ui_present_frame(
     const StrokeInst *strokes, uint64_t stroke_count,
     const ImageInst *images, uint64_t image_count,
     const ClipRect *clips, uint64_t clip_count,
-    uint64_t flags,
-    uint64_t sidebar_w_milli
+    uint64_t flags
 ) {
     BORROW_SHELL(s, host);
     if (!s || !s->metal) return 0;
@@ -3925,8 +3420,7 @@ uint64_t blood_ui_present_frame(
 
     if (!offscreen_only && on_main && shell_leaves_out_frame(s, any_active)) return 0;
 
-    bool pace = !offscreen_only && on_main && !s->headless && ui_metal_uses_layer_contents(s->metal)
-        && !s->in_live_resize && !tl_live_poll.in_callback;
+    bool pace = !offscreen_only && on_main && !s->headless && !s->in_live_resize && !tl_live_poll.in_callback;
     if (pace) {
         NSInteger hz = s->window.screen.maximumFramesPerSecond;
         s->paced = s->display_link != nil;
@@ -3944,29 +3438,7 @@ uint64_t blood_ui_present_frame(
     uint32_t sn = (uint32_t)(stroke_count < UINT32_MAX ? stroke_count : UINT32_MAX);
     uint32_t img_n = (uint32_t)(image_count < UINT32_MAX ? image_count : UINT32_MAX);
     uint32_t clip_n = (uint32_t)(clip_count < UINT32_MAX ? clip_count : UINT32_MAX);
-    float side_w = (float)sidebar_w_milli / 256.0f;
-    if (side_w != s->side_w && on_main) {
-        s->side_w = side_w;
-        if (s->metal_view) layout_backdrop(s, s->metal_view.frame.size);
-    }
-
-    bool ov_toggled = false;
-    if (!offscreen_only && !s->headless) {
-        if (on_main) {
-            @autoreleasepool {
-                // Glass covers the Metal view too, so what lies on it needs the overlay.
-                bool want_ov = views_above_metal(s).count > 0 && (shell_overlay_has_hits(s)
-                    || frame_has_overlay(quads, qn, tris, tn, icons, ic_n, runs, rn, strokes, sn, images, img_n));
-                ov_toggled = sync_overlay_metal_view(s, want_ov);
-                if (ov_toggled && want_ov && s->window && s->overlay_metal_view
-                    && atomic_load_explicit(&s->cursor_kind, memory_order_acquire) != UI_CURSOR_DEFAULT) {
-                    [s->window invalidateCursorRectsForView:s->overlay_metal_view];
-                }
-            }
-        } else {
-            s->sync_next_present = true;
-        }
-    }
+    if (!offscreen_only && !s->headless && !on_main) s->sync_next_present = true;
 
     const bool trace_on = __builtin_expect(s->metal_trace, 0);
     bool programmatic_sync = false;
@@ -3980,13 +3452,12 @@ uint64_t blood_ui_present_frame(
         // on_icon_ready suppresses post_wakeup_event() during in_appkit_send, so modal live callbacks
         // suppress cold-glyph deferral without forcing a sync CATransaction.
         modal_cb = tl_live_poll.in_appkit_send && tl_live_poll.in_callback;
-        bool want_sync = next_sync || pre_show_sync || caller_sync_tx || ov_toggled;
+        bool want_sync = next_sync || pre_show_sync || caller_sync_tx;
         programmatic_sync = !appkit_resize_tx && want_sync;
         sync_tx = appkit_resize_tx || want_sync;
         if (trace_on && sync_tx) {
             sync_reason = (appkit_resize_tx ? 1u : 0u) | (next_sync ? 2u : 0u) |
-                          (pre_show_sync ? 4u : 0u) | (caller_sync_tx ? 8u : 0u) |
-                          (ov_toggled ? 16u : 0u);
+                          (pre_show_sync ? 4u : 0u) | (caller_sync_tx ? 8u : 0u);
         }
         s->sync_next_present = false;
     }
@@ -4009,7 +3480,6 @@ uint64_t blood_ui_present_frame(
         strokes, sn,
         images, img_n,
         clips, clip_n,
-        side_w,
         frame_flags
     );
 
@@ -4127,17 +3597,6 @@ uint64_t blood_ui_image_release(uint64_t host, uint64_t image) {
     BORROW_SHELL(s, host);
     if (!s || !s->metal || image == 0 || image > UINT32_MAX) return 0;
     ui_metal_release_image(s->metal, (uint32_t)image);
-    return 1;
-}
-
-uint64_t blood_ui_set_glass(uint64_t host, const GlassKnobs *knobs, uint64_t count) {
-    BORROW_SHELL(s, host);
-    if (!s || !knobs || count < 1) return 0;
-    s->glass = knobs[0];
-    if (s->headless) return 1;
-    @autoreleasepool {
-        apply_glass(s);
-    }
     return 1;
 }
 
@@ -4476,9 +3935,7 @@ static void apply_min_size(MacShell *s) {
         shell_record_ev_size(s, (int32_t)roundf(ev_w * 16.0f), (int32_t)roundf(ev_h * 16.0f));
         float bs = (float)s->window.backingScaleFactor;
         if (bs >= 1.0f) s->scale = bs;
-        if (s->metal_view) layout_backdrop(s, s->metal_view.bounds.size);
         sync_metal_scale(s);
-        apply_glass(s);
     }
 }
 
@@ -4509,7 +3966,6 @@ uint64_t blood_ui_set_min_size(uint64_t host, float min_w_pt, float min_h_pt) {
 static void apply_cursor_invalidation(uint64_t host) {
     NSWindow *win = nil;
     NSView *mv = nil;
-    NSView *ov = nil;
     bool wake = false;
     {
         BORROW_SHELL(s, host);
@@ -4522,16 +3978,12 @@ static void apply_cursor_invalidation(uint64_t host) {
         }
         win = s->window;
         mv = s->metal_view;
-        if (s->overlay_metal_view && !s->overlay_metal_view.isHidden) ov = s->overlay_metal_view;
         wake = !s->headless && win != nil;
         // A press on a divider that crosses the title bar must resize the pane. WindowServer can begin
         // to move the window before the press gets here, so the window stays put under that cursor.
         if (!s->is_panel) win.movable = kind != UI_CURSOR_RESIZE_EW;
     }
-    if (win) {
-        if (mv) [win invalidateCursorRectsForView:mv];
-        if (ov) [win invalidateCursorRectsForView:ov];
-    }
+    if (win && mv) [win invalidateCursorRectsForView:mv];
     if (wake) post_wakeup_event();
 }
 
@@ -4567,103 +4019,6 @@ uint64_t blood_ui_set_cursor(uint64_t host, uint32_t kind) {
     return 1u;
 }
 
-static void apply_overlay_cursor_invalidation(uint64_t host) {
-    NSWindow *win = nil;
-    NSView *ov = nil;
-    bool wake = false;
-    {
-        BORROW_SHELL(s, host);
-        if (!s) return;
-        if (atomic_load_explicit(&s->cursor_kind, memory_order_acquire) == UI_CURSOR_DEFAULT) return;
-        win = s->window;
-        if (s->overlay_metal_view && !s->overlay_metal_view.isHidden) ov = s->overlay_metal_view;
-        wake = !s->headless && win != nil && ov != nil;
-    }
-    if (win && ov) [win invalidateCursorRectsForView:ov];
-    if (wake) post_wakeup_event();
-}
-
-uint64_t blood_ui_set_overlay_hits(uint64_t host, const ClipRect *rects, uint64_t rects_len, uint64_t blocking_len) {
-    if (blocking_len > rects_len) return 0uLL;
-    if (rects_len > (uint64_t)UI_OVERLAY_HIT_CAP || (rects_len > 0uLL && !rects)) return 0uLL;
-    UiOverlayRect stack[UI_OVERLAY_INLINE_CAP];
-    UiOverlayRect *tmp = (rects_len <= (uint64_t)UI_OVERLAY_INLINE_CAP)
-        ? stack
-        : (UiOverlayRect *)malloc((size_t)rects_len * sizeof(UiOverlayRect));
-    if (!tmp) return 0uLL;
-    uint32_t valid_n = 0u;
-    uint32_t valid_blocking_n = 0u;
-    for (uint64_t i = 0uLL; i < rects_len; i++) {
-        float x = rects[i].rect[0];
-        float y = rects[i].rect[1];
-        float w = rects[i].rect[2];
-        float h = rects[i].rect[3];
-        if (!isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h) || !(w > 0.0f) || !(h > 0.0f)) continue;
-        tmp[valid_n++] = (UiOverlayRect){ .x = x, .y = y, .w = w, .h = h };
-        if (i < blocking_len) valid_blocking_n++;
-    }
-    UiOverlayRect *old_heap = NULL;
-    bool need_inv = false;
-    bool ok = false;
-    {
-        BORROW_SHELL(s, host);
-        if (s) {
-            ok = true;
-            pthread_mutex_lock(&s->mu);
-            bool was_explicit = s->overlay_hits_explicit;
-            bool rects_same = (s->overlay_hits_len == valid_n);
-            if (rects_same && valid_n > 0u) {
-                const UiOverlayRect *cur = shell_overlay_rects_locked(s);
-                for (uint32_t i = 0u; i < valid_n; i++) {
-                    if (cur[i].x != tmp[i].x || cur[i].y != tmp[i].y
-                        || cur[i].w != tmp[i].w || cur[i].h != tmp[i].h) {
-                        rects_same = false;
-                        break;
-                    }
-                }
-            }
-            bool blocking_same = (s->overlay_hits_blocking == valid_blocking_n);
-            if (!was_explicit || !rects_same || !blocking_same) {
-                if (!rects_same) {
-                    if (valid_n <= UI_OVERLAY_INLINE_CAP) {
-                        if (valid_n > 0u) memcpy(s->overlay_hits_inline, tmp, (size_t)valid_n * sizeof(UiOverlayRect));
-                        old_heap = s->overlay_hits_heap;
-                        s->overlay_hits_heap = NULL;
-                    } else {
-                        old_heap = s->overlay_hits_heap;
-                        s->overlay_hits_heap = tmp;
-                        tmp = NULL;
-                    }
-                    s->overlay_hits_len = valid_n;
-                }
-                s->overlay_hits_explicit = true;
-                s->overlay_hits_blocking = valid_blocking_n;
-                need_inv = (!was_explicit || !rects_same)
-                    && s->window != nil
-                    && atomic_load_explicit(&s->cursor_kind, memory_order_acquire) != UI_CURSOR_DEFAULT;
-            }
-            pthread_mutex_unlock(&s->mu);
-        }
-    }
-    free(old_heap);
-    if (tmp && tmp != stack) free(tmp);
-    if (!ok) return 0uLL;
-    if (need_inv) {
-        @autoreleasepool {
-            if ([NSThread isMainThread]) {
-                apply_overlay_cursor_invalidation(host);
-            } else {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    @autoreleasepool {
-                        apply_overlay_cursor_invalidation(host);
-                    }
-                });
-            }
-        }
-    }
-    return 1uLL;
-}
-
 uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
     BORROW_SHELL(s, host);
     if (!s || scale_milli == 0uLL) return 0u;
@@ -4688,11 +4043,6 @@ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
             // Reuse the live resize path for logical bounds, hit testing and
             // Metal scale. The physical frame and minimum stay in screen points.
             [s->metal_view setFrameSize:s->metal_view.frame.size];
-            if (s->overlay_metal_view && !s->overlay_metal_view.isHidden
-                && atomic_load_explicit(&s->cursor_kind, memory_order_acquire) != UI_CURSOR_DEFAULT) {
-                [s->window invalidateCursorRectsForView:s->overlay_metal_view];
-            }
-            apply_glass(s);
             caret_moved(host);
             return 1u;
         }
@@ -4740,13 +4090,7 @@ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
         s->resizing_programmatic = false;
         float bs = (float)s->window.backingScaleFactor;
         if (bs >= 1.0f) s->scale = bs;
-        if (s->metal_view) layout_backdrop(s, s->metal_view.bounds.size);
         sync_metal_scale(s);
-        if (s->overlay_metal_view && !s->overlay_metal_view.isHidden
-            && atomic_load_explicit(&s->cursor_kind, memory_order_acquire) != UI_CURSOR_DEFAULT) {
-            [s->window invalidateCursorRectsForView:s->overlay_metal_view];
-        }
-        apply_glass(s);
     }
     return 1u;
 }
@@ -4807,7 +4151,6 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
         }
         float bs = (float)s->window.backingScaleFactor;
         if (bs >= 1.0f) s->scale = bs;
-        if (s->metal_view) layout_backdrop(s, s->metal_view.bounds.size);
         sync_metal_scale(s);
     }
 }
@@ -5403,8 +4746,6 @@ static void finish_close_shell(MacShell *s) {
     ui_metal_set_icon_ready_cb(s->metal, NULL, NULL);
     ui_metal_set_shader_ready_cb(s->metal, NULL, NULL);
     ui_metal_set_post_pass(s->metal, NULL, NULL);
-    // The layer autoreleases its view, and the thread's own pool never drains.
-    @autoreleasepool { ui_metal_set_overlay_layer(s->metal, NULL); }
     for (int i = 0; i < MAX_HOTKEYS; i++) if (s->hotkeys[i].used) (void)unregister_hotkey_shell(s, s->hotkeys[i].id);
     if (s->hotkey_handler) {
         RemoveEventHandler(s->hotkey_handler);
@@ -5426,9 +4767,6 @@ static void finish_close_shell(MacShell *s) {
     }
     ui_metal_destroy(s->metal);
     s->metal = NULL;
-    free(s->overlay_hits_heap);
-    s->overlay_hits_heap = NULL;
-    s->overlay_hits_len = 0u;
     ui_ime_commit_queue_clear(&s->ime_commits);
     free(s->text_spots);
     pthread_cond_destroy(&s->cv);
@@ -5503,11 +4841,6 @@ uint64_t blood_ui_adopt(uint64_t host) {
     atomic_store_explicit(&s->hotkey_sig, (uint32_t)mac_next_hotkey_signature(), memory_order_release);
     atomic_store_explicit(&s->cursor_kind, UI_CURSOR_DEFAULT, memory_order_release);
     if (s->a11y) ui_mac_a11y_set_cursor_override(s->a11y, false);
-    free(s->overlay_hits_heap);
-    s->overlay_hits_heap = NULL;
-    s->overlay_hits_len = 0u;
-    s->overlay_hits_blocking = 0u;
-    s->overlay_hits_explicit = false;
     s->left_drag_owner = 0u;
     s->pointer_on_sibling = false;
     s->ime_cursor = (UiImeCursor){ 0 };
@@ -5547,9 +4880,7 @@ uint64_t blood_ui_adopt(uint64_t host) {
                 pthread_mutex_lock(&s->a11y_mu);
                 if (s->a11y) ui_mac_a11y_reset_cursor_rects(s->a11y);
                 pthread_mutex_unlock(&s->a11y_mu);
-                (void)sync_overlay_metal_view(s, false);
                 if (s->metal_view) [s->window invalidateCursorRectsForView:s->metal_view];
-                if (s->overlay_metal_view && !s->overlay_metal_view.isHidden) [s->window invalidateCursorRectsForView:s->overlay_metal_view];
             }
         }
     }
@@ -5562,13 +4893,9 @@ void ui_shell_test_seed_flags(uint64_t host, uint8_t drag_owner, bool in_live_re
 uint32_t ui_shell_test_flags(uint64_t host);
 uint32_t ui_shell_test_pack_wheel_mods(uint64_t flags, uint64_t phase, uint64_t momentum_phase, bool precise);
 void ui_shell_test_set_cursor_view(uint64_t host, void *window_or_null, void *view_or_null, UiMacA11y *a11y_or_null);
-void ui_shell_test_set_theme_views(uint64_t host, void *window_or_null, void *vibrancy_or_null, void *content_bg_or_null, void *metal_view_or_null, bool headless);
+void ui_shell_test_set_theme_views(uint64_t host, void *window_or_null, void *metal_view_or_null, bool headless);
 uint32_t ui_shell_test_cursor_kind(uint64_t host);
 void *ui_shell_test_nscursor(uint32_t kind);
-void ui_shell_test_set_overlay_view(uint64_t host, void *overlay_or_null);
-uint32_t ui_shell_test_overlay_state(uint64_t host);
-bool ui_shell_test_overlay_blocks_view(uint64_t host, bool overlay_active, void *view_or_null);
-bool ui_shell_test_sync_overlay(uint64_t host, void *root_or_null, void *metal_view_or_null, bool want_ov, void **out_overlay);
 bool ui_shell_test_window_should_close(uint64_t host);
 uint32_t ui_shell_test_app_should_terminate(void);
 void ui_shell_test_cmd_quit(void);
@@ -5636,18 +4963,12 @@ void ui_shell_test_set_cursor_view(uint64_t host, void *window_or_null, void *vi
     pthread_mutex_unlock(&s->a11y_mu);
 }
 
-void ui_shell_test_set_theme_views(uint64_t host, void *window_or_null, void *vibrancy_or_null, void *content_bg_or_null, void *metal_view_or_null, bool headless) {
+void ui_shell_test_set_theme_views(uint64_t host, void *window_or_null, void *metal_view_or_null, bool headless) {
     BORROW_SHELL(s, host);
     if (!s) return;
     s->window = window_or_null ? (__bridge NSWindow *)window_or_null : nil;
-    s->vibrancy = vibrancy_or_null ? (__bridge NSVisualEffectView *)vibrancy_or_null : nil;
-    s->content_bg = content_bg_or_null ? (__bridge NSView *)content_bg_or_null : nil;
     s->metal_view = metal_view_or_null ? (__bridge NSView *)metal_view_or_null : nil;
     s->headless = headless;
-    if (!window_or_null && headless) {
-        s->frost_view = nil;
-        s->glass_view = nil;
-    }
 }
 
 uint32_t ui_shell_test_cursor_kind(uint64_t host) {
@@ -5658,46 +4979,6 @@ uint32_t ui_shell_test_cursor_kind(uint64_t host) {
 
 void *ui_shell_test_nscursor(uint32_t kind) {
     return (__bridge void *)ns_cursor_for(kind);
-}
-
-void ui_shell_test_set_overlay_view(uint64_t host, void *overlay_or_null) {
-    BORROW_SHELL(s, host);
-    if (!s || !s->headless) return;
-    s->overlay_metal_view = overlay_or_null ? (__bridge NSView *)overlay_or_null : nil;
-}
-
-uint32_t ui_shell_test_overlay_state(uint64_t host) {
-    BORROW_SHELL(s, host);
-    if (!s) return 0u;
-    pthread_mutex_lock(&s->mu);
-    uint32_t out = (s->overlay_hits_explicit ? 1u : 0u)
-                 | (s->overlay_hits_blocking > 0u ? 2u : 0u)
-                 | (s->overlay_hits_len > 0u ? 4u : 0u)
-                 | ((s->overlay_hits_blocking & 0xFFu) << 8u)
-                 | ((s->overlay_hits_len & 0xFFFFu) << 16u);
-    pthread_mutex_unlock(&s->mu);
-    return out;
-}
-
-bool ui_shell_test_overlay_blocks_view(uint64_t host, bool overlay_active, void *view_or_null) {
-    BORROW_SHELL(s, host);
-    if (!s) return false;
-    return shell_overlay_blocks_view(s, overlay_active, view_or_null ? (__bridge NSView *)view_or_null : nil);
-}
-
-bool ui_shell_test_sync_overlay(uint64_t host, void *root_or_null, void *metal_view_or_null, bool want_ov, void **out_overlay) {
-    if (out_overlay) *out_overlay = NULL;
-    BORROW_SHELL(s, host);
-    if (!s || !s->headless) return false;
-    NSView *root = root_or_null ? (__bridge NSView *)root_or_null : nil;
-    NSView *mv = metal_view_or_null ? (__bridge NSView *)metal_view_or_null : nil;
-    if (want_ov && !mv) return false;
-    NSView *saved_mv = s->metal_view;
-    s->metal_view = mv;
-    bool toggled = sync_overlay_metal_view_in(s, root, want_ov);
-    s->metal_view = saved_mv;
-    if (out_overlay) *out_overlay = (__bridge void *)s->overlay_metal_view;
-    return toggled;
 }
 
 bool ui_shell_test_window_should_close(uint64_t host) {
@@ -6938,7 +6219,7 @@ bool ui_shell_test_modal_present_no_glyph_budget(void) {
             tl_live_poll.in_appkit_send = true;
             tl_live_poll.in_callback = false;
             uint64_t r1 = blood_ui_present_frame(h, NULL, 0, NULL, 0, NULL, 0, &tr, 1, txt1, 6u,
-                                                 NULL, 0, NULL, 0, NULL, 0, 0uLL, 0uLL);
+                                                 NULL, 0, NULL, 0, NULL, 0, 0uLL);
             tl_live_poll = saved_live;
             bool a_ok = r1 > 0u && tl_test_present_seq == seq0 + 1u &&
                         (tl_test_last_present_flags & UI_METAL_FRAME_NO_GLYPH_BUDGET) == 0u &&
@@ -6960,7 +6241,7 @@ bool ui_shell_test_modal_present_no_glyph_budget(void) {
             tl_live_poll.in_appkit_send = true;
             tl_live_poll.in_callback = true;
             uint64_t r2 = blood_ui_present_frame(h, NULL, 0, NULL, 0, NULL, 0, &tr, 1, txt2, 6u,
-                                                 NULL, 0, NULL, 0, NULL, 0, 0uLL, 0uLL);
+                                                 NULL, 0, NULL, 0, NULL, 0, 0uLL);
             tl_live_poll = saved_live;
             bool b_ok = r2 > 0u && tl_test_present_seq == seq0 + 1u &&
                         (tl_test_last_present_flags & UI_METAL_FRAME_NO_GLYPH_BUDGET) != 0u &&
@@ -6984,7 +6265,7 @@ bool ui_shell_test_modal_present_no_glyph_budget(void) {
             tl_live_poll.in_appkit_send = false;
             tl_live_poll.in_callback = true;
             uint64_t r3 = blood_ui_present_frame(h, NULL, 0, NULL, 0, NULL, 0, &tr, 1, txt3, 6u,
-                                                 NULL, 0, NULL, 0, NULL, 0, 0uLL, 0uLL);
+                                                 NULL, 0, NULL, 0, NULL, 0, 0uLL);
             tl_live_poll = saved_live;
             bool c_ok = r3 > 0u && tl_test_present_seq == seq0 + 1u &&
                         (tl_test_last_present_flags & UI_METAL_FRAME_NO_GLYPH_BUDGET) == 0u &&
@@ -7023,7 +6304,6 @@ bool ui_shell_test_modal_present_no_glyph_budget(void) {
 uint64_t blood_ui_capabilities(void) { return UI_CAP_MAC_ALL; }
 uint64_t blood_ui_now_ns(void) { return any_scripted_headless() ? 0uLL : shell_now_ns(NULL); }
 
-#include "native_mac.inc"
 #include "place_mac.inc"
 #include "look_mac.inc"
 #include "menu_mac.inc"

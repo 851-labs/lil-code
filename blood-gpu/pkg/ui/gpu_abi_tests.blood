@@ -375,20 +375,12 @@ test "a glass box encodes QUAD_GLASS or QUAD_GLASS_PILL with its rim light where
     assert (std.simd.f16x4.to_array(pill.border)[3u64].to_f32() - 0.5).abs() < 0.001
 }
 
-test "GlassKnobs and the external slot enums derive one layout for C and Metal, with C constants for every enum case" {
+test "the external slot enums derive one layout for C and Metal, with C constants for every enum case" {
     let h: str = ui.engine.abi_c_header()
-    assert h.contains("_Static_assert(sizeof(GlassKnobs) == 28, \"GlassKnobs: size\");")
-    assert h.contains("_Static_assert(offsetof(GlassKnobs, style) == 20, \"GlassKnobs.style: offset\");")
-    assert h.contains("enum { GlassStyle_Regular = 0, GlassStyle_Clear = 1 };")
-    assert h.contains("enum { GlassAppearance_Dark = 0, GlassAppearance_Light = 1 };")
     assert h.contains("enum { ExternalSource_MetalTexture = 0, ExternalSource_PixelBuffer = 1, ExternalSource_Surface = 2 };")
     assert h.contains("enum { PixelOrder_Rgba8 = 0, PixelOrder_Bgra8 = 1 };")
     assert h.contains("_Static_assert(sizeof(QuadInst) == 80, \"QuadInst: size\");") && h.contains("_Static_assert(sizeof(ImageInst) == 64, \"ImageInst: size\");")
     let m: str = ui.engine.abi_metal_header()
-    assert !m.contains("GlassKnobs")
-    let k = ui.GlassKnobs.glass(ui.GlassStyle.Clear, 18.0)
-    assert k.glass_opacity == 1.0 && k.corner_radius == 18.0 && k.style == ui.GlassStyle.Clear && k.appearance == ui.GlassAppearance.Dark
-    assert ui.GlassKnobs.off().glass_opacity == 0.0 && ui.GlassKnobs.off().frost_opacity == 0.0
 }
 
 test "an external slot is 1 through MAX_EXTERNAL, its image id sets IMAGE_EXTERNAL, and an image box naming it encodes it unchanged" {

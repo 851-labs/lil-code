@@ -550,17 +550,12 @@ static void take_drops(NSView *view) {
     [view registerForDraggedTypes:[types arrayByAddingObjectsFromArray:NSImage.imageTypes]];
 }
 
-// The view of the content and the one above the native panes both take drags. The panes have no types
-// registered, so AppKit passes over them.
-#define TAKES_DROPS(View) \
-@implementation View (Drops) \
-- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)drag { return drop_operation(self, self.shellHandle, drag); } \
-- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)drag { return drop_operation(self, self.shellHandle, drag); } \
-- (void)draggingExited:(id<NSDraggingInfo>)drag { (void)drag; drop_left(self.shellHandle); } \
-- (BOOL)performDragOperation:(id<NSDraggingInfo>)drag { return drop_lands(self.shellHandle, drag.draggingPasteboard, drag.draggingSource); } \
+@implementation UiMetalView (Drops)
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)drag { return drop_operation(self, self.shellHandle, drag); }
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)drag { return drop_operation(self, self.shellHandle, drag); }
+- (void)draggingExited:(id<NSDraggingInfo>)drag { (void)drag; drop_left(self.shellHandle); }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)drag { return drop_lands(self.shellHandle, drag.draggingPasteboard, drag.draggingSource); }
 @end
-TAKES_DROPS(UiMetalView)
-TAKES_DROPS(UiOverlayMetalView)
 
 // ---- Files and pictures for other apps
 

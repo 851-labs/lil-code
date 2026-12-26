@@ -96,8 +96,7 @@ uint64_t ui_metal_render(
     const uint8_t *text_bytes, uint64_t text_len,
     const StrokeInst *strokes, uint32_t stroke_count,
     const ImageInst *images, uint32_t image_count,
-    bool sync_transaction,
-    float sidebar_w_pt
+    bool sync_transaction
 );
 uint64_t ui_metal_gpu_fence(UiMetal *m, uint64_t token);
 // UI_METAL_FRAME_NO_GLYPH_BUDGET suppresses per-frame cold-glyph deferral without forcing a
@@ -112,7 +111,7 @@ uint64_t ui_metal_render_frame(
     const IconRun *icons, uint32_t icon_count, const TextRun *runs, uint32_t run_count,
     const uint8_t *text_bytes, uint64_t text_len, const StrokeInst *strokes, uint32_t stroke_count,
     const ImageInst *images, uint32_t image_count, const ClipRect *clips, uint32_t clip_count,
-    float sidebar_w_pt, uint32_t flags
+    uint32_t flags
 );
 bool     ui_metal_register_face(UiMetal *m, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight);
 bool     ui_metal_set_face_features(UiMetal *m, uint32_t face, const uint8_t *spec, uint64_t spec_len);
@@ -131,14 +130,10 @@ void     ui_metal_set_shader_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx)
 void     ui_metal_set_post_pass(UiMetal *m, UiMetalPostPassFn fn, void *ctx);
 // The opaque color, in sRGB, that every frame starts from. Without it they start transparent.
 void     ui_metal_set_clear(UiMetal *m, double r, double g, double b);
-void     ui_metal_set_overlay_layer(UiMetal *m, void *ca_metal_layer_or_null);
-// From the next frame on, pixels show in the same transaction as other layer changes.
-void     ui_metal_use_layer_contents(UiMetal *m);
-bool     ui_metal_uses_layer_contents(const UiMetal *m);
-// Lets go of the surfaces that a window at rest has no use for, but one. Gives the number of the next frame.
-uint32_t ui_metal_trim_layer_contents(UiMetal *m);
-// Lets go of everything that the next frame can make again, if that is still `frame`.
-void     ui_metal_rest(UiMetal *m, uint32_t frame);
+// The number of the next frame.
+uint32_t ui_metal_frame(const UiMetal *m);
+// Lets go of what only a window in motion needs.
+void     ui_metal_rest(UiMetal *m);
 // Keeps the caret solid until it is let go.
 void     ui_metal_hold_caret(UiMetal *m, bool held);
 bool     ui_metal_register_material(UiMetal *m, uint32_t slot, const char *msl_src, size_t msl_len, const char *fn_name, size_t fn_len, char *err_buf, size_t err_cap);

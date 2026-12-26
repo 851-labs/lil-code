@@ -1,158 +1,120 @@
-// The caret in a layer of its own. Included by metal_mac.m after layer_ring_mac.inc.
+// The blink of the caret. Included by metal_mac.m.
 //
-// Metal draws the caret once, with the same shader as every other quad, and Core Animation fades it.
-// So a window with the keyboard draws no frames while nobody types. The layer lies on the pixels it
-// belongs to and changes in their transaction. A caret that something is drawn over stays in the frame,
-// where it doesn't blink.
+// The app draws a frame with a solid caret and nothing more until something happens. In between, a timer
+// draws that same frame again with the caret at another strength: the words, quads and glass of it are
+// still where the GPU read them, so it costs no layout, no shaping and no blur.
 
-// The fade is as long as four frames of a 120 Hz display on both sides of a second-long blink.
-static const double CARET_HALF_S = 0.53, CARET_FADE_S = 0.033;
-// Pixels around the caret for soft edges and for a place between two pixels.
-enum { CARET_PAD_PX = 2 };
+// Half a blink, and how long the caret is half lit on the way.
+static const uint64_t CARET_HALF_NS = 530000000uLL, CARET_FADE_NS = 40000000uLL;
 
-typedef struct UiCaret {
-    UiLayerRing ring;       // ring.layer is the caret's layer
-    QuadInst    quad;       // as last drawn, from the corner of its texture
-    ClipRect    clip;
-    bool        drawn;
-    uint32_t    beat;       // the blink that runs, or 0
-    bool        held;       // solid for now
-} UiCaret;
-
-// Where the caret of one frame goes.
-typedef struct UiCaretPlan {
-    bool           on;
-    bool           overlay;
-    QuadInst       quad;
-    ClipRect       clip;
-    NSInteger      x, y, w, h;  // pixels from the top left corner of the window
-    uint32_t       beat;
-    id<MTLTexture> tex;         // nil when the last picture still fits
-} UiCaretPlan;
-
-static bool rects_meet(blood_f32x4 a, blood_f32x4 b) {
-    return a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+// How much of the caret shows `t` after it was drawn anew, and when that changes.
+static float caret_at(uint64_t t, uint64_t *next) {
+    uint64_t half = t / CARET_HALF_NS, in = t % CARET_HALF_NS;
+    bool lit = half % 2u == 0u, fades = half > 0u && in < CARET_FADE_NS;
+    *next = half * CARET_HALF_NS + (fades ? CARET_FADE_NS : CARET_HALF_NS);
+    return fades ? 0.5f : lit ? 1.0f : 0.0f;
 }
 
-// Whether one of these quads puts anything on `rect`.
-static bool quads_meet(const QuadInst *quads, uint32_t from, uint32_t to, const ClipRect *clips, blood_f32x4 rect) {
-    for (uint32_t i = from; i < to; i++) {
-        const QuadInst *q = &quads[i];
-        if (!rects_meet(q->rect, rect)) continue;
-        if (q->kind == 0u && !((float)q->fill[3] > 0.0f)) continue;
-        blood_f32x4 clip = (q->flags & UI_FLAG_CLIP_INDEX) ? clips[q->flags >> 16].rect : q->clip;
-        bool clipped = (q->flags & UI_FLAG_CLIP_INDEX) || clip[0] != 0 || clip[1] != 0 || clip[2] != 0 || clip[3] != 0;
-        if (!clipped || rects_meet(clip, rect)) return true;
+static void caret_stop(UiCaret *c) {
+    if (c->timer) dispatch_source_cancel(c->timer);
+    c->timer = nil;
+}
+
+// Draws the last frame again with this much of its caret. Leaves it be when the GPU or the display is behind.
+static bool caret_draw(UiMetal *m, float lit) {
+    const UiLastFrame *f = &m->last_frame;
+    if (!f->valid || f->caret_ix == UINT32_MAX || m->headless || !m->layer || !slot_is_gpu_idle(m, f->ri)) return false;
+    if (dispatch_semaphore_wait(m->inflight, DISPATCH_TIME_NOW) != 0) return false;
+    @autoreleasepool {
+        dispatch_semaphore_t sem = m->inflight;
+        m->layer.presentsWithTransaction = NO;
+        id<CAMetalDrawable> drawable = [m->layer nextDrawable];
+        id<MTLCommandBuffer> cb = drawable ? [m->queue commandBuffer] : nil;
+        if (!cb) {
+            dispatch_semaphore_signal(sem);
+            return false;
+        }
+        QuadInst *quads = m->slots[f->ri].quads.items;
+        quads[f->caret_ix] = f->caret_quad;
+        quads[f->caret_ix].fill = f->caret_quad.fill * (_Float16)lit;
+        pthread_mutex_lock(&m->post_pass_mu);
+        bool post_pass_on = m->post_pass_fn != NULL;
+        pthread_mutex_unlock(&m->post_pass_mu);
+        m->encode_ri = f->ri;
+        m->encode_pending = true;
+        bool ok = encode_frame_passes(m, cb, drawable.texture, f, post_pass_on);
+        m->encode_pending = false;
+        if (!ok) {
+            glass_forget(m);
+            dispatch_semaphore_signal(sem);
+            return false;
+        }
+        dispatch_group_t slot_done = m->slot_done[f->ri];
+        UiMetalAsyncState *state = m->async_state;
+        uint32_t flags = f->glass_n ? UI_ASYNC_FAIL_GLASS : 0u;
+        dispatch_group_enter(slot_done);
+        [cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
+            if (done.status != MTLCommandBufferStatusCompleted && state) {
+                atomic_fetch_or_explicit(&state->fail_bits, flags, memory_order_release);
+            }
+            dispatch_group_leave(slot_done);
+            dispatch_semaphore_signal(sem);
+        }];
+        [cb presentDrawable:drawable];
+        [cb commit];
     }
-    return false;
-}
-
-// Reads the caret `q` and measures the piece of the window that it needs.
-static UiCaretPlan caret_plan(const QuadInst *q, const ClipRect *clips, float scale, bool overlay) {
-    UiCaretPlan p = { .on = true, .overlay = overlay, .quad = *q, .beat = (uint32_t)q->shadow[2] };
-    p.x = (NSInteger)floorf(q->rect[0] * scale) - CARET_PAD_PX;
-    p.y = (NSInteger)floorf(q->rect[1] * scale) - CARET_PAD_PX;
-    // One pixel more than it covers, so that the size is the same wherever it stands.
-    p.w = (NSInteger)ceilf(q->rect[2] * scale) + 1 + 2 * CARET_PAD_PX;
-    p.h = (NSInteger)ceilf(q->rect[3] * scale) + 1 + 2 * CARET_PAD_PX;
-    float x = (float)p.x / scale, y = (float)p.y / scale;
-    bool indexed = (q->flags & UI_FLAG_CLIP_INDEX) != 0u;
-    bool clipped = indexed || q->clip[0] != 0 || q->clip[1] != 0 || q->clip[2] != 0 || q->clip[3] != 0;
-    if (indexed) p.clip = clips[q->flags >> 16];
-    else p.clip.rect = q->clip;
-    if (!clipped) p.clip.rect = q->rect;
-    p.clip.rect[0] -= x;
-    p.clip.rect[1] -= y;
-    p.quad.rect[0] -= x;
-    p.quad.rect[1] -= y;
-    p.quad.clip = clipped ? p.clip.rect : (blood_f32x4){ 0, 0, 0, 0 };
-    p.quad.flags = indexed ? UI_FLAG_CLIP_INDEX : 0u;
-    p.quad.shadow[2] = 0;
-    if (clipped && !rects_meet(p.clip.rect, p.quad.rect)) p.on = false;
-    return p;
-}
-
-// Draws the caret if it looks different from last time.
-static bool caret_encode(UiCaret *c, UiCaretPlan *p, id<MTLCommandBuffer> cb,
-    id<MTLRenderPipelineState> pso, CAMetalLayer *host, float scale) {
-    bool same = memcmp(&c->quad, &p->quad, sizeof(p->quad)) == 0 && memcmp(&c->clip, &p->clip, sizeof(p->clip)) == 0;
-    if (c->drawn && same) return true;
-    p->tex = layer_ring_next_sized(&c->ring, cb.device, host, p->w, p->h);
-    if (!p->tex) return false;
-    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
-    pass.colorAttachments[0].texture = p->tex;
-    pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-    pass.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
-    id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:pass];
-    if (!enc) return false;
-    FrameUniforms u = { { (float)p->w / scale, (float)p->h / scale }, scale, 0u };
-    float px[2] = { (float)p->w, (float)p->h };
-    [enc setRenderPipelineState:pso];
-    [enc setVertexBytes:&p->quad length:sizeof(p->quad) atIndex:0];
-    [enc setVertexBytes:&u length:sizeof(u) atIndex:1];
-    [enc setFragmentBytes:&p->quad length:sizeof(p->quad) atIndex:0];
-    [enc setFragmentBytes:&u length:sizeof(u) atIndex:1];
-    [enc setFragmentBytes:&p->clip length:sizeof(p->clip) atIndex:2];
-    [enc setFragmentBytes:px length:sizeof(px) atIndex:4];
-    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
-    [enc endEncoding];
     return true;
 }
 
-// Solid for half a second, then off and on for as long as nothing happens.
-static void caret_blink(UiCaret *c, uint32_t beat) {
-    bool blinks = beat != 0u && !c->held && !AXPrefersNonBlinkingTextInsertionIndicator();
-    if (c->beat == (blinks ? beat : 0u)) return;
-    c->beat = blinks ? beat : 0u;
-    [c->ring.layer removeAnimationForKey:@"blink"];
-    if (!blinks) return;
-    double whole = 2.0 * CARET_HALF_S, step = CARET_FADE_S / whole;
-    CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
-    a.calculationMode = kCAAnimationDiscrete;
-    a.values = @[ @(2.0 / 3.0), @(1.0 / 3.0), @0.0, @(1.0 / 3.0), @(2.0 / 3.0), @1.0 ];
-    a.keyTimes = @[ @0.0, @(step), @(2.0 * step), @0.5, @(0.5 + step), @(0.5 + 2.0 * step), @1.0 ];
-    a.duration = whole;
-    a.repeatCount = HUGE_VALF;
-    a.beginTime = [c->ring.layer convertTime:CACurrentMediaTime() fromLayer:nil] + CARET_HALF_S;
-    a.preferredFrameRateRange = CAFrameRateRangeMake(10.0f, 30.0f, 30.0f);
-    [c->ring.layer addAnimation:a forKey:@"blink"];
-}
+static void caret_tick(UiMetal *m);
 
-static void caret_hide(UiCaret *c) {
-    if (!c->ring.layer || c->ring.layer.hidden) return;
-    caret_blink(c, 0u);
-    c->ring.layer.hidden = YES;
-}
-
-// Puts the caret on the pixels of `under`. The change waits in the open transaction, as theirs does.
-static void caret_show(UiCaret *c, const UiCaretPlan *p, CALayer *under, CGFloat scale) {
-    if (!c->ring.layer) c->ring.layer = layer_ring_layer();
-    CALayer *layer = c->ring.layer;
-    if (layer.superlayer != under) {
-        [under addSublayer:layer];
-        c->beat = 0u;
+static void caret_wait(UiMetal *m, uint64_t ns) {
+    UiCaret *c = &m->caret;
+    if (!c->timer) {
+        c->timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+        if (!c->timer) return;
+        dispatch_source_set_event_handler(c->timer, ^{ caret_tick(m); });
+        dispatch_activate(c->timer);
     }
-    if (p->tex) {
-        layer.contents = c->ring.surf[c->ring.ix];
-        c->quad = p->quad;
-        c->clip = p->clip;
-        c->drawn = true;
-    }
-    CGRect b = CGRectMake(0, 0, (CGFloat)p->w / scale, (CGFloat)p->h / scale);
-    CGFloat y = (CGFloat)p->y / scale;
-    if (![under contentsAreFlipped]) y = under.bounds.size.height - y - b.size.height;
-    CGPoint at = CGPointMake((CGFloat)p->x / scale, y);
-    if (layer.contentsScale != scale) layer.contentsScale = scale;
-    if (!CGRectEqualToRect(layer.bounds, b)) layer.bounds = b;
-    if (!CGPointEqualToPoint(layer.position, at)) layer.position = at;
-    if (layer.hidden) layer.hidden = NO;
-    caret_blink(c, p->beat);
+    dispatch_source_set_timer(c->timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)ns), DISPATCH_TIME_FOREVER, 5 * NSEC_PER_MSEC);
 }
 
-// Keeps the caret solid, or lets it blink again as `beat`.
-static void caret_hold(UiCaret *c, bool held, uint32_t beat) {
-    if (c->held == held) return;
-    c->held = held;
-    if (c->ring.layer && !c->ring.layer.hidden) caret_blink(c, beat);
+static bool caret_blinks(const UiCaret *c) {
+    return c->beat != 0u && !c->held && !AXPrefersNonBlinkingTextInsertionIndicator();
+}
+
+static void caret_tick(UiMetal *m) {
+    UiCaret *c = &m->caret;
+    if (!caret_blinks(c)) {
+        caret_stop(c);
+        if (c->shown != 1.0f && caret_draw(m, 1.0f)) c->shown = 1.0f;
+        return;
+    }
+    uint64_t t = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - c->since_ns, next = 0uLL;
+    float lit = caret_at(t, &next);
+    if (lit != c->shown && caret_draw(m, lit)) c->shown = lit;
+    caret_wait(m, next - t);
+}
+
+// How much of the caret this frame shows. Another beat starts the blink anew, and 0 is no blink.
+static float caret_frame(UiMetal *m, uint32_t beat) {
+    UiCaret *c = &m->caret;
+    uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW), next = 0uLL;
+    if (beat != c->beat) c->since_ns = now;
+    c->beat = beat;
+    c->shown = 1.0f;
+    if (!caret_blinks(c)) {
+        caret_stop(c);
+        return 1.0f;
+    }
+    c->shown = caret_at(now - c->since_ns, &next);
+    caret_wait(m, next - (now - c->since_ns));
+    return c->shown;
+}
+
+void ui_metal_hold_caret(UiMetal *m, bool held) {
+    if (!m || m->caret.held == held) return;
+    m->caret.held = held;
+    m->caret.since_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    if (m->caret.beat) caret_tick(m);
 }

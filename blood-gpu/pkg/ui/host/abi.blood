@@ -144,9 +144,6 @@ pub const PRESENT_OFFSCREEN: u64 = 8u64
 /// drawable presentation on macOS (main thread) in lockstep with hosted native subviews; accepted as an
 /// ordinary present hint on Linux, Windows, and iOS.
 pub const PRESENT_SYNC_TX: u64 = 16u64
-/// Maximum number of overlay hit rects accepted by `WindowHost.set_overlay_hits` (`UI_OVERLAY_HIT_CAP`).
-pub const OVERLAY_HIT_CAP: u64 = 16384u64
-
 /// Packed `WindowHost.shader_reload_status` state values (bits 32..35).
 pub const SHADER_RELOAD_IDLE: u32 = 0u32
 pub const SHADER_RELOAD_BUSY: u32 = 1u32
@@ -442,11 +439,6 @@ pub extern service WindowHost {
     fn set_logical_size(host: u64, w_pt: u32, h_pt: u32) = "blood_ui_set_logical_size"
     fn set_min_size(host: u64, min_w_pt: f32, min_h_pt: f32) -> u64 = "blood_ui_set_min_size"
     fn set_cursor(host: u64, kind: u32) -> u64 = "blood_ui_set_cursor"
-    /// Publishes projected logical-point overlay hit rects (`rects[i].rect = [x, y, w, h]`, `radii`
-    /// ignored), partitioned so `rects[0..blocking_len]` are `blocks_input: true` containers (which
-    /// also block keyboard/drag delivery to covered hosted sibling views) and `rects[blocking_len..]`
-    /// are interactive non-blocking overlay hits. Rejects `blocking_len > rects.len`.
-    fn set_overlay_hits(host: u64, rects: [ui.engine.ClipRect], blocking_len: u64) -> u64 = "blood_ui_set_overlay_hits"
     fn toggle_fullscreen(host: u64) -> u64 = "blood_ui_toggle_fullscreen"
     fn post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
     /// Without room in `ev` it only lets the system go on, until something happens in any window.
@@ -479,7 +471,6 @@ pub extern service WindowHost {
         images: [ui.engine.ImageInst],
         clips: [ui.engine.ClipRect],
         flags: u64,
-        sidebar_w_milli: u64,
     ) -> u64 = "blood_ui_present_frame"
     /// Zero asks for the most recent native submission. Returns its opaque
     /// token while incomplete, or zero when no GPU work remains for it.
@@ -494,8 +485,6 @@ pub extern service WindowHost {
     fn font_metrics(host: u64, size_pt: f32, face: u64, mut out: [f32]) -> u64 = "blood_ui_font_metrics"
     fn image(host: u64, id: u64, rgba: [u8], w: u64, h: u64) -> u64 = "blood_ui_image"
     fn release_image(host: u64, id: u64) -> u64 = "blood_ui_image_release"
-    /// Places the native panes of the next frame and removes all others (macOS).
-    fn place_panes(host: u64, panes: [ui.engine.PaneInst]) -> u64 = "blood_ui_place_panes"
     /// Fills `colors` with the system's colors and returns the flags of `ui.Look` (macOS).
     fn look(host: u64, mut colors: [f32]) -> u64 = "blood_ui_look"
     /// 0 follows the system's appearance, 1 stays light, 2 stays dark (macOS).
@@ -529,7 +518,6 @@ pub extern service WindowHost {
     // --- Capability-gated (return 0 cleanly when their `CAP_*` bit is unset) ---
     fn register_hotkey(host: u64, id: u64, key_code: u64, mods: u64) -> u64 = "blood_ui_register_hotkey"
     fn unregister_hotkey(host: u64, id: u64) -> u64 = "blood_ui_unregister_hotkey"
-    fn set_glass(host: u64, knobs: [ui.GlassKnobs]) -> u64 = "blood_ui_set_glass"
     fn upload_external(host: u64, slot: u64, pixels: [u8], w: u64, h: u64, row_bytes: u64, order: u64) -> u64 = "blood_ui_upload_external_pixels"
     fn clear_external(host: u64, slot: u64) -> u64 = "blood_ui_clear_external_texture"
     fn evict_icon(host: u64, key: [u8]) -> u64 = "blood_ui_evict_icon"
@@ -599,16 +587,15 @@ priv fn host_abi_c_protos() -> str {
 }
 
 /// `ui_host_abi_gen.h`: the C declarations for `DisplayMetrics`, `A11yNode`, `ImeCursor`,
-/// `PaneInst`, `TextSpot` and the `WindowHost` `blood_ui_*` prototypes, derived from Blood via `@derive(abi.C)`.
+/// `TextSpot` and the `WindowHost` `blood_ui_*` prototypes, derived from Blood via `@derive(abi.C)`.
 /// `window_host_tests.blood` verifies the checked-in header matches this output byte-for-byte.
 pub fn host_abi_c_header() -> str {
     let dm: Option<ui.DisplayMetrics> = .None
     let ax: Option<ui.engine.A11yNode> = .None
     let im: Option<ui.ImeCursor> = .None
-    let pane: Option<ui.engine.PaneInst> = .None
     let spot: Option<ui.engine.TextSpot> = .None
     let prelude: str = "#include \"mac/ui_types.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif"
-    let aliases: str = "typedef DisplayMetrics UiDisplayMetrics;\ntypedef A11yNode UiA11yNode;\ntypedef ImeCursor UiImeCursor;\ntypedef PaneInst NativePane;\ntypedef TextSpot UiTextSpot;\n\n// Synchronous modal/live-resize callback invoked on the UI thread while blood_ui_poll_live\n// is inside an OS modal tracking loop, or when draining EV_RESIZE on a custom headless shell.\n// Returning non-zero marks the event handled synchronously; returning 0 leaves it in target_host's\n// inbox. Re-entrant invocations while a callback is already active on the thread are suppressed.\ntypedef uint64_t (*UiLiveEventFn)(uint64_t target_host, const HostEvent *ev, uint64_t ctx);\n_Static_assert(sizeof(size_t) == sizeof(uint64_t), \"WindowHost slice lengths require 64-bit size_t\");"
+    let aliases: str = "typedef DisplayMetrics UiDisplayMetrics;\ntypedef A11yNode UiA11yNode;\ntypedef ImeCursor UiImeCursor;\ntypedef TextSpot UiTextSpot;\n\n// Synchronous modal/live-resize callback invoked on the UI thread while blood_ui_poll_live\n// is inside an OS modal tracking loop, or when draining EV_RESIZE on a custom headless shell.\n// Returning non-zero marks the event handled synchronously; returning 0 leaves it in target_host's\n// inbox. Re-entrant invocations while a callback is already active on the thread are suppressed.\ntypedef uint64_t (*UiLiveEventFn)(uint64_t target_host, const HostEvent *ev, uint64_t ctx);\n_Static_assert(sizeof(size_t) == sizeof(uint64_t), \"WindowHost slice lengths require 64-bit size_t\");"
     let epilogue: str = "#ifdef __cplusplus\n}\n#endif"
     let out: str = "// Generated by ui.host_abi_c_header() from pkg/ui/{display,a11y,host_abi}.blood via @derive(abi.C).\n// Do not edit by hand; window_host_tests.blood verifies this file byte-for-byte.\n"
     out.push(abi.c_header("UI_HOST_ABI_GEN_H", [
@@ -616,7 +603,6 @@ pub fn host_abi_c_header() -> str {
         abi.C.c_decl(dm),
         abi.C.c_decl(ax),
         abi.C.c_decl(im),
-        abi.C.c_decl(pane),
         abi.C.c_decl(spot),
         aliases,
         host_abi_c_protos(),

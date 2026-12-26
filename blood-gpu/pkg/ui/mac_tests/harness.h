@@ -21,16 +21,11 @@ static uint64_t g_count;
 
 void *blood_mac_nswindow(uint64_t host);
 
-// A window as the apps have it: content up to the top edge, a sidebar under it and glass over it.
+// A window as the apps have it: content up to the top edge.
 static uint64_t open_window(void) {
     uint64_t kind = UI_WINDOW_STANDARD | UI_WINDOW_UNIFIED_TOOLBAR;
     uint64_t host = blood_ui_open(400u, 300u, (const uint8_t *)"Test", 4u, kind);
     CHECK(host != 0u);
-    NativePane panes[2] = {
-        { .slot = 1u << 24 | 1u, .w = 100.0f, .h = 300.0f, .alpha = 1.0f },
-        { .slot = 3u << 24 | 1u, .x = 250.0f, .y = 8.0f, .w = 100.0f, .h = 36.0f, .radius = 10.0f, .alpha = 1.0f },
-    };
-    CHECK(blood_ui_place_panes(host, panes, 2u) != 0u);
     return host;
 }
 

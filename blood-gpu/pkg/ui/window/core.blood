@@ -165,7 +165,6 @@ pub struct ShellCore {
     theme: ui.tokens.Theme
     fb: ui.engine.FrameBuffers
     gpu: RenderQueue
-    sidebar_w: f32
     /// Number of frames encoded; not a receipt from the display.
     presented: u64
     /// Sticky until consumed by the host, even if frames are coalesced.
@@ -206,7 +205,6 @@ pub fn ShellCore.new(handle: u64, theme: ui.tokens.Theme) -> ui.engine.ShellCore
         gpu: RenderQueue.new(1)
         theme
         fb: ui.engine.FrameBuffers.new()
-        sidebar_w: 0.0
         presented: 0u64
         a11y_updates: 0u64
         last_kind: ui.engine.FrameKind.Idle
@@ -473,12 +471,11 @@ pub fn ShellCore.note_access(mut c: ui.engine.ShellCore, a: ui.engine.Access) {
 /// Defers a full-screen toggle to the early part of the next flush, where the host call runs.
 pub fn ShellCore.toggle_fullscreen(mut c: ui.engine.ShellCore) { c.fullscreen = !c.fullscreen }
 
-/// The two numbers every `present` sends: `flags` is bit 0 while anything animates (the host ticks
-/// only then) with bits 1..2 the frame kind, and `sidebar_w_milli` is the sidebar width in 1/256 pt.
+/// What every `present` sends: `flags` is bit 0 while anything animates (the host ticks
+/// only then) with bits 1..2 the frame kind.
 @derive(Copy)
 pub struct PresentArgs {
     flags: u64
-    sidebar_w_milli: u64
 }
 
 pub fn ShellCore.present_args(c: ui.engine.ShellCore, kind: ui.engine.FrameKind, active: bool) -> ui.engine.PresentArgs {
@@ -488,9 +485,7 @@ pub fn ShellCore.present_args(c: ui.engine.ShellCore, kind: ui.engine.FrameKind,
         ui.engine.FrameKind.Rebuild { cause: _ } => 6u64
         ui.engine.FrameKind.Idle => 0u64
     }
-    let sw = ui.nonneg_f32(c.sidebar_w)
-    let sidebar_w_milli: u64 = if sw >= 1048576.0 { 268435456u64 } else { (sw * 256.0).to_u64() }
-    ui.engine.PresentArgs { flags: ui.engine.shell_flag(active) | kind_bits, sidebar_w_milli }
+    ui.engine.PresentArgs { flags: ui.engine.shell_flag(active) | kind_bits }
 }
 
 /// This event as the input a frame takes, if it maps directly. Desktop, iOS, and Web hosts share

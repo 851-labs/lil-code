@@ -198,9 +198,8 @@ static const char kExternalOwnerKey = 0;
 
 enum {
     UI_ASYNC_FAIL_ICON_GROW     = 1u << 0,
-    UI_ASYNC_FAIL_OVERLAY_CLEAR = 1u << 1,
-    UI_ASYNC_FAIL_ATLAS_CLEAR   = 1u << 2,
-    UI_ASYNC_FAIL_GLASS         = 1u << 3,
+    UI_ASYNC_FAIL_ATLAS_CLEAR   = 1u << 1,
+    UI_ASYNC_FAIL_GLASS         = 1u << 2,
 };
 
 // Separately retained completion flags shared with MTLCommandBuffer completion handlers so an
@@ -335,7 +334,7 @@ typedef struct {
     // The quads that are glass or a blur, in the order they are drawn.
     uint32_t        glass_n;
     uint32_t        glass_ix[MAX_GLASS];
-    // The caret that this frame left to its own layer, or UINT32_MAX.
+    // The caret as the app drew it, or UINT32_MAX. It blinks by itself (caret_mac.inc).
     uint32_t        caret_ix;
     QuadInst        caret_quad;
     FrameUniforms   uniforms;
@@ -380,7 +379,6 @@ enum {
     TRACE_PH_ICON,
     TRACE_PH_GLYPH,
     TRACE_PH_DRAWABLE,
-    TRACE_PH_OV_DRAWABLE,
     TRACE_PH_ENCODE,
     TRACE_PH_SCHED,
     TRACE_PH_OFFSCREEN,
@@ -430,8 +428,15 @@ typedef struct {
 
 static atomic_uint_fast64_t g_trace_win_seq = 0;
 
-#include "layer_ring_mac.inc"
-#include "caret_mac.inc"
+// The caret that blinks (caret_mac.inc).
+typedef struct UiCaret {
+    dispatch_source_t timer;
+    uint64_t          since_ns; // when it was last drawn anew
+    uint32_t          beat;
+    float             shown;    // how much of it the window shows
+    bool              held;     // solid for now
+} UiCaret;
+
 @class UiPictures;
 #include "outlines_mac.inc"
 
@@ -444,22 +449,9 @@ struct UiMetal {
     id<MTLTexture>             glass_work;
     uint32_t                   glass_idle_frames;
     CAMetalLayer              *layer;
-    // Optional transparent overlay CAMetalLayer drawn above hosted sibling NSViews when live.
     // What the window shows where nothing is drawn. Glass sees it too.
     MTLClearColor              clear;
-    CAMetalLayer              *overlay_layer;
-    bool                       overlay_dirty;
-    bool                       overlay_allocated;
-    // Set once the window has native panes: both layers then show plain contents.
-    bool                       layer_contents;
-    bool                       layer_presented;
-    UiLayerRing                ring;
-    UiLayerRing                overlay_ring;
-    // overlay_mac.inc: what the overlay shows, or 0, and how many frames in a row have left it alone.
-    uint64_t                   overlay_shown;
-    uint32_t                   overlay_same;
     UiCaret                    caret;
-    uint32_t                   caret_beat;
     id<MTLTexture>             offscreen_tex;
 #ifdef UI_METAL_TEST
     uint32_t                   test_offscreen_w;
@@ -765,7 +757,7 @@ static void trace_flush_bucket(UiMetal *m, uint32_t bi, bool drain_width) {
         "ui metal trace: win=%llu seq=%llu offscreen=%u n=%u drops=%u "
         "present_us=%u/%u/%u/%u permit_us=%u/%u/%u/%u upload_us=%u/%u/%u/%u "
         "icon_us=%u/%u/%u/%u glyph_us=%u/%u/%u/%u drawable_us=%u/%u/%u/%u "
-        "ov_drawable_us=%u/%u/%u/%u encode_commit_us=%u/%u/%u/%u sched_us=%u/%u/%u/%u "
+        "encode_commit_us=%u/%u/%u/%u sched_us=%u/%u/%u/%u "
         "offscreen_us=%u/%u/%u/%u base_cand=%llu overlay_cand=%llu "
         "base_runs=%llu overlay_runs=%llu emitted_glyphs=%llu "
         "line_builds=%llu frame_builds=%llu "
@@ -778,7 +770,6 @@ static void trace_flush_bucket(UiMetal *m, uint32_t bi, bool drain_width) {
         p[TRACE_PH_ICON][0], p[TRACE_PH_ICON][1], p[TRACE_PH_ICON][2], p[TRACE_PH_ICON][3],
         p[TRACE_PH_GLYPH][0], p[TRACE_PH_GLYPH][1], p[TRACE_PH_GLYPH][2], p[TRACE_PH_GLYPH][3],
         p[TRACE_PH_DRAWABLE][0], p[TRACE_PH_DRAWABLE][1], p[TRACE_PH_DRAWABLE][2], p[TRACE_PH_DRAWABLE][3],
-        p[TRACE_PH_OV_DRAWABLE][0], p[TRACE_PH_OV_DRAWABLE][1], p[TRACE_PH_OV_DRAWABLE][2], p[TRACE_PH_OV_DRAWABLE][3],
         p[TRACE_PH_ENCODE][0], p[TRACE_PH_ENCODE][1], p[TRACE_PH_ENCODE][2], p[TRACE_PH_ENCODE][3],
         p[TRACE_PH_SCHED][0], p[TRACE_PH_SCHED][1], p[TRACE_PH_SCHED][2], p[TRACE_PH_SCHED][3],
         p[TRACE_PH_OFFSCREEN][0], p[TRACE_PH_OFFSCREEN][1], p[TRACE_PH_OFFSCREEN][2], p[TRACE_PH_OFFSCREEN][3],
@@ -2445,12 +2436,6 @@ bool ui_metal_test_tabular_colon(UiMetal *m, float size_pt, float *colon_center,
     return true;
 }
 
-uint32_t ui_metal_test_overlay_state(UiMetal *m) {
-    if (!m) return 0u;
-    return (m->overlay_layer != nil ? 1u : 0u)
-         | (m->overlay_dirty ? 2u : 0u)
-         | (m->overlay_allocated ? 4u : 0u);
-}
 #endif
 
 static void clear_font_ids(UiMetal *m) {
@@ -5092,69 +5077,11 @@ void ui_metal_set_clear(UiMetal *m, double r, double g, double b) {
     atomic_store(&m->offscreen_fresh, false);
 }
 
-// Windowed callers must invoke on the main thread (matches AppKit/CoreAnimation layer ownership).
-void ui_metal_set_overlay_layer(UiMetal *m, void *ca_metal_layer_or_null) {
-    if (!m || m->headless) return;
-    CAMetalLayer *ov = ca_metal_layer_or_null ? (__bridge CAMetalLayer *)ca_metal_layer_or_null : nil;
-    CAMetalLayer *prev = m->overlay_layer;
-    if (ov == prev) return;
-    m->overlay_layer = ov;
-    layer_ring_reset(&m->overlay_ring);
-    // Mark a newly attached layer dirty because we cannot clear CAMetalLayer.contents on detach/attach;
-    // if the caller reuses a layer and the first frame has no painted overlay primitives, clear it once.
-    m->overlay_dirty = (ov != nil);
-    if (prev && m->overlay_allocated) {
-        // Shrink to a valid 1x1 size (CGSizeZero is ignored) so CoreAnimation
-        // discards the hidden overlay's cached full-window IOSurface drawables without blocking on
-        // nextDrawable. Any drawable already submitted stays retained by its command buffer.
-        // Avoid setting prev.contents = nil: on macOS that detaches CAMetalLayer's
-        // internal CAImageQueue so subsequent nextDrawable/present calls stop compositing.
-        [CATransaction begin];
-        [CATransaction setDisableActions:YES];
-        prev.drawableSize = CGSizeMake(1.0, 1.0);
-        [CATransaction commit];
-    }
-    m->overlay_allocated = false;
-    if (ov) {
-        ov.device = m->device;
-        ov.pixelFormat = UI_TARGET_FORMAT;
-        ov.framebufferOnly = YES;
-        ov.opaque = NO;
-        CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        if (srgb) { ov.colorspace = srgb; CGColorSpaceRelease(srgb); }
-        ov.contentsScale = m->scale;
-        ov.drawableSize = m->layer ? m->layer.drawableSize : CGSizeMake(m->width_pt * m->scale, m->height_pt * m->scale);
-        // Valid values are 2 or 3 (1 throws NSInvalidArgumentException). Double buffering cuts
-        // one full-window drawable while the overlay layer is active above sibling views.
-        ov.maximumDrawableCount = 2;
-    }
-}
+uint32_t ui_metal_frame(const UiMetal *m) { return m ? m->frame_ix : 0u; }
 
-void ui_metal_use_layer_contents(UiMetal *m) {
-    if (m && !m->headless) m->layer_contents = true;
-}
-
-bool ui_metal_uses_layer_contents(const UiMetal *m) { return m && m->layer_contents; }
-
-uint32_t ui_metal_trim_layer_contents(UiMetal *m) {
-    if (!m || !m->layer_contents) return 0u;
-    layer_ring_trim(&m->ring, true);
-    layer_ring_trim(&m->overlay_ring, true);
-    return m->frame_ix;
-}
-
-void ui_metal_rest(UiMetal *m, uint32_t frame) {
-    if (!m || !m->layer_contents || m->frame_ix != frame) return;
-    layer_ring_trim(&m->ring, false);
-    layer_ring_trim(&m->overlay_ring, false);
-    layer_ring_trim(&m->caret.ring, false);
-    if (m->overlay_layer) layer_ring_crop(&m->overlay_ring, m->overlay_layer);
-    // A command buffer keeps what it still reads.
-    glass_release(m);
-}
-
-void ui_metal_hold_caret(UiMetal *m, bool held) {
-    if (m) caret_hold(&m->caret, held, m->caret_beat);
+void ui_metal_rest(UiMetal *m) {
+    // A blinking caret redraws the frame, glass and all. A command buffer keeps what it still reads.
+    if (m && !m->caret.timer) glass_release(m);
 }
 
 bool ui_metal_register_material(
@@ -5488,7 +5415,7 @@ UiMetal *ui_metal_create(void *ca_metal_layer_or_null, uint32_t width_pt, uint32
         // Framebuffer-only until a frame first has glass, whose blur reads the drawable.
         m->layer.framebufferOnly = YES;
         m->layer.opaque = NO;
-        // Tag sRGB consistently with srgb_to_lin, shell_mac.m content_bg, uploaded sRGB images,
+        // Tag sRGB consistently with srgb_to_lin, the window's own background, uploaded sRGB images,
         // and Linux wgpu so WindowServer performs the exact sRGB -> display gamut transform.
         CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         if (srgb) { m->layer.colorspace = srgb; CGColorSpaceRelease(srgb); }
@@ -5529,17 +5456,12 @@ void ui_metal_resize(UiMetal *m, uint32_t width_pt, uint32_t height_pt, float sc
             m->layer.contentsScale = m->scale;
             m->layer.drawableSize = CGSizeMake(width_pt * m->scale, height_pt * m->scale);
         }
-        if (m->overlay_layer) {
-            m->overlay_layer.contentsScale = m->scale;
-            m->overlay_layer.drawableSize = CGSizeMake(width_pt * m->scale, height_pt * m->scale);
-        }
     }
 }
 
 #include "pictures_mac.inc"
 #include "uploads_mac.inc"
 #include "glass_mac.inc"
-#include "overlay_mac.inc"
 
 // The texture image id `img` names: an uploaded image, or IMAGE_EXTERNAL and a bound external slot.
 static id<MTLTexture> image_texture(UiMetal *m, uint32_t img, uint32_t *premul) {
@@ -5624,13 +5546,12 @@ uint64_t ui_metal_render(
     const uint8_t *text_bytes, uint64_t text_len,
     const StrokeInst *strokes, uint32_t stroke_count,
     const ImageInst *images, uint32_t image_count,
-    bool sync_transaction,
-    float sidebar_w_pt
+    bool sync_transaction
 ) {
     return ui_metal_render_frame(
         m, quads, quad_count, NULL, 0, NULL, 0, runs, run_count, text_bytes, text_len,
         strokes, stroke_count, images, image_count, NULL, 0,
-        sidebar_w_pt, sync_transaction ? UI_METAL_FRAME_SYNC : 0u
+        sync_transaction ? UI_METAL_FRAME_SYNC : 0u
     );
 }
 
@@ -5764,8 +5685,6 @@ static bool encode_frame_passes(
     UiMetal *m,
     id<MTLCommandBuffer> cb,
     id<MTLTexture> target_tex,
-    id<MTLTexture> overlay_tex,
-    bool skip_overlay,
     const UiLastFrame *f,
     bool post_pass_on
 ) {
@@ -5775,7 +5694,6 @@ static bool encode_frame_passes(
 
     UiMetalPipelines psos = {0};
     UiMaterialPipelines mats = {0};
-    bool split_overlay = overlay_tex != nil;
     if (!frame_pipelines(m, f, &psos)) return false;
     if (m->pso_mu_init) {
         pthread_mutex_lock(&m->pso_mu);
@@ -5805,32 +5723,17 @@ static bool encode_frame_passes(
         f->base_max_band, f->base_band_mask, &m->slots[ri].base_bands
     );
     if (!enc) return false;
-    if (split_overlay) {
-        [enc endEncoding];
-        enc = nil;
-        MTLRenderPassDescriptor *orpd = [MTLRenderPassDescriptor renderPassDescriptor];
-        orpd.colorAttachments[0].texture = overlay_tex;
-        orpd.colorAttachments[0].loadAction = MTLLoadActionClear;
-        orpd.colorAttachments[0].storeAction = MTLStoreActionStore;
-        orpd.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
-        enc = [cb renderCommandEncoderWithDescriptor:orpd];
-        if (!enc) return false;
-        bind_target_px(enc, overlay_tex);
-        glass.target = overlay_tex;
-    }
-    if (!skip_overlay) {
-        enc = draw_layer(
-            m, enc, &glass, ri, &u, &psos, &mats,
-            f->ov_q_start, f->ov_q_count,
-            f->base_t_count, f->ov_t_count,
-            f->base_i_count, f->ov_i_count,
-            f->ov_s_start, f->ov_s_count,
-            f->ov_ic_start, f->ov_ic_count,
-            f->ov_g_start, f->ov_g_count,
-            f->ov_max_band, f->ov_band_mask, &m->slots[ri].ov_bands
-        );
-        if (!enc) return false;
-    }
+    enc = draw_layer(
+        m, enc, &glass, ri, &u, &psos, &mats,
+        f->ov_q_start, f->ov_q_count,
+        f->base_t_count, f->ov_t_count,
+        f->base_i_count, f->ov_i_count,
+        f->ov_s_start, f->ov_s_count,
+        f->ov_ic_start, f->ov_ic_count,
+        f->ov_g_start, f->ov_g_count,
+        f->ov_max_band, f->ov_band_mask, &m->slots[ri].ov_bands
+    );
+    if (!enc) return false;
     [enc endEncoding];
 
     pthread_mutex_lock(&m->post_pass_mu);
@@ -6062,10 +5965,6 @@ static uint32_t consume_async_failures(UiMetal *m) {
         m->last_frame.valid = false;
         atomic_store(&m->offscreen_fresh, false);
     }
-    if ((failed & UI_ASYNC_FAIL_OVERLAY_CLEAR) != 0u && m->overlay_layer) {
-        m->overlay_dirty = true;
-        m->overlay_shown = 0u;
-    }
     if ((failed & UI_ASYNC_FAIL_GLASS) != 0u) glass_forget(m);
     if ((failed & UI_ASYNC_FAIL_ATLAS_CLEAR) != 0u) {
         atomic_fetch_or_explicit(&m->atlas_reset_bits, ATLAS_RESET_OTHER, memory_order_release);
@@ -6082,7 +5981,6 @@ static void reset_icon_atlas_idle(UiMetal *m) {
     memset(m->icon_map, 0, sizeof(m->icon_map));
     memset(m->icon_key_hashes, 0, sizeof(m->icon_key_hashes));
     m->icon_shelf_x = 2; m->icon_shelf_y = 2; m->icon_shelf_h = 0;
-    m->overlay_shown = 0u;
     clear_icon_atlas(m);
     m->icon_upload_n = 0;
     m->icon_stage_used = 0;
@@ -6106,6 +6004,8 @@ void ui_metal_test_reset_icon_atlas_idle(UiMetal *m) {
 }
 #endif
 
+#include "caret_mac.inc"
+
 // The host only borrows the input slices. Every submitted instance belongs
 // to this frame's ring slot.
 uint64_t ui_metal_render_frame(
@@ -6118,7 +6018,6 @@ uint64_t ui_metal_render_frame(
     const StrokeInst *strokes, uint32_t stroke_count,
     const ImageInst *images, uint32_t image_count,
     const ClipRect *clips, uint32_t clip_count,
-    float sidebar_w_pt,
     uint32_t flags
 ) {
     bool sync_transaction = (flags & UI_METAL_FRAME_SYNC) != 0u;
@@ -6138,7 +6037,7 @@ uint64_t ui_metal_render_frame(
             t_tr0 = now_ns(m);
             memset(&m->trace.cur, 0, sizeof(m->trace.cur));
         }
-        // Recover from any failed async icon-atlas growth or overlay clear before taking a permit,
+        // Recover from any failed async icon-atlas growth before taking a permit,
         // so resetting an unpopulated atlas can drain all RING_COUNT permits without deadlocking.
         uint32_t async_fail = consume_async_failures(m);
         // Icons or glyphs staged by a frame that never committed name unwritten atlas texels: start over.
@@ -6219,14 +6118,13 @@ uint64_t ui_metal_render_frame(
         // fourth frame onto a slot the GPU was still reading.
         uint32_t ri = m->ring_ix;
         InstanceSlot *slot = &m->slots[ri];
-        bool sidebar = use_offscreen && isfinite(sidebar_w_pt) && sidebar_w_pt > 0.0f;
         uint32_t sn = strokes ? stroke_count : 0u;
         uint32_t fb_cn = clips ? MIN(clip_count, MAX_CLIPS) : 0u;
         // Each shaped run appends at most one clip. Even unclipped strokes
         // and triangles require a bound clip buffer for their fragment shader.
         uint64_t clip_slots = (uint64_t)fb_cn + icon_count + run_count;
-        if (!clip_slots && (quad_count || sidebar || image_count || tri_count || sn)) clip_slots = 1;
-        if (!reserve_instances(m, &slot->quads, (uint64_t)quad_count + sidebar, sizeof(QuadInst), 1024) ||
+        if (!clip_slots && (quad_count || image_count || tri_count || sn)) clip_slots = 1;
+        if (!reserve_instances(m, &slot->quads, quad_count, sizeof(QuadInst), 1024) ||
             !reserve_instances(m, &slot->tris, tri_count, sizeof(TriInst), 256) ||
             !reserve_instances(m, &slot->icons, icon_count, sizeof(GlyphInst), 64) ||
             !reserve_instances(m, &slot->clips, MIN(clip_slots, MAX_CLIPS), sizeof(ClipRect), 64) ||
@@ -6272,17 +6170,6 @@ uint64_t ui_metal_render_frame(
         StrokeInst *sdst = slot->strokes.items;
         ImageInst *idst = slot->images.items;
         uint32_t qn = 0;
-        if (sidebar) {
-            // In headless offscreen PNG mode, emulate dark frosted NSVisualEffectView behind sidebar.
-            QuadInst bg;
-            memset(&bg, 0, sizeof(bg));
-            bg.rect[0] = 0.0f; bg.rect[1] = 0.0f; bg.rect[2] = sidebar_w_pt; bg.rect[3] = (float)m->height_pt;
-            bg.fill[0] = (_Float16)srgb_to_lin(24);
-            bg.fill[1] = (_Float16)srgb_to_lin(24);
-            bg.fill[2] = (_Float16)srgb_to_lin(26);
-            bg.fill[3] = (_Float16)1.0f;
-            qdst[qn++] = bg;
-        }
         // Partition quads into band-ordered base window and modal overlay.
         uint32_t part_base_q = 0u, base_q_max_band = 0u, ov_q_count = 0u, ov_q_max_band = 0u;
         uint32_t base_q_mask[UI_BAND_MASK_WORDS];
@@ -6301,23 +6188,17 @@ uint64_t ui_metal_render_frame(
         for (uint32_t i = 0u; i < qn && glass_n < MAX_GLASS; i++) {
             if (is_glass_quad(&qdst[i])) glass_ix[glass_n++] = i;
         }
-        // A window's caret has a layer of its own. In a picture it is an ordinary quad.
-        UiCaretPlan caret = { 0 };
+        // The last caret is the one that has the keyboard. A window draws it as far as it is lit just now.
         uint32_t caret_ix = UINT32_MAX;
         QuadInst caret_quad = { 0 };
-        for (uint32_t i = qn; !use_offscreen && i > 0u; i--) {
+        for (uint32_t i = qn; i > 0u && caret_ix == UINT32_MAX; i--) {
             if ((qdst[i - 1u].flags & QUAD_CARET) == 0u) continue;
-            QuadInst *q = &qdst[i - 1u];
-            bool on_overlay = i - 1u >= ov_q_start;
-            uint32_t end = on_overlay || !m->overlay_layer ? qn : base_q_end;
-            bool covered = quads_meet(qdst, i, end, clips, q->rect);
-            m->layer_contents = true;
-            if (covered) break;
             caret_ix = i - 1u;
-            caret_quad = *q;
-            caret = caret_plan(q, clips, m->scale, on_overlay && m->overlay_layer);
-            q->fill = (blood_f16x4){ 0, 0, 0, 0 };
-            break;
+            caret_quad = qdst[caret_ix];
+        }
+        if (!use_offscreen) {
+            float lit = caret_frame(m, caret_ix != UINT32_MAX ? (uint32_t)caret_quad.shadow[2] : 0u);
+            if (caret_ix != UINT32_MAX) qdst[caret_ix].fill = caret_quad.fill * (_Float16)lit;
         }
         // Glass or a custom post-pass may read the drawable back, so ensure a shader may read it. A
         // hook set after this check waits for the next frame, whose drawable is readable.
@@ -6605,12 +6486,7 @@ uint64_t ui_metal_render_frame(
         if (ov_max_band > 0u) memcpy(lf.ov_band_mask, ov_band_mask, sizeof(lf.ov_band_mask));
         memcpy(lf.glass_ix, glass_ix, glass_n * sizeof(glass_ix[0]));
         id<CAMetalDrawable> drawable = nil;
-        id<CAMetalDrawable> ov_drawable = nil;
         id<MTLTexture> target_tex = nil;
-        id<MTLTexture> overlay_tex = nil;
-        bool skip_overlay_on_base = false;
-        uint64_t overlay_look = 0u;
-        bool has_overlay = (ov_q_count | ov_t_count | ov_ic_count | ov_g_count | ov_s_count | ov_i_count) != 0u;
         if (use_offscreen) {
             if (!ensure_offscreen_texture(m)) {
                 if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_sub0, 0uLL, TRACE_PH_DRAWABLE, gn, &tf);
@@ -6620,41 +6496,13 @@ uint64_t ui_metal_render_frame(
         } else {
             m->layer.presentsWithTransaction = sync_transaction ? YES : NO;
             probe_wait = ui_probe_wait_begin();
-            // The last drawable would show through the ring's layer, so the first ring frame clears it.
-            if (!m->layer_contents || m->layer_presented) drawable = [m->layer nextDrawable];
-            if (m->layer_contents) target_tex = layer_ring_next(&m->ring, m->device, m->layer);
+            drawable = [m->layer nextDrawable];
             ui_probe_wait_end(probe_wait);
-            if (m->layer_contents ? !target_tex : !drawable) {
-                // The panes have moved already, so what they carry has to follow as soon as a surface is free.
-                if (m->layer_contents) m->immediate_wake_needed = true;
+            if (!drawable) {
                 if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_sub0, 0uLL, TRACE_PH_DRAWABLE, gn, &tf);
                 return drop_frame(m);
             }
-            if (!m->layer_contents) target_tex = drawable.texture;
-            if (m->overlay_layer) {
-                // Acquire an overlay drawable only when visible overlay primitives exist or once
-                // to clear previously drawn content so stale pixels never freeze if clipped away.
-                // Never fall back to the base layer underneath sibling NSViews when nextDrawable returns nil.
-                if (m->layer_contents && has_overlay) overlay_look = overlay_key(m, &lf, cn);
-                bool stays = overlay_stays(m, overlay_look);
-                if (!stays && (has_overlay || m->overlay_dirty)) {
-                    m->overlay_layer.presentsWithTransaction = sync_transaction ? YES : NO;
-                    uint64_t t_ov0 = tracing ? now_ns(m) : 0uLL;
-                    probe_wait = ui_probe_wait_begin();
-                    if (m->layer_contents) overlay_tex = layer_ring_next(&m->overlay_ring, m->device, m->overlay_layer);
-                    else ov_drawable = [m->overlay_layer nextDrawable];
-                    ui_probe_wait_end(probe_wait);
-                    if (tracing) tf.ph[TRACE_PH_OV_DRAWABLE] = trace_ns_to_us(trace_ns_diff(now_ns(m), t_ov0));
-                    if (ov_drawable) overlay_tex = ov_drawable.texture;
-                    if (overlay_tex) {
-                        m->overlay_allocated = true;
-                    } else {
-                        skip_overlay_on_base = true;
-                    }
-                } else {
-                    skip_overlay_on_base = true;
-                }
-            }
+            target_tex = drawable.texture;
         }
         if (tracing) {
             t_tr_dr = now_ns(m);
@@ -6670,14 +6518,6 @@ uint64_t ui_metal_render_frame(
             return drop_frame(m);
         }
         pictures_encode(m, cb);
-        if (drawable && m->layer_contents) {
-            MTLRenderPassDescriptor *old = [MTLRenderPassDescriptor renderPassDescriptor];
-            old.colorAttachments[0].texture = drawable.texture;
-            old.colorAttachments[0].loadAction = MTLLoadActionClear;
-            old.colorAttachments[0].storeAction = MTLStoreActionStore;
-            old.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
-            [[cb renderCommandEncoderWithDescriptor:old] endEncoding];
-        }
         if (!upload_encode(m, cb, ri)) {
             if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
             return drop_frame(m);
@@ -6688,14 +6528,11 @@ uint64_t ui_metal_render_frame(
         m->glyph_stage_dst = NULL;
         m->encode_ri = ri;
         m->encode_pending = true;
-        if (!encode_frame_passes(m, cb, target_tex, overlay_tex, skip_overlay_on_base, &lf, post_pass_on)) {
+        if (!encode_frame_passes(m, cb, target_tex, &lf, post_pass_on)) {
             m->encode_pending = false;
             if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
             return drop_frame(m);
         }
-        UiMetalPipelines caret_psos = {0};
-        if (caret.on && (!frame_pipelines(m, &lf, &caret_psos)
-            || !caret_encode(&m->caret, &caret, cb, caret_psos.state[PIPE_QUAD], m->layer, m->scale))) caret.on = false;
         // Holding an inflight permit guarantees one unused group. Don't
         // assume callbacks arrive in ring order, even on a single queue.
         dispatch_group_t gpu_done = nil;
@@ -6732,7 +6569,6 @@ uint64_t ui_metal_render_frame(
         else if (m->glass_work && ++m->glass_idle_frames > IDLE_RELEASE_FRAMES) glass_release(m);
         uint32_t cb_flags = 0u;
         if (m->icon_atlas_prev) cb_flags |= UI_ASYNC_FAIL_ICON_GROW;
-        if (overlay_tex) cb_flags |= UI_ASYNC_FAIL_OVERLAY_CLEAR;
         if (glass_n) cb_flags |= UI_ASYNC_FAIL_GLASS;
         if (atlas_cleared || color_atlas_cleared) {
             cb_flags |= UI_ASYNC_FAIL_ATLAS_CLEAR;
@@ -6770,42 +6606,20 @@ uint64_t ui_metal_render_frame(
 
         if (!use_offscreen) {
             release_windowed_offscreen(m, false);
-            // The ring hands its texture to the layer itself, and nothing reports when that is shown.
-            ui_probe_frame(cb, m->layer_contents ? nil : drawable);
-            if (m->layer_contents) {
-                [cb commit];
-                uint64_t t_sc0 = tracing ? now_ns(m) : 0uLL;
-                [cb waitUntilScheduled];
-                if (tracing) tf.ph[TRACE_PH_SCHED] = trace_ns_to_us(trace_ns_diff(now_ns(m), t_sc0));
-                layer_ring_show(&m->ring, m->layer);
-                if (overlay_tex) layer_ring_show(&m->overlay_ring, m->overlay_layer);
-                CALayer *under = caret.overlay ? m->overlay_ring.layer : m->ring.layer;
-                m->caret_beat = caret.beat;
-                if (caret.on && under) caret_show(&m->caret, &caret, under, m->layer.contentsScale);
-                else caret_hide(&m->caret);
-                if (drawable) { [drawable present]; m->layer_presented = false; }
-                // A synced frame is flushed by the shell or by AppKit's resize.
-                if (!sync_transaction) [CATransaction flush];
-            } else if (sync_transaction) {
+            ui_probe_frame(cb, drawable);
+            if (sync_transaction) {
                 [cb commit];
                 uint64_t t_sc0 = tracing ? now_ns(m) : 0uLL;
                 [cb waitUntilScheduled];
                 if (tracing) tf.ph[TRACE_PH_SCHED] = trace_ns_to_us(trace_ns_diff(now_ns(m), t_sc0));
                 [drawable present];
-                if (ov_drawable) [ov_drawable present];
             } else {
                 [cb presentDrawable:drawable];
-                if (ov_drawable) [cb presentDrawable:ov_drawable];
                 [cb commit];
             }
         } else {
             [cb commit];
         }
-        if (overlay_tex) {
-            m->overlay_dirty = has_overlay;
-            m->overlay_shown = overlay_look;
-        }
-        if (!use_offscreen && !m->layer_contents) m->layer_presented = true;
         m->ring_ix = (ri + 1) % RING_COUNT;
         uint64_t t_sub1 = now_ns(m);
         if (tracing) tf.ph[TRACE_PH_ENCODE] = trace_ns_to_us(trace_ns_diff(t_sub1, t_tr_dr));
@@ -6978,7 +6792,7 @@ static bool ensure_offscreen_rendered(UiMetal *m) {
                 QuadInst *quads = m->slots[m->last_frame.ri].quads.items;
                 quads[m->last_frame.caret_ix] = m->last_frame.caret_quad;
             }
-            if (cb && encode_frame_passes(m, cb, m->offscreen_tex, nil, false, &m->last_frame, post_on)) {
+            if (cb && encode_frame_passes(m, cb, m->offscreen_tex, &m->last_frame, post_on)) {
                 // Hand one permit to cb's completion handler so if it times out, the ring slot stays
                 // accounted for until the GPU finishes; ui_metal_render_frame already advanced ring_ix.
                 dispatch_semaphore_t sem = m->inflight;
@@ -7067,6 +6881,7 @@ uint64_t ui_metal_read_pixels(UiMetal *m, uint8_t *dst, uint64_t dst_cap) {
 void ui_metal_destroy(UiMetal *m) {
     if (!m) return;
     ui_metal_set_post_pass(m, NULL, NULL);
+    caret_stop(&m->caret);
     atomic_store_explicit(&m->icon_shutdown, true, memory_order_release);
     atomic_store(&m->shader_shutdown, true);
     if (m->pso_mu_init) {
@@ -7163,12 +6978,6 @@ void ui_metal_destroy(UiMetal *m) {
     m->materials.any = false;
     glass_release(m);
     for (uint32_t i = 0; i < UI_MAX_EXTERNAL; i++) m->externals[i] = nil;
-    layer_ring_reset(&m->caret.ring);
-    layer_ring_reset(&m->ring);
-    layer_ring_reset(&m->overlay_ring);
-    m->overlay_layer = nil;
-    m->overlay_dirty = false;
-    m->overlay_allocated = false;
     m->layer = nil;
     m->offscreen_tex = nil;
     m->atlas_tex = nil;

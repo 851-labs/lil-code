@@ -39,7 +39,6 @@ Blood, in `pkg/ui`:
 | `glass.blood` | glass and materials, declared as views |
 | `look.blood` | how the Mac looks now: appearance, accent, accessibility options, system colors |
 | `menu_host.blood` | the menu bar, context menus, alerts and file panels as data |
-| `native.blood` | the panes that macOS draws |
 | `picture.blood` | pictures by name, which the renderer paints and keeps |
 | `touch.blood` | which control is pressed, held, dragged or focused, for `draw` |
 | `walk.blood` | a row of buttons that is one stop for Tab, with the arrow keys inside it |
@@ -70,17 +69,14 @@ C, in `pkg/ui/mac`. An `.inc` is a part of `shell_mac.m`, `metal_mac.m`, `a11y_m
 | --- | --- |
 | `a11y_parts_mac.h`, `a11y_actions_mac.inc`, `a11y_table_mac.inc`, `a11y_text_mac.inc` | what `a11y_mac.m` tells VoiceOver beyond upstream: actions and rotors, tables, and the text of fields |
 | `access_probe_mac.m` | a program that prints what VoiceOver is told, for `mac_access_tests.blood` |
-| `caret_mac.inc` | the caret in a layer that Core Animation blinks |
+| `caret_mac.inc` | blinks the caret of a window at rest |
 | `cover_mac.inc` | leaves out the frames of a window that nobody can see |
 | `drag_mac.inc` | the clipboard and drags, for `drop.blood` |
 | `glass_mac.inc` | splits a frame where glass needs what is under it, and keeps the blurs |
 | `keys_mac.inc` | what a key press means: a shortcut, text, or a command of the person's own key bindings |
-| `layer_ring_mac.inc` | shows Metal's pixels as layer contents, in one transaction with the panes |
 | `look_mac.inc` | reads the system for `look.blood` |
 | `menu_mac.inc` | AppKit's menus, alerts and panels, for `menu_host.blood` |
-| `native_mac.inc` | the views behind `native.blood` |
 | `outlines_mac.inc`, `ui_outlines.h` | symbols that a package brings along as outlines; `pkg/brand` does |
-| `overlay_mac.inc` | draws the layer over the panes only when it changed |
 | `pictures_mac.inc`, `ui_pictures.h` | paints and keeps the pictures of `picture.blood`; programs register painters |
 | `place_mac.inc` | puts a window where the last one of its kind was |
 | `probe_mac.h`, `probe_mac.m` | the frame records behind `window/probe.blood` |
@@ -105,9 +101,10 @@ What macOS does decides. We keep our side of a conflict in these places.
 - System colors come from `Look`: labels, selection, and a 3 point focus ring directly around the control. `ui.Theme` has our colors.
 - A frosted box in the base layer is a soft scroll edge (`PIPE_EDGE`). There are raised rows with a shadow, and dotted surfaces.
 - Surfaces have an opacity and a tint, and fade out as ghosts.
-- A window with native panes shows its pixels as layer contents (`mac/layer_ring_mac.inc`). There Core Animation blinks the caret from a layer of its own (`mac/caret_mac.inc`, `QUAD_CARET`), so a window at rest draws nothing. Upstream's `FieldBlink` and `FieldFocus` are gone.
+- Glass and materials are ours (`glass.blood`, `mac/glass_mac.inc`). Glass shows what the same frame drew under it, blurred and bent at the rim. A blur is kept until something under it changes. The window has one Metal layer, and none of macOS's glass or vibrancy, so a see-through sidebar is a solid tone. Upstream's `set_glass`, `set_overlay_hits` and overlay layer are gone. A view that the app hosts (`View.surface`) can't have content drawn over it.
+- The caret of a window at rest blinks by drawing the last frame again with the caret lighter or darker (`mac/caret_mac.inc`, `QUAD_CARET`). Nothing is laid out for that. Upstream's `FieldBlink` and `FieldFocus` are gone.
 - A window that nobody can see draws nothing, and its motion ticks slowly until it shows again, once a second if it never ends (`mac/cover_mac.inc`). So does one whose display is gone, and each window draws once when displays wake or change. `MISO_BACKGROUND=1` turns that off for captures.
-- A window at rest gives its spare surfaces back after a second, and the last ones four seconds later.
+- A window at rest gives the textures of its blurs back, unless a caret blinks in it.
 
 **Input**
 - A press on an empty part of the window leaves the keyboard, and its ring, where they are. So does one on a control with `keep_focus`, also when its `on_input` takes the press.

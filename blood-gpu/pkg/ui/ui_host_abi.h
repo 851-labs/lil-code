@@ -53,8 +53,6 @@
 #define UI_PRESENT_OFFSCREEN      0x8u
 #endif
 
-// Maximum rect count for blood_ui_set_overlay_hits (pkg/ui/host_abi.blood's OVERLAY_HIT_CAP).
-#define UI_OVERLAY_HIT_CAP        16384u
 
 // HostEvent.kind values matching pkg/ui/shell_core.blood.
 #define UI_EV_HOTKEY      11u

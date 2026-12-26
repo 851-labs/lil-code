@@ -180,7 +180,6 @@ priv fn all_blood_ui_syms() -> Vec<str> {
         "blood_ui_set_logical_size",
         "blood_ui_set_min_size",
         "blood_ui_set_cursor",
-        "blood_ui_set_overlay_hits",
         "blood_ui_toggle_fullscreen",
         "blood_ui_post_event",
         "blood_ui_poll",
@@ -198,7 +197,6 @@ priv fn all_blood_ui_syms() -> Vec<str> {
         "blood_ui_font_metrics",
         "blood_ui_image",
         "blood_ui_image_release",
-        "blood_ui_place_panes",
         "blood_ui_look",
         "blood_ui_set_appearance",
         "blood_ui_popup_menu",
@@ -218,7 +216,6 @@ priv fn all_blood_ui_syms() -> Vec<str> {
         // Capability-gated
         "blood_ui_register_hotkey",
         "blood_ui_unregister_hotkey",
-        "blood_ui_set_glass",
         "blood_ui_upload_external_pixels",
         "blood_ui_clear_external_texture",
         "blood_ui_evict_icon",
@@ -304,7 +301,6 @@ priv fn host_abi_probe_c() -> str {
     s.push("_Static_assert(UI_CURSOR_DEFAULT == ${ui.PointerCursor.Default.raw()}u && UI_CURSOR_POINTER == ${ui.PointerCursor.Pointer.raw()}u && UI_CURSOR_TEXT == ${ui.PointerCursor.Text.raw()}u && UI_CURSOR_RESIZE_EW == ${ui.PointerCursor.ResizeEW.raw()}u && UI_CURSOR_RESIZE_NS == ${ui.PointerCursor.ResizeNS.raw()}u, \"UI_CURSOR\");\n")
     s.push("_Static_assert(UI_PRESENT_OFFSCREEN == ${ui.PRESENT_OFFSCREEN}u, \"UI_PRESENT_OFFSCREEN\");\n")
     s.push("_Static_assert(UI_PRESENT_SYNC_TX == ${ui.PRESENT_SYNC_TX}u, \"UI_PRESENT_SYNC_TX\");\n")
-    s.push("_Static_assert(UI_OVERLAY_HIT_CAP == ${ui.OVERLAY_HIT_CAP}u, \"UI_OVERLAY_HIT_CAP\");\n")
     s.push("_Static_assert(UI_EV_HOTKEY == ${ui.engine.EV_HOTKEY}u && UI_EV_BLUR == ${ui.engine.EV_BLUR}u && UI_EV_FOCUS == ${ui.engine.EV_FOCUS}u, \"UI_EV_11_13\");\n")
     s.push("_Static_assert(UI_EV_MODS == ${ui.engine.EV_MODS}u && UI_EV_PREEDIT == ${ui.engine.EV_PREEDIT}u && UI_EV_COMMIT == ${ui.engine.EV_COMMIT}u && UI_EV_A11Y_ACTION == ${ui.engine.EV_A11Y_ACTION}u && UI_EV_KEY_UP == ${ui.engine.EV_KEY_UP}u, \"UI_EV_14_18\");\n")
     s.push("_Static_assert(UI_EV_REOPEN == ${ui.EV_REOPEN}u && UI_EV_REOPEN == 19u, \"UI_EV_REOPEN\");\n")
@@ -343,7 +339,7 @@ priv fn host_abi_probe_c() -> str {
     uint64_t (*f09)(uint64_t, uint64_t, uint64_t, int64_t, int64_t) = blood_ui_post_event;
     uint64_t (*f10)(uint64_t, uint64_t, HostEvent *, uint64_t) = blood_ui_poll;
     uint64_t (*f11)(uint64_t, uint64_t, HostEvent *, uint64_t, UiLiveEventFn, uint64_t) = blood_ui_poll_live;
-    uint64_t (*f12)(uint64_t, const QuadInst *, uint64_t, const TriInst *, uint64_t, const IconRun *, uint64_t, const TextRun *, uint64_t, const uint8_t *, uint64_t, const StrokeInst *, uint64_t, const ImageInst *, uint64_t, const ClipRect *, uint64_t, uint64_t, uint64_t) = blood_ui_present_frame;
+    uint64_t (*f12)(uint64_t, const QuadInst *, uint64_t, const TriInst *, uint64_t, const IconRun *, uint64_t, const TextRun *, uint64_t, const uint8_t *, uint64_t, const StrokeInst *, uint64_t, const ImageInst *, uint64_t, const ClipRect *, uint64_t, uint64_t) = blood_ui_present_frame;
     uint64_t (*f13)(uint64_t, uint64_t) = blood_ui_gpu_fence;
     uint64_t (*f14)(uint64_t, uint64_t, const uint8_t *, uint64_t, uint64_t) = blood_ui_font;
     uint64_t (*f15)(uint64_t, const uint8_t *, uint64_t, float, uint64_t, const uint64_t *, uint64_t, float *, uint64_t) = blood_ui_field_offsets;
@@ -361,7 +357,6 @@ priv fn host_abi_probe_c() -> str {
     float (*f27)(uint64_t) = blood_ui_ui_scale;
     uint64_t (*f28)(uint64_t, uint64_t, uint64_t, uint64_t) = blood_ui_register_hotkey;
     uint64_t (*f29)(uint64_t, uint64_t) = blood_ui_unregister_hotkey;
-    uint64_t (*f30)(uint64_t, const GlassKnobs *, uint64_t) = blood_ui_set_glass;
     uint64_t (*f31)(uint64_t, uint64_t, const uint8_t *, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) = blood_ui_upload_external_pixels;
     uint64_t (*f32)(uint64_t, uint64_t) = blood_ui_clear_external_texture;
     uint64_t (*f33)(uint64_t, const uint8_t *, uint64_t) = blood_ui_evict_icon;
@@ -381,7 +376,6 @@ priv fn host_abi_probe_c() -> str {
     uint64_t (*f47)(uint64_t, uint8_t *, uint64_t) = blood_ui_ime_preedit;
     uint64_t (*f48)(uint64_t, uint8_t *, uint64_t) = blood_ui_ime_commit;
     uint64_t (*f49)(uint64_t, uint32_t) = blood_ui_set_cursor;
-    uint64_t (*f50)(uint64_t, const ClipRect *, uint64_t, uint64_t) = blood_ui_set_overlay_hits;
     uint64_t (*f51)(uint64_t, const uint8_t *, uint64_t) = blood_ui_set_title;
     uint64_t (*f52)(uint64_t, int32_t, uint32_t) = blood_ui_watch_fd;
     uint64_t (*f53)(uint64_t) = blood_ui_rearm_fd;
@@ -393,10 +387,10 @@ priv fn host_abi_probe_c() -> str {
     (void)f01; (void)f02; (void)f03; (void)f04; (void)f05; (void)f06; (void)f07; (void)f08;
     (void)f09; (void)f10; (void)f11; (void)f12; (void)f13; (void)f14; (void)f15; (void)f16;
     (void)f17; (void)f18; (void)f19; (void)f20; (void)f21; (void)f22; (void)f23; (void)f24;
-    (void)f25; (void)f26; (void)f27; (void)f28; (void)f29; (void)f30; (void)f31; (void)f32;
+    (void)f25; (void)f26; (void)f27; (void)f28; (void)f29; (void)f31; (void)f32;
     (void)f33; (void)f34; (void)f35; (void)f36; (void)f37; (void)f38; (void)f39; (void)f40;
     (void)f41; (void)f42; (void)f43; (void)f44; (void)f45; (void)f46; (void)f47; (void)f48;
-    (void)f49; (void)f50; (void)f51; (void)f52; (void)f53; (void)f54; (void)f55; (void)f56;
+    (void)f49; (void)f51; (void)f52; (void)f53; (void)f54; (void)f55; (void)f56;
     (void)f57; (void)f58; (void)f59;
 }
 "#)
@@ -527,7 +521,6 @@ test "Window capability gates short-circuit before FFI when unset and headless/c
         assert !gated.set_ui_scale(1250u64) && gated.ui_scale() == 1.0
         assert !gated.register_hotkey(1u32, 49u32, ui.Mods { cmd: true })
         assert !gated.unregister_hotkey(1u32)
-        assert !gated.set_glass(ui.GlassKnobs.off())
         assert !gated.upload_external(ui.ExternalSlot { raw: 1u32 }, px.view_of(), 1u64, 1u64, ui.PixelOrder.Rgba8)
         assert !gated.upload_external(ui.ExternalSlot { raw: 1u32 }, px.view_of(), 1u64, 1u64, ui.PixelOrder.Bgra8)
         gated.clear_external(ui.ExternalSlot { raw: 1u32 })
@@ -569,7 +562,6 @@ test "Window capability gates short-circuit before FFI when unset and headless/c
         assert probe_sh.pixel_size().is_empty()
         assert probe_sh.display_at_pointer() is Option.None
         assert probe_sh.window_display() is Option.None
-        assert !probe_sh.set_glass(ui.GlassKnobs.off())
         assert probe_sh.panel_origin() is Option.None
         assert !probe_sh.set_ime_cursor(ui.ImeCursor.inactive())
         assert std.perf.heap_allocs() == sa0
@@ -980,7 +972,6 @@ test "SurfaceMode unified_toolbar and min_w_pt/min_h_pt defaults, headless live-
 }
 
 test "ui_host_abi_gen.h matches @derive(abi.C) byte-for-byte and all WindowHost symbols pass C23 ABI and export checks" {
-    assert ui.OVERLAY_HIT_CAP == ui.engine.MAX_CLIPS
     let syms = all_blood_ui_syms()
 
     let raw_svc: str = ui.C_for_WindowHost()
@@ -1070,7 +1061,7 @@ test "blood_ui_present_frame carries FrameBuffers.clips, and ui_clips.h keeps th
             assert host.contains("clip_ok(") && !host.contains("stroke_in_clips(") && !host.contains("tri_in_clips(")
         }
         assert ws.contains("sh.core.fb.images.view_of(),\n        sh.core.fb.clips.view_of(),\n        args.flags | extra_flags,")
-        assert mac_m.contains("const ImageInst *images, uint64_t image_count,\n    const ClipRect *clips, uint64_t clip_count,\n    uint64_t flags,")
+        assert mac_m.contains("const ImageInst *images, uint64_t image_count,\n    const ClipRect *clips, uint64_t clip_count,\n    uint64_t flags\n)")
         assert met_m.contains("uint32_t ic_n = 0, gn = 0, cn = fb_cn;")
         for src in [met_m] {
             assert src.contains("#include \"../ui_clips.h\"")
@@ -1637,10 +1628,9 @@ test "ShellCore.close_host and Window.close enforce close-guard contract, idempo
             assert sh.live_box == 0u64
             sh.core.fb.live_valid = true
             sh.a11y_dirty = true
-            sh.overlay_hits_dirty = true
             sh.cursor = ui.PointerCursor.Pointer
             sh.close()
-            assert sh.live_box == 0u64 && !sh.core.fb.live_valid && !sh.a11y_dirty && !sh.overlay_hits_dirty && sh.cursor is ui.PointerCursor.Default
+            assert sh.live_box == 0u64 && !sh.core.fb.live_valid && !sh.a11y_dirty && sh.cursor is ui.PointerCursor.Default
         } else {
             sh.close()
             assert sh.live_box == 0u64
@@ -1650,12 +1640,11 @@ test "ShellCore.close_host and Window.close enforce close-guard contract, idempo
         let sh2 = ui.Window.open(120.0, 80.0, "close-host-check", .Dark, ui.SurfaceMode.Headless {})
         sh2.core.fb.live_valid = true
         sh2.a11y_dirty = true
-        sh2.overlay_hits_dirty = true
         sh2.cursor = ui.PointerCursor.Pointer
         if sh2.is_open() { assert sh2.live_box == 0u64 }
         for _ in 0u64..2u64 {
             sh2.close()
-            assert !sh2.is_open() && sh2.live_box == 0u64 && !sh2.core.fb.live_valid && !sh2.a11y_dirty && !sh2.overlay_hits_dirty && sh2.cursor is ui.PointerCursor.Default
+            assert !sh2.is_open() && sh2.live_box == 0u64 && !sh2.core.fb.live_valid && !sh2.a11y_dirty && sh2.cursor is ui.PointerCursor.Default
         }
     }
     provide { std.sys.FsSys, std.sys.SystemFs } {
@@ -1685,7 +1674,7 @@ test "ShellCore.close_host and Window.close enforce close-guard contract, idempo
         let retire_ix = win_close.find("retire_live_state(mut sh)") ?? 0
         assert close_host_ix > 0 && close_host_ix < retire_ix
         let win_close_prefix: str = win_close[..close_host_ix].clone()
-        assert !win_close_prefix.contains("retire_live") && !win_close_prefix.contains("box_drop") && !win_close_prefix.contains("clear_staged_a11y") && !win_close_prefix.contains("overlay_hits") && !win_close_prefix.contains("cursor")
+        assert !win_close_prefix.contains("retire_live") && !win_close_prefix.contains("box_drop") && !win_close_prefix.contains("clear_staged_a11y") && !win_close_prefix.contains("cursor")
 
         // Shared retire_live_state helper is zero-alloc and retires live bindings + drops live_box.
         let retire_state_ix = shell_b.find("@budget(max_heap_allocs: 0)\npriv fn retire_live_state(mut sh: ui.Window)") ?? 0

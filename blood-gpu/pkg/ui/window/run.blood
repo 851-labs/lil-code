@@ -15,7 +15,6 @@ priv fn present_with_anim<Msg>(
     let bytes = w.slab.v.decl.bytes.view_of()
     let sync = (!(kind is ui.engine.FrameKind.Idle) && w.surfaces_changed())
         || (sh.core.pending_onscreen.pending && sh.core.pending_onscreen.sync_surfaces)
-    if !(kind is ui.engine.FrameKind.Idle) { ui.engine.place_panes(sh, w.surfaces()) }
     sh.flush_with_anim(bytes, kind, active, animating, if sync { ui.PRESENT_SYNC_TX } else { 0u64 })
 }
 

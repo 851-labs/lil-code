@@ -244,35 +244,6 @@ _Static_assert(_Alignof(ClipRect) == 16, "ClipRect: align");
 _Static_assert(offsetof(ClipRect, rect) == 0, "ClipRect.rect: offset");
 _Static_assert(offsetof(ClipRect, radii) == 16, "ClipRect.radii: offset");
 
-typedef uint32_t GlassStyle;
-enum { GlassStyle_Regular = 0, GlassStyle_Clear = 1 };
-_Static_assert(sizeof(GlassStyle) == 4, "GlassStyle: size");
-_Static_assert(_Alignof(GlassStyle) == 4, "GlassStyle: align");
-
-typedef uint32_t GlassAppearance;
-enum { GlassAppearance_Dark = 0, GlassAppearance_Light = 1 };
-_Static_assert(sizeof(GlassAppearance) == 4, "GlassAppearance: size");
-_Static_assert(_Alignof(GlassAppearance) == 4, "GlassAppearance: align");
-
-typedef struct GlassKnobs {
-    float glass_opacity;
-    float frost_opacity;
-    float tint_alpha;
-    float corner_radius;
-    uint32_t tint_rgb;
-    GlassStyle style;
-    GlassAppearance appearance;
-} GlassKnobs;
-_Static_assert(sizeof(GlassKnobs) == 28, "GlassKnobs: size");
-_Static_assert(_Alignof(GlassKnobs) == 4, "GlassKnobs: align");
-_Static_assert(offsetof(GlassKnobs, glass_opacity) == 0, "GlassKnobs.glass_opacity: offset");
-_Static_assert(offsetof(GlassKnobs, frost_opacity) == 4, "GlassKnobs.frost_opacity: offset");
-_Static_assert(offsetof(GlassKnobs, tint_alpha) == 8, "GlassKnobs.tint_alpha: offset");
-_Static_assert(offsetof(GlassKnobs, corner_radius) == 12, "GlassKnobs.corner_radius: offset");
-_Static_assert(offsetof(GlassKnobs, tint_rgb) == 16, "GlassKnobs.tint_rgb: offset");
-_Static_assert(offsetof(GlassKnobs, style) == 20, "GlassKnobs.style: offset");
-_Static_assert(offsetof(GlassKnobs, appearance) == 24, "GlassKnobs.appearance: offset");
-
 typedef uint32_t ExternalSource;
 enum { ExternalSource_MetalTexture = 0, ExternalSource_PixelBuffer = 1, ExternalSource_Surface = 2 };
 _Static_assert(sizeof(ExternalSource) == 4, "ExternalSource: size");

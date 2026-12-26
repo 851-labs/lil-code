@@ -52,13 +52,13 @@ static uint64_t smoke_present_basic(
     const uint8_t *text_bytes, uint64_t text_len,
     const StrokeInst *strokes, uint64_t stroke_count,
     const ImageInst *images, uint64_t image_count,
-    uint64_t flags, uint64_t sidebar_w_milli
+    uint64_t flags
 ) {
     return blood_ui_present_frame(
         host, quads, quad_count, NULL, 0, NULL, 0,
         runs, run_count, text_bytes, text_len,
         strokes, stroke_count, images, image_count, NULL, 0,
-        flags, sidebar_w_milli
+        flags
     );
 }
 
@@ -335,7 +335,6 @@ extern bool ui_metal_test_cached_frame_probe(UiMetal *, double *out_trunc_w);
 extern uint32_t ui_metal_test_size_milli(float size_pt);
 extern bool ui_metal_test_mono_postscript_name(UiMetal *m, float size_pt, char *out, size_t out_cap);
 extern bool ui_metal_test_tabular_colon(UiMetal *m, float size_pt, float *colon_center, float *zero_center);
-extern uint32_t ui_metal_test_overlay_state(UiMetal *m);
 
 static void signal_reload(void *ctx) {
     dispatch_semaphore_signal((__bridge dispatch_semaphore_t)ctx);
@@ -352,7 +351,7 @@ static bool verify_shader_startup(void) {
     uint8_t before[32][64][4] = {0}, after[32][64][4] = {0};
     bool ok = ui_metal_test_device_id(m) == MTLCreateSystemDefaultDevice().registryID &&
         ui_metal_test_used_metallib(m) && ui_metal_test_instance_grows(m) == 0 &&
-        ui_metal_render(m, q, 2, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) > 0 &&
+        ui_metal_render(m, q, 2, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false) > 0 &&
         ui_metal_read_pixels(m, &before[0][0][0], sizeof(before)) == sizeof(before) &&
         ui_metal_test_pipeline_count(m) == 1;
     int lo = 255, hi = 0;
@@ -433,7 +432,7 @@ static bool verify_shader_fixes(void) {
         qs[2].border = (blood_f16x4){ 1, 0, 0, 0 };
         qs[2].second_ink = (blood_f16x4){ 1, 1, 1, 1 };
         // Gradient quad (kind 5) with pure red fill + opaque white 2px rim at (60, 10) -> check in next pass.
-        ok = ok && ui_metal_render_frame(m, qs, 3, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &cr, 1, 0, UI_METAL_FRAME_OFFSCREEN) > 0
+        ok = ok && ui_metal_render_frame(m, qs, 3, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &cr, 1, UI_METAL_FRAME_OFFSCREEN) > 0
                 && ui_metal_read_pixels(m, &px[0][0][0], sizeof(px)) == sizeof(px);
         // BGRA byte order: [0]=B, [1]=G, [2]=R, [3]=A.
         bool aa_edge = px[30][10][3] == 255;
@@ -455,7 +454,7 @@ static bool verify_shader_fixes(void) {
         qs[3].border = (blood_f16x4){ 2, 0, 0, 0 };
         qs[3].second_ink = (blood_f16x4){ 1, 0, 0, 1 };
         qs[3].shadow = (blood_f16x4){ 0, 1, 0, 0 };
-        ok = ok && ui_metal_render_frame(m, &qs[3], 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 0, UI_METAL_FRAME_OFFSCREEN) > 0
+        ok = ok && ui_metal_render_frame(m, &qs[3], 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, UI_METAL_FRAME_OFFSCREEN) > 0
                 && ui_metal_read_pixels(m, &px[0][0][0], sizeof(px)) == sizeof(px);
         bool g_fringe = px[13][12][2] == px[13][12][0] && px[13][12][1] == px[13][12][0]
                      && px[13][12][3] >= 140 && px[13][12][3] <= 155;
@@ -487,7 +486,7 @@ static bool verify_shader_fixes(void) {
         fr.flags = 4u | 16u;
         fr.border = (blood_f16x4){ 0, 0, 0, 1 };
         qs[qn++] = fr;
-        ok = ok && ui_metal_render_frame(m, qs, qn, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 0, UI_METAL_FRAME_OFFSCREEN) > 0
+        ok = ok && ui_metal_render_frame(m, qs, qn, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, UI_METAL_FRAME_OFFSCREEN) > 0
                 && ui_metal_read_pixels(m, &px[0][0][0], sizeof(px)) == sizeof(px);
         int in_lo = 255, in_hi = 0, out_lo = 255, out_hi = 0;
         for (int x = 32; x < 64; x++) {
@@ -512,7 +511,7 @@ static bool verify_shader_fixes(void) {
         qs[qn - 1].radii = (blood_f16x4){ 0, 0, 0, 0 };
         qs[qn - 1].clip = (blood_f32x4){ 0, 0, 0, 0 };
         qs[qn - 1].flags = 4u | 16u | 32u | (0u << 16u);
-        ok = ok && ui_metal_render_frame(m, qs, qn, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &fcr, 1, 0, UI_METAL_FRAME_OFFSCREEN) > 0
+        ok = ok && ui_metal_render_frame(m, qs, qn, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &fcr, 1, UI_METAL_FRAME_OFFSCREEN) > 0
                 && ui_metal_read_pixels(m, &px[0][0][0], sizeof(px)) == sizeof(px);
         if (!(px[10][108][0] == 0 && px[52][108][0] > 100)) {
             printf("shader_fixes frost rclip fail: tr=%u br=%u\n", px[10][108][0], px[52][108][0]);
@@ -544,7 +543,7 @@ static bool verify_shader_fixes(void) {
         st[1].ink = (blood_f16x4){ 1, 1, 1, 1 };
         st[1].meta = (blood_u32x4){ 0xFFFFFFFFu, 255, 1, 1 };
 
-        ok = ok && ui_metal_render_frame(m, NULL, 0, &tri, 1, NULL, 0, NULL, 0, NULL, 0, st, 2, NULL, 0, NULL, 0, 0, UI_METAL_FRAME_OFFSCREEN) > 0
+        ok = ok && ui_metal_render_frame(m, NULL, 0, &tri, 1, NULL, 0, NULL, 0, NULL, 0, st, 2, NULL, 0, NULL, 0, UI_METAL_FRAME_OFFSCREEN) > 0
                 && ui_metal_read_pixels(m, &px[0][0][0], sizeof(px)) == sizeof(px);
         bool tri_flat = px[5][5][0] > 0;
         for (int y = 4; y < 14; y++) for (int x = 4; x < 14; x++) if (px[y][x][0] != px[5][5][0]) tri_flat = false;
@@ -565,7 +564,7 @@ static bool verify_shader_fixes(void) {
 // The same text bytes can be lent at a new address, overwritten in place,
 // truncated to a new width or drawn with a different binding of the same face.
 static bool label_pixels(UiMetal *m, const TextRun *t, const uint8_t *text, uint8_t *pixels, size_t bytes) {
-    return ui_metal_render(m, NULL, 0, t, 1, text, t->byte_len, NULL, 0, NULL, 0, false, 0) > 0 &&
+    return ui_metal_render(m, NULL, 0, t, 1, text, t->byte_len, NULL, 0, NULL, 0, false) > 0 &&
            ui_metal_read_pixels(m, pixels, bytes) == bytes;
 }
 
@@ -641,7 +640,7 @@ static bool verify_metal_trace(void) {
             UiMetal *m = ui_metal_create(NULL, 160, 48, 1.0f, true);
             ok = m && !ui_metal_trace_enabled(m);
             for (int f = 0; f < 2 && ok; f++) {
-                ui_metal_render(m, NULL, 0, runs, 2, (const uint8_t *)text, sizeof(text) - 1, NULL, 0, NULL, 0, false, 0);
+                ui_metal_render(m, NULL, 0, runs, 2, (const uint8_t *)text, sizeof(text) - 1, NULL, 0, NULL, 0, false);
                 ok = ui_metal_dropped_frames(m) == 0;
             }
             if (ok) ok = ui_metal_read_pixels(m, px_off, sizeof(px_off)) == sizeof(px_off);
@@ -665,9 +664,9 @@ static bool verify_metal_trace(void) {
                 (void)ui_metal_measure_text(m, mid, sizeof(mid), 12.0f, 0, NULL, 0);
                 (void)ui_metal_measure_text(m, big, sizeof(big), 12.0f, 0, NULL, 0);
                 (void)ui_metal_measure_text(m, s, 3, 12.0f, 0, fam, sizeof(fam) - 1);
-                ui_metal_render(m, NULL, 0, runs, 2, (const uint8_t *)text, sizeof(text) - 1, NULL, 0, NULL, 0, false, 0);
+                ui_metal_render(m, NULL, 0, runs, 2, (const uint8_t *)text, sizeof(text) - 1, NULL, 0, NULL, 0, false);
                 ui_metal_trace_sync_tx(m, 1u | 16u, true, 12000uLL);
-                ui_metal_render(m, NULL, 0, runs, 2, (const uint8_t *)text, sizeof(text) - 1, NULL, 0, NULL, 0, false, 0);
+                ui_metal_render(m, NULL, 0, runs, 2, (const uint8_t *)text, sizeof(text) - 1, NULL, 0, NULL, 0, false);
                 ok = ok && ui_metal_dropped_frames(m) == 0 &&
                      ui_metal_read_pixels(m, px_on, sizeof(px_on)) == sizeof(px_on);
             }
@@ -722,7 +721,7 @@ static bool verify_metal_trace(void) {
         if (m) {
             for (uint32_t f = 0; f < 256u; f++) {
                 bool last = (f == 255u);
-                ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, last, 0);
+                ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, last);
                 if (last) ui_metal_trace_sync_tx(m, 8u, true, 5000uLL);
             }
             ui_metal_destroy(m);
@@ -758,7 +757,7 @@ static bool icon_ink_span(UiMetal *m, uint32_t fb_w, uint32_t fb_h, float slot_w
     size_t bytes = (size_t)fb_w * (size_t)fb_h * 4u;
     uint8_t *px = (uint8_t *)calloc(1u, bytes);
     if (!px) return false;
-    bool ok = ui_metal_render_frame(m, NULL, 0, NULL, 0, &ir, 1, NULL, 0, name, sizeof(name) - 1u, NULL, 0, NULL, 0, NULL, 0, 0.0f, UI_METAL_FRAME_OFFSCREEN) > 0 &&
+    bool ok = ui_metal_render_frame(m, NULL, 0, NULL, 0, &ir, 1, NULL, 0, name, sizeof(name) - 1u, NULL, 0, NULL, 0, NULL, 0, UI_METAL_FRAME_OFFSCREEN) > 0 &&
               ui_metal_read_pixels(m, px, bytes) == bytes;
     uint32_t min_x = fb_w, max_x = 0, min_y = fb_h, max_y = 0;
     if (ok) {
@@ -819,7 +818,7 @@ static bool verify_icon_clip_zero(void) {
         icons[i].rgba[0] = 255u; icons[i].rgba[1] = 255u; icons[i].rgba[2] = 255u; icons[i].rgba[3] = 255u;
     }
     uint8_t px[64u * 32u * 4u] = { 0 };
-    bool ok = ui_metal_render_frame(m, NULL, 0, NULL, 0, icons, 2, NULL, 0, name, sizeof(name) - 1u, NULL, 0, NULL, 0, clips, 2, 0.0f, UI_METAL_FRAME_OFFSCREEN) > 0 &&
+    bool ok = ui_metal_render_frame(m, NULL, 0, NULL, 0, icons, 2, NULL, 0, name, sizeof(name) - 1u, NULL, 0, NULL, 0, clips, 2, UI_METAL_FRAME_OFFSCREEN) > 0 &&
               ui_metal_read_pixels(m, px, sizeof(px)) == sizeof(px);
     uint32_t left_lit = 0u, right_lit = 0u;
     for (uint32_t y = 0; y < 32u; y++) {
@@ -956,7 +955,7 @@ static bool verify_text_caches(void) {
     memcpy(caller_buf, lines, text_n);
     TextRun block = run(4, 4, 220, 1980, 0, (uint32_t)text_n, 10, 0);
     double trunc_before = 0.0, trunc_after = 0.0;
-    bool ok = ui_metal_render(m, NULL, 0, &block, 1, (const uint8_t *)caller_buf, text_n, NULL, 0, NULL, 0, false, 0) > 0 &&
+    bool ok = ui_metal_render(m, NULL, 0, &block, 1, (const uint8_t *)caller_buf, text_n, NULL, 0, NULL, 0, false) > 0 &&
               ui_metal_read_pixels(m, px_before, px_n) == px_n &&
               ui_metal_test_cached_frame_probe(m, &trunc_before);
     uint64_t built1 = ui_metal_test_frame_builds(m);
@@ -966,20 +965,20 @@ static bool verify_text_caches(void) {
     ok = ok && built1 >= 1 &&
          ui_metal_test_cached_frame_probe(m, &trunc_after) &&
          trunc_before == trunc_after &&
-         ui_metal_render(m, NULL, 0, &block, 1, (const uint8_t *)lines, text_n, NULL, 0, NULL, 0, false, 0) > 0 &&
+         ui_metal_render(m, NULL, 0, &block, 1, (const uint8_t *)lines, text_n, NULL, 0, NULL, 0, false) > 0 &&
          ui_metal_test_frame_builds(m) == built1 &&
          ui_metal_read_pixels(m, px_after, px_n) == px_n &&
          memcmp(px_before, px_after, px_n) == 0;
     free(px_before);
     free(px_after);
     uint64_t raster1 = ui_metal_test_raster_grows(m);
-    ok = ok && raster1 >= 1 && ui_metal_render(m, NULL, 0, &block, 1, (const uint8_t *)lines, sizeof(lines), NULL, 0, NULL, 0, false, 0) > 0 &&
+    ok = ok && raster1 >= 1 && ui_metal_render(m, NULL, 0, &block, 1, (const uint8_t *)lines, sizeof(lines), NULL, 0, NULL, 0, false) > 0 &&
          ui_metal_test_raster_grows(m) == raster1;
     static const uint8_t big[] = "W";
     TextRun large = run(4, 4, 220, 120, 0, 1, 96, 0);
-    ok = ok && ui_metal_render(m, NULL, 0, &large, 1, big, 1, NULL, 0, NULL, 0, false, 0) > 0;
+    ok = ok && ui_metal_render(m, NULL, 0, &large, 1, big, 1, NULL, 0, NULL, 0, false) > 0;
     uint64_t raster2 = ui_metal_test_raster_grows(m);
-    ok = ok && ui_metal_render(m, NULL, 0, &large, 1, big, 1, NULL, 0, NULL, 0, false, 0) > 0 &&
+    ok = ok && ui_metal_render(m, NULL, 0, &large, 1, big, 1, NULL, 0, NULL, 0, false) > 0 &&
          ui_metal_test_raster_grows(m) == raster2;
     ui_metal_destroy(m);
     return ok;
@@ -1197,7 +1196,7 @@ static bool verify_fast_text_and_clip_dedup(void) {
             }
             runs[MANY - 1u] = run(200.0f, 200.0f, 24.0f, 24.0f, 0u, 1u, 14u, 4u);
             const uint8_t a_ch[] = "A";
-            bool ren_ok = ui_metal_render(mf, NULL, 0, runs, MANY, a_ch, 1u, NULL, 0, NULL, 0, false, 0) > 0;
+            bool ren_ok = ui_metal_render(mf, NULL, 0, runs, MANY, a_ch, 1u, NULL, 0, NULL, 0, false) > 0;
             bool rd_ok = ren_ok && ui_metal_read_pixels(mf, px_fast, N) == N;
             size_t corner = 0;
             if (rd_ok) {
@@ -1213,7 +1212,7 @@ static bool verify_fast_text_and_clip_dedup(void) {
                 const uint8_t wide[] = "WWWWW";
                 for (uint32_t i = 0; i < MANY - 1u; i++) runs[i] = run(10.0f, 10.0f, 10.0f, 24.0f, 0u, 5u, 14u, 4u);
                 runs[MANY - 1u] = run(120.0f, 120.0f, 10.0f, 24.0f, 0u, 5u, 14u, 4u);
-                ok = ui_metal_render(mf, NULL, 0, runs, MANY, wide, 5u, NULL, 0, NULL, 0, false, 0) > 0 &&
+                ok = ui_metal_render(mf, NULL, 0, runs, MANY, wide, 5u, NULL, 0, NULL, 0, false) > 0 &&
                      ui_metal_test_last_clip_count(mf) == 2u &&
                      ui_metal_read_pixels(mf, px_fast, N) == N;
                 size_t inside = 0, spill = 0, tail = 0;
@@ -1251,7 +1250,7 @@ static bool verify_long_paragraph(void) {
     size_t n = (size_t)PW * PH * 4u;
     uint8_t *px = malloc(n);
     TextRun t = run(4, 4, 100, 1590, 0, sizeof(text), 10, 0);
-    bool ok = px && ui_metal_render(m, NULL, 0, &t, 1, text, sizeof(text), NULL, 0, NULL, 0, false, 0) > 0 &&
+    bool ok = px && ui_metal_render(m, NULL, 0, &t, 1, text, sizeof(text), NULL, 0, NULL, 0, false) > 0 &&
               ui_metal_read_pixels(m, px, n) == n;
     size_t inked = 0;
     if (ok) {
@@ -1304,7 +1303,7 @@ static bool verify_instance_growth(void) {
     runs[NR - 1].align = 0x80;
     uint64_t grows = 0;
     for (unsigned i = 0; ok && i < 6; i++) {
-        ok = ui_metal_render(m, qs, NQ, runs, NR, text, sizeof(text), ss, NS, NULL, 0, false, 0) > 0;
+        ok = ui_metal_render(m, qs, NQ, runs, NR, text, sizeof(text), ss, NS, NULL, 0, false) > 0;
         if (i == 2) grows = ui_metal_test_instance_grows(m);
     }
     uint8_t px[100][200][4];
@@ -1341,7 +1340,7 @@ static bool verify_color_emoji(void) {
     TextRun tr = run(10.0f, 16.0f, 300.0f, 32.0f, 0u, slen, 15u, 0u);
 
     // 1. White text: builds PIPE_GLYPH + PIPE_GLYPH_COLOR and the uploads of both (plus startup PIPE_QUAD = 5).
-    ok = ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false, 0) > 0 &&
+    ok = ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false) > 0 &&
          ui_metal_read_pixels(m, px_white, N) == N &&
          ui_metal_test_pipeline_count(m) == 5;
     uint64_t up1 = ui_metal_test_glyph_uploads(m);
@@ -1349,7 +1348,7 @@ static bool verify_color_emoji(void) {
 
     // 2. Second identical frame hits glyph_map with 0 new uploads.
     ok = ok &&
-         ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false, 0) > 0 &&
+         ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false) > 0 &&
          ui_metal_test_glyph_uploads(m) == up1;
 
     // 3. Recolor the run to orange (#ff8800) and green (#00dc40): ASCII changes hue, emoji stay intact.
@@ -1357,14 +1356,14 @@ static bool verify_color_emoji(void) {
     const uint64_t letters = 10u;
     tr.rgba[0] = 255u; tr.rgba[1] = 136u; tr.rgba[2] = 0u; tr.rgba[3] = 255u;
     ok = ok &&
-         ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false, 0) > 0 &&
+         ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false) > 0 &&
          ui_metal_read_pixels(m, px_orange, N) == N &&
          ui_metal_test_glyph_uploads(m) - up1 <= letters;
     up1 = ui_metal_test_glyph_uploads(m);
 
     tr.rgba[0] = 0u; tr.rgba[1] = 220u; tr.rgba[2] = 64u; tr.rgba[3] = 255u;
     ok = ok &&
-         ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false, 0) > 0 &&
+         ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false) > 0 &&
          ui_metal_read_pixels(m, px_green, N) == N &&
          ui_metal_test_glyph_uploads(m) - up1 <= letters;
     up1 = ui_metal_test_glyph_uploads(m);
@@ -1372,7 +1371,7 @@ static bool verify_color_emoji(void) {
     // 4. Half-opacity orange run (rgba[3] = 128): 0 new uploads, scales emoji alpha linearly.
     tr.rgba[0] = 255u; tr.rgba[1] = 136u; tr.rgba[2] = 0u; tr.rgba[3] = 128u;
     ok = ok &&
-         ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false, 0) > 0 &&
+         ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false) > 0 &&
          ui_metal_read_pixels(m, px_half, N) == N &&
          ui_metal_test_glyph_uploads(m) == up1;
 
@@ -1441,12 +1440,12 @@ static bool verify_color_emoji(void) {
         static const char flag_s[] = "🇫🇷";
         TextRun big = run(12.0f, 8.0f, 240.0f, 124.0f, 0u, (uint32_t)(sizeof(flag_s) - 1u), 96u, 0u);
         big.rgba[0] = 0u; big.rgba[1] = 220u; big.rgba[2] = 64u; big.rgba[3] = 255u;
-        ok = ui_metal_render(m, NULL, 0, &big, 1, (const uint8_t *)flag_s, sizeof(flag_s) - 1u, NULL, 0, NULL, 0, false, 0) > 0 &&
+        ok = ui_metal_render(m, NULL, 0, &big, 1, (const uint8_t *)flag_s, sizeof(flag_s) - 1u, NULL, 0, NULL, 0, false) > 0 &&
              ui_metal_read_pixels(m, px_green, N) == N &&
              ui_metal_test_large_glyph_count(m) == 1u;
         uint64_t up_big = ui_metal_test_glyph_uploads(m);
         ok = ok && up_big == up1 + 1u &&
-             ui_metal_render(m, NULL, 0, &big, 1, (const uint8_t *)flag_s, sizeof(flag_s) - 1u, NULL, 0, NULL, 0, false, 0) > 0 &&
+             ui_metal_render(m, NULL, 0, &big, 1, (const uint8_t *)flag_s, sizeof(flag_s) - 1u, NULL, 0, NULL, 0, false) > 0 &&
              ui_metal_test_glyph_uploads(m) == up_big;
         size_t big_blue = 0, big_red = 0;
         for (size_t i = 0; ok && i < (size_t)N; i += 4u) {
@@ -1505,7 +1504,7 @@ static bool verify_offscreen_image_invalidation(void) {
     tile.image = id1;
 
     // 1. Fresh render draws red; unreferenced, empty, and failed image mutations leave replay valid.
-    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false, 0);
+    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false);
     bool ok = id1 != 0u && id2 != 0u && id1 != id2 && ui_metal_dropped_frames(m) == 0 && pp == 1u &&
         ui_metal_read_pixels(m, px, sizeof(px)) == sizeof(px) && px[ctr + 2] > 200 && px[ctr + 0] < 40;
     ok = ok && ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u);
@@ -1524,7 +1523,7 @@ static bool verify_offscreen_image_invalidation(void) {
     ok = ok && ui_metal_read_pixels(m, px, sizeof(px)) == 0u && pp == 2u;
 
     // 3. Releasing referenced image while fresh keeps cached pixels until offscreen becomes stale.
-    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false, 0);
+    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false);
     ui_metal_release_image(m, id1);
     ok = ok && pp == 3u &&
         ui_metal_read_pixels(m, px, sizeof(px)) == sizeof(px) && pp == 3u &&
@@ -1533,7 +1532,7 @@ static bool verify_offscreen_image_invalidation(void) {
     ok = ok && ui_metal_read_pixels(m, px, sizeof(px)) == 0u && pp == 3u;
 
     // 4. Binding a slot that was unbound when rendered invalidates replay too.
-    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false, 0);
+    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false);
     ok = ok && pp == 4u && ui_metal_read_pixels(m, px, sizeof(px)) == sizeof(px) && px[ctr + 3] == 0;
     ok = ok && ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u);
     ok = ok && ui_metal_upload_image(m, id1, red, sizeof(red), 4, 4) == id1 && pp == 4u;
@@ -1541,7 +1540,7 @@ static bool verify_offscreen_image_invalidation(void) {
 
     // 5. Overlay image instances are covered as well.
     tile.flags = 4u;
-    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false, 0);
+    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false);
     ok = ok && pp == 5u && ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u);
     ui_metal_release_image(m, id1);
     ok = ok && ui_metal_read_pixels(m, px, sizeof(px)) == 0u && pp == 5u;
@@ -1550,7 +1549,7 @@ static bool verify_offscreen_image_invalidation(void) {
     tile.flags = 0u;
     tile.image = UI_IMAGE_EXTERNAL | 1u;
     ok = ok && ui_metal_upload_external(m, 1u, red, sizeof(red), 4, 4, 16, PixelOrder_Rgba8);
-    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false, 0);
+    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false);
     ok = ok && pp == 6u && ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u);
     ok = ok && !ui_metal_clear_external(m, 2u) &&
         ui_metal_upload_external(m, 2u, green, sizeof(green), 4, 4, 16, PixelOrder_Rgba8) &&
@@ -1567,13 +1566,13 @@ static bool verify_offscreen_image_invalidation(void) {
     MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm_sRGB width:4 height:4 mipmapped:NO];
     td.usage = MTLTextureUsageShaderRead;
     id<MTLTexture> ext_tex = dev ? [dev newTextureWithDescriptor:td] : nil;
-    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false, 0);
+    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false);
     ok = ok && ext_tex != nil && pp == 8u &&
         ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u) &&
         ui_metal_set_external(m, 1u, ExternalSource_MetalTexture, (__bridge void *)ext_tex, 0u) &&
         pp == 8u && ui_metal_read_pixels(m, px, sizeof(px)) == 0u;
 
-    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false, 0);
+    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false);
     ok = ok && pp == 9u && ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u) &&
         ui_metal_clear_external(m, 1u) && pp == 9u &&
         ui_metal_read_pixels(m, px, sizeof(px)) == 0u &&
@@ -1627,7 +1626,7 @@ static bool verify_fractional_scale_clip_seam(void) {
             qs[3].second_ink = (blood_f16x4){ 0, 0, 0, (_Float16)0.52f };
             qs[3].shadow = (blood_f16x4){ 1, 0, 0, 0 };
             qs[3].clip = (blood_f32x4){ 124.0f, yf, 112.0f, 300.0f };
-            if (ui_metal_render(m, qs, 4, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) <= 0 ||
+            if (ui_metal_render(m, qs, 4, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false) <= 0 ||
                 ui_metal_read_pixels(m, px, nbytes) != nbytes) {
                 ok = false;
                 break;
@@ -1676,7 +1675,7 @@ static bool verify_fractional_scale_clip_seam(void) {
             qs[2] = quad(0.0f, 199.0f, 256.0f, 12.0f, 0.0f, 0.0f, 0.0f);
             qs[2].radii = (blood_f16x4){ 0, 0, 0, 0 };
             qs[2].fill = (blood_f16x4){ 0, (_Float16)0.5f, 0, (_Float16)0.5f };
-            if (ui_metal_render(m, qs, 3, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) <= 0 ||
+            if (ui_metal_render(m, qs, 3, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false) <= 0 ||
                 ui_metal_read_pixels(m, px, nbytes) != nbytes) {
                 ok = false;
             } else {
@@ -1724,7 +1723,7 @@ static bool verify_fractional_scale_clip_seam(void) {
             // Lower-bound clip_coverage: [320, 500) x [199, 599) -> row 496 empty, row 497 inked.
             trs[1] = run(324.0f, 190.0f, 160.0f, 24.0f, 0u, (uint32_t)(sizeof(txt) - 1u), 16u, 0u);
             trs[1].clip = (blood_f32x4){ 320.0f, 199.0f, 180.0f, 400.0f };
-            if (ui_metal_render(m, qs, 2, trs, 2, txt, sizeof(txt) - 1u, NULL, 0, NULL, 0, false, 0) <= 0 ||
+            if (ui_metal_render(m, qs, 2, trs, 2, txt, sizeof(txt) - 1u, NULL, 0, NULL, 0, false) <= 0 ||
                 ui_metal_read_pixels(m, px, nbytes) != nbytes) {
                 ok = false;
             } else {
@@ -1774,7 +1773,7 @@ static bool verify_fractional_scale_clip_seam(void) {
             QuadInst q = quad(0.0f, 0.0f, (float)cases[ci].w, (float)cases[ci].h, 1.0f, 1.0f, 1.0f);
             q.radii = (blood_f16x4){ 0, 0, 0, 0 };
             q.clip = (blood_f32x4){ 0.0f, 0.0f, (float)cases[ci].w, (float)cases[ci].h };
-            if (!px || ui_metal_render(m, &q, 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) <= 0 ||
+            if (!px || ui_metal_render(m, &q, 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false) <= 0 ||
                 ui_metal_read_pixels(m, px, nb) != nb) {
                 ok = false;
             } else {
@@ -1794,7 +1793,7 @@ static bool verify_fractional_scale_clip_seam(void) {
                     qs2[1] = quad(0.0f, 0.0f, 95.0f, 32.0f, 1.0f, 1.0f, 1.0f);
                     qs2[1].radii = (blood_f16x4){ 0, 0, 0, 0 };
                     qs2[1].clip = (blood_f32x4){ 0.0f, 0.0f, 94.0f, 32.0f };
-                    if (ui_metal_render(m, qs2, 2, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) <= 0 ||
+                    if (ui_metal_render(m, qs2, 2, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false) <= 0 ||
                         ui_metal_read_pixels(m, px, nb) != nb) {
                         ok = false;
                     } else {
@@ -1829,7 +1828,7 @@ static bool verify_glyph_atlas_clear(void) {
 
     // First text frame with no rasterized glyphs still clears the newly created private atlas.
     tr.byte_len = 1u;
-    ok = ok && ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)" ", 1, NULL, 0, NULL, 0, false, 0) > 0;
+    ok = ok && ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)" ", 1, NULL, 0, NULL, 0, false) > 0;
     const uint32_t want_usage = (uint32_t)(MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget);
     ok = ok && ui_metal_test_atlas_state(m, &usage, &storage, &needs_clear, &nz) &&
          (usage & want_usage) == want_usage &&
@@ -1838,16 +1837,16 @@ static bool verify_glyph_atlas_clear(void) {
 
     // Populate atlas texels, then trigger an atlas reset via backing-scale change.
     tr.byte_len = 5u;
-    ok = ok && ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)"Hello", 5, NULL, 0, NULL, 0, false, 0) > 0;
+    ok = ok && ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)"Hello", 5, NULL, 0, NULL, 0, false) > 0;
     ok = ok && ui_metal_test_atlas_state(m, NULL, NULL, &needs_clear, &nz) && !needs_clear && nz > 0uLL;
 
     ui_metal_resize(m, 64, 32, 2.0f);
-    ok = ok && ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) > 0;
+    ok = ok && ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false) > 0;
     ok = ok && ui_metal_test_atlas_state(m, NULL, NULL, &needs_clear, &nz) && !needs_clear && nz == 0uLL;
 
     // Re-populating after reset works without drops.
     tr.byte_len = 2u;
-    ok = ok && ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)"Hi", 2, NULL, 0, NULL, 0, false, 0) > 0;
+    ok = ok && ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)"Hi", 2, NULL, 0, NULL, 0, false) > 0;
     ok = ok && ui_metal_test_atlas_state(m, NULL, NULL, &needs_clear, &nz) && !needs_clear && nz > 0uLL &&
          ui_metal_dropped_frames(m) == 0uLL;
 
@@ -1896,13 +1895,13 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
     tr.rgba[0] = tr.rgba[1] = tr.rgba[2] = tr.rgba[3] = 255u;
     tr.byte_len = 2u;
     const uint8_t hi[] = "Hi";
-    ok = ok && ui_metal_render(m, NULL, 0, &tr, 1, hi, 2, NULL, 0, NULL, 0, false, 0) > 0 &&
+    ok = ok && ui_metal_render(m, NULL, 0, &tr, 1, hi, 2, NULL, 0, NULL, 0, false) > 0 &&
          ui_metal_test_last_atlas_reset_ns(m) == 0uLL;
     ui_metal_resize(m, 64, 32, 2.0f);
-    ok = ok && ui_metal_render(m, NULL, 0, &tr, 1, hi, 2, NULL, 0, NULL, 0, false, 0) > 0 &&
+    ok = ok && ui_metal_render(m, NULL, 0, &tr, 1, hi, 2, NULL, 0, NULL, 0, false) > 0 &&
          ui_metal_test_last_atlas_reset_ns(m) == 0uLL;
     ui_metal_test_mark_atlas_overflow(m);
-    ok = ok && ui_metal_render(m, NULL, 0, &tr, 1, hi, 2, NULL, 0, NULL, 0, false, 0) > 0 &&
+    ok = ok && ui_metal_render(m, NULL, 0, &tr, 1, hi, 2, NULL, 0, NULL, 0, false) > 0 &&
          ui_metal_test_last_atlas_reset_ns(m) != 0uLL;
 
     // 3. Cold-glyph budget is gated on a live icon-ready callback; combined OTHER+OVERFLOW never stamps cooldown.
@@ -1921,7 +1920,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
         gate_ok = gate_ok && !ui_metal_test_budget_active_for_live(mc);
         ui_metal_test_mark_atlas_overflow(mc);
         ui_metal_test_mark_atlas_other(mc);
-        bool combined_ok = ui_metal_render(mc, NULL, 0, &tr, 1, hi, 2, NULL, 0, NULL, 0, false, 0) > 0 &&
+        bool combined_ok = ui_metal_render(mc, NULL, 0, &tr, 1, hi, 2, NULL, 0, NULL, 0, false) > 0 &&
                            ui_metal_test_last_atlas_reset_ns(mc) == 0uLL;
         ok = ok && gate_ok && combined_ok;
         if (!(gate_ok && combined_ok)) {
@@ -1963,7 +1962,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
         bool step5_armed = ui_metal_test_atlas_wake_armed(ml);
         uint64_t stamped = ui_metal_test_last_atlas_reset_ns(ml);
         ui_metal_resize(ml, 64, 32, 2.0f);
-        bool step5_frame = ui_metal_render(ml, NULL, 0, &tr, 1, hi, 2, NULL, 0, NULL, 0, false, 0) > 0;
+        bool step5_frame = ui_metal_render(ml, NULL, 0, &tr, 1, hi, 2, NULL, 0, NULL, 0, false) > 0;
         // The onscreen commit cancels the armed wake once; the pre-commit reset must not bump gen.
         bool step5_ok = step5_armed && step5_frame &&
                         !ui_metal_test_atlas_wake_armed(ml) &&
@@ -2080,7 +2079,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
             uint64_t g_off = ui_metal_test_atlas_wake_gen(ml);
             bool off_frame = ui_metal_render_frame(ml, NULL, 0, NULL, 0, NULL, 0, &tr, 1,
                                                    (const uint8_t *)"Hi", 2, NULL, 0, NULL, 0, NULL, 0,
-                                                   0.0f, UI_METAL_FRAME_OFFSCREEN) > 0;
+                                                   UI_METAL_FRAME_OFFSCREEN) > 0;
             // Offscreen glyph-atlas reset wakes once while keeping the armed 30 s retry timer.
             bool off_kept = off_frame && ui_metal_test_atlas_wake_armed(ml) &&
                             ui_metal_test_atlas_wake_gen(ml) == g_off &&
@@ -2089,7 +2088,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
             ui_metal_test_mark_atlas_other(ml);
             bool on_frame = ui_metal_render_frame(ml, NULL, 0, NULL, 0, NULL, 0, &tr, 1,
                                                   (const uint8_t *)"Hi", 2, NULL, 0, NULL, 0, NULL, 0,
-                                                  0.0f, 0u) > 0;
+                                                  0u) > 0;
             // The onscreen commit cancels the kept wake once; the wake count stays 1.
             offscreen_preserved = off_kept && on_frame &&
                                   !ui_metal_test_atlas_wake_armed(ml) &&
@@ -2157,7 +2156,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
             uint64_t gf = ui_metal_test_atlas_wake_gen(mf);
             uint64_t dropped = ui_metal_render_frame(mf, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
                                                      NULL, 0, NULL, 0, NULL, 0, NULL, 0,
-                                                     0.0f, 0u);
+                                                     0u);
             full_reset_ok = dropped == 0u &&
                             ui_metal_test_immediate_wake_needed(mf) &&
                             ui_metal_test_atlas_wake_armed(mf) &&
@@ -2190,7 +2189,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                 uint64_t gb0 = ui_metal_test_atlas_wake_gen(mb);
                 bool first_drop = ui_metal_render_frame(mb, NULL, 0, NULL, 0, NULL, 0, &btr, 1,
                                                        bh, 2, NULL, 0, NULL, 0, NULL, 0,
-                                                       0.0f, 0u) == 0u;
+                                                       0u) == 0u;
                 bool first_ok = first_drop && ui_metal_test_atlas_wake_armed(mb) &&
                                 ui_metal_test_atlas_wake_gen(mb) == gb0 + 1u &&
                                 ui_metal_test_drop_retry_shift(mb) == 1u &&
@@ -2200,7 +2199,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                 for (int d = 0; d < 4; d++) {
                     bool dropped_d = ui_metal_render_frame(mb, NULL, 0, NULL, 0, NULL, 0, &btr, 1,
                                                            bh, 2, NULL, 0, NULL, 0, NULL, 0,
-                                                           0.0f, 0u) == 0u;
+                                                           0u) == 0u;
                     burst_drops_ok = burst_drops_ok && dropped_d &&
                                      ui_metal_test_atlas_wake_armed(mb) &&
                                      ui_metal_test_atlas_wake_gen(mb) == gb_first &&
@@ -2209,7 +2208,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                 burst_layer.allowDrawable = YES;
                 bool commit_frame = ui_metal_render_frame(mb, NULL, 0, NULL, 0, NULL, 0, &btr, 1,
                                                           bh, 2, NULL, 0, NULL, 0, NULL, 0,
-                                                          0.0f, 0u) > 0u;
+                                                          0u) > 0u;
                 bool commit_ok = commit_frame &&
                                  !ui_metal_test_atlas_wake_armed(mb) &&
                                  ui_metal_test_atlas_wake_gen(mb) == gb_first + 1u &&
@@ -2250,7 +2249,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                 const uint8_t wl[] = "ABCDEF";
                 ui_metal_test_schedule_atlas_wake(mw, 10000uLL * 1000000uLL);
                 uint64_t gw = ui_metal_test_atlas_wake_gen(mw);
-                bool wframe = ui_metal_render(mw, NULL, 0, &wtr, 1, wl, 6, NULL, 0, NULL, 0, false, 0) > 0;
+                bool wframe = ui_metal_render(mw, NULL, 0, &wtr, 1, wl, 6, NULL, 0, NULL, 0, false) > 0;
                 wake_cancel_ok = wframe && ui_metal_test_glyph_budget_short(mw) &&
                                  ui_metal_test_immediate_wake_needed(mw) &&
                                  !ui_metal_test_atlas_wake_armed(mw) &&
@@ -2304,7 +2303,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                 bool null_cb_ok = null_reset_ok && null_drop_retry;
 
                 bool frame_ok = ui_metal_render(mn, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
-                                               NULL, 0, false, 0.0f) > 0;
+                                               NULL, 0, false) > 0;
                 ui_metal_test_mark_async_icon_grow_fail(mn);
                 uint8_t idle_px[64 * 32 * 4];
                 (void)ui_metal_read_pixels(mn, idle_px, sizeof(idle_px));
@@ -2313,7 +2312,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                                   !ui_metal_test_icon_atlas_full(mn) &&
                                   ui_metal_test_immediate_wake_needed(mn);
                 bool clean_ok = ui_metal_render(mn, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
-                                                NULL, 0, false, 0.0f) > 0 &&
+                                                NULL, 0, false) > 0 &&
                                 !ui_metal_test_immediate_wake_needed(mn) &&
                                 atomic_load_explicit(&nprobe.count, memory_order_acquire) == 1;
                 bool windowed_wake_ok = latched_ok && clean_ok;
@@ -2321,13 +2320,13 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                 ui_metal_test_mark_icon_atlas_full(mn);
                 bool off_frame = ui_metal_render_frame(mn, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
                                                        NULL, 0, NULL, 0, NULL, 0, NULL, 0,
-                                                       0.0f, UI_METAL_FRAME_OFFSCREEN) > 0;
+                                                       UI_METAL_FRAME_OFFSCREEN) > 0;
                 bool off_latched = off_frame &&
                                    atomic_load_explicit(&nprobe.count, memory_order_acquire) == 2 &&
                                    !ui_metal_test_icon_atlas_full(mn) &&
                                    ui_metal_test_immediate_wake_needed(mn);
                 bool off_clean = ui_metal_render(mn, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
-                                                 NULL, 0, false, 0.0f) > 0 &&
+                                                 NULL, 0, false) > 0 &&
                                  !ui_metal_test_immediate_wake_needed(mn) &&
                                  atomic_load_explicit(&nprobe.count, memory_order_acquire) == 2;
                 bool offscreen_reset_wake_ok = off_latched && off_clean;
@@ -2337,12 +2336,12 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                 ui_metal_test_mark_atlas_other(mn);
                 bool glyph_off_frame = ui_metal_render_frame(mn, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
                                                              NULL, 0, NULL, 0, NULL, 0, NULL, 0,
-                                                             0.0f, UI_METAL_FRAME_OFFSCREEN) > 0;
+                                                             UI_METAL_FRAME_OFFSCREEN) > 0;
                 bool glyph_off_latched = glyph_off_frame &&
                                          atomic_load_explicit(&nprobe.count, memory_order_acquire) == 3 &&
                                          ui_metal_test_immediate_wake_needed(mn);
                 bool glyph_off_clean = ui_metal_render(mn, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
-                                                       NULL, 0, false, 0.0f) > 0 &&
+                                                       NULL, 0, false) > 0 &&
                                        !ui_metal_test_immediate_wake_needed(mn) &&
                                        atomic_load_explicit(&nprobe.count, memory_order_acquire) == 3;
                 bool glyph_reset_wake_ok = glyph_off_latched && glyph_off_clean;
@@ -2353,7 +2352,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                 bool held_ok = ui_metal_test_take_inflight(mn);
                 bool drain_frame = ui_metal_render_frame(mn, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
                                                          NULL, 0, NULL, 0, NULL, 0, NULL, 0,
-                                                         0.0f, UI_METAL_FRAME_OFFSCREEN) > 0;
+                                                         UI_METAL_FRAME_OFFSCREEN) > 0;
                 bool drain_timed_out = held_ok && !drain_frame &&
                                        ui_metal_test_has_async_icon_grow_fail(mn) &&
                                        ui_metal_test_icon_atlas_full(mn) &&
@@ -2364,7 +2363,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                 uint8_t drain_px[64 * 32 * 4];
                 (void)ui_metal_read_pixels(mn, drain_px, sizeof(drain_px));
                 bool drain_clean = ui_metal_render(mn, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
-                                                   NULL, 0, false, 0.0f) > 0 &&
+                                                   NULL, 0, false) > 0 &&
                                    !ui_metal_test_icon_atlas_full(mn) &&
                                    !ui_metal_test_has_async_icon_grow_fail(mn) &&
                                    !ui_metal_test_immediate_wake_needed(mn);
@@ -2386,13 +2385,13 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                 ui_metal_test_mark_atlas_other(mh);
                 bool headless_glyph_frame = ui_metal_render_frame(mh, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
                                                                   NULL, 0, NULL, 0, NULL, 0, NULL, 0,
-                                                                  0.0f, UI_METAL_FRAME_OFFSCREEN) > 0;
+                                                                  UI_METAL_FRAME_OFFSCREEN) > 0;
                 ui_metal_test_set_frame_wait_ns(mh, 1000000uLL);
                 ui_metal_test_mark_async_icon_grow_fail(mh);
                 bool headless_held_ok = ui_metal_test_take_inflight(mh);
                 bool headless_drain_frame = ui_metal_render_frame(mh, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
                                                                   NULL, 0, NULL, 0, NULL, 0, NULL, 0,
-                                                                  0.0f, UI_METAL_FRAME_OFFSCREEN) > 0;
+                                                                  UI_METAL_FRAME_OFFSCREEN) > 0;
                 bool headless_timeout_ok = headless_glyph_frame && headless_held_ok && !headless_drain_frame &&
                                            ui_metal_test_has_async_icon_grow_fail(mh) &&
                                            ui_metal_test_icon_atlas_full(mh);
@@ -2401,7 +2400,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                 uint8_t headless_drain_px[64 * 32 * 4];
                 (void)ui_metal_read_pixels(mh, headless_drain_px, sizeof(headless_drain_px));
                 bool headless_flush = ui_metal_render(mh, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
-                                                      NULL, 0, false, 0.0f) > 0 &&
+                                                      NULL, 0, false) > 0 &&
                                       !ui_metal_test_icon_atlas_full(mh) &&
                                       !ui_metal_test_has_async_icon_grow_fail(mh);
                 bool headless_quiet_ok = headless_reset_ok && headless_timeout_ok && headless_flush &&
@@ -2439,7 +2438,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                 uint64_t gd = ui_metal_test_atlas_wake_gen(md);
                 bool dropped = ui_metal_render_frame(md, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
                                                      NULL, 0, NULL, 0, NULL, 0, NULL, 0,
-                                                     0.0f, 0u) == 0u;
+                                                     0u) == 0u;
                 null_drop_ok = null_reset_ok && dropped &&
                                ui_metal_test_atlas_wake_armed(md) &&
                                ui_metal_test_atlas_wake_gen(md) == gd + 1u &&
@@ -2491,16 +2490,16 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
     bt.byte_len = 6u;
     const uint8_t letters[] = "ABCDEF";
     ui_metal_test_set_glyph_budget(bg, 2u, 1uLL, true);
-    bool f1 = ui_metal_render(bg, NULL, 0, &bt, 1, letters, 6, NULL, 0, NULL, 0, false, 0) > 0;
+    bool f1 = ui_metal_render(bg, NULL, 0, &bt, 1, letters, 6, NULL, 0, NULL, 0, false) > 0;
     bool ok1 = ui_metal_test_glyph_uploads(bg) == 2u && ui_metal_test_glyph_budget_short(bg) &&
                ui_metal_test_last_emitted_glyphs(bg) == 2u;
-    bool f2 = ui_metal_render(bg, NULL, 0, &bt, 1, letters, 6, NULL, 0, NULL, 0, false, 0) > 0;
+    bool f2 = ui_metal_render(bg, NULL, 0, &bt, 1, letters, 6, NULL, 0, NULL, 0, false) > 0;
     bool ok2 = ui_metal_test_glyph_uploads(bg) == 4u && ui_metal_test_glyph_budget_short(bg) &&
                ui_metal_test_last_emitted_glyphs(bg) == 4u;
-    bool f3 = ui_metal_render(bg, NULL, 0, &bt, 1, letters, 6, NULL, 0, NULL, 0, false, 0) > 0;
+    bool f3 = ui_metal_render(bg, NULL, 0, &bt, 1, letters, 6, NULL, 0, NULL, 0, false) > 0;
     bool ok3 = ui_metal_test_glyph_uploads(bg) == 6u && !ui_metal_test_glyph_budget_short(bg) &&
                ui_metal_test_last_emitted_glyphs(bg) == 6u;
-    bool f4 = ui_metal_render(bg, NULL, 0, &bt, 1, letters, 6, NULL, 0, NULL, 0, false, 0) > 0;
+    bool f4 = ui_metal_render(bg, NULL, 0, &bt, 1, letters, 6, NULL, 0, NULL, 0, false) > 0;
     bool ok4 = ui_metal_test_glyph_uploads(bg) == 6u && !ui_metal_test_glyph_budget_short(bg) &&
                ui_metal_test_last_emitted_glyphs(bg) == 6u;
     ok = ok && f1 && ok1 && f2 && ok2 && f3 && ok3 && f4 && ok4;
@@ -2513,7 +2512,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
 
     UiMetal *bd = ui_metal_create(NULL, 256, 64, 1.0f, true);
     if (!bd) return false;
-    bool fd = ui_metal_render(bd, NULL, 0, &bt, 1, letters, 6, NULL, 0, NULL, 0, false, 0) > 0;
+    bool fd = ui_metal_render(bd, NULL, 0, &bt, 1, letters, 6, NULL, 0, NULL, 0, false) > 0;
     bool okd = ui_metal_test_glyph_uploads(bd) == 6u && !ui_metal_test_glyph_budget_short(bd) &&
                ui_metal_test_last_emitted_glyphs(bd) == 6u;
     ok = ok && fd && okd;
@@ -2546,7 +2545,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
         ui_metal_test_set_glyph_budget(live, 2u, 1uLL, false);
 
         // (a) No icon-ready callback: the budget is off even on an async onscreen frame.
-        bool live_a = ui_metal_render(live, NULL, 0, &ltr, 1, abc, 6, NULL, 0, NULL, 0, false, 0) > 0;
+        bool live_a = ui_metal_render(live, NULL, 0, &ltr, 1, abc, 6, NULL, 0, NULL, 0, false) > 0;
         bool live_a_ok = live_a && ui_metal_test_glyph_uploads(live) == 6u &&
                          ui_metal_test_last_emitted_glyphs(live) == 6u &&
                          !ui_metal_test_glyph_budget_short(live);
@@ -2554,7 +2553,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
         // (b) With a callback, an offscreen-only present still emits every glyph.
         ui_metal_set_icon_ready_cb(live, glyph_budget_wake_cb, &lprobe);
         bool live_b = ui_metal_render_frame(live, NULL, 0, NULL, 0, NULL, 0, &ltr, 1, ghi, 6,
-                                            NULL, 0, NULL, 0, NULL, 0, 0.0f,
+                                            NULL, 0, NULL, 0, NULL, 0,
                                             UI_METAL_FRAME_OFFSCREEN) > 0;
         bool live_b_ok = live_b && ui_metal_test_glyph_uploads(live) == 12u &&
                          ui_metal_test_last_emitted_glyphs(live) == 6u &&
@@ -2562,7 +2561,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
 
         // (c) A synchronous onscreen present must not defer cold glyphs either.
         bool live_c = ui_metal_render_frame(live, NULL, 0, NULL, 0, NULL, 0, &ltr, 1, mno, 6,
-                                            NULL, 0, NULL, 0, NULL, 0, 0.0f,
+                                            NULL, 0, NULL, 0, NULL, 0,
                                             UI_METAL_FRAME_SYNC) > 0;
         bool live_c_ok = live_c && ui_metal_test_glyph_uploads(live) == 18u &&
                          ui_metal_test_last_emitted_glyphs(live) == 6u &&
@@ -2571,7 +2570,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
         // (c2) With a callback, NO_GLYPH_BUDGET alone (no sync, no offscreen) emits every glyph.
         const uint8_t yz[] = "YZabcd";
         bool live_c2 = ui_metal_render_frame(live, NULL, 0, NULL, 0, NULL, 0, &ltr, 1, yz, 6,
-                                             NULL, 0, NULL, 0, NULL, 0, 0.0f,
+                                             NULL, 0, NULL, 0, NULL, 0,
                                              UI_METAL_FRAME_NO_GLYPH_BUDGET) > 0;
         bool live_c2_ok = live_c2 && ui_metal_test_glyph_uploads(live) == 24u &&
                           ui_metal_test_last_emitted_glyphs(live) == 6u &&
@@ -2585,7 +2584,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
         ui_metal_set_icon_ready_cb(live, NULL, NULL);
         ui_metal_set_icon_ready_cb(live, glyph_budget_wake_cb, &lprobe);
         int before_d1 = atomic_load_explicit(&lprobe.count, memory_order_acquire);
-        bool live_d1 = ui_metal_render(live, NULL, 0, &ltr, 1, stu, 6, NULL, 0, NULL, 0, false, 0) > 0;
+        bool live_d1 = ui_metal_render(live, NULL, 0, &ltr, 1, stu, 6, NULL, 0, NULL, 0, false) > 0;
         bool live_d1_ok = live_d1 && seeded_shift &&
                           ui_metal_test_glyph_uploads(live) == 26u &&
                           ui_metal_test_last_emitted_glyphs(live) == 2u &&
@@ -2593,7 +2592,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                           ui_metal_test_drop_retry_shift(live) == 0u &&
                           ui_metal_test_immediate_wake_needed(live) &&
                           atomic_load_explicit(&lprobe.count, memory_order_acquire) == before_d1 + 1;
-        bool live_d2 = ui_metal_render(live, NULL, 0, &ltr, 1, stu, 6, NULL, 0, NULL, 0, false, 0) > 0;
+        bool live_d2 = ui_metal_render(live, NULL, 0, &ltr, 1, stu, 6, NULL, 0, NULL, 0, false) > 0;
         bool live_d2_ok = live_d2 &&
                           ui_metal_test_glyph_uploads(live) == 28u &&
                           ui_metal_test_last_emitted_glyphs(live) == 4u &&
@@ -2601,7 +2600,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                           ui_metal_test_immediate_wake_needed(live);
         ui_metal_test_schedule_atlas_wake(live, 10000uLL * 1000000uLL);
         bool armed_before_clean = ui_metal_test_atlas_wake_armed(live);
-        bool live_d3 = ui_metal_render(live, NULL, 0, &ltr, 1, stu, 6, NULL, 0, NULL, 0, false, 0) > 0;
+        bool live_d3 = ui_metal_render(live, NULL, 0, &ltr, 1, stu, 6, NULL, 0, NULL, 0, false) > 0;
         bool live_d3_ok = live_d3 && armed_before_clean &&
                           ui_metal_test_glyph_uploads(live) == 30u &&
                           ui_metal_test_last_emitted_glyphs(live) == 6u &&
@@ -2612,16 +2611,16 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
         // (e) Overflow cooldown schedules a wake instead of firing immediately; a non-overflow
         //     reset then cancels it without restamping the overflow timestamp.
         ui_metal_test_mark_atlas_overflow(live);
-        (void)ui_metal_render(live, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0);
+        (void)ui_metal_render(live, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false);
         uint64_t overflow_stamp = ui_metal_test_last_atlas_reset_ns(live);
         int before_e = atomic_load_explicit(&lprobe.count, memory_order_acquire);
         ui_metal_test_mark_atlas_overflow(live);
-        bool live_e1 = ui_metal_render(live, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) > 0;
+        bool live_e1 = ui_metal_render(live, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false) > 0;
         bool live_e1_ok = live_e1 && overflow_stamp != 0uLL &&
                           ui_metal_test_atlas_wake_armed(live) &&
                           atomic_load_explicit(&lprobe.count, memory_order_acquire) == before_e;
         ui_metal_test_mark_atlas_other(live);
-        bool live_e2 = ui_metal_render(live, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) > 0;
+        bool live_e2 = ui_metal_render(live, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false) > 0;
         bool live_e2_ok = live_e2 && !ui_metal_test_atlas_wake_armed(live) &&
                           ui_metal_test_last_atlas_reset_ns(live) == overflow_stamp &&
                           atomic_load_explicit(&lprobe.count, memory_order_acquire) == before_e;
@@ -2629,7 +2628,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
         // (f) A clean onscreen commit wakes when post-pass promotes a ready prewarm icon to urgent.
         ui_metal_set_post_pass(live, promote_ready_post_pass, live);
         int before_f = atomic_load_explicit(&lprobe.count, memory_order_acquire);
-        bool live_f = ui_metal_render(live, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) > 0;
+        bool live_f = ui_metal_render(live, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false) > 0;
         ui_metal_set_post_pass(live, NULL, NULL);
         bool live_f_ok = live_f &&
                          atomic_load_explicit(&lprobe.count, memory_order_acquire) == before_f + 1 &&
@@ -2659,7 +2658,7 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
 #endif
 
 static bool glyph_frame(UiMetal *m, const TextRun *runs, uint32_t n, const uint8_t *text, size_t len, const char *png, Png *p) {
-    ui_metal_render(m, NULL, 0, runs, n, text, len, NULL, 0, NULL, 0, false, 0);
+    ui_metal_render(m, NULL, 0, runs, n, text, len, NULL, 0, NULL, 0, false);
     return ui_metal_save_png(m, png) && load_png(png, p);
 }
 
@@ -2847,7 +2846,7 @@ static uint64_t smoke_on_live_resize(uint64_t target_host, const HostEvent *ev, 
     qs[1] = quad(20.0f, 20.0f, 80.0f, 28.0f, 0.1f, 0.9f, 0.3f);
     qs[1].flags = 1u;
     qs[1].radii = (blood_f16x4){ 14, 14, 14, 14 };
-    smoke_present_basic(target_host, qs, 2, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2u | UI_PRESENT_OFFSCREEN, 0);
+    smoke_present_basic(target_host, qs, 2, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2u | UI_PRESENT_OFFSCREEN);
 
     p->cur_depth--;
     return 1u;
@@ -3723,38 +3722,6 @@ static void *cursor_setter_thread(void *raw) {
     return NULL;
 }
 
-static Class smoke_cursor_overlay_view_class(void) {
-    static Class sub = Nil;
-    if (sub) return sub;
-    Class base = NSClassFromString(@"UiOverlayMetalView");
-    if (!base) return Nil;
-    Class cls = objc_allocateClassPair(base, "SmokeCursorOverlayView", 0);
-    if (!cls) return NSClassFromString(@"SmokeCursorOverlayView");
-    class_addMethod(cls, @selector(addCursorRect:cursor:), (IMP)smoke_mv_add_cursor_rect, "v@:{CGRect={CGPoint=dd}{CGSize=dd}}@");
-    class_addMethod(cls, @selector(discardCursorRects), (IMP)smoke_mv_discard_cursor_rects, "v@:");
-    objc_registerClassPair(cls);
-    sub = cls;
-    return sub;
-}
-
-typedef struct {
-    uint64_t host;
-    ClipRect rect;
-    uint64_t count;
-    uint64_t blocking_len;
-    uint64_t rc;
-} OverlayThreadArg;
-
-static void *overlay_setter_thread(void *raw) {
-    OverlayThreadArg *arg = (OverlayThreadArg *)raw;
-    arg->rc = blood_ui_set_overlay_hits(arg->host, arg->count > 0uLL ? &arg->rect : NULL, arg->count, arg->blocking_len);
-    return NULL;
-}
-
-void ui_shell_test_set_overlay_view(uint64_t host, void *overlay_or_null);
-uint32_t ui_shell_test_overlay_state(uint64_t host);
-bool ui_shell_test_overlay_blocks_view(uint64_t host, bool overlay_active, void *view_or_null);
-bool ui_shell_test_sync_overlay(uint64_t host, void *root_or_null, void *metal_view_or_null, bool want_ov, void **out_overlay);
 #endif
 
 static UiA11yNode make_ax_box(uint64_t id, uint64_t parent, uint8_t role, uint8_t flags,
@@ -3954,173 +3921,6 @@ static bool verify_pointer_cursor_and_a11y_rects(void) {
                 && g_smoke_mv_probe.last_cursor == [NSCursor IBeamCursor]
                 && NSEqualRects(g_smoke_mv_probe.last_rect, NSMakeRect(40, 30, 70, 22));
 
-            // 3. UiOverlayMetalView hitTest: and resetCursorRects respect explicit overlay hits,
-            // unflipped superview coordinates, ui_scale, and cursor-rect invalidation dedupe.
-            Class ovCls = smoke_cursor_overlay_view_class();
-            ok = ok && ovCls != Nil;
-            if (ovCls != Nil) {
-                NSView *parent = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 200, 100)];
-                NSView *base_ref = [[ovCls alloc] initWithFrame:NSMakeRect(0, 0, 200, 100)]; // flipped reference metal_view
-                NSView *sib_far = [[NSView alloc] initWithFrame:NSMakeRect(80, 30, 80, 60)];  // logical [80, 10, 80, 60]
-                NSView *sib_in = [[NSView alloc] initWithFrame:NSMakeRect(25, 75, 20, 10)];   // logical [25, 15, 20, 10]
-                NSView *ov = [[ovCls alloc] initWithFrame:NSMakeRect(0, 0, 200, 100)];
-                ov.shellHandle = h;
-                [parent addSubview:base_ref];
-                [parent addSubview:sib_far];
-                [parent addSubview:sib_in];
-                [parent addSubview:ov];
-                ui_shell_test_set_cursor_view(h, (__bridge void *)mwin, (__bridge void *)base_ref, NULL);
-                ui_shell_test_set_overlay_view(h, (__bridge void *)ov);
-
-                // Validation rejects bad handle, blocking_len > rects_len, NULL with non-zero count, and oversized count.
-                ClipRect bad = { .rect = { 10.0f, 10.0f, 20.0f, 20.0f } };
-                ok = ok && blood_ui_set_overlay_hits(0uLL, &bad, 1uLL, 0uLL) == 0uLL;
-                ok = ok && blood_ui_set_overlay_hits(h, &bad, 1uLL, 2uLL) == 0uLL;
-                ok = ok && blood_ui_set_overlay_hits(h, NULL, 1uLL, 0uLL) == 0uLL;
-                ok = ok && blood_ui_set_overlay_hits(h, &bad, (uint64_t)UI_OVERLAY_HIT_CAP + 1uLL, 0uLL) == 0uLL;
-                ok = ok && ui_shell_test_overlay_state(h) == 0u;
-
-                // Legacy mode (no set_overlay_hits call yet): full-frame hitTest, full-bounds cursor rect, blocks siblings when visible.
-                ok = ok && [ov hitTest:NSMakePoint(10, 10)] == ov;
-                ok = ok && [ov hitTest:NSMakePoint(190, 90)] == ov;
-                ok = ok && ui_shell_test_overlay_blocks_view(h, true, (__bridge void *)sib_far);
-                ok = ok && !ui_shell_test_overlay_blocks_view(h, false, (__bridge void *)sib_far);
-                ok = ok && blood_ui_set_cursor(h, UI_CURSOR_POINTER) == 1uLL;
-                uint32_t inv0 = mwin.invalidations;
-                g_smoke_mv_probe.rect_count = 0u;
-                [ov resetCursorRects];
-                ok = ok && g_smoke_mv_probe.rect_count == 1u
-                    && NSEqualRects(g_smoke_mv_probe.last_rect, NSMakeRect(0, 0, 200, 100));
-                id nil_ev = nil;
-                [ov cursorUpdate:nil_ev]; // legacy mode accepts nil without crash
-
-                // Explicit empty (decorative blocks_input: false overlay): passes all hits, adds 0 cursor rects, never blocks.
-                ok = ok && blood_ui_set_overlay_hits(h, NULL, 0uLL, 0uLL) == 1uLL;
-                ok = ok && ui_shell_test_overlay_state(h) == 1u;
-                ok = ok && mwin.invalidations == inv0 + 1u;
-                ok = ok && blood_ui_set_overlay_hits(h, NULL, 0uLL, 0uLL) == 1uLL && mwin.invalidations == inv0 + 1u;
-                ok = ok && [ov hitTest:NSMakePoint(10, 10)] == nil;
-                ok = ok && !ui_shell_test_overlay_blocks_view(h, true, (__bridge void *)sib_far);
-                g_smoke_mv_probe.rect_count = 0u;
-                [ov resetCursorRects];
-                ok = ok && g_smoke_mv_probe.rect_count == 0u;
-                [ov cursorUpdate:nil_ev]; // explicit mode ignores nil without crash
-
-                // Non-finite / empty blocking rects are filtered (valid_blocking_n == 0); logical [20, 10, 40, 20]
-                // in unflipped parent (h=100) covers parent y in (70, 90] (since local.y = 100 - parent.y).
-                ClipRect mixed[3] = {
-                    { .rect = { NAN, 0.0f, 10.0f, 10.0f } },
-                    { .rect = { 0.0f, 0.0f, 0.0f, 10.0f } },
-                    { .rect = { 20.0f, 10.0f, 40.0f, 20.0f } },
-                };
-                ok = ok && blood_ui_set_overlay_hits(h, mixed, 3uLL, 2uLL) == 1uLL;
-                ok = ok && ui_shell_test_overlay_state(h) == (1u | 4u | (1u << 16u));
-                ok = ok && mwin.invalidations == inv0 + 2u;
-                ok = ok && [ov hitTest:NSMakePoint(20, 90)] == ov;
-                ok = ok && [ov hitTest:NSMakePoint(59, 71)] == ov;
-                ok = ok && [ov hitTest:NSMakePoint(60, 80)] == nil; // right edge excluded
-                ok = ok && [ov hitTest:NSMakePoint(30, 70)] == nil; // bottom edge excluded (local.y = 30)
-                ok = ok && [ov hitTest:NSMakePoint(30, 20)] == nil; // would hit only if Y flip was missing
-                ok = ok && !ui_shell_test_overlay_blocks_view(h, true, (__bridge void *)sib_in); // non-blocking rect
-                g_smoke_mv_probe.rect_count = 0u;
-                [ov resetCursorRects];
-                ok = ok && g_smoke_mv_probe.rect_count == 1u
-                    && NSEqualRects(g_smoke_mv_probe.last_rect, NSMakeRect(20, 10, 40, 20));
-
-                // Partial-window blocking popover [20, 10, 40, 20] (blocking_len=1): no spurious cursor invalidation,
-                // blocks covered sib_in, does NOT block uncovered sib_far, and respects overlay_active=false.
-                ok = ok && blood_ui_set_overlay_hits(h, &mixed[2], 1uLL, 1uLL) == 1uLL;
-                ok = ok && ui_shell_test_overlay_state(h) == (1u | 2u | 4u | (1u << 8u) | (1u << 16u));
-                ok = ok && mwin.invalidations == inv0 + 2u;
-                ok = ok && ui_shell_test_overlay_blocks_view(h, true, (__bridge void *)sib_in);
-                ok = ok && !ui_shell_test_overlay_blocks_view(h, true, (__bridge void *)sib_far);
-                ok = ok && !ui_shell_test_overlay_blocks_view(h, false, (__bridge void *)sib_in);
-
-                // Full-window modal backdrop hits inclusive bottom edge y == 0 of unflipped superview and blocks sib_far.
-                ClipRect full = { .rect = { 0.0f, 0.0f, 200.0f, 100.0f } };
-                ok = ok && blood_ui_set_overlay_hits(h, &full, 1uLL, 1uLL) == 1uLL;
-                ok = ok && [ov hitTest:NSMakePoint(50, 0)] == ov;
-                ok = ok && ui_shell_test_overlay_blocks_view(h, true, (__bridge void *)sib_far);
-
-                // Hidden overlay yields nil and adds 0 cursor rects even with a full-window rect.
-                ov.hidden = YES;
-                ok = ok && [ov hitTest:NSMakePoint(50, 50)] == nil;
-                g_smoke_mv_probe.rect_count = 0u;
-                [ov resetCursorRects];
-                ok = ok && g_smoke_mv_probe.rect_count == 0u;
-                ov.hidden = NO;
-
-                // ui_scale = 1.5 scales cursor rects and tolerates 1/16 pt EV_RESIZE quantization & bottom edge.
-                ok = ok && blood_ui_set_ui_scale(h, 1500uLL) == 1uLL;
-                ok = ok && blood_ui_set_overlay_hits(h, &mixed[2], 1uLL, 0uLL) == 1uLL;
-                g_smoke_mv_probe.rect_count = 0u;
-                [ov resetCursorRects];
-                ok = ok && g_smoke_mv_probe.rect_count == 1u
-                    && NSEqualRects(g_smoke_mv_probe.last_rect, NSMakeRect(30, 15, 60, 30));
-                NSView *sib_edge = [[NSView alloc] initWithFrame:NSMakeRect(100, 0, 100, 100)]; // flush bottom-right
-                [parent addSubview:sib_edge positioned:NSWindowBelow relativeTo:ov];
-                ClipRect qfull_15 = { .rect = { 0.0f, 0.0f, 133.3125f, 66.625f } }; // floor-quantized 200/1.5, 100/1.5 at 1/16 pt
-                ok = ok && blood_ui_set_overlay_hits(h, &qfull_15, 1uLL, 1uLL) == 1uLL;
-                ok = ok && ui_shell_test_overlay_blocks_view(h, true, (__bridge void *)sib_edge);
-                ok = ok && [ov hitTest:NSMakePoint(50, 0)] == ov;      // inclusive bottom edge at 1.5x
-                ok = ok && [ov hitTest:NSMakePoint(50, 0.05)] == ov;   // quantized bottom strip at 1.5x
-                ok = ok && [ov hitTest:NSMakePoint(199.98, 50)] == ov; // quantized right strip at 1.5x
-                ok = ok && [ov hitTest:NSMakePoint(199.98, 0)] == ov;  // quantized bottom-right corner at 1.5x
-                // Near-edge rect ending strictly past eps (~0.396 pt at 1.5x) must NOT extend to the edge.
-                ClipRect near_15 = { .rect = { 0.0f, 0.0f, 132.0f, 66.0f } };
-                ok = ok && blood_ui_set_overlay_hits(h, &near_15, 1uLL, 1uLL) == 1uLL;
-                ok = ok && [ov hitTest:NSMakePoint(199.98, 50)] == nil;
-                ok = ok && [ov hitTest:NSMakePoint(50, 0.05)] == nil;
-                ok = ok && !ui_shell_test_overlay_blocks_view(h, true, NULL);
-                // ui_scale = 1.1 quantized viewport (200/1.1 = 181.818... -> 181.8125) also blocks flush sibling.
-                ok = ok && blood_ui_set_ui_scale(h, 1100uLL) == 1uLL;
-                ClipRect qfull_11 = { .rect = { 0.0f, 0.0f, 181.8125f, 90.875f } };
-                ok = ok && blood_ui_set_overlay_hits(h, &qfull_11, 1uLL, 1uLL) == 1uLL;
-                ok = ok && ui_shell_test_overlay_blocks_view(h, true, (__bridge void *)sib_edge);
-                // ui_scale = 1.45 exact division edge (no 1-ulp inverse-multiply miss).
-                ClipRect edge = { .rect = { 100.0f, 10.0f, 20.0f, 20.0f } };
-                ok = ok && blood_ui_set_overlay_hits(h, &edge, 1uLL, 0uLL) == 1uLL;
-                ok = ok && blood_ui_set_ui_scale(h, 1450uLL) == 1uLL;
-                ok = ok && [ov hitTest:NSMakePoint(100.0 * (double)1.45f, 80.0)] == ov;
-                ok = ok && blood_ui_set_ui_scale(h, 1000uLL) == 1uLL;
-                ClipRect overhang = { .rect = { 180.0f, 80.0f, 50.0f, 50.0f } };
-                ok = ok && blood_ui_set_overlay_hits(h, &overhang, 1uLL, 0uLL) == 1uLL;
-                g_smoke_mv_probe.rect_count = 0u;
-                [ov resetCursorRects];
-                ok = ok && g_smoke_mv_probe.rect_count == 1u
-                    && NSEqualRects(g_smoke_mv_probe.last_rect, NSMakeRect(180, 80, 20, 20));
-
-                // Heap spillover (40), heap-to-heap replacement (36), filtered spillover (40 -> 1), and clear.
-                ClipRect many[40];
-                for (int i = 0; i < 40; i++) {
-                    many[i] = (ClipRect){ .rect = { (float)(i * 4), 2.0f, 3.0f, 10.0f } };
-                }
-                ok = ok && blood_ui_set_overlay_hits(h, many, 40uLL, 0uLL) == 1uLL;
-                ok = ok && ui_shell_test_overlay_state(h) == (1u | 4u | (40u << 16u));
-                ok = ok && [ov hitTest:NSMakePoint(39 * 4 + 1, 95)] == ov;
-                ok = ok && blood_ui_set_overlay_hits(h, many, 36uLL, 1uLL) == 1uLL;
-                ok = ok && ui_shell_test_overlay_state(h) == (1u | 2u | 4u | (1u << 8u) | (36u << 16u));
-                for (int i = 1; i < 40; i++) many[i].rect[2] = 0.0f;
-                ok = ok && blood_ui_set_overlay_hits(h, many, 40uLL, 0uLL) == 1uLL;
-                ok = ok && ui_shell_test_overlay_state(h) == (1u | 4u | (1u << 16u));
-
-                // Off-main-thread update on windowed probe shell dispatches cursor invalidation to main queue.
-                uint32_t inv_bg = mwin.invalidations;
-                OverlayThreadArg harg = { .host = h, .count = 0uLL, .blocking_len = 0uLL, .rc = 0uLL };
-                pthread_t hth;
-                if (pthread_create(&hth, NULL, overlay_setter_thread, &harg) == 0) {
-                    pthread_join(hth, NULL);
-                    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, false);
-                    ok = ok && harg.rc == 1uLL && ui_shell_test_overlay_state(h) == 1u && mwin.invalidations == inv_bg + 1u;
-                } else {
-                    ok = false;
-                }
-
-                ov.shellHandle = 0uLL;
-                ui_shell_test_set_overlay_view(h, NULL);
-                ui_shell_test_set_cursor_view(h, (__bridge void *)mwin, (__bridge void *)mv, NULL);
-            }
-
             mv.shellHandle = 0uLL;
             ui_shell_test_set_cursor_view(h, NULL, NULL, NULL);
             g_smoke_mv_probe = (SmokeMetalCursorProbe){ 0 };
@@ -4136,20 +3936,6 @@ static bool verify_pointer_cursor_and_a11y_rects(void) {
             if (pthread_create(&th, NULL, cursor_setter_thread, &arg) == 0) {
                 pthread_join(th, NULL);
                 ok = ok && arg.rc == 1uLL && ui_shell_test_cursor_kind(hbg) == UI_CURSOR_TEXT;
-            } else {
-                ok = false;
-            }
-            OverlayThreadArg oarg = {
-                .host = hbg,
-                .rect = { .rect = { 4.0f, 6.0f, 12.0f, 8.0f } },
-                .count = 1uLL,
-                .blocking_len = 1uLL,
-                .rc = 0uLL,
-            };
-            pthread_t oth;
-            if (pthread_create(&oth, NULL, overlay_setter_thread, &oarg) == 0) {
-                pthread_join(oth, NULL);
-                ok = ok && oarg.rc == 1uLL && ui_shell_test_overlay_state(hbg) == (1u | 2u | 4u | (1u << 8u) | (1u << 16u));
             } else {
                 ok = false;
             }
@@ -4347,11 +4133,11 @@ static bool verify_hooks_headless(const char *png, int frames_arg) {
     PostPassProbe pp = { .calls = 0, .args_ok = true };
     QuadInst bg = quad(0, 0, W_PT, H_PT, 0.02f, 0.02f, 0.03f);
     blood_mac_set_post_pass(h, NULL, &pp);
-    smoke_present_basic(h, &bg, 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2u, 0);
+    smoke_present_basic(h, &bg, 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2u);
     ok = ok && pp.calls == 0;
 
     blood_mac_set_post_pass(h, smoke_post_pass, &pp);
-    smoke_present_basic(h, &bg, 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2u, 0);
+    smoke_present_basic(h, &bg, 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2u);
     ok = ok && pp.calls == 1 && pp.args_ok;
     ok = ok && blood_ui_screenshot(0, (const uint8_t *)png, strlen(png)) == 0;
     ok = ok && blood_ui_screenshot(h, NULL, 0) == 0;
@@ -4403,7 +4189,7 @@ static bool verify_hooks_headless(const char *png, int frames_arg) {
     if (hpp != 0uLL) {
         blood_mac_set_post_pass(hpp, smoke_close_in_post_pass, &hpp);
         QuadInst q1 = quad(0, 0, 64, 64, 0.1f, 0.1f, 0.1f);
-        smoke_present_basic(hpp, &q1, 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2u | UI_PRESENT_OFFSCREEN, 0);
+        smoke_present_basic(hpp, &q1, 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2u | UI_PRESENT_OFFSCREEN);
         ok = ok && hpp != 0uLL && blood_ui_post_event(hpp, 1u, 0, 0, 0) == 0uLL;
     }
 
@@ -4446,7 +4232,7 @@ static bool verify_hooks_headless(const char *png, int frames_arg) {
         mqs[0] = quad(0, 0, 64, 64, 0.0f, 0.0f, 0.0f);
         mqs[1] = quad(16, 16, 32, 32, 1.0f, 0.0f, 0.0f);
         mqs[1].kind = UI_QUAD_MATERIAL_BASE + 1u;
-        smoke_present_basic(hmat, mqs, 2, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2u | UI_PRESENT_OFFSCREEN, 0);
+        smoke_present_basic(hmat, mqs, 2, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2u | UI_PRESENT_OFFSCREEN);
         uint8_t mpx[64 * 64 * 4];
         memset(mpx, 0, sizeof(mpx));
         uint64_t mread = blood_ui_read_pixels(hmat, mpx, sizeof(mpx));
@@ -4482,7 +4268,7 @@ static bool shifted_text(uint64_t h, const char *png, float y, float dx, float d
     TextRun t = run(60, y, 320, 40, 0, sizeof(text) - 1, 24, 0);
     t.shift = (blood_f32x2){ dx, dy };
     t.loose = loose;
-    smoke_present_basic(h, NULL, 0, &t, 1, (const uint8_t *)text, sizeof(text) - 1, NULL, 0, NULL, 0, 2u, 0);
+    smoke_present_basic(h, NULL, 0, &t, 1, (const uint8_t *)text, sizeof(text) - 1, NULL, 0, NULL, 0, 2u);
     return blood_ui_screenshot(h, (const uint8_t *)png, strlen(png)) == 1 && load_png(png, out);
 }
 
@@ -4546,104 +4332,6 @@ static bool verify_text_shift(const char *png) {
     return ok;
 }
 
-#ifdef UI_METAL_TEST
-@interface SmokeTrackingMetalLayer : CAMetalLayer
-@property (nonatomic, assign) uint32_t nilContentsCount;
-@end
-
-@implementation SmokeTrackingMetalLayer
-- (void)setContents:(id)contents {
-    if (contents == nil) self.nilContentsCount++;
-    [super setContents:contents];
-}
-@end
-
-static bool verify_overlay_layer_lifecycle(int *out_allocated) {
-    bool ok = true;
-    if (out_allocated) *out_allocated = 0;
-
-    // 1. ui_metal_set_overlay_layer must never assign contents = nil (detaches CAImageQueue),
-    //    must mark an attached/reattached layer dirty so an empty first frame clears stale pixels,
-    //    and must clear dirty back to false once a no-overlay frame acquires and clears a drawable.
-    CAMetalLayer *base = [CAMetalLayer layer];
-    SmokeTrackingMetalLayer *ov = [SmokeTrackingMetalLayer layer];
-    UiMetal *m = ui_metal_create((__bridge void *)base, 32, 32, 1.0f, false);
-    if (!m) return false;
-    ov.nilContentsCount = 0u;
-    ok = ok && ui_metal_test_overlay_state(m) == 0u;
-
-    ui_metal_set_overlay_layer(m, (__bridge void *)ov);
-    ok = ok && ov.nilContentsCount == 0u
-        && ui_metal_test_overlay_state(m) == (1u | 2u)
-        && ov.drawableSize.width == 32.0 && ov.drawableSize.height == 32.0;
-
-    // Same-layer attach is a no-op and must not touch contents.
-    ui_metal_set_overlay_layer(m, (__bridge void *)ov);
-    ok = ok && ov.nilContentsCount == 0u && ui_metal_test_overlay_state(m) == (1u | 2u);
-
-    QuadInst ov_q = quad(0, 0, 16, 16, 1.0f, 0.0f, 0.0f);
-    ov_q.flags = 4u;
-    (void)ui_metal_render(m, &ov_q, 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0.0f);
-    bool allocated = (ui_metal_test_overlay_state(m) & 4u) != 0u;
-    if (out_allocated) *out_allocated = allocated ? 1 : 0;
-    if (allocated) ok = ok && ui_metal_test_overlay_state(m) == (1u | 2u | 4u);
-
-    ui_metal_set_overlay_layer(m, NULL);
-    ok = ok && ov.nilContentsCount == 0u && ui_metal_test_overlay_state(m) == 0u;
-    if (allocated) ok = ok && ov.drawableSize.width == 1.0 && ov.drawableSize.height == 1.0;
-
-    // Reattaching the same CAMetalLayer must restore dirty = true and drawableSize without clearing contents.
-    ui_metal_set_overlay_layer(m, (__bridge void *)ov);
-    ok = ok && ov.nilContentsCount == 0u
-        && ui_metal_test_overlay_state(m) == (1u | 2u)
-        && ov.drawableSize.width == 32.0 && ov.drawableSize.height == 32.0;
-
-    if (allocated) {
-        (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0.0f);
-        if ((ui_metal_test_overlay_state(m) & 4u) != 0u) {
-            ok = ok && ui_metal_test_overlay_state(m) == (1u | 4u);
-            // Re-attaching the same layer while clean must keep overlay_dirty == false.
-            ui_metal_set_overlay_layer(m, (__bridge void *)ov);
-            ok = ok && ui_metal_test_overlay_state(m) == (1u | 4u);
-        }
-    }
-    ok = ok && ov.nilContentsCount == 0u;
-    ui_metal_set_overlay_layer(m, NULL);
-    ui_metal_destroy(m);
-
-    // 2. sync_overlay_metal_view tears down UiOverlayMetalView on dismiss and allocates a fresh view on reopen.
-    const char *title = "ov-sync";
-    uint64_t h = blood_ui_open(120, 80, (const uint8_t *)title, strlen(title), UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
-    if (!h) return false;
-    NSView *root = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 120, 80)];
-    NSView *mv = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 120, 80)];
-    NSView *sib = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 120, 80)];
-    [root addSubview:mv];
-    void *p = NULL;
-    ok = ok && !ui_shell_test_sync_overlay(h, (__bridge void *)root, (__bridge void *)mv, false, &p) && p == NULL;
-    ok = ok && ui_shell_test_sync_overlay(h, (__bridge void *)root, (__bridge void *)mv, true, &p) && p != NULL;
-    NSView *first = (__bridge NSView *)p; // Keep alive so reopen cannot reuse the same pointer address.
-    ok = ok && first.superview == root && root.subviews.lastObject == first
-        && first.shellHandle == h && [first.layer isKindOfClass:[CAMetalLayer class]];
-    ok = ok && !ui_shell_test_sync_overlay(h, (__bridge void *)root, (__bridge void *)mv, true, &p)
-        && (__bridge NSView *)p == first;
-    [root addSubview:sib positioned:NSWindowAbove relativeTo:first];
-    ok = ok && !ui_shell_test_sync_overlay(h, (__bridge void *)root, (__bridge void *)mv, true, &p)
-        && root.subviews.lastObject == first;
-    ok = ok && ui_shell_test_sync_overlay(h, (__bridge void *)root, (__bridge void *)mv, false, &p) && p == NULL;
-    ok = ok && first.superview == nil && first.shellHandle == 0uLL;
-    ok = ok && !ui_shell_test_sync_overlay(h, (__bridge void *)root, (__bridge void *)mv, false, &p) && p == NULL;
-    ok = ok && ui_shell_test_sync_overlay(h, (__bridge void *)root, (__bridge void *)mv, true, &p) && p != NULL;
-    NSView *second = (__bridge NSView *)p;
-    ok = ok && second != first && second.layer != first.layer && second.superview == root
-        && root.subviews.lastObject == second && second.shellHandle == h;
-    bool dismissed = ui_shell_test_sync_overlay(h, (__bridge void *)root, (__bridge void *)mv, false, &p);
-    ok = ok && dismissed && p == NULL;
-    blood_ui_close(h);
-    return ok;
-}
-#endif
-
 int main(int argc, char **argv) {
 #ifdef UI_METAL_TEST
     if (argc == 2 && strcmp(argv[1], "--metal-startup") == 0) {
@@ -4660,8 +4348,6 @@ int main(int argc, char **argv) {
             bool img_replay = verify_offscreen_image_invalidation();
             bool atlas_clear = verify_glyph_atlas_clear();
             bool glyph_budget = verify_glyph_budget_and_atlas_wake();
-            int ov_alloc = 0;
-            bool overlay = verify_overlay_layer_lifecycle(&ov_alloc);
             bool frac_clip = verify_fractional_scale_clip_seam();
             bool async_wakes = ui_shell_test_async_wakes();
             bool icon_wake = ui_shell_test_icon_ready_wake();
@@ -4669,15 +4355,14 @@ int main(int argc, char **argv) {
             bool modal_budget = ui_shell_test_modal_present_no_glyph_budget();
             bool color_emoji = verify_color_emoji();
             printf("label_changes=%s font_concurrency=%s\n", labels ? "ok" : "FAILED", fonts_mt ? "ok" : "FAILED");
-            printf("metal_trace=%s sym_scale=%s icon_clip=%s img_replay=%s atlas_clear=%s overlay_lifecycle=%s ov_alloc=%d frac_clip=%s async_wakes=%s glyph_budget=%s icon_wake=%s ime_repeat=%s modal_budget=%s color_emoji=%s\n",
+            printf("metal_trace=%s sym_scale=%s icon_clip=%s img_replay=%s atlas_clear=%s frac_clip=%s async_wakes=%s glyph_budget=%s icon_wake=%s ime_repeat=%s modal_budget=%s color_emoji=%s\n",
                    trace ? "ok" : "FAILED", sym_scale ? "ok" : "FAILED",
                    icon_clip ? "ok" : "FAILED", img_replay ? "ok" : "FAILED",
-                   atlas_clear ? "ok" : "FAILED", overlay ? "ok" : "FAILED", ov_alloc,
-                   frac_clip ? "ok" : "FAILED", async_wakes ? "ok" : "FAILED",
+                   atlas_clear ? "ok" : "FAILED", frac_clip ? "ok" : "FAILED", async_wakes ? "ok" : "FAILED",
                    glyph_budget ? "ok" : "FAILED", icon_wake ? "ok" : "FAILED",
                    ime_repeat ? "ok" : "FAILED", modal_budget ? "ok" : "FAILED",
                    color_emoji ? "ok" : "FAILED");
-            return shaders && growth && system_mono && labels && fonts_mt && trace && sym_scale && icon_clip && img_replay && atlas_clear && glyph_budget && overlay && frac_clip && async_wakes && icon_wake && ime_repeat && modal_budget && color_emoji ? 0 : 1;
+            return shaders && growth && system_mono && labels && fonts_mt && trace && sym_scale && icon_clip && img_replay && atlas_clear && glyph_budget && frac_clip && async_wakes && icon_wake && ime_repeat && modal_budget && color_emoji ? 0 : 1;
         }
     }
 #endif
@@ -4727,9 +4412,6 @@ int main(int argc, char **argv) {
     uint64_t hk_drop = blood_ui_unregister_hotkey(host, 9);
     uint64_t hk_gone = blood_ui_unregister_hotkey(host, 9);
     bool hk_ok = shown == 1 && hk_add == 1 && hk_swap == 1 && hk_two == 1 && hk_drop == 1 && hk_gone == 0;
-    GlassKnobs knobs = { .glass_opacity = 1.0f, .frost_opacity = 0.4f, .tint_alpha = 0.2f, .corner_radius = 16.0f,
-                         .tint_rgb = 0x203040u, .style = GlassStyle_Clear, .appearance = GlassAppearance_Dark };
-    bool glass_ok = blood_ui_set_glass(host, &knobs, 1) == 1 && blood_ui_set_glass(host, NULL, 1) == 0 && blood_ui_set_glass(host, &knobs, 0) == 0;
     bool ext_ok = bind_externals(host);
 
     // Chrome helpers: CoreText measurement (proportional, scaled, mono, custom family/file), haptics,
@@ -4861,9 +4543,9 @@ int main(int argc, char **argv) {
         icons[3].kind = UI_ICON_PREWARM;
 
         if (frames == 0) {
-            smoke_present_basic(host, quads, qn, runs, 3, (const uint8_t *)text, sizeof(text) - 1, strokes, 2, imgs, 6, 2u, 0);
+            smoke_present_basic(host, quads, qn, runs, 3, (const uint8_t *)text, sizeof(text) - 1, strokes, 2, imgs, 6, 2u);
         } else {
-            blood_ui_present_frame(host, quads, qn, tris, 1, icons, 4, runs, 3, (const uint8_t *)text, sizeof(text) - 1, strokes, 2, imgs, 6, NULL, 0, 2u, 0);
+            blood_ui_present_frame(host, quads, qn, tris, 1, icons, 4, runs, 3, (const uint8_t *)text, sizeof(text) - 1, strokes, 2, imgs, 6, NULL, 0, 2u);
         }
         if (frames == 10) {
             evicted_prewarm = blood_ui_evict_icon(host, (const uint8_t *)"txt", 3);
@@ -4930,14 +4612,14 @@ int main(int argc, char **argv) {
     bool ok = hooks_ok && shift_ok && fam_ok == 1 && file_ok == 1 && miss_ok == 0 && image == 1 && again == 1 && spare == 2 && freed == 1
         && short_ok == 0 && full == 0 && keys == 6 && hk_ok && hotkeys == 1 && ticks > 100 && frames > 100 && loaded
         && pic > 30000 && coloured > 30000 && words > 500 && chalk > 200 && lines > 500
-        && glass_ok && slots_ok && frost_ok && rim > 200 && chrome_ok && icons_ok &&
+        && slots_ok && frost_ok && rim > 200 && chrome_ok && icons_ok &&
         metrics_ok && exact_size_ok && colon_ok && text_cache_ok && label_cache_ok;
     printf("text_phase1: font_metrics=%s exact_size=%s tabular_colon=%s frame_cache=%s raster_scratch=%s label_cache=%s\n",
            metrics_ok ? "ok" : "FAILED", exact_size_ok ? "ok" : "FAILED", colon_ok ? "ok" : "FAILED",
            text_cache_ok ? "ok" : "FAILED", text_cache_ok ? "ok" : "FAILED", label_cache_ok ? "ok" : "FAILED");
-    printf("smoke_mac: family=%llu file=%llu missing=%llu image=%llu replace=%llu spare=%llu freed=%llu short=%llu fullscreen=%llu hotkey_lifecycle=%s hotkeys=%u keys=%u ticks=%u frames=%u png=%zux%zu image_px=%zu coloured=%zu title_px=%zu chalk_px=%zu stroke_px=%zu glass_knobs=%s ext_slots=%s ext_px=%zu/%zu/%zu/%zu cleared_px=%zu frost=%s stripes=%d frosted=%d glass_rim_px=%zu chrome=%s icons=%s icon_px=%zu/%zu/%zu hooks=%s text_shift=%s evicted=%llu -> %s\n",
+    printf("smoke_mac: family=%llu file=%llu missing=%llu image=%llu replace=%llu spare=%llu freed=%llu short=%llu fullscreen=%llu hotkey_lifecycle=%s hotkeys=%u keys=%u ticks=%u frames=%u png=%zux%zu image_px=%zu coloured=%zu title_px=%zu chalk_px=%zu stroke_px=%zu ext_slots=%s ext_px=%zu/%zu/%zu/%zu cleared_px=%zu frost=%s stripes=%d frosted=%d glass_rim_px=%zu chrome=%s icons=%s icon_px=%zu/%zu/%zu hooks=%s text_shift=%s evicted=%llu -> %s\n",
            fam_ok, file_ok, miss_ok, image, again, spare, freed, short_ok, full, hk_ok ? "ok" : "FAILED", hotkeys, keys, ticks, frames, p.w, p.h, pic, coloured, words, chalk, lines,
-           glass_ok ? "ok" : "FAILED", slots_ok ? "ok" : "FAILED", ext_r, ext_g, ext_b, ext_y, ext_gone, frost_ok ? "ok" : "FAILED", sharp, soft, rim,
+           slots_ok ? "ok" : "FAILED", ext_r, ext_g, ext_b, ext_y, ext_gone, frost_ok ? "ok" : "FAILED", sharp, soft, rim,
            chrome_ok ? "ok" : "FAILED", icons_ok ? "ok" : "FAILED", sym_px, file_px, emoji_px, hooks_ok ? "ok" : "FAILED", shift_ok ? "ok" : "FAILED", evicted_prewarm, ok ? "ok" : "FAILED");
     return ok ? 0 : 1;
 }

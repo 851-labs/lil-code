@@ -101,35 +101,6 @@ _Static_assert(offsetof(ImeCursor, sel_end) == 20, "ImeCursor.sel_end: offset");
 _Static_assert(offsetof(ImeCursor, active) == 24, "ImeCursor.active: offset");
 _Static_assert(offsetof(ImeCursor, pad) == 28, "ImeCursor.pad: offset");
 
-typedef struct PaneInst {
-    uint32_t slot;
-    uint32_t tint;
-    float x;
-    float y;
-    float w;
-    float h;
-    float radius;
-    float alpha;
-    float clip_x;
-    float clip_y;
-    float clip_w;
-    float clip_h;
-} PaneInst;
-_Static_assert(sizeof(PaneInst) == 48, "PaneInst: size");
-_Static_assert(_Alignof(PaneInst) == 4, "PaneInst: align");
-_Static_assert(offsetof(PaneInst, slot) == 0, "PaneInst.slot: offset");
-_Static_assert(offsetof(PaneInst, tint) == 4, "PaneInst.tint: offset");
-_Static_assert(offsetof(PaneInst, x) == 8, "PaneInst.x: offset");
-_Static_assert(offsetof(PaneInst, y) == 12, "PaneInst.y: offset");
-_Static_assert(offsetof(PaneInst, w) == 16, "PaneInst.w: offset");
-_Static_assert(offsetof(PaneInst, h) == 20, "PaneInst.h: offset");
-_Static_assert(offsetof(PaneInst, radius) == 24, "PaneInst.radius: offset");
-_Static_assert(offsetof(PaneInst, alpha) == 28, "PaneInst.alpha: offset");
-_Static_assert(offsetof(PaneInst, clip_x) == 32, "PaneInst.clip_x: offset");
-_Static_assert(offsetof(PaneInst, clip_y) == 36, "PaneInst.clip_y: offset");
-_Static_assert(offsetof(PaneInst, clip_w) == 40, "PaneInst.clip_w: offset");
-_Static_assert(offsetof(PaneInst, clip_h) == 44, "PaneInst.clip_h: offset");
-
 typedef struct TextSpot {
     uint32_t at;
     float x;
@@ -144,7 +115,6 @@ _Static_assert(offsetof(TextSpot, y) == 8, "TextSpot.y: offset");
 typedef DisplayMetrics UiDisplayMetrics;
 typedef A11yNode UiA11yNode;
 typedef ImeCursor UiImeCursor;
-typedef PaneInst NativePane;
 typedef TextSpot UiTextSpot;
 
 // Synchronous modal/live-resize callback invoked on the UI thread while blood_ui_poll_live
@@ -166,7 +136,6 @@ extern uint64_t blood_ui_set_window_level(uint64_t host, uint64_t level);
 extern void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt);
 extern uint64_t blood_ui_set_min_size(uint64_t host, float min_w_pt, float min_h_pt);
 extern uint64_t blood_ui_set_cursor(uint64_t host, uint32_t kind);
-extern uint64_t blood_ui_set_overlay_hits(uint64_t host, const ClipRect *rects_ptr, uint64_t rects_len, uint64_t blocking_len);
 extern uint64_t blood_ui_toggle_fullscreen(uint64_t host);
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
 extern uint64_t blood_ui_poll(uint64_t host, uint64_t wait_ms, HostEvent *ev_ptr, uint64_t ev_len);
@@ -174,7 +143,7 @@ extern uint64_t blood_ui_drain(uint64_t host, HostEvent *ev_ptr, uint64_t ev_len
 extern uint64_t blood_ui_set_own_keys(uint64_t host, const uint32_t *keys_ptr, uint64_t keys_len);
 extern uint64_t blood_ui_poll_live(uint64_t host, uint64_t wait_ms, HostEvent *ev_ptr, uint64_t ev_len, UiLiveEventFn on_live, uint64_t ctx);
 extern void blood_ui_wait(uint64_t wait_ms);
-extern uint64_t blood_ui_present_frame(uint64_t host, const QuadInst *quads_ptr, uint64_t quads_len, const TriInst *tris_ptr, uint64_t tris_len, const IconRun *icons_ptr, uint64_t icons_len, const TextRun *runs_ptr, uint64_t runs_len, const uint8_t *text_bytes_ptr, uint64_t text_bytes_len, const StrokeInst *strokes_ptr, uint64_t strokes_len, const ImageInst *images_ptr, uint64_t images_len, const ClipRect *clips_ptr, uint64_t clips_len, uint64_t flags, uint64_t sidebar_w_milli);
+extern uint64_t blood_ui_present_frame(uint64_t host, const QuadInst *quads_ptr, uint64_t quads_len, const TriInst *tris_ptr, uint64_t tris_len, const IconRun *icons_ptr, uint64_t icons_len, const TextRun *runs_ptr, uint64_t runs_len, const uint8_t *text_bytes_ptr, uint64_t text_bytes_len, const StrokeInst *strokes_ptr, uint64_t strokes_len, const ImageInst *images_ptr, uint64_t images_len, const ClipRect *clips_ptr, uint64_t clips_len, uint64_t flags);
 extern uint64_t blood_ui_gpu_fence(uint64_t host, uint64_t token);
 extern uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec_ptr, uint64_t spec_len, uint64_t weight);
 extern uint64_t blood_ui_field_offsets(uint64_t host, const uint8_t *text_ptr, uint64_t text_len, float size_pt, uint64_t face, const uint64_t *bytes_ptr, uint64_t bytes_len, float *out_ptr, uint64_t out_len);
@@ -184,7 +153,6 @@ extern float blood_ui_measure_text(uint64_t host, const uint8_t *text_ptr, uint6
 extern uint64_t blood_ui_font_metrics(uint64_t host, float size_pt, uint64_t face, float *out_ptr, uint64_t out_len);
 extern uint64_t blood_ui_image(uint64_t host, uint64_t id, const uint8_t *rgba_ptr, uint64_t rgba_len, uint64_t w, uint64_t h);
 extern uint64_t blood_ui_image_release(uint64_t host, uint64_t id);
-extern uint64_t blood_ui_place_panes(uint64_t host, const PaneInst *panes_ptr, uint64_t panes_len);
 extern uint64_t blood_ui_look(uint64_t host, float *colors_ptr, uint64_t colors_len);
 extern uint64_t blood_ui_set_appearance(uint64_t host, uint64_t mode);
 extern uint64_t blood_ui_popup_menu(uint64_t host, uint64_t token, uint64_t style, float x, float y, float w, float h, const uint8_t *menu_ptr, uint64_t menu_len);
@@ -203,7 +171,6 @@ extern uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli);
 extern float blood_ui_ui_scale(uint64_t host);
 extern uint64_t blood_ui_register_hotkey(uint64_t host, uint64_t id, uint64_t key_code, uint64_t mods);
 extern uint64_t blood_ui_unregister_hotkey(uint64_t host, uint64_t id);
-extern uint64_t blood_ui_set_glass(uint64_t host, const GlassKnobs *knobs_ptr, uint64_t knobs_len);
 extern uint64_t blood_ui_upload_external_pixels(uint64_t host, uint64_t slot, const uint8_t *pixels_ptr, uint64_t pixels_len, uint64_t w, uint64_t h, uint64_t row_bytes, uint64_t order);
 extern uint64_t blood_ui_clear_external_texture(uint64_t host, uint64_t slot);
 extern uint64_t blood_ui_evict_icon(uint64_t host, const uint8_t *key_ptr, uint64_t key_len);

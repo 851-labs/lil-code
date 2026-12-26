@@ -7,7 +7,7 @@ static NSWindowOcclusionState in_sight(id self, SEL _cmd) { (void)self; (void)_c
 
 static void present(bool moves) {
     (void)blood_ui_present_frame(g_host, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u,
-                                 NULL, 0u, moves ? 1u : 0u, 0u);
+                                 NULL, 0u, moves ? 1u : 0u);
 }
 
 // The ticks and repaints of `seconds`, each answered with a frame, as the app does.

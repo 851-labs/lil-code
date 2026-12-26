@@ -42,15 +42,6 @@ pub struct Window {
     /// (one entry for `poll_window`, or every parked window during multi-window live resize),
     /// kept empty with retained capacity between calls so warm polls allocate nothing.
     live_box: u64
-    /// Projected logical-point overlay hit rects staged for `WindowHost.set_overlay_hits`
-    /// (`0..overlay_hits_blocking` are `blocks_input: true` containers; the rest are interactive).
-    overlay_hits: Vec<ui.engine.ClipRect> = []
-    /// Prefix length of `overlay_hits` belonging to `blocks_input: true` containers.
-    overlay_hits_blocking: u64 = 0u64
-    /// Pending upload to `WindowHost.set_overlay_hits` on the next onscreen flush.
-    overlay_hits_dirty: bool = false
-    /// True once `WindowHost.set_overlay_hits` has succeeded (or been skipped during a dirty onscreen flush for hosts without `CAP_LAYER_OVERLAY`; stays false while staging is skipped).
-    overlay_hits_synced: bool = false
     /// Internal to `pkg/ui`: skips `core.encode` in `Backend.present` while inside
     /// `Scene.step_host_deferred` or `Scene.step_host_with_deferred`.
     priv defer_encode: bool = false
@@ -503,7 +494,6 @@ priv fn live_relayout_apply(mut st: LiveRelayoutBox, target_host: u64, modal_ev:
     st.frames = st.frames + 1u64
     let animating = st.motion.busy(st.shown_ns) || st.eph.scroll_busy(st.shown_ns) || st.decl.drifting()
     let active = live_relayout_active(animating, st.has_later, st.wake_timers)
-    ui.engine.place_panes(st.sh, st.shown.surfaces.view_of())
     let _ = flush_with_flags(mut st.sh, st.decl.bytes.view_of(), kind, active, animating, 0u64)
     if st.sh.core.gpu.error is .None { st.routing.publish(mut st.latch) }
     st.eph.cancel_ime = false
@@ -520,7 +510,7 @@ fn Window.drain(mut sh: ui.Window, mut ev: [ui.engine.HostEvent]) -> u64 needs {
 priv fn can_live_relayout<Msg>(sh: ui.Window, w: ui.Scene<Msg>) -> bool {
     w.auto_confirm && !(w.pending is .Rebuild(_)) && !springing(w) && !w.needs_routes_step() && w.slab.v.decl.len() > 0u64
         && !w.slab.v.reads_viewport && !w.measure_host_changed(sh.host_text())
-        && ui.engine.only_panes(w.slab.v.decl.surfaces.view_of()) && ui.engine.only_panes_shown(w.slab.shown.surfaces.view_of())
+        && w.slab.v.decl.surfaces.is_empty() && w.slab.shown.surfaces.is_empty()
         && w.input_pending_leave is .None
 }
 
@@ -1087,14 +1077,6 @@ pub fn Window.unregister_hotkey(mut sh: ui.Window, id: u32) -> bool needs { ui.W
         && ui.WindowHost.unregister_hotkey(sh.core.host_handle(), id.to_u64()) == 1u64
 }
 
-/// Sets behind-window native glass & frost (`CAP_GLASS`).
-@budget(max_heap_allocs: 0)
-pub fn Window.set_glass(mut sh: ui.Window, knobs: ui.GlassKnobs) -> bool needs { ui.WindowHost } {
-    if sh.core.host_handle() == 0u64 || !sh.caps.has(ui.CAP_GLASS) { return false }
-    let one: [ui.GlassKnobs; 1] = [knobs]
-    ui.WindowHost.set_glass(sh.core.host_handle(), one) == 1u64
-}
-
 /// Uploads `w` by `h` straight-alpha sRGB pixels to external slot `slot` (`CAP_EXTERNAL_TEX`).
 @budget(max_heap_allocs: 0)
 pub fn Window.upload_external(mut sh: ui.Window, slot: ui.ExternalSlot, pixels: [u8], w: u64, h: u64, order: ui.PixelOrder) -> bool needs { ui.WindowHost } {
@@ -1217,113 +1199,6 @@ pub fn Window.ime_commit(sh: ui.Window, mut out: [u8]) -> u64 needs { ui.WindowH
     }
 }
 
-@inline(always)
-@budget(max_heap_allocs: 0)
-priv fn overlay_rect_valid(r: ui.Rect) -> bool {
-    std.f32.is_finite(r.x) && std.f32.is_finite(r.y)
-        && std.f32.is_finite(r.w) && std.f32.is_finite(r.h)
-        && r.w > 0.0 && r.h > 0.0
-}
-
-@inline(always)
-@budget(max_heap_allocs: 0)
-priv fn overlay_rect_covered(rects: Vec<ui.engine.ClipRect>, count: u64, r: ui.Rect) -> bool {
-    let rx2 = r.x.to_f64() + r.w.to_f64()
-    let ry2 = r.y.to_f64() + r.h.to_f64()
-    for i in 0u64..count {
-        let a = std.simd.f32x4.to_array(rects[i].rect)
-        if r.x >= a[0u64] && r.y >= a[1u64]
-            && rx2 <= a[0u64].to_f64() + a[2u64].to_f64()
-            && ry2 <= a[1u64].to_f64() + a[3u64].to_f64() {
-            return true
-        }
-    }
-    false
-}
-
-@inline(always)
-@budget(max_heap_allocs: 0)
-priv fn clip_rect_eq(a: ui.engine.ClipRect, b: ui.engine.ClipRect) -> bool {
-    let ar = std.simd.f32x4.to_array(a.rect)
-    let br = std.simd.f32x4.to_array(b.rect)
-    ar[0u64] == br[0u64] && ar[1u64] == br[1u64] && ar[2u64] == br[2u64] && ar[3u64] == br[3u64]
-}
-
-priv fn stage_overlay_hits(mut sh: ui.Window, has_overlay: bool, hits: [ui.engine.Hit]) {
-    if !sh.caps.has(ui.CAP_LAYER_OVERLAY) { return }
-    let prev_len = sh.overlay_hits.len()
-    let prev_blocking = sh.overlay_hits_blocking
-    let next_len: u64 = 0u64
-    let block_end: u64 = 0u64
-    let changed = false
-    if has_overlay {
-        // Pass 1: record blocking overlay containers (`blocks_input: true`).
-        for h in hits {
-            if !h.overlay || !h.blocks || !overlay_rect_valid(h.at) { continue }
-            if next_len >= ui.OVERLAY_HIT_CAP { break }
-            if next_len <= 64u64 && overlay_rect_covered(sh.overlay_hits, next_len, h.at) { continue }
-            let cr = ui.engine.clip_rect(h.at)
-            if next_len < prev_len {
-                if !clip_rect_eq(sh.overlay_hits[next_len], cr) {
-                    sh.overlay_hits[next_len] = cr
-                    changed = true
-                }
-            } else {
-                sh.overlay_hits.push(cr)
-                changed = true
-            }
-            next_len = next_len + 1u64
-        }
-        block_end = next_len
-        // Pass 2: record interactive overlay hits (`blocks_input: false`) not already covered by a backdrop.
-        for h in hits {
-            if !h.overlay || h.blocks || !overlay_rect_valid(h.at) { continue }
-            if next_len >= ui.OVERLAY_HIT_CAP { break }
-            if block_end > 0u64 && block_end <= 64u64 && overlay_rect_covered(sh.overlay_hits, block_end, h.at) {
-                continue
-            }
-            let cr = ui.engine.clip_rect(h.at)
-            if next_len < prev_len {
-                if !clip_rect_eq(sh.overlay_hits[next_len], cr) {
-                    sh.overlay_hits[next_len] = cr
-                    changed = true
-                }
-            } else {
-                sh.overlay_hits.push(cr)
-                changed = true
-            }
-            next_len = next_len + 1u64
-        }
-    }
-    if next_len < prev_len {
-        sh.overlay_hits.truncate(next_len)
-        changed = true
-    }
-    if block_end != prev_blocking {
-        sh.overlay_hits_blocking = block_end
-        changed = true
-    }
-    if changed || !sh.overlay_hits_synced {
-        sh.overlay_hits_dirty = true
-    }
-}
-
-@budget(max_heap_allocs: 0)
-priv fn flush_overlay_hits(mut sh: ui.Window) needs { ui.WindowHost } {
-    if !sh.overlay_hits_dirty { return }
-    let handle = sh.core.host_handle()
-    if handle == 0u64 { return }
-    if !sh.caps.has(ui.CAP_LAYER_OVERLAY) {
-        sh.overlay_hits_dirty = false
-        sh.overlay_hits_synced = true
-        return
-    }
-    if ui.WindowHost.set_overlay_hits(handle, sh.overlay_hits.view_of(), sh.overlay_hits_blocking) == 1u64 {
-        sh.overlay_hits_dirty = false
-        sh.overlay_hits_synced = true
-    }
-}
-
 @budget(max_heap_allocs: 0)
 priv fn flush_ime(mut sh: ui.Window) needs { ui.WindowHost } {
     if sh.core.cancel_ime && sh.set_ime_cursor(ui.ImeCursor.inactive()) {
@@ -1350,7 +1225,6 @@ priv fn flush_with_flags(mut sh: ui.Window, text_bytes: [u8], kind: ui.engine.Fr
     let .Some(fence) = sh.begin_gpu() else { return 0 }
     let onscreen = (req_flags & ui.PRESENT_OFFSCREEN) == 0u64
     if onscreen {
-        flush_overlay_hits(mut sh)
         sh.core.sync_moving_run_loose(animating)
     }
     let (eff_kind, extra_flags) = sh.core.resolve_submit(kind, req_flags)
@@ -1372,7 +1246,6 @@ priv fn flush_with_flags(mut sh: ui.Window, text_bytes: [u8], kind: ui.engine.Fr
         sh.core.fb.images.view_of(),
         sh.core.fb.clips.view_of(),
         args.flags | extra_flags,
-        args.sidebar_w_milli,
     )
     if onscreen { sh.core.restore_auto_loose() }
     sh.core.clear_submit(req_flags)
@@ -1413,7 +1286,6 @@ pub fn Window.flush_sync(mut sh: ui.Window, text_bytes: [u8], kind: ui.engine.Fr
 /// inspecting layout, running a second step pass, or patching `Shown` between stepping and encoding.
 pub fn Window.encode<Msg>(mut sh: ui.Window, w: ui.Scene<Msg>, kind: ui.engine.FrameKind) {
     sh.core.encode(w.slab.v.decl, w.slab.shown, kind)
-    stage_overlay_hits(mut sh, w.slab.v.decl.has_overlay, w.slab.out.hits.view_of())
 }
 
 /// Internal to `pkg/ui`: updates the encode-deferral latch and returns its prior value.
@@ -1434,7 +1306,7 @@ fn Window.needs_active_disarm(sh: ui.Window, active: bool) -> bool {
 
 /// Closes the native window if open. When the host rejects close (for example
 /// `ui.engine.CLOSE_WRONG_THREAD`), `is_open()` remains `true` and live frame state,
-/// `live_box`, staged accessibility updates, overlay hits, and cursor stay intact for retry.
+/// `live_box`, staged accessibility updates and cursor stay intact for retry.
 /// `SurfaceMode.Headless` windows retain no `live_box` outside `Window.poll_window` and close safely after external serialization.
 @budget(max_heap_allocs: 0)
 pub fn Window.close(mut sh: ui.Window) needs { ui.WindowHost } {
@@ -1442,10 +1314,6 @@ pub fn Window.close(mut sh: ui.Window) needs { ui.WindowHost } {
         retire_live_state(mut sh)
         sh.last_onscreen_active = false
         clear_staged_a11y(mut sh)
-        sh.overlay_hits.clear()
-        sh.overlay_hits_blocking = 0u64
-        sh.overlay_hits_dirty = false
-        sh.overlay_hits_synced = false
         sh.cursor = ui.PointerCursor.Default
     }
 }
@@ -1454,7 +1322,6 @@ impl ui.engine.Backend for ui.Window {
     fn present(mut sh: ui.Window, decl: ui.engine.Decl, shown: ui.engine.Shown, out: ui.engine.Projected, kind: ui.engine.FrameKind) {
         if !sh.defer_encode {
             sh.core.encode(decl, shown, kind)
-            stage_overlay_hits(mut sh, decl.has_overlay, out.hits.view_of())
         }
     }
     fn access(mut sh: ui.Window, a: ui.engine.Access) {
