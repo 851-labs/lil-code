@@ -112,7 +112,6 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: S
         put_file(mut v, g, line.file, x, base, w)
     }
     if !line.symbol.is_none() {
-        // One point to the left, where the image view of the Mac client starts.
         kit.Glyph { symbol: line.symbol, ink }.draw(mut v, "icon", -1.0, spot.h / 2.0 - 8.0)
     }
     if has {

@@ -1,4 +1,4 @@
-/// Connecting accounts against a stand-in. The rules are those of `LocalSetupTests.swift`.
+/// Connecting accounts against a stand-in.
 namespace live.accounts
 
 priv fn failed(r: Result<core.AccountId, connection.service.Failure>) -> Option<connection.service.Failure> {

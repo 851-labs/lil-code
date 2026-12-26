@@ -1,4 +1,4 @@
-/// One image, larger: a panel over a dimmed window, as the sheet in Swift.
+/// One image, larger: a panel over a dimmed window.
 namespace kit.viewer
 
 const HEAD: f32 = 54.0

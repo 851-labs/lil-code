@@ -1,4 +1,4 @@
-/// The rows of the pickers and what they do, after the Mac app's own tests.
+/// The rows of the pickers and what they do.
 namespace client.composer
 
 fn workspace() -> model.window.App {

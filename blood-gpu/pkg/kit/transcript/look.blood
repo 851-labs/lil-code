@@ -1,4 +1,4 @@
-/// The transcript's numbers and colors. They follow the Swift client's Transcript folder.
+/// The transcript's numbers and colors.
 namespace kit.transcript
 
 pub const COLUMN: f32 = 736.0

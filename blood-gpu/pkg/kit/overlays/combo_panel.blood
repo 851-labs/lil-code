@@ -248,7 +248,7 @@ fn combo_contents<Msg: std.Clone>(
             v.describe_help(menu.name_of(s.page), menu.help_of(s.page))
         }
     } else {
-        // Two points over the middle, as in the Mac app.
+        // Two points over the middle.
         nothing_found(mut v, "No results", SPACE_M, 4.0, p)
     }
     v.end(move under)

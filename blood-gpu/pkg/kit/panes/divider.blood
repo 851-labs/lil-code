@@ -1,4 +1,4 @@
-/// The grip between a pane and what is beside it, after Swift's `PanelDivider`.
+/// The grip between a pane and what is beside it.
 ///
 /// ```blood
 /// // The grip lies over the pane's edge: 4 points on either side of it.

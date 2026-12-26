@@ -151,7 +151,7 @@ pub fn glass_icon_button<Msg>(
     }
 }
 
-/// A toolbar's round button, 36 wide on the Mac: `ToolbarPanelButton` in the Swift app.
+/// A toolbar's round button, 36 wide on the Mac.
 pub fn toolbar_button<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, symbol: Symbol, use: Use, p: Palette, move msg: Msg
 ) {

@@ -239,7 +239,7 @@ pub fn command_palette<Msg: std.Clone>(
     if !found.is_empty() {
         palette_list(mut v, s, actions, found, o.label, ui.Size { w: r.w, h: list_h }, p, send)
     } else {
-        // Over the middle by the inset under the list and as much again, as in the Mac app.
+        // Over the middle by the inset under the list and as much again.
         nothing_found(mut v, o.empty, MENU_INSET, MENU_INSET * 2.0, p)
     }
     v.end(move under)

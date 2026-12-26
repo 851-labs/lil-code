@@ -64,7 +64,7 @@ priv fn fit(mut faces: Vec<Face>, room: f32) {
 
 /// After the words, as an AppKit pop-up measures it.
 priv const END: f32 = 11.5
-/// The room of an icon. Where AppKit's pop-up differs from the symbol's own width, as measured in the Swift app.
+/// The room of an icon. AppKit's pop-up gives these another one than the symbol's own width.
 priv fn icon_w(symbol: kit.Symbol) -> f32 {
     if symbol is .Folder { return 15.5 }
     if symbol is .ArrowTriangleBranch | .MinusCircle | .SquareStack3dUp { 13.5 } else { symbol.tight() }

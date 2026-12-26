@@ -1,4 +1,4 @@
-/// The cases of the Swift `PopperTests`, with y down.
+/// Where a panel goes beside its button, with y down.
 namespace kit.placement_tests
 
 const WINDOW: ui.Rect = ui.Rect { x: 12.0, y: 20.0, w: 620.0, h: 480.0 }

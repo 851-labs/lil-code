@@ -1,5 +1,5 @@
 /// The message composer: a glass panel with an editor that grows, pickers for access, harness and
-/// model, and a round button that sends or stops. Sizes and colors are the Mac app's own. `draw_over` draws
+/// model, and a round button that sends or stops. `draw_over` draws
 /// its open menu and its tips, at the end of the window's root.
 namespace kit.composer
 

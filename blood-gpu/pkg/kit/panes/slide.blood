@@ -1,5 +1,5 @@
 /// The widths of the panes on both sides of a window, on one eased timeline, so that one can make room
-/// for the other without squeezing what is between them. After Swift's `PanelMotion`.
+/// for the other without squeezing what is between them.
 namespace kit.panes
 
 @derive(Copy, Eq) pub struct Widths { pub left: f32 = 0.0, pub right: f32 = 0.0 }

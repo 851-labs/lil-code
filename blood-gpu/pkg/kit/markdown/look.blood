@@ -1,4 +1,4 @@
-/// The numbers and colors of a text. They follow the Swift client's Transcript folder.
+/// The numbers and colors of a text.
 namespace kit.markdown
 
 /// How far in a long line of a patch goes on.

@@ -1,4 +1,4 @@
-/// The list driven the way a window drives it, after Swift's `NavigationListTests`.
+/// The list driven the way a window drives it.
 namespace kit.navigation
 
 const W: f32 = 254.0

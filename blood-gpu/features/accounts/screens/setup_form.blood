@@ -68,7 +68,7 @@ priv fn Setup.form(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
         }
     }
 }
-/// Larger than a title of the Mac, as the Swift app has it.
+/// Larger than a title of the Mac.
 priv const TITLE: ui.Font = ui.Font { size_pt: 25.0, face: ui.FACE_BOLD }
 /// Body text with the sides of an AppKit label.
 priv fn quiet(p: kit.Palette, mut v: ui.View<SetupMsg>) -> ui.StyleId {

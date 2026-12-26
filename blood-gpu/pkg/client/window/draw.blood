@@ -156,7 +156,7 @@ pub fn Window.draw_over(s: Window, p: kit.Palette, mut v: ui.View<Msg>) {
     kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
 }
 
-/// Larger than any text style, as the Swift app has it.
+/// Larger than any text style.
 priv const GREETING: ui.Font = ui.Font { size_pt: 29.0, face: ui.FACE_SEMIBOLD, align: .Center }
 
 priv fn Window.conversation(s: Window, setup: kit.composer.Setup, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {

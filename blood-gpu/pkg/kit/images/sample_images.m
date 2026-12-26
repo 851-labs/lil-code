@@ -68,7 +68,7 @@ static void draw_lake(NSRect f, int index) {
     [[colors[2] colorWithAlphaComponent:0.65] setFill];
     for (int k = 0; k < 19; k++) {
         CGFloat length = h * (0.04 + 0.11 * fabs(cos(seed + k * 3.64)));
-        // As `NSRect.fill()` in Swift, which mixes the color in.
+        // Mixes the color in, which NSRectFill would not.
         NSRectFillUsingOperation(NSMakeRect(sun.x - length / 2 + cos(k * 1.9) * h * 0.06, water.origin.y + h * k / 63, length, h * 0.005), NSCompositingOperationSourceOver);
     }
     draw_shore(f, seed, colors[6]);

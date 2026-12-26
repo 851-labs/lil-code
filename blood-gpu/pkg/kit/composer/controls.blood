@@ -65,7 +65,7 @@ fn fit(mut v: ui.View<Msg>, setup: Setup, w: f32, m: kit.Metrics) -> Fit {
         row: none, wants: Wants { access: 0.0, harness: 0.0, model: 0.0 }
     }
     f.measure(mut v, setup, w, m)
-    // The attach button takes room that the Mac app gives the pickers, so short names step in sooner
+    // The attach button takes room from the pickers, so short names step in sooner
     // here rather than being cut off: the model's first, then the harness's, then the one of the access.
     if setup.attach && setup.connecting is .None {
         if f.cuts() && setup.model is .Some(pick) {
