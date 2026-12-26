@@ -17,6 +17,7 @@ priv fn finish(id: Id, wrote: str) -> (str, Option<Exit>) needs { Shell, Rung } 
             if heard.id != id { continue }
             match heard.event {
                 .Output(bytes) => out.push(std.text.from_utf8_lossy(bytes))
+                .Dropped(_) => ()
                 .Ended(exit) => return (move out, .Some(exit))
                 .Failed(why) => return ("failed: $why", .None)
             }
@@ -86,23 +87,33 @@ test "programs run on a terminal, hear what is typed and its size, and end" {
     }
 }
 
+/// How many bytes were dropped, once some were.
+priv fn dropped() -> u64 needs { Shell, Rung } {
+    loop {
+        for heard in Shell.take() { if heard.event is .Dropped(bytes) { return bytes } }
+        if !Rung.wait() { return 0 }
+    }
+}
 test "programs end with the task that has them, also when nobody finished it" {
     provide { std.tasks.PoolTasks, std.sys.Poll.Live, Doorbell, pty.PtySys, std.os.Libc } {
         let hub = Hub.open()?
-        let (begun, told) = provide { Shell.Live(hub) } {
-            // It ignores that its terminal closes, and reads nothing of what is typed.
-            let id = Shell.open(command("/bin/sh", ["-c", "trap '' HUP; echo ready; exec sleep 100"]), SMALL)
-            let begun = scope {
+        let (begun, lost, told) = provide { Shell.Live(hub) } {
+            // It ignores that its terminal closes, and reads nothing of what is typed. Unless the terminal is raw, the
+            // system itself drops what goes beyond a line, and rings the terminal's bell.
+            let id = Shell.open(command("/bin/sh", ["-c", "trap '' HUP; stty raw; echo ready; exec sleep 100"]), SMALL)
+            let (begun, lost) = scope {
                 let work = fork { serve(hub) }
                 defer std.tasks.Task.cancel(move work)
                 let begun = until("ready")
-                for _ in 0..3 { Shell.write(id, "x".repeat(MOST_TYPED / 2)) }
-                begun
+                Shell.write(id, "x".repeat(MOST_TYPED - 1000))
+                // More than the terminal itself takes in.
+                Shell.write(id, "y".repeat(1_000_000))
+                (begun, dropped())
             }
-            (begun, Shell.take())
+            (begun, lost, Shell.take())
         }
         hub.close()
-        assert begun.contains("ready")
+        assert begun.contains("ready") && lost == 1_000_000
         assert told.view_of().any({ h => h.event is .Ended(.Signal(9)) })
     }
 }

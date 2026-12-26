@@ -31,7 +31,8 @@ pub struct Command {
 pub service Shell {
     /// Starts a program. If that isn't possible, `Event.Failed` says why.
     fn open(command: Command, size: Size) -> Id
-    /// Types into it. What a program doesn't read waits, up to 16 MB. A piece that would go beyond that is dropped.
+    /// Types into it. What a program doesn't read waits, up to 16 MB. A piece that would go beyond that is dropped,
+    /// and `Event.Dropped` says so.
     fn write(id: Id, text: str)
     fn resize(id: Id, size: Size)
     /// Closes the terminal, as closing its window does. A program that doesn't end is killed after a while. What it
@@ -45,6 +46,8 @@ pub struct Heard { pub id: Id, pub event: Event }
 pub enum Event {
     /// Bytes for `Terminal.feed`.
     Output(Vec<u8>)
+    /// The program doesn't read, so this many bytes of what was typed are lost. Let the person hear it.
+    Dropped(u64)
     /// Nothing comes after this, nor after `Failed`.
     Ended(Exit)
     Failed(str)

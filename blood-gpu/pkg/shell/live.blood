@@ -122,7 +122,7 @@ priv fn Hub.answer(h: Hub, mut all: Vec<Running>, move asked: Asked) needs { Bel
             .Ok(r) => all.push(move r)
             .Err(e) => h.tell(id, .Failed("$e"))
         }
-        .Write { id, text } => if place(all, id) is .Some(i) { all[i].take(text) }
+        .Write { id, text } => if place(all, id) is .Some(i) && !all[i].take(text) { h.tell(id, .Dropped(text.len())) }
         // A program that ended a moment ago has no size, and one that runs keeps the last until the next.
         .Resize { id, size } => if place(all, id) is .Some(i) { all[i].pty.resize(cells(size)) ?? () }
         .Close(id) => if place(all, id) is .Some(i) { all[i].hang_up() }
@@ -165,9 +165,12 @@ priv fn Running.hang_up(mut r: Running) needs { pty.PtySys } {
     r.pty.signal(.Hangup) ?? ()
 }
 
-priv fn Running.take(mut r: Running, text: str) {
-    // Nobody reads it any more, or not for a long time.
-    if !r.closed && r.typed.len() + text.len() <= MOST_TYPED { r.typed.push_str(text) }
+/// False when there is no room. What is typed into a closed one is nobody's loss.
+priv fn Running.take(mut r: Running, text: str) -> bool {
+    if r.closed { return true }
+    if r.typed.len() + text.len() > MOST_TYPED { return false }
+    r.typed.push_str(text)
+    true
 }
 priv fn Running.write_on(mut r: Running) needs { pty.PtySys, std.os.Libc } {
     while !r.typed.is_empty() {
