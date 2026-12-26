@@ -1,0 +1,98 @@
+/// The folders around the first rows in sight, which stay at the top while what they hold scrolls by.
+namespace kit.tree
+
+/// So many stay, in at most this part of the tree.
+priv const MOST: f32 = 7.0
+priv const SHARE: f32 = 0.4
+
+/// A row that is kept in view, and where its top is.
+@derive(Copy, Eq) struct Kept { row: u64, y: f32 }
+
+priv fn State.most_kept(s: State) -> u64 {
+    if !s.o.parents { return 0 }
+    std.num.min(MOST, std.f32.floor(s.rows.view() * SHARE / ROW)).to_u64()
+}
+/// The rows that are kept, from the top. Each has its own place, and the last is pushed up where its folder ends.
+fn State.kept(s: State, now: u64) -> Vec<Kept> {
+    let out: Vec<Kept> = []
+    for depth in 0..s.most_kept() {
+        let place = ROW * depth.to_f32()
+        // The first row that isn't under those before.
+        let .Some(first) = s.rows.under(place, now) else { break }
+        let .Some(row) = s.nodes.around(first, depth) else { break }
+        if s.rows.top(row, now) >= place { break }
+        let next = first + 1
+        let ends = next >= s.nodes.lines.len() || s.nodes.lines[next].depth <= depth
+        let room = s.rows.top(first, now) + ROW - (place + ROW)
+        if ends && room < 0.0 {
+            out.push(Kept { row, y: place + room })
+            break
+        }
+        out.push(Kept { row, y: place })
+    }
+    out
+}
+/// The open folder at `depth` that `row` is in, or is.
+priv fn Nodes.around(s: Nodes, row: u64, depth: u64) -> Option<u64> {
+    let at = row
+    while s.lines[at].depth > depth { at = s.parent_row(at)? }
+    let l = s.lines[at]
+    if l.depth == depth && l.node != DRAFT && s.all[l.node].open { .Some(at) } else { .None }
+}
+
+/// Scrolls until the row shows below the folders that stay above it.
+fn State.reveal(mut s: State, row: u64, now: u64) {
+    if row >= s.nodes.lines.len() { return }
+    let above = std.num.min(s.nodes.lines[row].depth, s.most_kept())
+    s.rows.reveal(row, now, ROW * above.to_f32())
+}
+/// The row at `y` of the tree as it looks, and where that is.
+fn State.row_at(s: State, y: f32, now: u64) -> Option<u64> {
+    for k in s.kept(now) { if y >= k.y && y < k.y + ROW { return .Some(k.row) } }
+    s.rows.under(y, now)
+}
+fn State.top_of(s: State, row: u64, now: u64) -> f32 {
+    for k in s.kept(now) { if k.row == row { return k.y } }
+    s.rows.top(row, now)
+}
+
+fn State.draw_kept(s: State, mut v: ui.View<Msg>, f: Frame, w: f32) {
+    let all = s.kept(f.now)
+    if all.is_empty() { return }
+    let front = v.is_focused(s.rows.focus_id()) && f.p.key
+    // One that is pushed up goes under the one above it.
+    for i in 0..all.len() {
+        let k = all[all.len() - 1 - i]
+        let node = s.nodes.lines[k.row].node
+        let hold = kit.open_at(mut v, "kept ${all.len() - 1 - i}", 0.0, k.y)
+        let id = v.scope_id().child("row")
+        let r = kit.list.Shown {
+            row: k.row, w, h: ROW, y: k.y, chosen: s.rows.picks.has(k.row), front, hovered: v.hover_within(id)
+            ringed: false, above: false, below: false
+        }
+        let look = v.style(ui.Style { bg: .Some(f.p.content) })
+        let g = v.open_stack("row", ui.Box { w: .Fixed(w), h: .Fixed(ROW), style: look })
+        if i == 0 {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, ROW - 1.0, w, 1.0), fill: f.p.separator })
+        }
+        s.draw_row(mut v, f, r)
+        v.end(move g)
+        v.describe_role(.Button)
+        v.on_click(.Rise(s.nodes.ref(node)))
+        v.on_input { move e =>
+            match e.kind {
+                .Down { button, .. } => if button is .Right || e.mods.ctrl {
+                    .Menu(.Rows(.Menu { row: .Some(k.row), how: .Pointer }))
+                } else { .Pass }
+                .Wheel { .. } => match s.rows.wheel(e, f.space) ?? .Pass {
+                    .Send(a) => .Send(.Rows(move a)), .Menu(a) => .Menu(.Rows(move a)), .Take => .Take, .Pass => .Pass
+                }
+                _ => .Pass
+            }
+        }
+        // The keyboard goes through the rows themselves.
+        v.skip_tab()
+        v.keep_focus()
+        v.end(move hold)
+    }
+}

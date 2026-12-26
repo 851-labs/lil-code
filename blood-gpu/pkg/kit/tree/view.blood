@@ -40,13 +40,16 @@ fn Mark.color(m: Mark, p: kit.Palette) -> ui.Color {
 }
 
 /// What all rows of a frame share.
-priv struct Frame {
+struct Frame {
     p: kit.Palette
     now: u64
     /// The guide of the folder that the keyboard is in: its rows, and its depth.
     within: Option<(u64, u64, u64)>
     /// Rows under the hand look taken.
     lifted: bool
+    /// This is a folder that stays in view, not the row itself.
+    kept: bool
+    space: kit.list.Space
 }
 
 /// Draws the tree, `w` by `h`, in the open stack. `c` is what the window's hand holds. A tree that isn't dragged
@@ -60,8 +63,8 @@ pub fn State.draw(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View
         .None => .None
     }
     let held = c.held() is .Some(one) && s.nodes.find(one.id) is .Some(_)
-    let f = Frame { p, now: v.now_ns, within, lifted: held }
     let space = kit.list.Space { w, h, name: s.name.clone(), hovers: true, keys: true }
+    let f = Frame { p, now: v.now_ns, within, lifted: held, kept: false, space: space.clone() }
     s.rows.draw(mut v, p, space, { move a => .Rows(move a) }, { i => s.about(i) }) { mut v, move r =>
         s.draw_row(mut v, f, r)
     }
@@ -73,13 +76,14 @@ pub fn State.draw(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View
             }))
         }
     }
+    s.draw_kept(mut v, Frame { kept: true, ..f }, w)
     s.draw_problem(mut v, p, w)
     s.draw_target(mut v, c, p, w, h)
 }
 
 priv fn left_of(depth: u64) -> f32 { PAD + INDENT * depth.to_f32() }
 
-priv fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Shown) {
+fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Shown) {
     let l = s.nodes.lines[r.row]
     let p = f.p
     let x = left_of(l.depth)
@@ -119,7 +123,7 @@ priv fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Show
         mut v, "symbol", symbol, x + ARROW + ICON / 2.0 - 1.0, kit.BODY, 0u8, quiet.scale_alpha(faint)
     )
     let from = x + ARROW + ICON
-    if s.edit is .Some(edit) && edit.what == .Old(l.node) {
+    if !f.kept && s.edit is .Some(edit) && edit.what == .Old(l.node) {
         s.draw_field(mut v, p, from, r.w)
         return
     }
@@ -216,7 +220,7 @@ priv fn State.draw_problem(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32
 
 /// The folder that something at `y` of the box goes into.
 priv fn State.folder_at(s: State, y: f32, now: u64) -> u64 {
-    let .Some(row) = s.rows.under(y, now) else { return ROOT }
+    let .Some(row) = s.row_at(y, now) else { return ROOT }
     let node = s.nodes.lines[row].node
     if node != DRAFT && s.nodes.all[node].node.folder { node } else { s.nodes.folder_of(row) }
 }
@@ -241,10 +245,11 @@ priv fn State.draw_target(s: State, mut v: ui.View<Msg>, c: kit.reorder.Carry, p
     let top: f32 = 1.0
     let bottom = h - 1.0
     if s.nodes.row_of(folder) is .Some(row) && folder != ROOT {
-        let y = s.rows.top(row, v.now_ns)
+        let y = s.top_of(row, v.now_ns)
+        let below = s.rows.top(row, v.now_ns)
         let (first, end) = s.nodes.below(row)
         top = std.num.max(y, top)
-        bottom = std.num.min(y + ROW * (1 + end - first).to_f32(), bottom)
+        bottom = std.num.min(below + ROW * (1 + end - first).to_f32(), bottom)
     }
     if bottom > top {
         let look = ui.Style {

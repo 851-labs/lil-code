@@ -139,15 +139,15 @@ pub fn Rows.lay(mut r: Rows, move heights: Heights, to: |u64| -> Option<u64>) {
     if r.held.view > 0.0 && r.held.roll.target() > r.held.most() { r.held.put(r.held.most()) }
 }
 
-/// Scrolls just far enough that the row shows.
-pub fn Rows.reveal(mut r: Rows, row: u64, now: u64) {
+/// Scrolls just far enough that the row shows. Something may cover the top of the list, `cover` tall.
+pub fn Rows.reveal(mut r: Rows, row: u64, now: u64, cover: f32 = 0.0) {
     if row >= r.count() { return }
     if r.held.view <= 0.0 {
         r.pending = .Some(row)
         return
     }
-    let top = r.heights.top(row)
-    let bottom = top + r.heights.height(row) + r.pad * 2.0
+    let bottom = r.heights.top(row) + r.heights.height(row) + r.pad * 2.0
+    let top = std.num.max(r.heights.top(row) - cover, 0.0)
     if !r.calm { return r.held.reveal(top, bottom, now) }
     let from = r.held.target()
     r.held.put(std.num.min(top, std.num.max(from, bottom - r.held.view)))
@@ -160,6 +160,8 @@ fn Rows.offset(r: Rows, now: u64, h: f32) -> f32 {
     }
     r.held.at(now)
 }
+/// How tall the list was when it was last drawn.
+pub fn Rows.view(r: Rows) -> f32 { r.held.view }
 /// Where a row is in the list's box.
 pub fn Rows.top(r: Rows, row: u64, now: u64) -> f32 {
     r.pad + r.heights.top(row) - ui.engine.on_pixels(r.offset(now, r.held.view))

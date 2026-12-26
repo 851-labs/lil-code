@@ -26,6 +26,8 @@ pub struct Options {
     pub drags: bool = true
     /// Folders that hold nothing but one folder share a row with it: "src/main/java".
     pub joins: bool = false
+    /// The folders around the first rows stay in view. They have the color of content behind them.
+    pub parents: bool = true
     /// What it says when there is nothing in it.
     pub empty: str = "No Files"
 }
@@ -56,6 +58,8 @@ fn Edit.node(e: Edit) -> u64 { match e.what { .Old(i) => i, .New { .. } => DRAFT
 pub enum Msg {
     Rows(kit.list.Act)
     Toggle(Ref)
+    /// A press on a folder that stays in view: goes to its row.
+    Rise(Ref)
     Name(kit.FieldEvent)
     NameSeen
     NameLeft
@@ -243,7 +247,7 @@ pub fn State.begin_new(mut s: State, parent: Option<str>, folder: bool, mut cmds
     s.nodes.open_to(i)
     s.edit = .Some(Edit { what: .New { folder }, field: ui.TextField {} })
     s.relay(.None)
-    if s.nodes.row_of(DRAFT) is .Some(row) { s.rows.reveal(row, cmds.now()) }
+    if s.nodes.row_of(DRAFT) is .Some(row) { s.reveal(row, cmds.now()) }
     if s.nodes.all[i].stock is .Unknown && i != ROOT { cmds.send(.Ask(s.nodes.ref(i))) }
     cmds.focus(s.field_id(DRAFT))
 }
@@ -311,7 +315,7 @@ priv fn State.end_edit(mut s: State, keep: bool) -> Option<Out> {
 
 priv fn State.go(mut s: State, row: u64, now: u64) {
     s.rows.picks.only(row)
-    s.rows.reveal(row, now)
+    s.reveal(row, now)
 }
 /// Opens a folder, or closes it, with all folders in it if it is `deep`.
 priv fn State.toggle(mut s: State, node: u64, deep: bool, mut cmds: ui.Cmds<Msg>) -> Option<Out> {
@@ -347,7 +351,17 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out
             let .Some(what) = move e else { return .None }
             return s.heed(move what, mut cmds)
         }
-        .Toggle(r) => if s.nodes.at(r) is .Some(node) { return s.toggle(node, false, mut cmds) }
+        .Toggle(r) => if s.nodes.at(r) is .Some(node) {
+            let out = s.toggle(node, false, mut cmds)
+            // One that stayed in view would be gone when it closes.
+            if s.nodes.row_of(node) is .Some(row) { s.reveal(row, cmds.now()) }
+            return move out
+        }
+        .Rise(r) => if s.nodes.at(r) is .Some(node) && s.nodes.row_of(node) is .Some(row) {
+            cmds.focus(s.rows.focus_id())
+            s.go(row, cmds.now())
+            return .Some(.Chose)
+        }
         .Name(.Edit(change)) => if s.edit is .Some(e) {
             let field = e.field.clone()
             let _ = field.apply_change(change)
@@ -392,7 +406,10 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out
 priv fn State.heed(mut s: State, move e: kit.list.Event, mut cmds: ui.Cmds<Msg>) -> Option<Out> {
     let clicks = s.o.clicks is .Open
     match move e {
-        .Picked(_) => .Some(.Chose)
+        .Picked(how) => {
+            if how is .Keys && s.rows.picks.at() is .Some(row) { s.reveal(row, cmds.now()) }
+            .Some(.Chose)
+        }
         .Clicked { row, late } => {
             if clicks { return s.open_row(row, false, mut cmds) }
             if late { .Some(.Chose) } else { .None }

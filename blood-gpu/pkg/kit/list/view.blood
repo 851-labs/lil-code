@@ -257,7 +257,8 @@ priv fn Rows.row_reply(r: Rows, e: ui.InputEvent, s: Shown, at: Space) -> ui.Rep
     }
 }
 
-priv fn Rows.wheel(r: Rows, e: ui.InputEvent, at: Space) -> Option<ui.Reply<Act>> {
+/// The reply to a wheel, also for something that an owner draws over the rows.
+fn Rows.wheel(r: Rows, e: ui.InputEvent, at: Space) -> Option<ui.Reply<Act>> {
     if e.kind is .Wheel { dx, dy, precise, phase, momentum } && at.wide
         && (dx.abs() > dy.abs() || ends(phase, momentum)) {
         return .Some(.Send(.Side(.Wheel { by: dx, precise, phase, momentum, at_ns: e.time_ns })))

@@ -1,0 +1,73 @@
+/// The folders that stay in view.
+namespace kit.tree
+
+/// Above the first row.
+priv const PAD_TOP: f32 = 4.0
+
+/// `src` holds `lib` with 40 files and then 40 files of its own.
+priv fn long() -> kit.testing.Desk<Page, PageMsg> {
+    let d = project(Options {})
+    let more: Vec<str> = ["l${10 + i}" for i in 0..40]
+    d.page.tree.fill(.Some("lib/"), files(more))
+    let names: Vec<str> = ["lib/"]
+    for i in 0..40 { names.push("s${10 + i}") }
+    d.page.tree.fill(.Some("src/"), files(names))
+    d.page.tree.set_open("src/", true)
+    d.page.tree.set_open("lib/", true)
+    d.redraw()
+    d.frames(2)
+    d
+}
+priv fn at_top(d: kit.testing.Desk<Page, PageMsg>) -> Vec<(u64, f32)> {
+    [(k.row, k.y) for k in d.page.tree.kept(d.scene.now_ns)]
+}
+priv fn wheel(mut d: kit.testing.Desk<Page, PageMsg>, dy: f32) {
+    // Over the folders that stay, which scroll the tree like its rows.
+    d.send(.Move { x: 80.0, y: 12.0 })
+    d.send(.Wheel { x: 80.0, y: 12.0, dy, precise: true })
+    d.frames(2)
+}
+
+test "the folders around the first row stay, and the last is pushed out where it ends" {
+    let d = long()
+    assert at_top(d) == []
+    wheel(mut d, 10.0)
+    assert at_top(d) == [(0, 0.0), (1, 24.0)]
+    wheel(mut d, 470.0)
+    assert at_top(d) == [(0, 0.0), (1, 24.0)]
+    // `lib` is rows 1 to 41. Row 41 ends 10 points into the place of `lib`.
+    wheel(mut d, PAD_TOP + 42.0 * ROW - 34.0 - 480.0)
+    assert at_top(d) == [(0, 0.0), (1, 10.0)]
+    wheel(mut d, 20.0)
+    assert at_top(d) == [(0, 0.0)]
+    d.page.tree.o.parents = false
+    assert at_top(d) == []
+}
+
+test "a press on a folder that stays goes to it, and its arrow closes it in sight" {
+    let d = long()
+    wheel(mut d, 400.0)
+    d.click_at(150.0, 36.0)
+    d.wait(500)
+    assert d.page.tree.chosen() == ["lib/"] && d.page.tree.rows.top(1, d.scene.now_ns) == ROW + PAD_TOP
+    assert d.scene.focused() == d.page.tree.focus_id()
+    wheel(mut d, 400.0)
+    d.click_at(left_of(1) + ARROW / 2.0, 36.0)
+    d.wait(500)
+    assert !d.page.tree.is_open("lib/") && d.page.tree.rows.top(1, d.scene.now_ns) >= 24.0
+}
+
+test "a row that the keyboard goes to is never under the folders that stay" {
+    let d = long()
+    d.click("l10")
+    d.key(.End)
+    d.wait(500)
+    for _ in 0..60 {
+        d.key(.Up)
+        d.wait(300)
+        let now = d.scene.now_ns
+        let row = d.page.tree.rows.picks.at() ?? 0
+        let above = ROW * d.page.tree.nodes.lines[row].depth.to_f32()
+        assert d.page.tree.rows.top(row, now) >= above - 0.5 && d.page.tree.top_of(row, now) < H
+    }
+}
