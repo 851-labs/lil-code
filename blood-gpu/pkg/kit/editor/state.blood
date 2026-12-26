@@ -46,6 +46,9 @@ pub struct State {
     pub buffer: text.Buffer
     pub options: Options
     priv history: text.History = text.History.new()
+    /// The text on disk, and whether edits have led to the same text again.
+    priv print: Print
+    priv is_same: bool = false
     priv colors: text.LineColors
     priv language: text.Language
     priv indent: Indent
@@ -83,6 +86,16 @@ pub struct State {
     /// A line copied without a selection, which is pasted as a line.
     priv copied: str = ""
 }
+
+/// Tells a text from any other, but for a rare accident.
+@derive(Copy, Eq) struct Print { len: u64, hash: u64 }
+fn Print.of(b: text.Buffer) -> Print {
+    let hasher = std.hash.WyHash.new(0)
+    hasher.update(b.to_str())
+    Print { len: b.len(), hash: hasher.finish() }
+}
+/// The text at one moment.
+@derive(Copy) pub struct Version { priv step: u64, priv print: Print }
 
 /// What a scroll gesture moves. One that starts straight stays so.
 @derive(Copy, Eq) enum Sway { Free, Down, Across }
@@ -137,7 +150,7 @@ pub fn State.open(source: str, move options: Options) -> State {
     let s = State {
         language: text.Language.named(options.language)
         colors: text.LineColors.start(options.language), rows: Rows.of(lines)
-        indent: options.indent ?? indent_of(buffer), buffer: move buffer, options: move options
+        indent: options.indent ?? indent_of(buffer), print: Print.of(buffer), buffer: move buffer, options: move options
     }
     s.lay_out()
     s.read()
@@ -172,14 +185,30 @@ pub fn State.place(s: State) -> (u64, u64) {
     let line = s.buffer.line_of(at)
     (line, kit.cells.column_of(s.buffer.line(line), at - s.buffer.line_start(line), s.options.tab))
 }
-pub fn State.is_changed(s: State) -> bool { s.history.is_changed() }
+/// Whether the text differs from the file on disk, however it came to that.
+pub fn State.is_changed(s: State) -> bool { s.history.is_changed() && !s.is_same }
 /// The file on disk has the text as it is now.
 pub fn State.saved(mut s: State) {
+    let (_, version) = s.to_save()
+    s.saved_as(version)
+}
+/// What to write to the file, and its name for `saved_as`. Edits can go on while it is written.
+pub fn State.to_save(mut s: State) -> (str, Version) {
     // Unfinished text of the input method is in the file too, so it can't just go away.
     s.keep_marked()
-    s.history.saved()
-    // Undoing comes back to here.
-    if s.tracks { s.given = .Some(s.changes.clone()) }
+    (s.buffer.saved(), Version { step: s.history.version(), print: Print.of(s.buffer) })
+}
+/// The file on disk has the text of that `to_save` now.
+pub fn State.saved_as(mut s: State, version: Version) {
+    s.history.saved_at(version.step)
+    s.print = version.print
+    s.compare()
+    // Undoing comes back to here. After more edits nobody knows what differs from the new file.
+    if s.tracks { s.given = if s.is_changed() { .None } else { .Some(s.changes.clone()) } }
+}
+/// Looks at the whole text only when it is as long as the one on disk.
+fn State.compare(mut s: State) {
+    s.is_same = s.history.is_changed() && s.buffer.len() == s.print.len && Print.of(s.buffer) == s.print
 }
 pub fn State.set_wrap(mut s: State, wrap: Wrap) {
     if s.options.wrap == wrap { return }
@@ -240,6 +269,7 @@ fn State.edited(mut s: State, lines: Vec<text.LineEdit>) {
         s.fold_edited(e)
         s.marks_edited(e)
     }
+    s.compare()
     s.changes_undone()
     s.settle()
     // It holds places of the text before.

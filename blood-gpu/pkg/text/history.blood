@@ -45,8 +45,18 @@ pub fn History.can_redo(h: History) -> bool { !h.ahead.is_empty() }
 priv fn History.top(h: History) -> u64 { if h.past.is_empty() { h.base } else { h.past[h.past.len() - 1].id } }
 /// The file on disk has the text as it is now.
 pub fn History.saved(mut h: History) {
-    h.kept = .Some(h.top())
+    let now = h.version()
+    h.saved_at(now)
+}
+/// Names the text as it is now, for `saved_at`. The next edit starts a step of its own.
+pub fn History.version(mut h: History) -> u64 {
     h.part()
+    h.top()
+}
+/// The file on disk has the text that had this version. There can be edits since.
+pub fn History.saved_at(mut h: History, version: u64) {
+    let is_there = version == h.base || h.past.any({ p => p.id == version }) || h.ahead.any({ p => p.id == version })
+    h.kept = if is_there { .Some(version) } else { .None }
 }
 pub fn History.is_changed(h: History) -> bool { !(h.kept is .Some(id) && id == h.top()) }
 /// The next edit starts a step of its own, as after the caret moved.

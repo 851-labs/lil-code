@@ -562,7 +562,7 @@ impl ui.App<Msg> for Around {
             }
         }
     }
-    fn on(mut a: Around, m: Msg, mut cmds: ui.Cmds<Msg>) { a.page.on(m, mut cmds) }
+    fn on(mut a: Around, m: Msg, mut cmds: ui.Cmds<Msg>) { a.page.on(m.clone(), mut cmds) }
 }
 test "a mouse wheel goes on to the page once the editor is at its end" {
     let page = Page { s: State.open(std.text.repeat("a\n", 40), Options {}) }
@@ -579,4 +579,58 @@ test "a mouse wheel goes on to the page once the editor is at its end" {
     d.send(wheel)
     d.wait(300)
     assert d.scene.scroll_of(page_at) > 0.0
+}
+
+test "a text that is typed back to what is on disk counts as unchanged" {
+    let d = swift("ab")
+    d.kind("x")
+    assert d.page.s.is_changed()
+    d.key(.Backspace)
+    assert all(d) == "ab" && !d.page.s.is_changed()
+    d.key(.Delete)
+    d.kind("b")
+    // As long as the file, but another text.
+    assert all(d) == "bb" && d.page.s.is_changed()
+}
+test "what is typed while a save is on its way stays unsaved" {
+    let d = swift("")
+    d.kind("a")
+    let (words, version) = d.page.s.to_save()
+    d.kind("b")
+    d.page.s.saved_as(version)
+    assert words == "a" && all(d) == "ab" && d.page.s.is_changed()
+    d.key(.Char { ch: 'z' }, CMD)
+    assert all(d) == "a" && !d.page.s.is_changed()
+    d.key(.Char { ch: 'z' }, CMD)
+    assert all(d) == "" && d.page.s.is_changed()
+}
+
+/// Two files in one place of the window, as tabs show them.
+struct Tabs { files: Vec<State>, shown: u64 = 0 }
+impl ui.App<Msg> for Tabs {
+    fn draw(a: Tabs, mut v: ui.View<Msg>) { a.files[a.shown].draw(kit.palette_of(v.look()), mut v, W, H) }
+    fn on(mut a: Tabs, m: Msg, mut cmds: ui.Cmds<Msg>) { let _ = a.files[a.shown].on(m.clone(), mut cmds) }
+}
+test "a tab that comes back has its caret, its scroll position and its undo" {
+    let long = "line\n".repeat(200)
+    let page = Tabs { files: [State.open(long, Options {}), State.open("short", Options {})] }
+    let d = kit.testing.Desk.open(W, H, move page, kit.testing.QUICK_FRAME)
+    let (x, y) = place(d.page.files[0], 0, 0)
+    d.click_at(x, y)
+    d.kind("a")
+    d.key(.Down, CMD)
+    d.wait(600)
+    let (carets, top) = (d.page.files[0].carets(), d.page.files[0].held.at(d.scene.now_ns))
+    assert top > 1000.0
+    d.page.shown = 1
+    d.wait(600)
+    let (near, _) = place(d.page.files[1], 0, 0)
+    d.click_at(near, y)
+    d.kind("b")
+    d.page.shown = 0
+    d.wait(600)
+    assert d.page.files[0].carets() == carets && d.page.files[0].held.at(d.scene.now_ns) == top
+    d.click_at(x, y)
+    d.key(.Char { ch: 'z' }, CMD)
+    assert d.page.files[0].buffer.to_str() == long && d.page.files[1].buffer.to_str() == "bshort"
 }
