@@ -58,13 +58,16 @@ pub fn main() -> u8 {
         defer replay.tools.close_unseen()
         let data = data_folder(args, home)
         let (line, way) = live.project.line()
-        let held = std.sync.Mutex.new(live.project.ProjectLink.new(line, s.tools.unseen.on))
+        let held = std.sync.Mutex.new(live.project.ProjectLink.new(line))
         let r = if s.tools.unseen.on {
             ui.app.Runner.headless<WinId, Msg>(s.tools.unseen.scale)
         } else { ui.app.Runner.new<WinId, Msg>() }
+        let unseen = s.tools.unseen.on
         provide { std.tasks.PoolTasks, Bell, Ringing, live.project.Disk } {
             scope {
-                let work = fork { live.project.serve(way, data) }
+                let work = fork {
+                    if unseen { live.project.serve_unseen(way, data) } else { live.project.serve(way, data) }
+                }
                 defer std.tasks.Task.cancel(move work)
                 provide { live.project.Files(held) } {
                     while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (bool, u64) {

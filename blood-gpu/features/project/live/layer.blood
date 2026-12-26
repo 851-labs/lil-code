@@ -31,16 +31,13 @@ pub struct ProjectLink {
     priv made: u64 = 0
     /// Answers that are still to come.
     priv open: u64 = 0
-    /// The app has no window, so Finder doesn't open one either.
-    priv unseen: bool
 }
-pub fn ProjectLink.new(line: connection.link.Line<Asked, model.project.Heard>, unseen: bool = false) -> ProjectLink {
-    ProjectLink { line: line.clone(), unseen }
+pub fn ProjectLink.new(line: connection.link.Line<Asked, model.project.Heard>) -> ProjectLink {
+    ProjectLink { line: line.clone() }
 }
 priv fn ProjectLink.ask(mut a: ProjectLink, move job: Job) -> core.Ticket {
     a.made += 1
     let ticket = core.Ticket.new(a.made)
-    if a.unseen && job is .Reveal { .. } { return ticket }
     let silent = job is .Close | .LetGo(_) | .Reveal { .. }
     if !silent { a.open += 1 }
     a.line.send(Asked { ticket, job: move job })

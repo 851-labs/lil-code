@@ -32,6 +32,30 @@ layer MacFinder: Finder needs { Disk } {
     }
     fn reveal(real: str) { Disk.reveal(real) }
 }
+/// For an app without a window, which others try things with, and for tests: a Trash in the folder `place`, and no
+/// window of the Finder. With no `place` the volume has no Trash.
+layer BoxFinder(place: str): Finder needs { std.sys.Fs, Disk } {
+    fn trash(real: str) -> Result<str, model.project.Fault> {
+        if place.is_empty() { return .Err(.NoTrash) }
+        // The rename takes no path with a link in it, and the folder for temporary files has one.
+        let folder = try {
+            std.sys.Fs.make_dir_all(place)?
+            std.sys.Fs.resolve(place)?
+        } catch { std.sys.IoError { kind, .. } => return .Err(fault_of(kind)) }
+        for n in 0..1000 {
+            let to = "$folder/$n ${model.project.name_of(real)}"
+            let code = Disk.rename(real, to)
+            if code == 0 { return .Ok(to) }
+            // From another volume it could only be copied, and not be taken back as it was.
+            if code == OTHER_VOLUME { return .Err(.NoTrash) }
+            if code != TAKEN { return .Err(fault_of_code(code)) }
+        }
+        .Err(.Other)
+    }
+    fn reveal(_real: str) {}
+}
+priv const TAKEN: i32 = 17
+priv const OTHER_VOLUME: i32 = 18
 /// No number of the system.
 priv const NO_TRASH: i32 = -1
 

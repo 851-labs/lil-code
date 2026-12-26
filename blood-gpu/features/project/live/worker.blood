@@ -10,7 +10,15 @@ pub fn serve(
 ) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, connection.link.Wake, Disk } {
     provide { MacFinder } { serve_with(way, folder) }
 }
-/// The same with another Trash, for tests.
+/// The same for an app without a window. What it deletes goes to `trash` in its own folder, so that nobody finds it in
+/// their Trash.
+pub fn serve_unseen(
+    way: std.sync.Channel<connection.link.Far<Asked, model.project.Heard>>
+    folder: str
+) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, connection.link.Wake, Disk } {
+    provide { BoxFinder("$folder/trash") } { serve_with(way, folder) }
+}
+/// The same with another Trash.
 fn serve_with(
     way: std.sync.Channel<connection.link.Far<Asked, model.project.Heard>>
     folder: str

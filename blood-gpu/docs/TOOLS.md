@@ -77,7 +77,7 @@ That is the number, the role, the name, `=` the value, `hint` and the help, the 
 
 Menus, alerts and file dialogs of macOS don't open. The tree shows what they would, at the top. `do 'pick 2'` takes an item or button by its number, `pick 0` closes it, and `do 'choose /Projects/lamp'` answers a file dialog. `side press Accounts` works in the window that the tree calls `beside`.
 
-What it can't show or do: the title bar, the menu bar and its shortcuts that macOS handles itself, input methods, dragging files in, and VoiceOver. The clipboard is the app's own and starts empty. Pictures don't have what macOS draws. Links and Reveal in Finder do nothing, and Pixelbook's Benchmarks page needs a window. Move to Trash is real.
+What it can't show or do: the title bar, the menu bar and its shortcuts that macOS handles itself, input methods, dragging files in, and VoiceOver. The clipboard is the app's own and starts empty. Pictures don't have what macOS draws. Links and Reveal in Finder do nothing, and Pixelbook's Benchmarks page needs a window. What Miso Code deletes goes to `trash` in its `--data` folder and not to the person's Trash. Undo brings it back while the app runs. After that the folder is gone, unless `--data` named it.
 
 The app listens on a socket in `miso-drive` in the person's folder for temporary files, which nobody else can open. `pkg/replay/drive.blood` has the requests. In the report of `--headless --bench`, `present` includes the wait for the GPU, a timer makes the gaps, and nothing was shown. Compare its CPU times only with those of other headless runs.
 
