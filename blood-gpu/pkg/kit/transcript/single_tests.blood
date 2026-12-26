@@ -67,12 +67,16 @@ test "a card says what its lines and buttons are, and fades in once" {
     let d = one_row(Row.card(card))
     for (x, y, words) in [
         (80.0f32, 24.0f32, "Codex requests approval"), (80.0, 52.0, "Update a file"), (80.0, 76.0, "~/Projects")
-        (550.0, 115.0, "Connect the account first"), (460.0, 115.0, "Decline")
+        (550.0, 115.0, "Connect the account first")
     ] {
         d.send(.Move { x, y })
         d.frames(2)
         assert d.page.view.tips.text == words
     }
+    // A tip that only repeats what the button says doesn't come.
+    d.send(.Move { x: 460.0, y: 115.0 })
+    d.frames(2)
+    assert d.page.view.tips.over.is_none()
     let s = State {}
     s.sync([.Row(Row.prompt("Go").with_id(.lasting(5))), .Row(Row.status("Working").with_id(.lasting(6)))], 1_000)
     assert s.rows[1].came == 0

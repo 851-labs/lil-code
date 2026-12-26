@@ -12,7 +12,7 @@ namespace kit.transcript
     /// Empty without a second choice.
     pub decline: str = ""
     pub declines: bool = true
-    /// What the tooltips of the buttons say, if not their titles.
+    /// What the tooltips of the buttons say. Without words they have none, as their titles are there to read.
     pub accept_tip: str = ""
     pub decline_tip: str = ""
 }
@@ -85,18 +85,15 @@ priv fn draw_choices(mut v: ui.View<Msg>, g: Ground, c: Card, accept: f32, decli
     if !c.decline.is_empty() {
         let look = kit.Button { role: .Destructive, size: .Large, w: decline, use: kit.Use { enabled: c.declines } }
         kit.button(mut v, "decline", c.decline, look, g.p, .Decline)
-        choice_tip(mut v, g, "decline", c.decline, c.decline_tip)
+        choice_tip(mut v, g, "decline", c.decline_tip)
     }
     let look = kit.Button { role: .Primary, size: .Large, w: accept, use: kit.Use { enabled: c.accepts } }
     kit.button(mut v, "accept", c.accept, look, g.p, .Accept)
-    choice_tip(mut v, g, "accept", c.accept, c.accept_tip)
+    choice_tip(mut v, g, "accept", c.accept_tip)
 }
-priv fn choice_tip(mut v: ui.View<Msg>, g: Ground, key: str, title: str, help: str) {
-    if help.is_empty() {
-        kit.tip(mut v, key, g.s.tips, title) { move m => .Tip(move m) }
-    } else {
-        kit.tip(mut v, key, g.s.tips, help) { move m => .Tip(move m) }
-    }
+/// Says why a button is off, or more than its title does.
+priv fn choice_tip(mut v: ui.View<Msg>, g: Ground, key: str, help: str) {
+    if help != "" { kit.tip(mut v, key, g.s.tips, help) { move m => .Tip(move m) } }
 }
 
 /// How a line of the card is set, and where one that is too long loses some.
