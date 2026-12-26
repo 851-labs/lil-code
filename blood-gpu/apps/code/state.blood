@@ -152,8 +152,8 @@ const SIDE_WIDTH: f32 = 248.0
 /// but no longer be edited or saved.
 fn State.is_moving(s: State) -> bool { s.opening is .Some(_) }
 fn State.waits_for(s: State, t: Option<core.Ticket>) -> bool { s.opening is .Some(o) && t == .Some(o.ticket) }
-fn State.open(mut s: State, root: str, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
-    let ticket = code.project.Service.open(root)
+fn State.open(mut s: State, root: str, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
+    let ticket = code.project.Look.open(root)
     s.opening = .Some(Opening { ticket, root: root.clone() })
     cmds.after(std.time.millis(SLOW_MS), .Slow(ticket))
 }

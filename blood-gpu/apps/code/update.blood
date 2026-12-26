@@ -4,11 +4,14 @@ namespace code
 /// The mock has its answers at once. The live service rings for them, and `turn` brings them.
 pub fn on(
     mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>
-) -> ui.Cmds<Msg> needs { code.project.Service, settings.Service, code.definitions.Service } {
+) -> ui.Cmds<Msg> needs {
+        code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, code.project.News
+        settings.Service, code.definitions.Service
+    } {
     s.handle(move msg, mut cmds)
     loop {
         for heard in settings.Service.take() { s.hear_settings(heard, mut cmds) }
-        let news = code.project.Service.take()
+        let news = code.project.News.take()
         if news.is_empty() { break }
         for heard in move news { s.hear(move heard, mut cmds) }
     }
@@ -30,7 +33,7 @@ pub fn on(
 
 fn State.handle(
     mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service } {
     if s.project.doing is .Some(_) && msg.waits() {
         s.project.after.push(move msg)
         return
@@ -39,7 +42,7 @@ fn State.handle(
     match move msg {
         .Start => {
             s.settings.follow("")
-            let _ = code.project.Service.recents()
+            let _ = code.project.Recents.recents()
             s.wants = .Some(s.chooser.focus_id())
             if !s.first.is_empty() { s.open(s.first.clone(), mut cmds) }
         }
@@ -89,7 +92,7 @@ fn State.handle(
         }
         .OpenFolder(root) => s.leave(.Open(move root), mut cmds)
         .Forget(root) => {
-            let _ = code.project.Service.forget(root)
+            let _ = code.project.Recents.forget(root)
             if s.problem is .Some(b) && b.root == root { s.problem = .None }
         }
         .Grip(m) => match s.grip.on(m) {
@@ -170,7 +173,7 @@ priv fn Msg.needs_project(m: Msg) -> bool {
 }
 priv fn State.on_tree(
     mut s: State, move m: kit.tree.Msg, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service } {
     let out = cmds.scope(|move m: kit.tree.Msg| -> Msg { .Tree(move m) }) { mut c =>
         s.project.explorer.tree.on(move m, mut c)
     }
@@ -197,7 +200,7 @@ priv fn State.on_tree(
 }
 priv fn State.on_strip(
     mut s: State, move m: kit.strip.TabMsg, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service } {
     match move s.project.strip.on(mut s.project.carry, move m, mut cmds) {
         .Some(.Select(id)) => {
             // A second click keeps the file, as on its row.
@@ -217,18 +220,20 @@ priv fn State.on_strip(
         .None => {}
     }
 }
-priv fn State.close_others(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+priv fn State.close_others(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     for i in 0..s.project.files.len() {
         let f: view File = s.project.files[i]
         if f.path == path || f.is_changed() { continue }
-        code.project.Service.let_go(f.path)
+        code.project.Look.let_go(f.path)
         s.project.closed.push((f.path.clone(), i))
     }
     s.project.files.retain({ f => f.path == path || f.is_changed() })
     s.show(path, true, mut cmds)
 }
 
-fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { code.project.Service, settings.Service } {
+fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs {
+        code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service
+    } {
     if !s.can(act) { return }
     if s.front is .Settings {
         if act is .Find { cmds.focus(search_id()) }
@@ -280,7 +285,7 @@ fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { code.projec
     }
 }
 /// Opens the palette. The same keys again close it.
-priv fn State.look_up(mut s: State, what: Scope, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+priv fn State.look_up(mut s: State, what: Scope, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     if s.quick.palette.is_open() && s.quick.scope == what {
         s.quick.close(mut cmds)
         return
@@ -298,22 +303,22 @@ fn State.toggle_side(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.slide.go(s.side_widths(), cmds.now())
     if !s.side && s.shown() is .Some(f) && f.body is .Code { s.wants = .Some(code_id(f.path)) }
 }
-priv fn State.step_tab(mut s: State, ahead: bool, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+priv fn State.step_tab(mut s: State, ahead: bool, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     let .Some((n, i)) = s.shown_at() else { return }
     s.go_to(if ahead { (i + 1) % n } else { (i + n - 1) % n }, mut cmds)
 }
 /// `nth` counts from 0. The last of the nine keys is for the last tab.
-priv fn State.go_to_tab(mut s: State, nth: u64, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+priv fn State.go_to_tab(mut s: State, nth: u64, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     let n = s.project.files.len()
     if n > 0 && (nth < n || nth == 8) { s.go_to(if nth == 8 { n - 1 } else { nth }, mut cmds) }
 }
-priv fn State.go_to(mut s: State, i: u64, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+priv fn State.go_to(mut s: State, i: u64, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     let path = s.project.files[i].path.clone()
     s.show(path, false, mut cmds)
     s.wants = .Some(code_id(path))
 }
 /// Opens the tab that was closed last where it was. One that is open again since then is passed over.
-priv fn State.reopen_tab(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+priv fn State.reopen_tab(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     loop {
         let (path, i) = s.project.closed.pop() catch { std.NotFound {} => return }
         if s.project.at(path) is .Some(_) { continue }
@@ -337,7 +342,7 @@ fn State.shown(s: State) -> Option<view File> from { s } {
 
 /// Brings a file to the front. One that isn't open takes the place of the one that is only looked at. With `keep` it
 /// stays, and gets the keyboard.
-fn State.show(mut s: State, path: str, keep: bool, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+fn State.show(mut s: State, path: str, keep: bool, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     if !s.has_project() { return }
     if s.project.at(path) is .Some(i) {
         if keep { s.project.files[i].preview = false }
@@ -346,7 +351,7 @@ fn State.show(mut s: State, path: str, keep: bool, mut cmds: ui.Cmds<Msg>) needs
         f.ask()
         let after = match s.project.at(s.project.shown) { .Some(i) => i + 1, .None => s.project.files.len() }
         if s.project.files.find_index({ f => f.preview }) is .Some(i) {
-            code.project.Service.let_go(s.project.files[i].path)
+            code.project.Look.let_go(s.project.files[i].path)
             s.project.files[i] = move f
         } else { kit.reorder.put_item(mut s.project.files, after, move f) }
     }
@@ -357,7 +362,7 @@ fn State.show(mut s: State, path: str, keep: bool, mut cmds: ui.Cmds<Msg>) needs
     if keep { s.wants = .Some(code_id(path)) }
 }
 /// A folder on the path is chosen in the tree, a file gets the keyboard.
-priv fn State.step_to(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+priv fn State.step_to(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     if !s.has_project() { return }
     if s.project.at(path) is .Some(_) {
         s.wants = .Some(code_id(path))
@@ -368,10 +373,10 @@ priv fn State.step_to(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { c
     if !s.side { s.toggle_side(mut cmds) }
 }
 /// Closes a tab. The next one comes to the front, or the one before.
-fn State.drop_file(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+fn State.drop_file(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     if !s.has_project() { return }
     let .Some(i) = s.project.at(path) else { return }
-    code.project.Service.let_go(path)
+    code.project.Look.let_go(path)
     let _ = s.project.files.remove(i) catch { std.NotFound {} => return }
     s.project.closed.push((path.clone(), i))
     if s.project.shown != path { return }
@@ -398,7 +403,7 @@ priv fn State.edit(mut s: State, path: str, move m: kit.editor.Msg, mut cmds: ui
     }
 }
 
-priv fn State.open_finder(mut s: State, replacing: bool, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+priv fn State.open_finder(mut s: State, replacing: bool, mut cmds: ui.Cmds<Msg>) {
     let .Some((_, i)) = s.shown_at() else { return }
     if !s.has_project() { return }
     let path = s.project.files[i].path.clone()
@@ -440,8 +445,9 @@ priv fn State.find(mut s: State, path: str, move m: kit.FindMsg, mut cmds: ui.Cm
     }
 }
 
-priv fn State.hear(mut s: State, move heard: code.project.Heard, mut cmds: ui.Cmds<Msg>)
-    needs { code.project.Service, settings.Service } {
+priv fn State.hear(mut s: State, move heard: code.project.Heard, mut cmds: ui.Cmds<Msg>) needs {
+        code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service
+    } {
     let code.project.Heard { ticket, event } = move heard
     if event is .Recents(_) || event is .Opened(_) || s.waits_for(ticket) {
         s.hear_folder(ticket, move event, mut cmds)
@@ -516,16 +522,16 @@ priv fn State.hear(mut s: State, move heard: code.project.Heard, mut cmds: ui.Cm
     }
 }
 /// Writes the text of a file that can't be saved any more to a new one beside it.
-priv fn State.save_copy(mut s: State, i: u64, from: u64) needs { code.project.Service } {
+priv fn State.save_copy(mut s: State, i: u64, from: u64) needs { code.project.Write } {
     let number = from
     while s.project.at(copy_path(s.project.files[i].path, number)) is .Some(_) { number += 1 }
     s.project.files[i].save_copy(s.project.root, number)
 }
 /// The tab is that of the copy from now on.
-priv fn State.become_copy(mut s: State, i: u64, path: str) needs { code.project.Service } {
+priv fn State.become_copy(mut s: State, i: u64, path: str) needs { code.project.Look } {
     let .Some(w) = s.project.files[i].saving else { return }
     let copy = copy_path(path, w.copy)
-    code.project.Service.let_go(path)
+    code.project.Look.let_go(path)
     s.project.files[i].name = code.project.name_of(copy)
     s.project.files[i].path = copy.clone()
     s.project.files[i].asked = .None
@@ -551,7 +557,7 @@ fn refusal(path: str, why: code.project.Fault) -> ui.Alert<Msg> {
 /// Answers about folders as a whole.
 priv fn State.hear_folder(
     mut s: State, ticket: Option<core.Ticket>, move event: code.project.Event, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Look, code.project.Recents, settings.Service } {
     match move event {
         .Recents(all) => {
             s.recents = move all
@@ -562,7 +568,7 @@ priv fn State.hear_folder(
             s.problem = .None
             if p.root == s.project.root { s.look_again() } else { s.enter(move p) }
             s.go_to_file(mut cmds)
-            let _ = code.project.Service.recents()
+            let _ = code.project.Recents.recents()
         }
         .Failed { path, why } => {
             s.opening = .None
@@ -574,20 +580,20 @@ priv fn State.hear_folder(
                 // The service may have lost the project that is still on screen.
                 if why is .Other && path != s.project.root { s.open(s.project.root.clone(), mut cmds) }
             } else { s.problem = .Some(Problem { root: move path, why }) }
-            let _ = code.project.Service.recents()
+            let _ = code.project.Recents.recents()
         }
         .Listed { .. } | .Read { .. } | .Picture { .. } | .Saved { .. } | .Moved { .. } | .Made { .. }
         | .Trashed { .. } | .Restored { .. } | .Names { .. } | .Changed { .. } => {}
     }
 }
 /// The project is open anew, and nobody told what changed meanwhile.
-priv fn State.look_again(mut s: State) needs { code.project.Service } {
+priv fn State.look_again(mut s: State) needs { code.project.Look } {
     s.project.explorer.refresh()
     for f in mut s.project.files { f.ask() }
 }
 priv fn State.enter(
     mut s: State, move p: code.project.Project
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Look, settings.Service } {
     s.put_away()
     let at = s.shelf.find_index({ kept => kept.0 == p.root })
     let explorer = if at is .Some(i) {

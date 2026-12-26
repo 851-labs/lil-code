@@ -173,8 +173,9 @@ test "the project's file is one of the project's" {
 }
 
 priv fn after(id: WinId, mut s: State, mut w: ui.Scene<Msg>) -> (bool, u64) needs {
-    ui.WindowHost, ui.ProbeHost, code.project.Service, settings.Service, code.definitions.Service
-} {
+        code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, code.project.News
+        ui.WindowHost, ui.ProbeHost, settings.Service, code.definitions.Service
+    } {
     if id is .Settings && s.seen(w) is .Some(m) {
         ui.dispatch_with(mut w, mut s, move m, |s, mut v| draw_window(id, s, mut v), on)
     }

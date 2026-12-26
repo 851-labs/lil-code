@@ -25,7 +25,7 @@ priv fn State.at_stake(s: State, what: Leaving) -> Vec<str> {
 
 fn State.leave(
     mut s: State, move what: Leaving, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Look, code.project.Trash, code.project.Recents, settings.Service } {
     // The question is on screen already.
     if s.leaving is .Some(_) { return }
     if what is .Open(root) && root == s.project.root && !s.is_moving() { return }
@@ -56,7 +56,7 @@ fn State.leave(
 
 fn State.answer(
     mut s: State, choice: Choice, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service } {
     let .Some(l) = std.mem.replace(mut s.leaving, .None) else { return }
     let l = move l
     match choice {
@@ -81,13 +81,15 @@ fn State.answer(
     }
 }
 /// It can't be left now. Shows the file that is the reason.
-priv fn State.stop_leaving(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+priv fn State.stop_leaving(mut s: State, path: str, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     if s.leaving is .None { return }
     s.leaving = .None
     s.show(path, true, mut cmds)
 }
 /// Leaves once everything that waited is on disk.
-fn State.go_on(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.project.Service, settings.Service } {
+fn State.go_on(mut s: State, mut cmds: ui.Cmds<Msg>) needs {
+        code.project.Look, code.project.Trash, code.project.Recents, settings.Service
+    } {
     if !(s.leaving is .Some(l) && l.saving) { return }
     let all = match s.leaving { .Some(l) => s.at_stake(l.what), .None => [] }
     let files = s.project.files.view_of()
@@ -98,19 +100,19 @@ fn State.go_on(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.project.Servic
 }
 priv fn State.go(
     mut s: State, what: Leaving, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Look, code.project.Trash, code.project.Recents, settings.Service } {
     match what {
         .Tab(path) => s.drop_file(path, mut cmds)
         .Open(root) => s.open(root, mut cmds)
         .Folder => {
             // Its answer comes too late, and the service has closed the folder by then.
             s.opening = .None
-            code.project.Service.close()
+            code.project.Look.close()
             s.put_away()
             s.settings.follow("")
             s.use_settings()
             s.wants = .Some(s.chooser.focus_id())
-            let _ = code.project.Service.recents()
+            let _ = code.project.Recents.recents()
         }
         .App => s.quit(mut cmds)
         .Trash { path, undoes } => s.trash(path, undoes)

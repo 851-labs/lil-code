@@ -60,8 +60,8 @@ fn File.mark(f: File) -> kit.strip.Mark {
 }
 
 /// Reads it. A file with the person's settings gets its text from `feed_own`.
-fn File.ask(mut f: File) needs { code.project.Service } {
-    if f.own is .None { f.asked = .Some(code.project.Service.read(f.path)) }
+fn File.ask(mut f: File) needs { code.project.Look } {
+    if f.own is .None { f.asked = .Some(code.project.Look.read(f.path)) }
 }
 
 /// Takes the answer to `ask`. Edits of the person's own stay until they decide.
@@ -142,7 +142,7 @@ fn File.may_save(f: File) -> bool {
     match f.disk { .Same => f.is_changed(), .Lost(why) => why is .Missing, .Other { .. } => false }
 }
 /// `root` is the project it belongs to. With `auto` nobody asked for it, and lines being worked on stay as they are.
-fn File.save(mut f: File, root: str, auto: bool = false) needs { code.project.Service, settings.Service } {
+fn File.save(mut f: File, root: str, auto: bool = false) needs { code.project.Write, settings.Service } {
     if !f.may_save() || f.is_saving() { return }
     if std.mem.replace(mut f.saving, .None) is .Some(s) {
         f.saving = .Some(Saving { again: true, auto, ..s })
@@ -155,15 +155,15 @@ fn File.save(mut f: File, root: str, auto: bool = false) needs { code.project.Se
     let ticket = if f.own is .Some(o) {
         settings.Service.write(o.place, text, o.was)
     } else if f.disk is .Same {
-        code.project.Service.save(root, f.path, contents, stamp)
-    } else { code.project.Service.create(root, f.path, contents) }
+        code.project.Write.save(root, f.path, contents, stamp)
+    } else { code.project.Write.create(root, f.path, contents) }
     f.saving = .Some(Saving { ticket, text: move text, version })
 }
 /// Its text goes to a new file. The answer is `Changed` if there is one already.
-fn File.save_copy(mut f: File, root: str, number: u64) needs { code.project.Service } {
+fn File.save_copy(mut f: File, root: str, number: u64) needs { code.project.Write } {
     if f.saving is .Some(_) { return }
     let (text, version) = f.text.to_save()
-    let ticket = code.project.Service.create(
+    let ticket = code.project.Write.create(
         root, copy_path(f.path, number), code.project.Contents { text: text.clone(), encoding: f.encoding }
     )
     f.saving = .Some(Saving { ticket, text: move text, version, copy: number })
@@ -177,7 +177,7 @@ fn copy_path(path: str, number: u64) -> str {
 }
 fn File.saved(
     mut f: File, root: str, stamp: code.project.Stamp
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Write, settings.Service } {
     let .Some(s) = std.mem.replace(mut f.saving, .None) else { return }
     f.stamp = .Some(stamp)
     f.disk = .Same
@@ -188,7 +188,7 @@ fn File.saved(
 }
 
 /// It has another path now. The text, its edits and the carets stay.
-fn File.follow(mut f: File, from: str, to: str) needs { code.project.Service } {
+fn File.follow(mut f: File, from: str, to: str) needs { code.project.Look } {
     let .Some(path) = code.project.moved(f.path, from, to) else { return }
     f.name = code.project.name_of(path)
     f.path = move path

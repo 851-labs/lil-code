@@ -78,10 +78,10 @@ test "the live layer of projects keeps the contract" {
 }
 
 /// Gathers news until `path` was in them, for at most ten seconds.
-priv fn news_until(path: str) -> Vec<str> needs { code.project.Service, std.tasks.Tasks } {
+priv fn news_until(path: str) -> Vec<str> needs { code.project.News, std.tasks.Tasks } {
     let all: Vec<str> = []
     for _ in 0..1000 {
-        for heard in move code.project.Service.take() {
+        for heard in move code.project.News.take() {
             if heard.event is .Changed { folders, files } {
                 for f in folders { all.push("$f/") }
                 for f in files { all.push(f.clone()) }
@@ -108,17 +108,17 @@ test "the layer tells what other programs change, and nothing about its own save
             let work = fork { provide { NoFinder, disk.BoxTrash(trash) } { serve_with(way, own) } }
             defer std.tasks.Task.cancel(move work)
             provide { Files(held) } {
-                let _ = code.project.Service.open(root)
-                let _ = code.project.Service.list("src")
-                let _ = code.project.Service.read("README.md")
-                let _ = code.project.Service.read("src/main.swift")
+                let _ = code.project.Look.open(root)
+                let _ = code.project.Look.list("src")
+                let _ = code.project.Look.read("README.md")
+                let _ = code.project.Look.read("src/main.swift")
                 assert held.with { mut a => a.settle(worker.clock_millis() + 10_000) }
                 assert (try put("$root/README.md", "other")) is .Ok(_)
                 told.push(news_until("README.md"))
                 assert (try std.sys.Fs.write("$root/src/new.txt", [])) is .Ok(_)
                 told.push(news_until("src/"))
                 let stamp = stamp_of(b"print(1)\n")
-                let _ = code.project.Service.save(root, "src/main.swift", plain("print(2)\n"), stamp)
+                let _ = code.project.Write.save(root, "src/main.swift", plain("print(2)\n"), stamp)
                 assert held.with { mut a => a.settle(worker.clock_millis() + 10_000) }
                 assert (try std.sys.Fs.remove("$root/README.md")) is .Ok(_)
                 told.push(news_until("README.md"))

@@ -33,7 +33,7 @@ priv const COMMAND: str = "/"
 fn Quick.open(
     mut q: Quick, scope: Scope, root: str, move recent: Vec<str>, move commands: Vec<kit.PaletteAction>
     mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service } {
+) needs { code.project.Look } {
     if q.root != root {
         q.root = root.clone()
         q.names = []
@@ -42,7 +42,7 @@ fn Quick.open(
     q.scope = scope
     q.recent = move recent
     q.commands = move commands
-    q.asked = if scope is .Commands || root.is_empty() { .None } else { .Some(code.project.Service.names()) }
+    q.asked = if scope is .Commands || root.is_empty() { .None } else { .Some(code.project.Look.names()) }
     let words = q.palette.typed()
     q.narrow(words)
     q.start(words, mut cmds)

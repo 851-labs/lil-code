@@ -130,7 +130,7 @@ fn number_look(limits: settings.Limits, enabled: bool) -> kit.NumberField {
 
 fn State.on_desk(
     mut s: State, move msg: DeskMsg, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Look, settings.Service } {
     let scope = s.desk.scope
     match move msg {
         .Opened => s.fill_desk(cmds.now())
@@ -213,7 +213,7 @@ priv fn State.turn_to(mut s: State, sheet: Sheet, mut cmds: ui.Cmds<Msg>) {
 }
 priv fn State.count(
     mut s: State, id: str, move m: kit.NumberMsg, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Look, settings.Service } {
     let e = s.settings.entry(id) ?? return
     let .Number(limits) = e.kind else { return }
     let look = number_look(limits, true)

@@ -14,15 +14,15 @@ struct Explorer {
     front: bool = false
 }
 
-fn Explorer.list(mut e: Explorer, folder: str) needs { code.project.Service } {
+fn Explorer.list(mut e: Explorer, folder: str) needs { code.project.Look } {
     if !e.listed.contains(folder) { e.listed.push(folder.clone()) }
-    e.waiting.push(code.project.Service.list(folder))
+    e.waiting.push(code.project.Look.list(folder))
 }
 /// Reads every folder again that was open before.
-fn Explorer.refresh(mut e: Explorer) needs { code.project.Service } {
+fn Explorer.refresh(mut e: Explorer) needs { code.project.Look } {
     e.waiting = []
     if !e.listed.contains("") { e.listed.push("") }
-    for folder in e.listed.clone() { e.waiting.push(code.project.Service.list(folder)) }
+    for folder in e.listed.clone() { e.waiting.push(code.project.Look.list(folder)) }
 }
 /// Whether the answer was for the tree.
 fn Explorer.hears(mut e: Explorer, ticket: core.Ticket) -> bool {
@@ -32,7 +32,7 @@ fn Explorer.hears(mut e: Explorer, ticket: core.Ticket) -> bool {
 }
 fn Explorer.fill(
     mut e: Explorer, folder: str, entries: Vec<code.project.Entry>, now: u64
-) needs { code.project.Service } {
+) needs { code.project.Look } {
     let nodes: Vec<kit.tree.Node> = []
     for one in entries {
         if !e.hidden && one.name.starts_with(".") { continue }
@@ -55,7 +55,7 @@ fn Explorer.lose(mut e: Explorer, folder: str) {
     if !folder.is_empty() { e.tree.fill(.Some(folder.clone()), []) }
 }
 /// Opens the folders around `path` and chooses it.
-fn Explorer.reveal(mut e: Explorer, path: str, now: u64) needs { code.project.Service } {
+fn Explorer.reveal(mut e: Explorer, path: str, now: u64) needs { code.project.Look } {
     e.seeks = path.clone()
     let folder = ""
     let rest = code.project.folder_of(path)
@@ -73,7 +73,7 @@ fn Explorer.reveal(mut e: Explorer, path: str, now: u64) needs { code.project.Se
     if e.tree.chosen() != [path.clone()] { let _ = e.tree.choose(path, now) }
 }
 /// Something has another path now, and everything in it.
-fn Explorer.follow(mut e: Explorer, from: str, to: str) needs { code.project.Service } {
+fn Explorer.follow(mut e: Explorer, from: str, to: str) needs { code.project.Look } {
     e.tree.rename(from, code.project.name_of(to)) { path => code.project.moved(path, from, to) ?? path.clone() }
     for folder in mut e.listed { folder = code.project.moved(folder, from, to) ?? folder.clone() }
     e.seeks = code.project.moved(e.seeks, from, to) ?? e.seeks.clone()
@@ -88,7 +88,7 @@ fn Explorer.drop(mut e: Explorer, path: str) {
     e.tree.remove([path.clone()])
 }
 /// The folder has something that the tree doesn't know yet: chooses it once it is there.
-fn Explorer.welcome(mut e: Explorer, path: str, top: str, now: u64) needs { code.project.Service } {
+fn Explorer.welcome(mut e: Explorer, path: str, top: str, now: u64) needs { code.project.Look } {
     e.list(code.project.folder_of(top))
     e.reveal(path, now)
 }

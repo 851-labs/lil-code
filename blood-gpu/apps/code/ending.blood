@@ -26,7 +26,7 @@ fn State.quit(mut s: State, mut cmds: ui.Cmds<Msg>) {
 /// Goes on with quitting after an answer about settings.
 fn State.end_after(
     mut s: State, heard: settings.Heard, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Look, code.project.Trash, code.project.Recents, settings.Service } {
     let .Some(e) = s.ending else { return }
     let e = e.clone()
     if heard.ticket is .Some(_) && heard.event is .Failed(why) { e.why = why.words(heard.place) }
@@ -51,7 +51,7 @@ priv fn State.ask_to_end(mut s: State, why: str, mut cmds: ui.Cmds<Msg>) {
 }
 fn State.on_end(
     mut s: State, m: EndMsg, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Look, code.project.Trash, code.project.Recents, settings.Service } {
     match m {
         .Late(round) => if s.ending is .Some(e) && e.round == round && !e.asked {
             s.ask_to_end("They are still being saved.", mut cmds)

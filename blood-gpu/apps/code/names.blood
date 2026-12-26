@@ -63,13 +63,13 @@ priv fn State.stop(s: State) -> Option<Stop> {
 fn File.has_names(f: File) -> bool { f.body is .Code && f.own is .None && code.definitions.is_code(f.path) }
 
 /// Shows a place. A file that isn't open yet goes there once it is read.
-priv fn State.go_to_stop(mut s: State, to: Stop, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+priv fn State.go_to_stop(mut s: State, to: Stop, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     s.show(to.path, false, mut cmds)
     if s.project.at(to.path) is .Some(i) { s.project.files[i].goal = .Some(to.clone()) }
     s.names.steps = true
     s.wants = .Some(code_id(to.path))
 }
-priv fn State.jump(mut s: State, to: Stop, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+priv fn State.jump(mut s: State, to: Stop, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     if s.stop() is .Some(from) && from != to {
         s.names.back.push(move from)
         s.names.ahead = []
@@ -77,7 +77,7 @@ priv fn State.jump(mut s: State, to: Stop, mut cmds: ui.Cmds<Msg>) needs { code.
     s.go_to_stop(to, mut cmds)
 }
 /// Back to where the window was before, or forward again.
-fn State.travel(mut s: State, back: bool, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+fn State.travel(mut s: State, back: bool, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     let from = s.stop()
     loop {
         let next = if back { try s.names.back.pop() } else { try s.names.ahead.pop() }
@@ -89,7 +89,7 @@ fn State.travel(mut s: State, back: bool, mut cmds: ui.Cmds<Msg>) needs { code.p
     }
 }
 
-fn State.on_names(mut s: State, move m: NamesMsg, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+fn State.on_names(mut s: State, move m: NamesMsg, mut cmds: ui.Cmds<Msg>) needs { code.project.Look } {
     match move m {
         .Heard(all) => s.names.news.append_move(move all)
         .Slow(t) => if s.names.seek is .Some(q) && q.ticket == t && s.is_waiting(q) {
@@ -126,7 +126,7 @@ priv fn State.is_under(s: State) -> bool {
         && now.col <= u.col + s.names.wide
 }
 /// Asks and hears, once everything else of a message is done.
-fn State.run_names(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.project.Service, code.definitions.Service } {
+fn State.run_names(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.project.Look, code.definitions.Service } {
     if s.names.root != s.project.root {
         s.names = Names { root: s.project.root.clone(), said: s.names.said, versions: s.names.versions }
         code.definitions.Service.follow(s.project.root)
@@ -208,7 +208,7 @@ priv fn State.keep_texts(mut s: State) needs { code.definitions.Service } {
 
 priv fn State.hear_name(
     mut s: State, heard: code.definitions.Heard, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service, code.definitions.Service } {
+) needs { code.project.Look, code.definitions.Service } {
     if !(s.names.seek is .Some(q) && q.ticket == heard.ticket) { return }
     let .Some(q) = std.mem.replace(mut s.names.seek, .None) else { return }
     if !s.is_waiting(q) { return }

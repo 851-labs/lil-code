@@ -30,13 +30,13 @@ To see one whole path, read these in order: `accounts/service.blood` (the contra
 
 Each layer borrows its data from whoever provides it, inside a `Mutex`. So every example in Pixelbook has a world of its own, and Reset starts it again. A mock whose answers take time leaves the clock to its owner: `ServerWorld.at` tells it the time, `take` gives what is due, and `wait` says when to come back with `cmds.after`.
 
-A layer can also own its data: it takes it by value, `pub layer Own(move start: Notes): Pad`, and its first line puts it in a lock of its own, `let held: Mutex<Notes> = std.sync.Mutex.new(move start)`. One such layer can give several services over the same data. That fits an app that never needs the data back. Whoever takes it back or starts again, as galleries and tests do, lends it. No layer of ours does it yet, because the apps still ask the links themselves whether something is on its way and wait for the last saves.
+A layer can also own its data: it takes it by value, `pub layer Own(move start: Notes): Pad`, and its first line puts it in a lock of its own, `let held: Mutex<Notes> = std.sync.Mutex.new(move start)`. One such layer can give several services over the same data. That fits an app that never needs the data back. Whoever takes it back or starts again, as galleries and tests do, lends it. No layer of ours owns its data yet, because the apps still ask the links themselves whether something is on its way and wait for the last saves.
 
 Live and Mock run the same contract, such as `accounts/samples/contract.blood`. A gallery can't show a flow that the live layer doesn't have.
 
 ## The services
 
-A `needs` row says what a function can do, so what reads, what changes and what deletes for good are services of their own in `file_explorer.browser`. The five layers over one world share their tickets, and two worlds can run beside each other.
+A `needs` row says what a function can do, so what reads, what changes and what deletes for good are services of their own in `file_explorer.browser` and `code.project`. The five layers of the browser over one world share their tickets, and two worlds can run beside each other. The project has one layer that gives all five of its services.
 
 A service of a list gives the whole state once, and then typed changes. The connection reads the workspace once and follows the server's stream of changes for every feature, so the live layers of the sidebar, of conversations, of decisions, of changes and of sending have no worker of their own. Drafts have a worker, `chat.drafts.live`, but no service: only the desk asks for them, and a gallery has no disk.
 
@@ -45,7 +45,11 @@ A service of a list gives the whole state once, and then typed changes. The conn
 | `chat.accounts.Service` | find a tool, sign in, cancel, load, name and save keys, connect, stop a server | found, keys, sign-in needed or ended, connected, failed |
 | `settings.Service` | follow the files with settings and keys, change entries of one, replace its text | the text of a file, also when another program wrote it, or why a change failed |
 | `chat.files.Service` | choose a folder or files, open a link | what was chosen |
-| `code.project.Service` | open a project folder, list, read, save, rename, make and delete in it, recent projects | entries, texts, and what other programs change |
+| `code.project.Look` | open a project folder, list and read in it, the names of its files. It only reads | entries, texts, names, or why not |
+| `code.project.Write` | save, rename and make in it, put something back from the Trash | saved, moved, made, restored, or why not |
+| `code.project.Trash` | delete in it, into the Trash | trashed, or why not |
+| `code.project.Recents` | the projects opened last, and take one off the list | the list |
+| `code.project.News` | everything that the four above answer, and what other programs change, once a turn | |
 | `code.definitions.Service` | read a project's code, what a name in it means, where it is used | the places, and whether it can only be those |
 | `file_explorer.browser.Folders` | look at any folder, the Trash or a search, find out about a file, the side bar. It only reads | items in pieces and in order, news of them, sizes, details, places |
 | `file_explorer.browser.Jobs` | copy, move, rename, trash, put back, tag, and take a job back | how far a job is, its questions and its end |

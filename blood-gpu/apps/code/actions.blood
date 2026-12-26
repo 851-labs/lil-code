@@ -102,7 +102,7 @@ fn State.row_menu(s: State, path: str) -> ui.Menu<Msg> {
 /// Does a command to the file or folder at `path`. "" is the project itself.
 fn State.act_on(
     mut s: State, act: Act, path: str, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service } {
     if !s.can(act) { return }
     // The field of a name gets the keyboard, and not what waited for it before.
     if act is .NewFile | .NewFolder | .Rename { s.wants = .None }
@@ -124,7 +124,7 @@ fn State.act_on(
         .Delete => if !path.is_empty() { s.leave(.Trash { path: path.clone(), undoes: .None }, mut cmds) }
         .CopyPath => cmds.copy_text(if path.is_empty() { s.project.root.clone() } else { "${s.project.root}/$path" })
         .CopyRelativePath => cmds.copy_text(path.clone())
-        .Reveal => code.project.Service.reveal(s.project.root, path)
+        .Reveal => code.project.Look.reveal(s.project.root, path)
         // Those are about no path.
         .OpenFolder | .CloseFolder | .Search | .GoToFile | .Commands | .Save | .CloseTab | .ReopenTab | .CloseWindow
         | .Quit | .Find | .Replace | .FindNext | .FindPrevious | .Sidebar | .Explorer | .NextTab | .PreviousTab
@@ -143,7 +143,7 @@ priv fn State.start(mut s: State, ticket: core.Ticket, move deed: Deed) {
     s.project.doing = .Some(Doing { ticket, deed: move deed })
 }
 /// The tree shows the new name already.
-fn State.rename(mut s: State, from: str, to: str, mut cmds: ui.Cmds<Msg>) needs { code.project.Service } {
+fn State.rename(mut s: State, from: str, to: str, mut cmds: ui.Cmds<Msg>) needs { code.project.Write } {
     if from == to { return }
     let kept = if s.is_moving() { "Another folder is being opened." } else if s.keeps_text_at(to, from) {
         "A tab still has the text of a file that was there. Save or close it first."
@@ -153,7 +153,7 @@ fn State.rename(mut s: State, from: str, to: str, mut cmds: ui.Cmds<Msg>) needs 
         cmds.alert(sorry("“${code.project.name_of(from)}” couldn’t be renamed", kept))
         return
     }
-    let ticket = code.project.Service.rename(s.project.root, from, to)
+    let ticket = code.project.Write.rename(s.project.root, from, to)
     s.start(ticket, .Rename { from: from.clone(), to: to.clone(), undoes: .None })
 }
 /// Whether an open file, other than those that move, would lose its place to what comes to `to`. Its text can be the
@@ -167,22 +167,24 @@ priv fn State.keeps_text_at(s: State, to: str, from: str) -> bool {
 priv fn State.name_back(mut s: State, path: str) {
     s.project.explorer.tree.rename(path, code.project.name_of(path)) { id => id.clone() }
 }
-fn State.make(mut s: State, path: str, what: code.project.New) needs { code.project.Service } {
+fn State.make(mut s: State, path: str, what: code.project.New) needs { code.project.Write } {
     if s.is_moving() { return }
-    let ticket = code.project.Service.make(s.project.root, path, what)
+    let ticket = code.project.Write.make(s.project.root, path, what)
     s.start(ticket, .Make { path: path.clone() })
 }
-fn State.trash(mut s: State, path: str, undoes: Option<core.Ticket>) needs { code.project.Service } {
+fn State.trash(mut s: State, path: str, undoes: Option<core.Ticket>) needs { code.project.Trash } {
     if s.project.doing is .Some(_) {
         // It waited for a save, and something else began meanwhile.
         s.project.after.push(.Trash { path: path.clone(), undoes })
         return
     }
-    let ticket = code.project.Service.trash(s.project.root, path)
+    let ticket = code.project.Trash.trash(s.project.root, path)
     s.start(ticket, .Trash { path: path.clone(), undoes })
 }
 /// Takes back the last thing that the explorer did.
-fn State.take_back(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.project.Service, settings.Service } {
+fn State.take_back(mut s: State, mut cmds: ui.Cmds<Msg>) needs {
+        code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service
+    } {
     let n = s.project.done.len()
     if n == 0 { return }
     let last = s.project.done[n - 1].clone()
@@ -195,13 +197,13 @@ fn State.take_back(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.project.Se
                 ))
                 return
             }
-            let ticket = code.project.Service.rename(s.project.root, to, from)
+            let ticket = code.project.Write.rename(s.project.root, to, from)
             s.start(ticket, .Rename { from: to.clone(), to: from.clone(), undoes: .Some(last.ticket) })
         }
         // It may have been written since, so it isn't removed for good.
         .Made(path) => s.leave(.Trash { path: path.clone(), undoes: .Some(last.ticket) }, mut cmds)
         .Trashed(path) => {
-            let ticket = code.project.Service.restore(s.project.root, last.ticket)
+            let ticket = code.project.Write.restore(s.project.root, last.ticket)
             s.start(ticket, .Restore { path: path.clone(), undoes: last.ticket })
         }
     }
@@ -214,7 +216,7 @@ priv fn State.did(mut s: State, ticket: core.Ticket, move step: Step) {
 /// The answer to what is on its way.
 fn State.finish(
     mut s: State, move event: code.project.Event, mut cmds: ui.Cmds<Msg>
-) needs { code.project.Service, settings.Service } {
+) needs { code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service } {
     let .Some(d) = std.mem.replace(mut s.project.doing, .None) else { return }
     let after = std.mem.replace(mut s.project.after, [])
     let undoes = d.deed.undoes()
@@ -257,7 +259,7 @@ fn State.finish(
     for m in move after { s.handle(Msg.follow(move m, old, new), mut cmds) }
 }
 /// Everything that names a path below `from` names it below `to`.
-priv fn State.follow(mut s: State, from: str, to: str) needs { code.project.Service } {
+priv fn State.follow(mut s: State, from: str, to: str) needs { code.project.Look } {
     // A tab without a text of its own that was waiting for a file at the new path.
     s.project.files.retain({ f => !code.project.is_in(f.path, to) || code.project.is_in(f.path, from) })
     for f in mut s.project.files { f.follow(from, to) }

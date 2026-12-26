@@ -1,12 +1,15 @@
-/// What an editor asks of the project that is open. Whoever runs the app provides a layer: `code.project.live.Files` on
-/// a Mac, `code.project.samples.ProjectMock` for galleries and tests.
+/// What an editor asks of the project that is open. There is a service for each thing that can happen to a person's
+/// files, so that a `needs` row says what a function can do to them. Whoever runs the app provides one layer for all of
+/// them: `code.project.live.Files` on a Mac, `code.project.samples.ProjectMock` for galleries and tests.
+///
+/// Whatever gives a ticket gets one answer for it, which `News` has. Nothing here waits.
 ///
 /// Paths inside the project count from its folder, without a slash at the start: `src/main.rs`. The folder itself is
 /// `""`. A path that leads out of it is refused as `Outside`.
 namespace code.project
 
-/// Whatever gives a ticket gets one answer for it. Nothing here waits. One project is open at a time.
-pub service Service {
+/// Reads, and never changes anything in the project. One project is open at a time.
+pub service Look {
     /// Opens a folder by its full path in place of the one before, notes it as recent, and tells about changes in it
     /// from then on.
     fn open(root: str) -> core.Ticket
@@ -17,6 +20,15 @@ pub service Service {
     /// Reads a file, and tells when it changes on disk until `let_go`.
     fn read(path: str) -> core.Ticket
     fn let_go(path: str)
+    /// Every file of the project, for finding one by its name. Leaves out links and what git ignores. Nobody tells when
+    /// it changes, so ask again each time.
+    fn names() -> core.Ticket
+    /// Shows something in the Finder. Without an answer: the person sees whether it worked.
+    fn reveal(root: str, path: str)
+}
+/// Changes what is in the project. Nothing is lost by it: a text is only written over the version that was read, and
+/// nothing takes the place of something else.
+pub service Write {
     /// Writes a file that was read. `stamp` is from the last `Read` or `Saved` of it: with another version on disk
     /// the answer is `Changed`, and nothing is written.
     ///
@@ -28,25 +40,29 @@ pub service Service {
     fn create(root: str, path: str, contents: Contents) -> core.Ticket
     /// Gives something in the project another path in it: another name, another folder, or both. Open files and listed
     /// folders go along. The answer is `Moved`. It never takes the place of anything: that is `Exists`. A link moves
-    /// itself, not what it leads to. The same goes for `trash`.
+    /// itself, not what it leads to. The same goes for `Trash.trash`.
     fn rename(root: str, from: str, to: str) -> core.Ticket
     /// Makes an empty file or a folder, and the folders around it that aren't there. The answer is `Made`.
     fn make(root: str, path: str, what: New) -> core.Ticket
-    /// Moves something to the Trash, and lets go of what is in it. The answer is `Trashed`, or `NoTrash` on a volume
-    /// without one: then nothing happens.
-    fn trash(root: str, path: str) -> core.Ticket
     /// Takes back what the `trash` with this ticket did. The answer is `Restored`. It is `Missing` if the Trash was
     /// emptied, or the folder where it was is gone, and `Exists` if something else is there now.
     fn restore(root: str, trashed: core.Ticket) -> core.Ticket
-    /// Shows something in the Finder. Without an answer: the person sees whether it worked.
-    fn reveal(root: str, path: str)
-    /// Every file of the project, for finding one by its name. Leaves out links and what git ignores. Nobody tells when
-    /// it changes, so ask again each time.
-    fn names() -> core.Ticket
+}
+/// Deletes. What goes, goes to the Trash.
+pub service Trash {
+    /// Moves something to the Trash, and lets go of what is in it. The answer is `Trashed`, or `NoTrash` on a volume
+    /// without one: then nothing happens.
+    fn trash(root: str, path: str) -> core.Ticket
+}
+/// The folders that were opened, which the app notes for itself.
+pub service Recents {
     /// The folders that were opened last, the newest first.
     fn recents() -> core.Ticket
     /// Takes a folder off that list. The answer is the new list.
     fn forget(root: str) -> core.Ticket
+}
+/// For whoever draws the windows, once a turn.
+pub service News {
     /// The answers and the news since the last call.
     fn take() -> Vec<Heard>
 }

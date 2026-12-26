@@ -52,29 +52,29 @@ fn SlowDisk.in_folder(mut d: SlowDisk, ticket: core.Ticket, move call: Late) {
     let held = std.sync.Mutex.new(move world)
     let news = provide { code.project.samples.ProjectMock(held) } {
         // What another program did before comes first.
-        let before = code.project.Service.take()
+        let before = code.project.News.take()
         match move call {
-            .Open(root) => { let _ = code.project.Service.open(root) }
-            .Close => code.project.Service.close()
-            .List(folder) => { let _ = code.project.Service.list(folder) }
-            .Read(path) => { let _ = code.project.Service.read(path) }
-            .LetGo(path) => code.project.Service.let_go(path)
-            .Save { root, path, contents, stamp } => { let _ = code.project.Service.save(root, path, contents, stamp) }
-            .Create { root, path, contents } => { let _ = code.project.Service.create(root, path, contents) }
-            .Rename { root, from, to } => { let _ = code.project.Service.rename(root, from, to) }
-            .Make { root, path, what } => { let _ = code.project.Service.make(root, path, what) }
-            .Trash { root, path } => d.trashed.push((ticket, code.project.Service.trash(root, path)))
+            .Open(root) => { let _ = code.project.Look.open(root) }
+            .Close => code.project.Look.close()
+            .List(folder) => { let _ = code.project.Look.list(folder) }
+            .Read(path) => { let _ = code.project.Look.read(path) }
+            .LetGo(path) => code.project.Look.let_go(path)
+            .Save { root, path, contents, stamp } => { let _ = code.project.Write.save(root, path, contents, stamp) }
+            .Create { root, path, contents } => { let _ = code.project.Write.create(root, path, contents) }
+            .Rename { root, from, to } => { let _ = code.project.Write.rename(root, from, to) }
+            .Make { root, path, what } => { let _ = code.project.Write.make(root, path, what) }
+            .Trash { root, path } => d.trashed.push((ticket, code.project.Trash.trash(root, path)))
             .Restore { root, trashed } => {
                 let known = d.trashed.find_index({ t => t.0 == trashed })
                 let theirs = match known { .Some(i) => d.trashed[i].1, .None => trashed }
-                let _ = code.project.Service.restore(root, theirs)
+                let _ = code.project.Write.restore(root, theirs)
             }
-            .Reveal { root, path } => code.project.Service.reveal(root, path)
-            .Names => { let _ = code.project.Service.names() }
-            .Recents => { let _ = code.project.Service.recents() }
-            .Forget(root) => { let _ = code.project.Service.forget(root) }
+            .Reveal { root, path } => code.project.Look.reveal(root, path)
+            .Names => { let _ = code.project.Look.names() }
+            .Recents => { let _ = code.project.Recents.recents() }
+            .Forget(root) => { let _ = code.project.Recents.forget(root) }
         }
-        before.append_move(code.project.Service.take())
+        before.append_move(code.project.News.take())
         move before
     }
     d.folders[i].1 = std.sync.Mutex.into_inner(move held)
@@ -83,7 +83,10 @@ fn SlowDisk.in_folder(mut d: SlowDisk, ticket: core.Ticket, move call: Late) {
         d.said.push(code.project.Heard { ticket: if known is .Some(_) { .Some(ticket) } else { .None }, event })
     }
 }
-layer SlowMock(held: view Mutex<SlowDisk>): code.project.Service {
+layer SlowMock(held: view Mutex<SlowDisk>):
+    code.project.Look, code.project.Write, code.project.Trash,
+    code.project.Recents, code.project.News
+{
     fn open(root: str) -> core.Ticket { held.with { mut d => d.ask(.Open(root.clone())) } }
     fn close() { let _ = held.with { mut d => d.ask(.Close) } }
     fn list(folder: str) -> core.Ticket { held.with { mut d => d.ask(.List(folder.clone())) } }

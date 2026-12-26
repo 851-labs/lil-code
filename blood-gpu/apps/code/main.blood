@@ -117,13 +117,12 @@ pub fn main() -> u8 {
         0
     }
 }
-priv fn turn(id: WinId, mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
-    needs {
-        code.project.Service, settings.Service, code.definitions.Service, ui.WindowHost, ui.ProbeHost
-        replay.drive.Socket
+priv fn turn(id: WinId, mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64) needs {
+        code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, code.project.News
+        settings.Service, code.definitions.Service, ui.WindowHost, ui.ProbeHost, replay.drive.Socket
         std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } {
-    let news = code.project.Service.take()
+    let news = code.project.News.take()
     if !news.is_empty() {
         ui.dispatch_with(mut w, mut s, .Heard(move news), |s, mut v| draw_window(id, s, mut v), on)
         return (false, 0)

@@ -1,4 +1,4 @@
-/// The project service with this Mac's disk behind it. Provide it on the thread that has the windows:
+/// The project services with this Mac's disk behind it. Provide it on the thread that has the windows:
 ///
 ///     let (line, way) = code.project.live.line()
 ///     let held = std.sync.Mutex.new(code.project.live.ProjectLink.new(line))
@@ -50,7 +50,10 @@ pub fn ProjectLink.settle(a: ProjectLink, until: u64) -> bool needs { std.sys.Cl
     a.line.settle(until, { round => Asked { ticket: .new(0), job: .Settle { round } } })
 }
 
-pub layer Files(held: view Mutex<ProjectLink>): code.project.Service {
+pub layer Files(held: view Mutex<ProjectLink>):
+    code.project.Look, code.project.Write, code.project.Trash,
+    code.project.Recents, code.project.News
+{
     fn open(root: str) -> core.Ticket { held.with { mut a => a.ask(.Open(root.clone())) } }
     fn close() { let _ = held.with { mut a => a.ask(.Close) } }
     fn list(folder: str) -> core.Ticket { held.with { mut a => a.ask(.List(folder.clone())) } }
