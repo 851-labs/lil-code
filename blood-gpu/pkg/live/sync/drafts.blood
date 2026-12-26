@@ -45,11 +45,10 @@ fn LoadedDrafts.editor(l: LoadedDrafts, move value: model.workspace.SavedWindow)
     model.window.WindowDrafts.lasting(move value, l.session.clone())
 }
 
-fn load_drafts(
-    folder: str
-    scope: DraftScope
-) -> LoadedDrafts needs { std.sys.Fs, std.sys.Random } fails { live.service.Failure } {
-    let session = "${fresh_id()?}-"
+/// Always has an answer, because the window takes no message until it comes.
+fn load_drafts(folder: str, scope: DraftScope) -> LoadedDrafts needs { std.sys.Fs, std.sys.Random, std.sys.Clock } {
+    // Without random bytes the time does: one task loads all drafts, one after the other.
+    let session = "${fresh_id() ?? "blood-${std.sys.Clock.wall().ns}"}-"
     match try read_drafts(folder, scope) {
         .Ok(windows) => LoadedDrafts { scope: scope.clone(), windows: [w.for_recovery() for w in windows], session }
         .Err(_) => LoadedDrafts { scope: scope.clone(), session, unreadable: true }

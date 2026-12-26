@@ -16,7 +16,7 @@ test "every window and every launch starts its request IDs with something new" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
-        let (first, second) = (load_drafts(folder.path(), HERE)?, load_drafts(folder.path(), HERE)?)
+        let (first, second) = (load_drafts(folder.path(), HERE), load_drafts(folder.path(), HERE))
         assert first.session != second.session && first.session.len() > 32
         let (one, other) = (submitted(first), submitted(second))
         assert one.value.fresh.request is .Some(a) && other.value.fresh.request is .Some(b) && a.id != b.id
@@ -28,16 +28,16 @@ test "an unconfirmed message comes back after a restart with its first request I
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
-        let before = submitted(load_drafts(folder.path(), HERE)?)
+        let before = submitted(load_drafts(folder.path(), HERE))
         save_draft(folder.path(), HERE, before.value)?
 
-        let loaded = load_drafts(folder.path(), HERE)?
+        let loaded = load_drafts(folder.path(), HERE)
         let after = loaded.editor(loaded.windows[0].clone())
         assert after.value.fresh == before.value.fresh
         assert after.begin_submission(.None, "another model", .None) == .Some(before.value.fresh.clone())
         assert load_drafts(
             folder.path(), DraftScope { account: .Some(.new("b")), ..HERE.clone() }
-        )?.windows.is_empty()
+        ).windows.is_empty()
     }
 }
 
@@ -52,10 +52,10 @@ test "windows save beside each other, and nothing is written over a damaged file
             )?
         }
         save_draft(folder.path(), HERE, model.workspace.SavedWindow { id: "one" })?
-        assert [w.id.clone() for w in load_drafts(folder.path(), HERE)?.windows] == ["one", "two"]
+        assert [w.id.clone() for w in load_drafts(folder.path(), HERE).windows] == ["one", "two"]
 
         live.service.write_private(folder.path(), HERE.file(), "{")?
-        let damaged = load_drafts(folder.path(), HERE)?
+        let damaged = load_drafts(folder.path(), HERE)
         assert damaged.unreadable
             && (try save_draft(folder.path(), HERE, model.workspace.SavedWindow { id: "one" })) is .Err(_)
         assert std.sys.Fs.read_text(std.path.join(folder.path(), HERE.file()))? == "{"

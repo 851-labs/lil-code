@@ -251,9 +251,7 @@ priv fn keep_drafts(
     while (try drafts.recv()) is .Ok(note) {
         match note {
             .Load { ticket, scope } => {
-                if move (try live.sync.load_drafts(place, scope)) is .Ok(found) {
-                    post(inbox, .Drafts { ticket, drafts: found })
-                }
+                post(inbox, .Drafts { ticket, drafts: live.sync.load_drafts(place, scope) })
             }
             .Save { ticket, scope, window } => {
                 let ok = (try live.sync.save_draft(place, scope, window)) is .Ok(_)
