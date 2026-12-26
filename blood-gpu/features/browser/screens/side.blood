@@ -13,10 +13,10 @@ priv fn symbol_of(l: model.browser.PlaceLook) -> kit.Symbol {
     match l {
         .Folder => .Folder, .Recents => .Clock, .Shared => .Custom { name: "person.2", width: 22.0 }
         .Home => .Custom { name: "house", width: 19.0 }
-        .Applications => .Custom { name: "app.dashed", width: 15.0 }
+        .Applications => .Custom { name: kit.APPLICATIONS.clone(), width: 16.0 }
         .Desktop => .Custom { name: "menubar.dock.rectangle", width: 18.0 }, .Documents => .Doc
         .Downloads => .Custom { name: "arrow.down.circle", width: 15.0 }
-        .Movies => .Custom { name: "film", width: 17.0 }, .Music => .Custom { name: "music.note", width: 12.0 }
+        .Movies => .Custom { name: "film", width: 18.0 }, .Music => .Custom { name: "music.note", width: 11.0 }
         .Pictures => .Photo, .Cloud => .Custom { name: "icloud", width: 18.0 }, .Computer => .Laptopcomputer
         .Disk => .Custom { name: "internaldrive", width: 18.0 }
         .External => .Custom { name: "externaldrive", width: 18.0 }
@@ -53,7 +53,7 @@ priv fn State.side_rows(s: State) -> Vec<kit.navigation.Item> {
         // As in the Finder a symbol is a little larger than the words.
         i.symbol_size = if at.look is .Tag(_) { 11.0 } else { 14.0 }
         if at.ejects {
-            i.actions = [kit.navigation.Action { symbol: .Custom { name: "eject.fill", width: 13.0 }, label: "Eject" }]
+            i.actions = [kit.navigation.Action { symbol: .Custom { name: "eject.fill", width: 16.0 }, label: "Eject" }]
         }
         out.push(move i)
     }

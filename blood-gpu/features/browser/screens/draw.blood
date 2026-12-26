@@ -31,9 +31,10 @@ pub fn State.draw(s: State, f: block.Frame, p: kit.Palette, mut v: ui.View<Msg>)
 fn side_most(wide: f32) -> f32 { std.num.max(SIDE_LEAST, std.num.min(SIDE_MOST, wide - FILES_LEAST)) }
 /// What is carried, over everything in the window. Draw it at the end of the window's root.
 pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    if s.look is .Icons {
-        s.grid.draw_carried(s.carry, p, mut v)
-    } else { s.list.draw_carried(s.carry, p, mut v) }
+    match s.look {
+        .Icons => s.grid.draw_carried(s.carry, p, mut v), .Columns => s.columns.draw_carried(s.carry, p, mut v)
+        .List | .Gallery => s.list.draw_carried(s.carry, p, mut v)
+    }
     s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
 }
 /// Where the host's tabs go: the room that `Frame.shelf` asked for.
@@ -43,7 +44,9 @@ pub fn State.shelf(s: State, f: block.Frame) -> ui.Rect {
 }
 fn State.id_of(s: State, w: Wants) -> ui.Id {
     match w {
-        .Files => if s.look is .Icons { s.grid.focus_id() } else { s.list.focus_id() }
+        .Files => match s.look {
+            .Icons => s.grid.focus_id(), .Columns => s.columns.focus_id(), .List | .Gallery => s.list.focus_id()
+        }
         .Search => kit.field_id(s.box.child("files").child("at").child("search").child("at").child("field"))
     }
 }
@@ -138,7 +141,7 @@ priv fn State.draw_path(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 fn State.steps(s: State) -> Vec<kit.bars.Step> {
     let one = s.chosen_one()
     let at = match one { .Some(path) => path, .None => match s.folder() { .Some(path) => path, .None => "" } }
-    if at.is_empty() { return [kit.bars.Step { id: "", title: s.title(), symbol: .Folder }] }
+    if at.is_empty() { return [] }
     let out: Vec<kit.bars.Step> = [kit.bars.Step {
         id: "/", title: "Macintosh HD", symbol: .Custom { name: "internaldrive", width: 18.0 }
     }]

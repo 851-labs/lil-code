@@ -13,23 +13,34 @@ pub fn State.start(mut s: State) needs { model.browser.Folders, file_pictures.Se
 pub fn State.close(mut s: State) needs { model.browser.Folders, model.browser.Jobs } {
     if s.listing is .Some(l) { model.browser.Folders.leave(l.ticket) }
     s.listing = .None
+    s.drop_deep()
     for j in s.jobs { model.browser.Jobs.stop(j.ticket) }
     s.jobs = []
 }
 /// The time now, for "Today". Give it once a minute.
 pub fn State.tick(mut s: State, clock: model.browser.Clock) { s.clock = clock }
 
-priv fn State.look_there(mut s: State) needs { model.browser.Folders } {
+fn State.look_there(mut s: State) needs { model.browser.Folders } {
     if s.listing is .Some(l) { model.browser.Folders.leave(l.ticket) }
     s.listing = .Some(model.browser.Listing.new(model.browser.Folders.look(s.spot, s.order)))
     s.list.show([])
     s.grid.show([])
+    s.drop_deep()
+    // It is there before its files, so that it can take the keyboard.
+    let root = s.root()
+    s.columns.start(root, [])
+    // Every column takes the keyboard for itself, so it went with the old ones.
+    if s.look is .Columns && !(s.spot is .Search(_)) { s.wants = .Some(.Files) }
 }
 fn State.here(s: State) -> Visit { Visit { spot: s.spot.clone(), chosen: s.chosen() } }
 /// Goes there. The way back is remembered.
 pub fn State.go(mut s: State, move spot: model.browser.Spot, mut cmds: ui.Cmds<Msg>)
     needs { model.browser.Folders } {
-    if spot == s.spot { return }
+    if spot == s.spot {
+        // Its columns may be far from it.
+        if !s.deep.is_empty() { s.look_there() }
+        return
+    }
     // A search is one step, however many words it had.
     if !(s.spot is .Search(_)) { s.back.push(s.here()) }
     s.ahead = []
@@ -93,6 +104,11 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
             let listing: view Option<model.browser.Listing> = s.listing
             let out = s.grid.on(move m, mut cmds, { i => cell_of(listing, i) })
             if move out is .Some(o) { return s.heed_grid(move o, mut cmds) }
+        }
+        .Columns(m) => {
+            let (listing, deep): (view Option<model.browser.Listing>, view Vec<Deep>) = (s.listing, s.deep)
+            let out = s.columns.on(move m, mut cmds, { c, i => item_of(listing, deep, c, i) })
+            if move out is .Some(o) { return s.heed_columns(move o, mut cmds) }
         }
         .Path(m) => match kit.bars.answer(move m, mut cmds) {
             .Some(.Item(path)) => if !path.is_empty() && !(s.item(path) is .Some(i) && !i.kind.opens()) {
@@ -165,6 +181,7 @@ priv fn State.show_order(mut s: State) {
 }
 fn State.arrange(mut s: State) needs { model.browser.Folders } {
     if s.listing is .Some(l) { model.browser.Folders.arrange(l.ticket, s.order) }
+    for d in s.deep { model.browser.Folders.arrange(d.listing.ticket, s.order) }
 }
 
 priv fn State.heed(mut s: State, move out: kit.table.Out, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
@@ -215,8 +232,7 @@ priv fn State.heed_grid(mut s: State, move out: kit.grid.Out, mut cmds: ui.Cmds<
         .Edited { id, name } => s.rename(id, name, mut cmds)
         .Carry(m) => s.carry.on(move m, mut cmds)
         .Dropped(place) => if s.carry.take() is .Some(_) && move place is .On(into) {
-            let items: Vec<str> = [path.clone() for path in s.grid.dragged()]
-            s.begin(.Move { items: items.clone(), into: move into }, "Move of ${named(items)}", .Nothing)
+            s.move_into([path.clone() for path in s.grid.dragged()], into)
         }
         .Sprung(path) => s.go(.Folder(move path), mut cmds)
     }

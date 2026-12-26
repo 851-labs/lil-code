@@ -212,3 +212,30 @@ test "files are for the host, and folders beside others get tabs" {
     ]
     assert d.page.asks == want
 }
+test "columns open folder after folder, and another view shows the one with the keyboard" {
+    let d = opened(.Icons)
+    run(mut d, 0, "as-columns")
+    d.key(.Down)
+    d.key(.Down)
+    d.frames(6)
+    assert d.page.disks[0].blocks[0].columns.path() == [HOME, "$HOME/Documents"]
+    d.key(.Right)
+    d.frames(6)
+    d.key(.Down)
+    d.frames(6)
+    assert d.page.disks[0].blocks[0].folder() == .Some("$HOME/Documents")
+    assert d.page.disks[0].blocks[0].offer().about.title == "Documents"
+    assert d.page.disks[0].blocks[0].chosen() == ["$HOME/Documents/Lease.pdf"]
+    run(mut d, 0, "trash")
+    assert !has(d, "$HOME/Documents/Lease.pdf") && d.page.disks[0].blocks[0].columns.path().len() == 2
+    run(mut d, 0, "undo")
+    run(mut d, 0, "home")
+    d.key(.Down)
+    d.frames(6)
+    assert d.page.disks[0].blocks[0].chosen() == ["$HOME/Desktop"]
+    d.key(.Down)
+    d.key(.Right)
+    d.frames(6)
+    run(mut d, 0, "as-list")
+    assert d.page.disks[0].blocks[0].spot == .Folder("$HOME/Documents") && names(d, 0).contains("Lease.pdf")
+}

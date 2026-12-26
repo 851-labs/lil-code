@@ -47,8 +47,7 @@ fn cell_words(l: Option<model.browser.Listing>, clock: model.browser.Clock, row:
 /// The file that is shown at this place, from the top.
 fn State.at(s: State, row: u64) -> Option<model.browser.Item> {
     let l: view model.browser.Listing = s.listing?
-    if row >= l.rows.order.len() || l.rows.order[row] >= l.items.len() { return .None }
-    .Some(l.items[l.rows.order[row]].clone())
+    item_at(l, row)
 }
 fn cell_of(l: Option<model.browser.Listing>, at: u64) -> kit.grid.Item {
     let .Some(l) = l else { return kit.grid.Item { name: "" } }
@@ -59,7 +58,7 @@ fn grid_item(i: model.browser.Item) -> kit.grid.Item {
     let folder = i.kind.opens()
     kit.grid.Item { name: i.title.clone(), takes: folder, whole: folder || i.flags.short, faint: i.flags.hidden }
 }
-priv fn State.draw_picture(
+fn State.draw_picture(
     s: State, mut v: ui.View<Msg>, i: model.browser.Item, side: f32, look: file_pictures.Look
 ) {
     let kind: file_pictures.Kind = match i.kind {
@@ -81,6 +80,18 @@ fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg
         s.grid.draw(s.carry, p, mut v, size, { move m => .Grid(move m) }, { i => cell_of(s.listing, i) }) {
             mut v, move c =>
             if s.at(c.at) is .Some(i) { s.draw_picture(mut v, i, c.side, .Thumbnail) }
+        }
+        return
+    }
+    if s.look is .Columns {
+        s.columns.draw(s.carry, p, mut v, size, { move m => .Columns(move m) }, { c, i => s.column_item(c, i) }) {
+            mut v, move part =>
+            match move part {
+                .Icon { column, at, side, .. } => if s.in_column(column, at) is .Some(i) {
+                    s.draw_picture(mut v, i, side, .Icon)
+                }
+                .Preview { w, h } => s.draw_preview(w, h, p, mut v)
+            }
         }
         return
     }

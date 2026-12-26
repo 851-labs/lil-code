@@ -5,6 +5,8 @@ namespace kit.table
 pub const HEAD: f32 = 26.0
 /// Between the edge of a cell and its words.
 priv const PAD: f32 = 8.0
+/// Before and after a name that is edited in a list.
+priv const FIELD_PAD: f32 = 4.0
 /// Where a column's edge can be taken, half on each side of it.
 priv const GRIP: f32 = 8.0
 priv const ARROW: f32 = 12.0
@@ -185,15 +187,26 @@ priv fn draw_edge<M>(mut v: ui.View<M>, p: kit.Palette, w: f32, h: f32, front: b
 priv fn State.draw_field<M>(
     s: State, mut v: ui.View<M>, p: kit.Palette, e: Edit, c: Cell, send: |move Msg| -> M from {},
 ) {
-    let lead = kit.open_at(mut v, "lead", c.lead, 0.0)
-    let id = kit.field_id(v.scope_id().child("words"))
+    // In a list the field is as wide as the words, which stay where they are, and what is before them shows.
     let line = c.line
-    let pad = ui.Insets { left: PAD, right: PAD, top: std.f32.floor((c.h - line) / 2.0) }
+    let own = !(s.o.picks is .Cells)
+    let (inset, h): (f32, f32) = if own { (FIELD_PAD, line + 4.0) } else { (PAD, c.h - 1.0) }
+    let left = c.lead + PAD - inset
+    let most = std.num.max(1.0, c.w - left - 1.0)
+    let w = if own {
+        std.num.clamp(std.f32.ceil(v.measure_text(e.field.value, p.font(.Body))) + inset * 2.0 + 4.0, 24.0, most)
+    } else { most }
+    let lead = kit.open_at(mut v, "lead", left, if own { std.f32.floor((c.h - h) / 2.0) } else { 0.0 })
+    let id = kit.field_id(v.scope_id().child("words"))
+    // In a list its own edge is a point thick.
+    let top = if own { (h - line) / 2.0 - 1.0 } else { std.f32.floor((c.h - line) / 2.0) }
+    let pad = ui.Insets { left: inset, right: inset, top }
     // It covers the cell, with the edge that the cell of the keyboard has.
     let look = v.style(ui.Style {
-        bg: .Some(p.content), border_w: 2.0, border: .Some(p.accent), focus_for: id, clip_children: true
+        bg: .Some(p.content), border_w: if own { 1.0 } else { 2.0 }, border: .Some(p.accent), focus_for: id
+        clip_children: true
     })
-    let box = v.open_stack("words", ui.Box { w: .Fixed(c.w - c.lead - 1.0), h: .Fixed(c.h - 1.0), style: look })
+    let box = v.open_stack("words", ui.Box { w: .Fixed(w), h: .Fixed(h), style: look })
     let st = kit.bare_field(mut v, p.label, pad, p)
     v.text_field("field", "", e.field, ui.FieldSpec { w: .Fill, h: .Fill, style: st }) { move x =>
         send(.Field(.Edit(move x)))

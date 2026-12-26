@@ -8,9 +8,11 @@ pub fn State.offer(s: State) -> block.Offer {
     }
 }
 
+/// Among columns it is the title of the one with the keyboard.
 fn State.title(s: State) -> str {
-    for p in s.places { if p.spot == s.spot { return p.title.clone() } }
-    match s.spot {
+    let spot = if s.folder() is .Some(path) { model.browser.Spot.Folder(path) } else { s.spot.clone() }
+    for p in s.places { if p.spot == spot { return p.title.clone() } }
+    match spot {
         .Folder(path) => if path == "/" { "Macintosh HD" } else { model.browser.typed(model.browser.name_of(path)) }
         .Recents => "Recents", .Shared => "Shared", .Trash => "Trash", .Computer => "Computer"
         .Tag(name) => name.clone(), .Search(q) => "Searching “${q.words}”"
@@ -51,8 +53,9 @@ fn State.can(s: State, a: Act) -> bool {
         .Undo => !s.past.is_going() && s.past.undo() is .Some(_)
         .Redo => !s.past.is_going() && s.past.redo() is .Some(_)
         // Waits for the parts that draw them.
-        .AsColumns | .AsGallery => false
-        .AsIcons | .AsList | .SideBar | .PathBar | .StatusBar | .Hidden | .Find | .Groups | .Actions => true
+        .AsGallery => false
+        .AsIcons | .AsList | .AsColumns => true
+        .SideBar | .PathBar | .StatusBar | .Hidden | .Find | .Groups | .Actions => true
         .Back => !s.back.is_empty(), .Forward => !s.ahead.is_empty()
         .Enclosing => s.folder() is .Some(path) && path != "/"
         .Recents | .Computer => true
