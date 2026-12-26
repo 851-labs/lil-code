@@ -134,13 +134,21 @@ class Service:
                  "Profile is still locked after stop")
 
 
+def texts(state, tool=False):
+    # A previous release can still return items.
+    if "entries" in state:
+        kind, field = ("tool", "output") if tool else ("message", "text")
+        return [e[field] for e in state["entries"] if e["kind"] == kind]
+    return [i["text"] for i in state["items"] if (i["role"] == "tool") == tool]
+
+
 def thread(service, receipt, status):
     def ready(state):
         require(state["thread"]["turnId"] == receipt["turnId"] and len(state["turns"]) == 1,
                 "Expected exactly one turn with the original identity")
         if state["thread"]["status"] != status:
             return False
-        return status != "running" or any(i["text"] == "waiting" for i in state["items"])
+        return status != "running" or "waiting" in texts(state)
 
     return wait_for(lambda: service.call("thread.read", threadId=receipt["threadId"]),
                     ready, "Turn never became " + status)
@@ -165,7 +173,7 @@ def exercise(service, project):
     require(thread(service, active, "running") == partial, "Reconnect changed the active turn")
     change("turn.cancel", requestId="cancel", **active)
     cancelled = thread(service, active, "cancelled")
-    require(any(i["text"] == "waiting" for i in cancelled["items"]), "Lost partial reply")
+    require("waiting" in texts(cancelled), "Lost partial reply")
 
     ask = change("thread.start", requestId="ask", projectId=project_id, agent="fake",
                  access="edit", prompt="ask")
@@ -176,7 +184,7 @@ def exercise(service, project):
     require(thread(service, ask, "waiting") == waiting, "Lost pending approval on reconnect")
     change("approval.respond", requestId="deny", approvalId=pending["approvalId"], decision="deny", **ask)
     done = thread(service, ask, "completed")
-    require(not done["pending"] and [i["text"] for i in done["items"] if i["role"] == "tool"] == ["denied"],
+    require(not done["pending"] and texts(done, tool=True) == ["denied"],
             "Expected one denial")
 
     terminal = service.call("terminal.open", requestId="shell", projectId=project_id)["terminalId"]
