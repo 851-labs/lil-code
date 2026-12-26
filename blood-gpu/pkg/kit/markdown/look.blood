@@ -16,7 +16,7 @@ const SMALL_LINE: f32 = 13.0
 const SMALL_BASE: f32 = 11.0
 /// What a stretch of text is drawn as. It travels in `RichSpan.mark` with the flags and link below.
 @derive(Copy, Eq, std.arena.Ordinal)
-pub enum Ink { Label, Secondary, Link, Keyword, String, Number, Type, Call, Added, Removed, Context }
+pub enum Ink { Label, Secondary, Link, Keyword, String, Number, Type, Call, Added, Removed }
 const MARK_CHIP: u32 = 16
 const MARK_STRIKE: u32 = 32
 const MARK_LINK: u32 = 256
@@ -37,8 +37,6 @@ fn Ink.color(i: Ink, p: kit.Palette) -> ui.Color {
         .Call => p.code.call
         .Added => p.green
         .Removed => p.red
-        // The lines of a patch that stay are as strong as labels.
-        .Context => p.label
     }
 }
 

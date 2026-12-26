@@ -18,7 +18,7 @@ pub struct State {
     /// The file picked in each thread, by its id.
     priv picked: Map<core.ThreadId, str> = Map.new()
     pub list: kit.navigation.State = kit.navigation.State.new("Changed files", top: 56.0)
-    priv patch: kit.transcript.State = kit.transcript.State.new()
+    priv patch: kit.diff.State = kit.diff.State.new([], kit.diff.Options {})
     /// Which file `patch` shows.
     priv reads: str = ""
     priv tips: kit.Tips = kit.Tips.new()
@@ -27,7 +27,7 @@ pub fn State.new() -> State { State {} }
 
 pub enum Msg {
     List(kit.navigation.Msg)
-    Patch(kit.transcript.Msg)
+    Patch(kit.diff.Msg)
     Tip(kit.TipMsg)
     Close
 }
@@ -92,7 +92,12 @@ priv fn State.read(mut s: State) {
     let thread = s.thread.clone() ?? core.ThreadId {}
     let key = "${thread.text}\n${s.files[i].id()}\n${s.files[i].patch}"
     if s.reads == key { return }
-    s.patch = kit.transcript.State.patch(s.files[i].patch, -2.0)
+    let files = kit.diff.read_patch(s.files[i].patch)
+    // The server can send words that say why there is no patch.
+    if files.is_empty() { files.push(kit.diff.File { note: s.files[i].patch.clone() }) }
+    for f in 0..files.len() { files[f].path = s.files[i].path.clone() }
+    // The name of the file is over it already, and the inspector is narrow.
+    s.patch = kit.diff.State.new(move files, kit.diff.Options { name: "File patch", headers: .Hidden, wrap: .On })
     s.reads = move key
 }
 fn State.pick(mut s: State, id: str) {
@@ -135,7 +140,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
         .Close => return .Close
         .Patch(m) => {
-            let _ = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Patch(move m) }) { mut c =>
+            let _ = cmds.scope(|move m: kit.diff.Msg| -> Msg { .Patch(move m) }) { mut c =>
                 s.patch.on(move m, mut c)
             }
         }
@@ -239,10 +244,9 @@ priv fn State.draw_files(s: State, now: u64, p: kit.Palette, mut v: ui.View<Msg>
             s.tip("text", path, mut v)
         }
         v.stack("patch", ui.Box { h: .Fill }) { mut v =>
-            v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Patch(move m) }) { mut v =>
-                s.patch.draw(p, mut v, w, std.num.max(0.0, h - top - 1.0 - NAME_H - EDGE))
+            v.scope("text", |move m: kit.diff.Msg| -> Msg { .Patch(move m) }) { mut v =>
+                s.patch.draw(p, mut v, w, std.num.max(0.0, h - top - 1.0 - NAME_H))
             }
         }
-        v.describe_name("File patch")
     }
 }

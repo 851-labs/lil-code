@@ -1,0 +1,185 @@
+/// What a diff has from top to bottom, and how high each part is.
+namespace kit.diff
+
+const LINE: f32 = kit.cells.LINE
+const HEAD: f32 = 34.0
+priv const NOTE: f32 = 40.0
+const FOLD: f32 = 28.0
+/// Between two files.
+priv const APART: f32 = 12.0
+
+@derive(Copy, Eq) enum RowKind {
+    Head
+    /// Words in place of lines.
+    Note
+    /// The break numbered `i` of a patch, or the fold `i` of a file that has all of its lines.
+    Break(u32), Fold(u32)
+    /// One line, or the lines beside each other.
+    Code { left: Option<u32>, right: Option<u32> }
+    Space
+}
+@derive(Copy, Eq) struct Row { file: u32, kind: RowKind }
+
+/// The line in a row on a side. One column has it on the left.
+fn Row.line_on(r: Row, side: Side) -> Option<u64> {
+    let .Code { left, right } = r.kind else { return .None }
+    let found = if side is .New { right } else { left }
+    if found is .Some(i) { .Some(i.to_u64()) } else { .None }
+}
+/// The line in a row, and the old one if there are two.
+fn Row.line(r: Row) -> Option<u64> { r.line_on(if r.line_on(.Old) is .None { .New } else { .Old }) }
+
+/// Works out the rows again. What was at the top stays there.
+fn State.arrange(mut s: State) {
+    let top = s.held.target()
+    let first: Option<Row> = if s.rows.is_empty() { .None } else { .Some(s.rows[s.heights.at(top)]) }
+    let within = if s.rows.is_empty() { 0.0 } else { top - s.heights.top(s.heights.at(top)) }
+    s.rows = []
+    for i in 0..s.files.len() {
+        if s.options.headers is .Shown { s.push(i, .Head) }
+        if s.files[i].open { s.add_lines(i) }
+        if i + 1 < s.files.len() { s.push(i, .Space) }
+    }
+    s.heights = kit.list.Heights.of([s.height_of(r) for r in s.rows])
+    s.measure()
+    if first is .Some(old) && s.row_like(old) is .Some(i) { s.held.put(s.heights.top(i) + within) }
+}
+priv fn State.push(mut s: State, file: u64, kind: RowKind) { s.rows.push(Row { file: file.to_u32(), kind }) }
+
+/// The row that shows what `old` did: the same line, or the first one after it that shows.
+priv fn State.row_like(s: State, old: Row) -> Option<u64> {
+    let line = old.line()
+    s.rows.find_index({ r =>
+        if r.file != old.file { return false }
+        let .Some(i) = line else { return r.kind == old.kind }
+        let here = r.line() ?? return false
+        here >= i || r.line_on(.New) == .Some(i)
+    })
+}
+fn State.top_of(s: State, file: u64) -> f32 {
+    match s.rows.find_index({ r => r.file.to_u64() == file }) { .Some(i) => s.heights.top(i), .None => 0.0 }
+}
+
+priv fn State.add_lines(mut s: State, file: u64) {
+    let n = s.files[file].file.lines.len()
+    let (fold, next): (u64, u64) = (0, 0)
+    let i: u64 = 0
+    while i < n {
+        if next < s.files[file].file.breaks.len() && s.files[file].file.breaks[next].at == i {
+            s.push(file, .Break(next.to_u32()))
+            next += 1
+        }
+        if fold < s.files[file].folds.len() && s.files[file].folds[fold].from == i {
+            s.push(file, .Fold(fold.to_u32()))
+            i = s.files[file].folds[fold].to
+            fold += 1
+            continue
+        }
+        let at = i.to_u32()
+        let change = s.files[file].file.lines[i].change
+        if s.options.layout is .Unified {
+            s.push(file, .Code { left: .Some(at), right: .None })
+            i += 1
+        } else if change is .Same {
+            s.push(file, .Code { left: .Some(at), right: .Some(at) })
+            i += 1
+        } else {
+            i = s.add_change(file, i)
+        }
+    }
+    if n == 0 || !s.files[file].file.note.is_empty() { s.push(file, .Note) }
+}
+/// Adds a run of changed lines side by side: what was removed, and beside it what came in its place.
+priv fn State.add_change(mut s: State, file: u64, from: u64) -> u64 {
+    let gone = from
+    while s.changes_at(file, gone, .Removed) && (gone == from || !s.breaks_at(file, gone)) { gone += 1 }
+    let came = gone
+    while s.changes_at(file, came, .Added) && (came == from || !s.breaks_at(file, came)) { came += 1 }
+    let (olds, news) = (gone - from, came - gone)
+    for k in 0..std.num.max(olds, news) {
+        let left: Option<u32> = if k < olds { .Some((from + k).to_u32()) } else { .None }
+        let right: Option<u32> = if k < news { .Some((gone + k).to_u32()) } else { .None }
+        s.push(file, .Code { left, right })
+    }
+    came
+}
+priv fn State.changes_at(s: State, file: u64, line: u64, how: Change) -> bool {
+    line < s.files[file].file.lines.len() && s.files[file].file.lines[line].change == how
+}
+priv fn State.breaks_at(s: State, file: u64, line: u64) -> bool { s.files[file].file.breaks.any({ b => b.at == line }) }
+
+priv fn State.height_of(s: State, r: Row) -> f32 {
+    match r.kind {
+        .Head => HEAD
+        .Note => NOTE
+        .Break(_) | .Fold(_) => FOLD
+        .Space => APART
+        .Code { left, right } => {
+            let cols = s.cols()
+            if cols is .None { return LINE }
+            let high: u64 = 1
+            for side in [left, right] {
+                let .Some(i) = side else { continue }
+                let words: [u8] = s.files[r.file.to_u64()].file.lines[i.to_u64()].text
+                high = std.num.max(high, kit.cells.wrap(words, cols, s.options.tab).starts.len())
+            }
+            high.to_f32() * LINE
+        }
+    }
+}
+
+/// How many lines one press unfolds at an end.
+const STEP: u64 = 20
+@derive(Copy, Eq) enum Unfold { Above, Below, All }
+/// Shows lines of a fold: those after what is above it, those before what is below it, or all.
+fn State.unfold(mut s: State, file: u64, fold: u64, how: Unfold) {
+    if file >= s.files.len() || fold >= s.files[file].folds.len() { return }
+    let f = s.files[file].folds[fold]
+    match how {
+        .Above => { f.from = std.num.min(f.from + STEP, f.to) }
+        .Below => { f.to = std.num.max(f.to.saturating_sub(STEP), f.from) }
+        .All => { f.from = f.to }
+    }
+    if f.to - f.from < LEAST { let _ = s.files[file].folds.try_remove(fold) } else { s.files[file].folds[fold] = f }
+    s.arrange()
+}
+
+/// One column of code: the numbers from `x` on, and the code from `x + code` to `x + w`.
+@derive(Copy) struct Pane { side: Side, x: f32, w: f32, code: f32 }
+priv const EDGE: f32 = 8.0
+/// Between numbers, and from the last one to the sign.
+const GAP: f32 = 10.0
+
+/// How wide a column of numbers is.
+fn State.number_width(s: State) -> f32 { kit.gutter_digits(s.highest).to_f32() * s.frame.letter }
+/// The columns, from left to right. The sign before a line has a letter and a half.
+fn State.panes(s: State) -> Vec<Pane> {
+    let one = s.number_width()
+    let sign = s.frame.letter * 1.5
+    if s.options.layout is .Unified {
+        return [Pane { side: .Both, x: 0.0, w: s.frame.w, code: EDGE + one * 2.0 + GAP * 2.0 + sign }]
+    }
+    let half = std.f32.floor(s.frame.w / 2.0)
+    let code = EDGE + one + GAP + sign
+    [Pane { side: .Old, x: 0.0, w: half, code }, Pane { side: .New, x: half, w: s.frame.w - half, code }]
+}
+priv const PAD_END: f32 = 8.0
+/// How wide the code of the narrowest column is.
+priv fn State.code_width(s: State) -> f32 {
+    let p = s.panes()[0]
+    std.num.max(p.w - p.code, 40.0)
+}
+/// How many columns a row has room for if lines wrap.
+fn State.cols(s: State) -> Option<u64> {
+    if s.options.wrap is .Off { return .None }
+    .Some(std.num.max(((s.code_width() - PAD_END) / s.frame.letter).to_u64(), 12))
+}
+/// How far both ways scroll.
+fn State.measure(mut s: State) {
+    s.held.view = s.frame.h
+    s.held.all = s.heights.all()
+    s.slide.view = s.code_width()
+    s.slide.all = if s.options.wrap is .On { 0.0 } else { s.longest.to_f32() * s.frame.letter + PAD_END }
+    s.held.put(s.held.target())
+    s.slide.put(s.slide.target())
+}

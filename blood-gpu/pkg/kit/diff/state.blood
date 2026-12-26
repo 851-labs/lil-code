@@ -1,0 +1,200 @@
+/// Shows what changed in files, in one column or side by side: with line numbers, the colors of each language, the
+/// words that changed in a line, and unchanged lines folded away. It draws only what is in sight.
+///
+/// Keep a `State` and put its messages through `on`. It answers with an `Act` when someone presses one of the
+/// owner's `actions` for some lines, such as staging them. Whatever else happens it does by itself.
+namespace kit.diff
+
+@derive(Copy, Eq, Show) pub enum Layout { Unified, Split }
+@derive(Copy, Eq, Show) pub enum Wrap { Off, On }
+/// Whether every file has a header with its name, which folds it.
+@derive(Copy, Eq, Show) pub enum Headers { Shown, Hidden }
+
+/// Something the owner does with lines. Its button shows on the line under the pointer, and it is in the menu.
+pub struct Action {
+    pub id: str
+    pub label: str
+    pub symbol: kit.Symbol
+    pub on: Which = .Any
+}
+@derive(Copy, Eq, Show) pub enum Which { Any, Changed }
+
+pub struct Options {
+    pub name: str = "Changes"
+    pub layout: Layout = .Unified
+    pub wrap: Wrap = .Off
+    pub headers: Headers = .Shown
+    pub tab: u64 = 4
+    pub actions: Vec<Action> = []
+}
+
+/// Lines of one file, as indices of its `lines`.
+@derive(Eq, Show) pub struct Lines { pub file: u64, pub lines: Vec<u64> }
+@derive(Eq, Show) pub enum Out { Nothing, Act { id: str, on: Lines } }
+
+pub struct State {
+    pub options: Options
+    priv files: Vec<Shown> = []
+    /// What is drawn from top to bottom, and where.
+    priv rows: Vec<Row> = []
+    priv heights: kit.list.Heights = .Same { h: 0.0, count: 0 }
+    /// The widest line in columns, and the highest number.
+    priv longest: u64 = 0
+    priv highest: u64 = 0
+    priv held: kit.scroll.Held = kit.scroll.Held.new()
+    priv slide: kit.scroll.Held = kit.scroll.Held.new()
+    priv sway: Sway = .Free
+    priv frame: Frame = Frame {}
+    priv focused: bool = false
+    /// Selected text, or else lines selected by their numbers.
+    priv marked: Option<Marked> = .None
+    priv picked: Option<Picked> = .None
+    priv press: Option<Press> = .None
+    priv hover: Option<Place> = .None
+    /// When a selection that is held past an edge last scrolled.
+    priv crept: u64 = 0
+}
+
+/// A file with what is known about how to show it.
+struct Shown {
+    file: File
+    open: bool = true
+    folds: Vec<Fold>
+    partners: Vec<u32>
+    paint: Paint
+}
+
+@derive(Copy, Eq) enum Sway { Free, Down, Across }
+/// The box and the width of a letter, as last drawn.
+@derive(Copy, Eq) struct Frame { w: f32 = 600.0, h: f32 = 400.0, letter: f32 = 8.0 }
+
+/// A line, and the side it is looked at on.
+@derive(Copy, Eq) struct Place { file: u64, line: u64, side: Side }
+/// A byte of a line, in the order of the files.
+@derive(Copy, Eq) struct Spot { file: u64, line: u64, at: u64 }
+fn Spot.before(a: Spot, b: Spot) -> bool {
+    if a.file != b.file { return a.file < b.file }
+    if a.line != b.line { return a.line < b.line }
+    a.at < b.at
+}
+/// Text from one spot to another. It stays on the side where it began.
+@derive(Copy, Eq) struct Marked { side: Side, anchor: Spot, head: Spot }
+fn Marked.ends(m: Marked) -> (Spot, Spot) {
+    if m.head.before(m.anchor) { (m.head, m.anchor) } else { (m.anchor, m.head) }
+}
+@derive(Copy, Eq) struct Picked { side: Side, file: u64, anchor: u64, head: u64 }
+
+/// The press on the text took `lo` to `hi` first, and is at `x` and `y` now.
+@derive(Copy) enum Press { Text { grip: ui.TextGrip, lo: Spot, hi: Spot, x: f32, y: f32 }, Numbers }
+
+pub fn State.new(move files: Vec<File>, move options: Options) -> State {
+    let s = State { options: move options }
+    s.set_files(move files)
+    move s
+}
+/// Shows other files. Those that are folded and have the same path stay folded.
+pub fn State.set_files(mut s: State, move files: Vec<File>) {
+    let closed = [f.file.path.clone() for f in s.files if !f.open]
+    s.files = []
+    s.longest = 0
+    s.highest = 0
+    for f in move files {
+        for l in f.lines {
+            let bytes: [u8] = l.text
+            s.longest = std.num.max(s.longest, kit.cells.column_of(bytes, bytes.len(), s.options.tab))
+            s.highest = std.num.max(s.highest, std.num.max(l.old, l.new))
+        }
+        let open = !closed.contains(f.path)
+        let paint = Paint.start(f.path)
+        s.files.push(Shown { open, folds: f.folds(), partners: f.partners(), paint: move paint, file: move f })
+    }
+    s.marked = .None
+    s.picked = .None
+    s.press = .None
+    s.hover = .None
+    s.arrange()
+    s.read()
+}
+pub fn State.file(s: State, i: u64) -> view File { s.files[i].file }
+pub fn State.file_count(s: State) -> u64 { s.files.len() }
+
+pub fn State.set_layout(mut s: State, layout: Layout) {
+    if s.options.layout == layout { return }
+    s.options.layout = layout
+    // Both of them say which side they are on.
+    s.marked = .None
+    s.picked = .None
+    s.press = .None
+    s.hover = .None
+    s.arrange()
+}
+pub fn State.set_wrap(mut s: State, wrap: Wrap) {
+    if s.options.wrap == wrap { return }
+    s.options.wrap = wrap
+    s.arrange()
+    s.slide.put(0.0)
+}
+/// Opens or folds a file.
+pub fn State.set_open(mut s: State, file: u64, open: bool) {
+    if file >= s.files.len() || s.files[file].open == open { return }
+    s.files[file].open = open
+    let top = s.held.target()
+    s.arrange()
+    // The header of a file that folds stays in sight.
+    let head = s.top_of(file)
+    if !open && head < top { s.held.put(head) }
+}
+/// Brings a file to the top.
+pub fn State.show_file(mut s: State, file: u64, now: u64) {
+    if file < s.files.len() { s.held.glide(s.top_of(file), now) }
+}
+/// How high it is with everything in it, once it was drawn.
+pub fn State.height(s: State) -> f32 { s.heights.all() }
+
+/// Reads some more colors, of as many lines as fit in a frame.
+fn State.read(mut s: State) {
+    let budget: u64 = 3000
+    for i in 0..s.files.len() {
+        if budget == 0 { return }
+        budget -= s.files[i].read(budget)
+    }
+}
+fn State.is_reading(s: State) -> bool { s.files.any({ f => f.paint.ends.len() < f.file.lines.len() }) }
+
+/// The lines that are selected by their numbers.
+pub fn State.lines_picked(s: State) -> Option<Lines> {
+    let .Some(q) = s.picked else { return .None }
+    let (lo, hi) = (std.num.min(q.anchor, q.head), std.num.max(q.anchor, q.head))
+    let shown = s.files[q.file].file.lines
+    .Some(Lines { file: q.file, lines: [i for i in lo..hi + 1 if q.side.has(shown[i].change)] })
+}
+/// What an action on the line at `at` is about: all lines selected by number if it is one of them.
+fn State.lines_at(s: State, at: Place) -> Lines {
+    if s.picked is .Some(q) && q.file == at.file && s.lines_picked() is .Some(all) && all.lines.contains(at.line) {
+        return all
+    }
+    Lines { file: at.file, lines: [at.line] }
+}
+fn State.offers(s: State, a: Action, on: Lines) -> bool {
+    a.on is .Any || on.lines.any({ i => !(s.files[on.file].file.lines[i].change is .Same) })
+}
+
+/// The selected text, with a line break between lines. Lines selected by number are copied without their signs too.
+pub fn State.selected(s: State) -> str {
+    let parts: Vec<str> = []
+    if s.marked is .Some(m) {
+        let (lo, hi) = m.ends()
+        for r in s.rows {
+            let .Some(i) = r.line_on(m.side) else { continue }
+            let f = r.file.to_u64()
+            if f < lo.file || f == lo.file && i < lo.line || f > hi.file || f == hi.file && i > hi.line { continue }
+            let words = s.files[f].file.lines[i].text
+            let a = if f == lo.file && i == lo.line { lo.at } else { 0 }
+            let b = if f == hi.file && i == hi.line { hi.at } else { words.len() }
+            parts.push(words[a..b].clone())
+        }
+    } else if s.lines_picked() is .Some(q) {
+        for i in q.lines { parts.push(s.files[q.file].file.lines[i].text.clone()) }
+    }
+    std.text.join(parts, "\n")
+}

@@ -35,6 +35,7 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 | `pkg/kit` | `dock` |
 | `pkg/kit` | `panes` |
 | `pkg/kit` | `transcript` |
+| `pkg/kit` | `diff` |
 | `pkg/kit` | `markdown` |
 | `pkg/kit` | `editor` |
 | `pkg/kit` | `terminal` |

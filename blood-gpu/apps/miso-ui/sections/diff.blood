@@ -1,0 +1,128 @@
+/// What changed in some files, in one column or two.
+namespace miso_ui.diff
+
+pub enum Msg { View(kit.diff.Msg), Layout(u64), Wrap(bool) }
+pub struct State { view: kit.diff.State, said: str = "Point at a line, or press line numbers, to do something with them." }
+
+priv const OLD: str = """
+import SwiftUI
+
+/// The list of threads.
+struct Sidebar: View {
+    let rows: [Row]
+    let title: String
+    @State private var offset: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 2) {
+                ForEach(rows) { row in
+                    RowView(row: row)
+                }
+            }
+        }
+        .navigationTitle(title)
+    }
+
+    /// Goes back to where the reader was.
+    func restore() {
+        scroll(to: offset)
+    }
+
+    func count() -> Int {
+        rows.count
+    }
+}
+
+struct RowView: View {
+    let row: Row
+
+    var body: some View {
+        Text(row.title)
+            .font(.body)
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+#Preview {
+    Sidebar(rows: .samples, title: "Threads")
+}
+"""
+priv const PATCH: str = """
+diff --git a/docs/notes.md b/docs/scrolling.md
+similarity index 80%
+rename from docs/notes.md
+rename to docs/scrolling.md
+--- a/docs/notes.md
++++ b/docs/scrolling.md
+@@ -12,5 +12,6 @@ ## Scrolling
+ The list keeps its place when rows arrive.
+-It remembers how far down it was.
++It remembers which row was at the top, and how far into it.
++That still holds when rows above change their height.
+ 
+ See `Sidebar.swift`.
+@@ -40,3 +41,2 @@ ## Later
+ - Keyboard focus
+-- Remember the offset
+ - Search
+diff --git a/lake.png b/lake.png
+Binary files a/lake.png and b/lake.png differ
+"""
+
+pub fn start() -> State {
+    let new = OLD.replace("@State private var offset: CGFloat = 0", "@State private var anchor: Anchor?")
+        .replace("LazyVStack(spacing: 2)", "LazyVStack(spacing: 4)")
+        .replace("scroll(to: offset)", "guard let anchor else { return }\n        scroll(to: anchor.row, inset: anchor.inset)")
+    let files: Vec<kit.diff.File> = [kit.diff.File.of_texts("Sources/Sidebar.swift", OLD, new)]
+    for f in kit.diff.read_patch(PATCH) { files.push(f.clone()) }
+    let actions: Vec<kit.diff.Action> = [
+        kit.diff.Action { id: "Stage", label: "Stage", symbol: .Plus, on: .Changed }
+        kit.diff.Action { id: "Comment on", label: "Comment", symbol: .TextBubble }
+    ]
+    State { view: kit.diff.State.new(move files, kit.diff.Options { actions: move actions }) }
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), 880.0)
+    let o: view kit.diff.Options = s.view.options
+    miso_ui.shelf(mut v, "Changes", 24.0, w, p) { mut v =>
+        v.col("changes", ui.Box { w: .Fixed(room), gap: 12.0 }) { mut v =>
+            v.row("options", ui.Box { gap: 16.0, align: .Center }) { mut v =>
+                let kinds = [kit.Segment { title: "Unified" }, kit.Segment { title: "Side by Side" }]
+                let chosen: u64 = if o.layout is .Split { 1 } else { 0 }
+                kit.segmented(mut v, "layout", "Layout", kinds, [chosen], kit.Segmented {}, p, Msg.Layout)
+                kit.checkbox(
+                    mut v, "wrap", "Wrap lines", if o.wrap is .On { .On } else { .Off }, kit.Labeled {}, p,
+                    .Wrap(o.wrap is .Off)
+                )
+            }
+            let well = v.style(ui.Style {
+                radius: kit.RADIUS_PANEL, squircle: true, border: .Some(p.separator), border_w: 1.0
+                clip_children: true
+            })
+            v.stack("well", ui.Box { w: .Fixed(room), h: .Fixed(560.0), style: well }) { mut v =>
+                v.scope("view", |move m: kit.diff.Msg| -> Msg { .View(move m) }) { mut v =>
+                    s.view.draw(p, mut v, room, 560.0)
+                }
+            }
+            miso_ui.say(mut v, "said", s.said, room, kit.Text.Subheadline.font(), p.secondary)
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Layout(i) => s.view.set_layout(if i == 1 { .Split } else { .Unified })
+        .Wrap(on) => s.view.set_wrap(if on { .On } else { .Off })
+        .View(m) => {
+            let out = cmds.scope(|move m: kit.diff.Msg| -> Msg { .View(move m) }) { mut c => s.view.on(move m, mut c) }
+            if out is .Act { id, on } {
+                let n = on.lines.len()
+                s.said = "$id $n line${if n == 1 { "" } else { "s" }} of ${s.view.file(on.file).path}"
+            }
+        }
+    }
+}

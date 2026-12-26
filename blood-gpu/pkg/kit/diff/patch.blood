@@ -1,0 +1,205 @@
+/// Reads patches, as `git diff` and `diff -u` write them. It takes what is there: numbers that don't add up, a
+/// patch without headers, or one that stops in the middle.
+namespace kit.diff
+
+priv struct Reading {
+    files: Vec<File> = []
+    /// The numbers of the next line, and how many lines the block of changes still promises.
+    old: u64 = 1
+    new: u64 = 1
+    old_left: u64 = 0
+    new_left: u64 = 0
+    /// A block of changes has begun.
+    inside: bool = false
+    /// It said where it is, so its lines have numbers.
+    numbered: bool = false
+}
+
+pub fn read_patch(patch: str) -> Vec<File> {
+    let r = Reading {}
+    let lines = [line.clone() for line in patch.split("\n")]
+    for i in 0..lines.len() {
+        let line = lines[i]
+        // Only the end of the last line is empty: an empty line of a file has a space before it.
+        if i + 1 == lines.len() && line.is_empty() { break }
+        let due = r.old_left > 0 || r.new_left > 0
+        if r.inside && line.starts_with("\\") {
+            r.unended()
+            continue
+        }
+        let next = if i + 1 < lines.len() { lines[i + 1].clone() } else { "" }
+        let starts = line.starts_with("diff --git ") || line.starts_with("@@ ")
+            || line.starts_with("--- ") && next.starts_with("+++ ") && !due
+        if r.inside && !starts && r.take(line, due) { continue }
+        r.header(line, next)
+    }
+    let Reading { files, .. } = move r
+    move files
+}
+
+/// Adds a line of a block of changes, or answers that it isn't one.
+priv fn Reading.take(mut r: Reading, line: str, due: bool) -> bool {
+    let change: Change = if line.starts_with("+") {
+        .Added
+    } else if line.starts_with("-") {
+        .Removed
+    } else if line.starts_with(" ") || line.is_empty() && due {
+        .Same
+    } else {
+        return false
+    }
+    let words = if line.is_empty() { "" } else { line[1..].clone() }
+    let text = without_return(words)
+    let (old, new) = (if change is .Added { 0 } else { r.old }, if change is .Removed { 0 } else { r.new })
+    let last = r.files.len() - 1
+    let (at_old, at_new) = if r.numbered { (old, new) } else { (0u64, 0u64) }
+    r.files[last].lines.push(Line { change, old: at_old, new: at_new, text })
+    if old > 0 {
+        r.old += 1
+        r.old_left = r.old_left.saturating_sub(1)
+    }
+    if new > 0 {
+        r.new += 1
+        r.new_left = r.new_left.saturating_sub(1)
+    }
+    true
+}
+priv fn Reading.unended(mut r: Reading) {
+    let last = r.files.len() - 1
+    let n = r.files[last].lines.len()
+    if n > 0 { r.files[last].lines[n - 1].unended = true }
+}
+
+priv fn Reading.header(mut r: Reading, line: str, next: str) {
+    if line.starts_with("diff --git ") {
+        r.begin()
+        let names = line["diff --git ".len()..].clone()
+        // Both names are the same unless other lines say so, and a name can have spaces.
+        let half = names.len() / 2
+        if names.len() % 2 == 1 && !names.starts_with("\"") && !names.is_empty() {
+            r.named(plain_path(names[half + 1..]))
+        }
+        return
+    }
+    if line.starts_with("--- ") && next.starts_with("+++ ") {
+        let open = !r.files.is_empty() && r.files[r.files.len() - 1].lines.is_empty() && !r.inside
+        if !open { r.begin() }
+        let from = plain_path(line[4..])
+        let last = r.files.len() - 1
+        if from == NOWHERE { r.files[last].status = .Added } else { r.files[last].was = from }
+        return
+    }
+    if line.starts_with("@@ ") {
+        r.block(line)
+        return
+    }
+    if r.files.is_empty() {
+        // Lines alone, without anything that says where they are.
+        if line.starts_with("+++ ") || !(line.starts_with("+") || line.starts_with("-") || line.starts_with(" ")) {
+            return
+        }
+        r.begin()
+        r.inside = true
+        let _ = r.take(line, false)
+        return
+    }
+    let last = r.files.len() - 1
+    if line.starts_with("+++ ") {
+        let to = plain_path(line[4..])
+        if to == NOWHERE { r.files[last].status = .Removed } else { r.files[last].path = to }
+        let f = r.files[last].clone()
+        if f.status is .Removed && !f.was.is_empty() { r.files[last].path = f.was.clone() }
+        if f.was == r.files[last].path || f.status is .Removed { r.files[last].was = "" }
+    } else if line.starts_with("rename from ") {
+        r.files[last].was = quoted(line["rename from ".len()..].clone())
+        r.files[last].status = .Renamed
+    } else if line.starts_with("rename to ") {
+        r.files[last].path = quoted(line["rename to ".len()..].clone())
+    } else if line.starts_with("new file mode") {
+        r.files[last].status = .Added
+    } else if line.starts_with("deleted file mode") {
+        r.files[last].status = .Removed
+    } else if line.starts_with("Binary files ") || line.starts_with("GIT binary patch") {
+        r.files[last].status = .Binary
+    } else if r.inside && !line.trim().is_empty() {
+        // Whoever made the patch says something about it.
+        r.files[last].note = line.clone()
+    }
+}
+priv fn Reading.begin(mut r: Reading) {
+    r.files.push(File {})
+    r.inside = false
+    r.numbered = false
+    r.old = 1
+    r.new = 1
+    r.old_left = 0
+    r.new_left = 0
+}
+priv fn Reading.named(mut r: Reading, path: str) {
+    let last = r.files.len() - 1
+    r.files[last].path = path.clone()
+}
+
+/// "@@ -12,7 +12,8 @@ struct Sidebar"
+priv fn Reading.block(mut r: Reading, line: str) {
+    if r.files.is_empty() { r.begin() }
+    let rest = line[3..].clone()
+    let end = rest.find("@@") ?? rest.len()
+    let numbers = rest[0..end].clone()
+    let title = rest[std.num.min(end + 2, rest.len())..].trim().clone()
+    let last = r.files.len() - 1
+    let was = r.new
+    let first = r.files[last].lines.is_empty()
+    for part in std.text.split_whitespace(numbers) {
+        let old = part.starts_with("-")
+        if !old && !part.starts_with("+") { continue }
+        let comma = part.find(",") ?? part.len()
+        let at = std.text.parse_u64(part[1..comma]) ?? 0
+        let count = if comma < part.len() { std.text.parse_u64(part[comma + 1..]) ?? 0 } else { 1 }
+        // Nothing before a new file has the number 0.
+        if old {
+            r.old = std.num.max(at, 1)
+            r.old_left = count
+        } else {
+            r.new = std.num.max(at, 1)
+            r.new_left = count
+        }
+    }
+    let skipped = r.new.saturating_sub(if first { 1 } else { was })
+    if skipped > 0 || !title.is_empty() || !first {
+        r.files[last].breaks.push(Break { at: r.files[last].lines.len(), skipped, title })
+    }
+    r.inside = true
+    r.numbered = true
+}
+
+priv const NOWHERE: str = "/dev/null"
+/// A path without what git puts before it, or the date that `diff` puts after it.
+priv fn plain_path(raw: str) -> str {
+    let end = raw.find("\t") ?? raw.len()
+    let path = quoted(raw[0..end].trim())
+    if path.starts_with("a/") || path.starts_with("b/") { path[2..].clone() } else { path }
+}
+/// Git writes a path with other letters in quotes, and those letters as numbers.
+priv fn quoted(raw: str) -> str {
+    if raw.len() < 2 || !raw.starts_with("\"") || !raw.ends_with("\"") { return raw.clone() }
+    let b: [u8] = raw
+    let out: Vec<u8> = []
+    let i: u64 = 1
+    while i + 1 < b.len() {
+        if b[i] != '\\' || i + 2 >= b.len() {
+            out.push(b[i])
+            i += 1
+            continue
+        }
+        let c = b[i + 1]
+        if c >= '0' && c <= '3' && i + 4 < b.len() {
+            out.push(((c - '0') << 6) | ((b[i + 2] - '0') & 7) << 3 | (b[i + 3] - '0') & 7)
+            i += 4
+            continue
+        }
+        out.push(match c { 't' => '\t', 'n' => '\n', _ => c })
+        i += 2
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}

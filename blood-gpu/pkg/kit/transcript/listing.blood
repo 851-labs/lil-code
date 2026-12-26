@@ -1,22 +1,7 @@
-/// A file or a patch on its own, to read, select and copy. It is a transcript with one row.
+/// A file on its own, to read, select and copy. It is a transcript with one row.
 namespace kit.transcript
 priv fn plain_ink(line: str) -> kit.markdown.Ink { .Label }
-priv fn patch_ink(line: str) -> kit.markdown.Ink {
-    if line.starts_with("+") {
-        .Added
-    } else if line.starts_with("-") {
-        .Removed
-    } else if line.starts_with("@") {
-        .Number
-    } else {
-        .Context
-    }
-}
 
-/// A transcript that shows one patch in the colors of a patch. `top` is the space above it.
-pub fn State.patch(value: str, top: f32) -> State {
-    alone(kit.markdown.Doc.lines(value, .None, kit.markdown.code_font(), patch_ink), value, top)
-}
 /// A transcript that shows one file in the colors of its language.
 pub fn State.file(name: str, source: str, top: f32) -> State {
     let language = kit.markdown.file_language(name)
@@ -36,18 +21,6 @@ priv fn alone(move doc: kit.markdown.Doc, value: str, top: f32) -> State {
     s.push(Row { shape: .Note, source: value.clone(), doc: .Some(move doc) })
     s.at = .Row { row: 0, within: 0.0 }
     move s
-}
-
-test "a patch has a line for each of its lines, in their colors" {
-    let s = State.patch("@@ -1 +1,2 @@\n one\n\n-two\n+three", 0.0)
-    let .Some(doc) = s.rows[0].doc else {
-        assert false
-        return
-    }
-    assert doc.blocks.len() == 5
-    let inks = [kit.markdown.ink_of(p.spans[0].mark) for p in doc.pieces]
-    assert inks == [.Number, .Context, .Context, .Removed, .Added]
-    assert doc.piece_text(doc.pieces[2]).is_empty() && doc.piece_text(doc.pieces[4]) == "+three"
 }
 
 test "a file keeps the colors of its language on every line" {

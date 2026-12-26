@@ -1,0 +1,101 @@
+/// What changed in a file, as plain data. It comes from a patch with `read_patch`, or from both of its texts with
+/// `File.of_texts`, which also knows the lines that didn't change.
+namespace kit.diff
+
+@derive(Copy, Eq, Show) pub enum Change { Same, Added, Removed }
+
+/// One line of a diff, without its sign and its line break.
+@derive(Eq, Show) pub struct Line {
+    pub change: Change
+    /// Its numbers in the old and the new file, from 1. 0 in the one that doesn't have it, or if the patch didn't say.
+    pub old: u64
+    pub new: u64
+    pub text: str
+    /// The file ends with it, and has no line break there.
+    pub unended: bool = false
+}
+/// Lines that the patch leaves out before line `at`: how many, if that is known, and what it calls the place.
+@derive(Eq, Show) pub struct Break { pub at: u64, pub skipped: u64, pub title: str = "" }
+
+@derive(Copy, Eq, Show) pub enum Status { Changed, Added, Removed, Renamed, Binary }
+
+@derive(Eq, Show) pub struct File {
+    pub path: str = ""
+    /// The path it had before, if that was another.
+    pub was: str = ""
+    pub status: Status = .Changed
+    pub lines: Vec<Line> = []
+    pub breaks: Vec<Break> = []
+    /// Said under the lines, or in place of them: that a patch was cut off, for example.
+    pub note: str = ""
+}
+
+/// How many lines came and went.
+pub fn File.counts(f: File) -> (u64, u64) {
+    let added: u64 = 0
+    let removed: u64 = 0
+    for l in f.lines {
+        match l.change { .Added => { added += 1 }, .Removed => { removed += 1 }, .Same => {} }
+    }
+    (added, removed)
+}
+
+/// Unchanged lines `from..to`, which are folded away.
+@derive(Copy, Eq, Show) struct Fold { from: u64, to: u64 }
+/// The unchanged lines that stay beside a change.
+priv const CONTEXT: u64 = 3
+/// Fewer lines than this aren't worth a fold.
+priv const LEAST: u64 = 4
+
+/// What to fold in a file that came with all of its lines. A patch has no more than it shows.
+fn File.folds(f: File) -> Vec<Fold> {
+    let out: Vec<Fold> = []
+    if !f.breaks.is_empty() { return move out }
+    let n = f.lines.len()
+    let i: u64 = 0
+    while i < n {
+        if !(f.lines[i].change is .Same) {
+            i += 1
+            continue
+        }
+        let end = i
+        while end < n && f.lines[end].change is .Same { end += 1 }
+        let from = if i == 0 { 0 } else { std.num.min(i + CONTEXT, end) }
+        let to = if end == n { n } else { std.num.max(end.saturating_sub(CONTEXT), from) }
+        if to - from >= LEAST { out.push(Fold { from, to }) }
+        i = end
+    }
+    move out
+}
+
+const NONE: u32 = 0xffff_ffff
+/// For each line the one that it became or was, or `NONE`: the first removed line of a change goes with its first
+/// added one, and so on.
+fn File.partners(f: File) -> Vec<u32> {
+    let n = f.lines.len()
+    let out: Vec<u32> = Vec.filled(n, NONE)
+    let i: u64 = 0
+    while i < n {
+        if !(f.lines[i].change is .Removed) {
+            i += 1
+            continue
+        }
+        let added = i
+        while added < n && f.lines[added].change is .Removed { added += 1 }
+        let k: u64 = 0
+        while i + k < added && added + k < n && f.lines[added + k].change is .Added && !f.breaks_at(added) {
+            out[i + k] = (added + k).to_u32()
+            out[added + k] = (i + k).to_u32()
+            k += 1
+        }
+        i = added
+    }
+    move out
+}
+priv fn File.breaks_at(f: File, line: u64) -> bool { f.breaks.any({ b => b.at == line }) }
+
+/// The file before or after the change. An unchanged line is in both.
+@derive(Copy, Eq, Show) pub enum Side { Both, Old, New }
+fn Side.has(s: Side, c: Change) -> bool {
+    match s { .Both => true, .Old => !(c is .Added), .New => !(c is .Removed) }
+}

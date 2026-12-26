@@ -1,0 +1,145 @@
+/// The diff in a window nobody sees, driven by the pointer and keys.
+namespace kit.diff
+
+priv const W: f32 = 800.0
+priv const H: f32 = 400.0
+struct Page { s: State, outs: Vec<Out> = [], h: f32 = H }
+impl ui.App<Msg> for Page {
+    fn draw(a: Page, mut v: ui.View<Msg>) { a.s.draw(kit.palette_of(v.look()), mut v, W, a.h) }
+    fn on(mut a: Page, m: Msg, mut cmds: ui.Cmds<Msg>) {
+        let out = a.s.on(m.clone(), mut cmds)
+        if out != .Nothing { a.outs.push(out) }
+    }
+}
+priv fn desk(move files: Vec<File>, move options: Options) -> kit.testing.Desk<Page, Msg> {
+    kit.testing.Desk.open(W, H, Page { s: State.new(move files, move options) }, kit.testing.QUICK_FRAME)
+}
+priv const PATCH: str = "--- a/one.swift\n+++ b/one.swift\n@@ -1,3 +1,4 @@\n let a = 1\n-let b = 2\n+let b = 3\n+let c = 4\n print(a)\n--- a/two.txt\n+++ b/two.txt\n@@ -1 +1 @@\n-x\n+y\n"
+
+priv fn said(o: Out) -> str {
+    let .Act { id, on } = o else { return "" }
+    "$id ${std.text.join(["$i" for i in on.lines], " ")}"
+}
+
+/// Sixty lines, of which the one in the middle changed.
+priv fn long() -> Vec<File> {
+    let old = ["line $i" for i in 0..60]
+    let new = old.clone()
+    new[30] = "line thirty"
+    [File.of_texts("long.txt", std.text.join(old, "\n"), std.text.join(new, "\n"))]
+}
+/// The middle of a letter of the line `line` of a file.
+priv fn spot(s: State, file: u64, line: u64, side: Side, at: u64) -> (f32, f32) {
+    let row = s.row_of(Place { file, line, side }) ?? 0
+    let pane = s.panes().find({ q => q.side == side }) ?? s.panes()[0]
+    let x = pane.x + pane.code + (at.to_f32() + 0.2) * s.frame.letter
+    (x, s.heights.top(row) - s.held.at(0) + LINE / 2.0)
+}
+priv fn drag(mut d: kit.testing.Desk<Page, Msg>, from: (f32, f32), to: (f32, f32)) {
+    d.send(.Down { x: from.0, y: from.1 })
+    d.send(.Move { x: to.0, y: to.1 })
+    d.send(.Up { x: to.0, y: to.1 })
+}
+
+test "a drag selects text, and in two columns only that of the side it began on" {
+    let d = desk(read_patch(PATCH), Options {})
+    drag(mut d, spot(d.page.s, 0, 1, .Both, 4), spot(d.page.s, 0, 3, .Both, 5))
+    assert d.page.s.selected() == "b = 2\nlet b = 3\nlet c"
+    d.key(.Char { ch: 'c' }, ui.Mods { cmd: true })
+    assert d.scene.clipboard == "b = 2\nlet b = 3\nlet c"
+    d.page.s.set_layout(.Split)
+    d.wait(2)
+    assert d.page.s.selected() == ""
+    drag(mut d, spot(d.page.s, 0, 0, .New, 0), spot(d.page.s, 0, 4, .New, 5))
+    assert d.page.s.selected() == "let a = 1\nlet b = 3\nlet c = 4\nprint"
+    drag(mut d, spot(d.page.s, 0, 4, .Old, 5), spot(d.page.s, 0, 0, .Old, 4))
+    assert d.page.s.selected() == "a = 1\nlet b = 2\nprint"
+}
+
+test "folded lines show from an end or all at once" {
+    let d = desk(long(), Options {})
+    // The header, two folds, three lines on both sides of the change, and the change.
+    assert d.page.s.rows.len() == 1 + 2 + 6 + 2
+    d.click("Show 20 more lines below")
+    assert d.page.s.rows.len() == 11 + 20
+    assert d.page.s.row_of(Place { file: 0, line: 7, side: .Both }) is .Some(_)
+    d.page.s.held.put(0.0)
+    d.click("Show 7 unchanged lines")
+    assert d.page.s.row_of(Place { file: 0, line: 0, side: .Both }) == .Some(1)
+}
+
+test "a header folds its file, and other files of the same name stay folded" {
+    let d = desk(read_patch(PATCH), Options {})
+    let all = d.page.s.height()
+    d.click("one.swift, 2 added, 1 removed")
+    assert d.page.s.height() == all - LINE * 5.0
+    d.page.s.set_files(read_patch(PATCH))
+    d.wait(2)
+    assert d.page.s.height() == all - LINE * 5.0
+    d.click_at(200.0, HEAD / 2.0)
+    assert d.page.s.height() == all
+}
+
+test "lines picked by their numbers go to the owner with an action" {
+    let actions: Vec<Action> = [
+        Action { id: "stage", label: "Stage Line", symbol: .Plus, on: .Changed }
+        Action { id: "comment", label: "Comment", symbol: .TextBubble }
+    ]
+    let d = desk(read_patch(PATCH), Options { actions })
+    let (x, y) = spot(d.page.s, 0, 0, .Both, 2)
+    d.send(.Move { x, y })
+    d.wait(2)
+    assert !d.shows("Stage Line")
+    d.click("Comment")
+    let (_, from) = spot(d.page.s, 0, 1, .Both, 0)
+    let (_, to) = spot(d.page.s, 0, 3, .Both, 0)
+    drag(mut d, (10.0, from), (10.0, to))
+    assert d.page.s.selected() == "let b = 2\nlet b = 3\nlet c = 4"
+    d.click("Stage Line")
+    assert std.text.join([said(o) for o in d.page.outs], ", ") == "comment 0, stage 1 2 3"
+}
+
+test "keys walk the lines and jump between changes" {
+    let d = desk(long(), Options { headers: .Hidden })
+    d.key(.Tab)
+    d.key(.Down)
+    d.key(.Down, ui.Mods { shift: true })
+    assert d.page.s.selected() == "line 27\nline 28"
+    d.page.s.unfold(0, 0, .All)
+    d.page.s.held.put(0.0)
+    d.kind("]")
+    d.wait(600)
+    let y = d.page.s.heights.top(30) - d.page.s.held.at(d.scene.now_ns)
+    assert y >= 0.0 && y < H
+    d.key(.Escape)
+    assert d.page.s.selected() == ""
+}
+
+test "long lines wrap in the narrower column, and both sides stay level" {
+    let words = std.text.repeat("word ", 40)
+    let files: Vec<File> = [File.of_texts("a.txt", "short\nend", "$words\nend")]
+    let d = desk(move files, Options { layout: .Split, wrap: .On, headers: .Hidden })
+    let s = d.page.s
+    assert s.heights.height(0) >= LINE * 4.0
+    assert s.rows[0] == Row { file: 0, kind: .Code { left: .Some(0), right: .Some(1) } }
+    assert s.slide.most() == 0.0
+}
+
+test "a file without lines says why, and nothing at all draws too" {
+    let d = desk(read_patch("diff --git a/a.png b/a.png\nBinary files a/a.png and b/a.png differ\n"), Options {})
+    assert d.page.s.rows.len() == 2
+    d.page.s.set_files([])
+    d.redraw()
+    d.key(.Down)
+    d.say(.SelectAll)
+    d.click_at(100.0, 100.0)
+    assert d.page.s.selected() == ""
+}
+
+test "every prefix of a patch draws" {
+    let d = desk([], Options { layout: .Split })
+    for end in 0..PATCH.len() {
+        d.page.s.set_files(read_patch(PATCH[0..end]))
+        d.redraw()
+    }
+}

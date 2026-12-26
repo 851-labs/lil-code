@@ -1,0 +1,61 @@
+/// The colors of a file's lines and the words that changed in them. They are read a part at a time.
+namespace kit.diff
+
+struct Paint {
+    /// Each side has a lexer: what was removed can open a comment that the new file doesn't have.
+    priv old: text.LineLexer
+    priv new: text.LineLexer
+    priv plain: text.LineLexer
+    /// The colors of all lines, one after the other, and where those of each line end.
+    priv spans: Vec<text.LineSpan> = []
+    ends: Vec<u32> = []
+    /// The parts of changed lines that are new or gone.
+    priv words: Map<u32, Vec<Part>>
+}
+fn Paint.start(path: str) -> Paint {
+    let first = text.LineLexer.start(text.Language.of_file(path).name())
+    Paint { old: first, new: first, plain: first, words: Map.new() }
+}
+fn Paint.spans_of(q: Paint, line: u64) -> Vec<text.LineSpan> {
+    if line >= q.ends.len() { return [] }
+    let from = if line == 0 { 0u32 } else { q.ends[line - 1] }
+    [q.spans[i.to_u64()] for i in from..q.ends[line]]
+}
+fn Paint.words_of(q: Paint, line: u64) -> Vec<Part> {
+    if q.words.lookup(line.to_u32()) is .Some(parts) { parts.clone() } else { [] }
+}
+
+/// Reads at most `budget` more lines, and answers how many it read.
+fn Shown.read(mut f: Shown, budget: u64) -> u64 {
+    let from = f.paint.ends.len()
+    let to = std.num.min(from + budget, f.file.lines.len())
+    let found: Vec<text.LineSpan> = []
+    let next_break = f.file.breaks.find_index({ b => b.at >= from }) ?? f.file.breaks.len()
+    for i in from..to {
+        // What was left out may have ended or begun anything.
+        if next_break < f.file.breaks.len() && f.file.breaks[next_break].at == i {
+            f.paint.old = f.paint.plain
+            f.paint.new = f.paint.plain
+            next_break += 1
+        }
+        match f.file.lines[i].change {
+            .Removed => f.paint.old.line(f.file.lines[i].text, mut found)
+            .Added => f.paint.new.line(f.file.lines[i].text, mut found)
+            .Same => {
+                let same = f.paint.old == f.paint.new
+                if !same { f.paint.old.line(f.file.lines[i].text, mut found) }
+                f.paint.new.line(f.file.lines[i].text, mut found)
+                if same { f.paint.old = f.paint.new }
+            }
+        }
+        for t in found { f.paint.spans.push(t) }
+        f.paint.ends.push(f.paint.spans.len().to_u32())
+        let other = f.partners[i]
+        if other != NONE && f.file.lines[i].change is .Removed {
+            let (gone, came) = words_changed(f.file.lines[i].text, f.file.lines[other.to_u64()].text)
+            if !gone.is_empty() { f.paint.words.insert(i.to_u32(), gone) }
+            if !came.is_empty() { f.paint.words.insert(other, came) }
+        }
+    }
+    to - from
+}

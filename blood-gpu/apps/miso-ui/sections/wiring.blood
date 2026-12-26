@@ -383,6 +383,14 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Content", id: "diff", title: "Diff", symbol: .PlusForwardslashMinus
+            note: "Changes in one column or two, with the words that changed. Folded lines open, and lines can be picked."
+            words: "patch changes review compare stage comment split"
+            draw: { l, w, p, mut v =>
+                v.scope("diff", LiveMsg.Diff) { mut v => diff.draw(l.diff, w, p, mut v) }
+            }
+        }
+        Section {
             group: "Content", id: "markdown", title: "Markdown", symbol: .TextAlignleft
             note: "A formatted text. Everything in it can be selected and copied."
             words: "document text headings lists tables links"
@@ -407,10 +415,10 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
-            group: "Conversation", id: "code", title: "Code and Patches",
+            group: "Conversation", id: "code", title: "Code",
             symbol: .ChevronLeftForwardslashChevronRight
-            note: "Highlighted source, files and changes. Everything can be selected."
-            words: "diff source syntax"
+            note: "Highlighted source and files. Everything can be selected."
+            words: "source syntax"
             draw: { l, w, p, mut v =>
                 v.scope("code", LiveMsg.Code) { mut v => code.draw(l.code, w, p, mut v) }
             }
@@ -537,6 +545,7 @@ struct Live {
     symbols: symbols.State = symbols.State {}
     images: images.State = images.State {}
     skeletons: skeletons.State = skeletons.State {}
+    diff: diff.State = diff.start()
     markdown: markdown.State = markdown.start()
     composer: composer.State = composer.start()
     transcript: transcript.State = transcript.start()
@@ -599,6 +608,7 @@ enum LiveMsg {
     Symbols(symbols.Msg)
     Images(images.Msg)
     Skeletons(skeletons.Msg)
+    Diff(diff.Msg)
     Markdown(markdown.Msg)
     Composer(composer.Msg)
     Transcript(transcript.Msg)
@@ -684,6 +694,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Symbols(m) => cmds.scope(LiveMsg.Symbols) { mut c => symbols.on(mut l.symbols, move m, mut c) }
         .Images(m) => cmds.scope(LiveMsg.Images) { mut c => images.on(mut l.images, move m, mut c) }
         .Skeletons(m) => cmds.scope(LiveMsg.Skeletons) { mut c => skeletons.on(mut l.skeletons, move m, mut c) }
+        .Diff(m) => cmds.scope(LiveMsg.Diff) { mut c => diff.on(mut l.diff, move m, mut c) }
         .Markdown(m) => cmds.scope(LiveMsg.Markdown) { mut c => markdown.on(mut l.markdown, move m, mut c) }
         .Composer(m) => cmds.scope(LiveMsg.Composer) { mut c => composer.on(mut l.composer, move m, mut c) }
         .Transcript(m) => cmds.scope(LiveMsg.Transcript) { mut c => transcript.on(mut l.transcript, move m, mut c) }

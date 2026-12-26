@@ -1,0 +1,89 @@
+/// Reading patches and comparing texts.
+namespace kit.diff
+
+priv fn signs(f: File) -> str {
+    let out = ""
+    for l in f.lines { out.push(match l.change { .Same => " ", .Added => "+", .Removed => "-" }) }
+    move out
+}
+
+test "a patch of several files gives their names, numbers and lines" {
+    let files = read_patch("""
+    diff --git a/one two.txt b/one two.txt
+    index 1..2 100644
+    --- a/one two.txt
+    +++ b/one two.txt
+    @@ -3,3 +3,4 @@ fn name()
+     same
+    -old
+    +new
+    +more
+
+    @@ -20 +21 @@
+    --- a dash
+    +++ a plus
+    \\ No newline at end of file
+    diff --git a/gone.txt b/gone.txt
+    deleted file mode 100644
+    --- a/gone.txt
+    +++ /dev/null
+    @@ -1 +0,0 @@
+    -x
+    diff --git a/from.png b/to.png
+    similarity index 90%
+    rename from from.png
+    rename to to.png
+    diff --git "a/\\303\\251.bin" "b/\\303\\251.bin"
+    new file mode 100644
+    Binary files /dev/null and b/x differ
+    """)
+    assert [f.path.clone() for f in files] == ["one two.txt", "gone.txt", "to.png", ""]
+    assert [f.status for f in files] == [Status.Changed, .Removed, .Renamed, .Binary]
+    let one = files[0]
+    assert signs(one) == " -++ -+" && one.counts() == (3, 2)
+    assert one.breaks == [
+        Break { at: 0, skipped: 2, title: "fn name()" }, Break { at: 5, skipped: 14 }
+    ]
+    assert one.lines[1] == Line { change: .Removed, old: 4, new: 0, text: "old" }
+    assert one.lines[6] == Line { change: .Added, old: 0, new: 21, text: "++ a plus", unended: true }
+    assert files[2].was == "from.png"
+}
+
+test "lines without a header, wrong counts and a patch that stops are read as far as they go" {
+    let bare = read_patch("+one\n-two\n three")
+    assert signs(bare[0]) == "+- " && !bare[0].lines.any({ l => l.old > 0 || l.new > 0 })
+    assert signs(read_patch("@@ -1,9 +1,9 @@\n a\n+b")[0]) == " +"
+    assert signs(read_patch("--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n+c\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-a")[0]) == "-++"
+    let cut = read_patch("@@ -1,2 +1 @@\n-a\n[Patch truncated]")
+    assert signs(cut[0]) == "-" && cut[0].note == "[Patch truncated]"
+    assert read_patch("").is_empty() && read_patch("Nothing here").is_empty()
+}
+
+test "two texts give the fewest changes, with every line" {
+    let f = File.of_texts("a", "a\nb\nc\na\nb\nb\na\n", "c\nb\na\nb\na\nc\n")
+    let (added, removed) = f.counts()
+    assert added == 2 && removed == 3
+    let old = [l.text.clone() for l in f.lines if !(l.change is .Added)]
+    let new = [l.text.clone() for l in f.lines if !(l.change is .Removed)]
+    assert std.text.join(old, "") == "abcabba" && std.text.join(new, "") == "cbabac"
+    assert signs(File.of_texts("a", "", "x\ny")) == "++" && signs(File.of_texts("a", "x\n", "")) == "-"
+    let ends = File.of_texts("a", "x\ny", "x\ny\n")
+    assert signs(ends) == " -+" && ends.lines[1].unended && !ends.lines[2].unended
+    assert File.of_texts("a", "", "").lines.is_empty()
+}
+
+test "a line shows the words that changed, and one that is all new shows none" {
+    let (a, b) = words_changed("let gap = 12.5 // points", "let space = 12.5 // big points")
+    assert a == [Part { from: 4, to: 7 }] && b == [Part { from: 4, to: 9 }, Part { from: 20, to: 23 }]
+    let (x, y) = words_changed("return nil", "for row in rows {")
+    assert x.is_empty() && y.is_empty()
+}
+
+test "unchanged lines far from a change fold" {
+    let old = [ "$i" for i in 0..40 ]
+    let new = old.clone()
+    new[20] = "x"
+    let f = File.of_texts("a", std.text.join(old, "\n"), std.text.join(new, "\n"))
+    assert f.folds() == [Fold { from: 0, to: 17 }, Fold { from: 25, to: 41 }]
+    assert f.partners()[20] == 21 && f.partners()[21] == 20 && f.partners()[0] == NONE
+}
