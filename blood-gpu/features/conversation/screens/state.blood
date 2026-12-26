@@ -63,11 +63,14 @@ pub fn State.update(mut s: State, c: model.conversation.Conversation, now: u64) 
 /// `keeps` the rows that say the same as before, or reads all of them again.
 priv fn State.show(mut s: State, c: model.conversation.Conversation, keeps: bool, now: u64) {
     let next = model.conversation.TranscriptPlan.of(c)
-    let same = s.thread == .Some(c.id.clone()) && s.plan is .Some(_)
+    // It was opened before its messages were read, so only now can it come up as it was left.
+    let arrives = s.entries == 0 && !c.entries.is_empty() && s.kept.contains(c.id)
+    let same = s.thread == .Some(c.id.clone()) && s.plan is .Some(_) && !arrives
     let rows = s.rows_for(next, c, same && keeps)
     if same { s.view.sync(move rows, now) } else {
         s.leave()
-        let memory = s.kept.remove(c.id) ?? kit.transcript.Memory.new()
+        let left: Option<kit.transcript.Memory> = if c.entries.is_empty() { .None } else { s.kept.remove(c.id) }
+        let memory = left ?? kit.transcript.Memory.new()
         // A request is never left out of sight.
         if c.phase.needs_person() { memory.forget_place() }
         s.view.recall_place(move memory, move rows, now)
@@ -134,9 +137,10 @@ priv fn new_page() -> kit.transcript.State {
     page.rest = 25.0
     move page
 }
-/// Remembers how the conversation was left, and clears the page.
+/// Remembers how the conversation was left, and clears the page. One without messages may not be read yet, and then
+/// what was remembered still counts.
 priv fn State.leave(mut s: State) {
-    if s.thread is .Some(id) { s.kept.insert(id.clone(), s.view.memory()) }
+    if s.thread is .Some(id) && s.entries > 0 { s.kept.insert(id.clone(), s.view.memory()) }
     s.view.clear()
 }
 

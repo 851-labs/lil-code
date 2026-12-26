@@ -1,0 +1,52 @@
+/// Where the reader finds a conversation again.
+namespace client.transcript
+
+priv fn long_one() -> model.conversation.Conversation {
+    let c = model.samples.sample_history()[0].clone()
+    c.entries = []
+    for i in 0u64..60 {
+        c.entries.push(model.conversation.Entry { id: "p$i", block: .Prompt("Question $i") })
+        c.entries.push(model.conversation.Entry { id: "r$i", block: .Reply("Answer $i, with some words") })
+    }
+    move c
+}
+/// Shows `c`, and lets the page come to rest.
+priv fn turn_to(mut r: kit.testing.Desk<Seen, Msg>, c: model.conversation.Conversation) {
+    r.page.s.update(c, r.scene.now_ns)
+    r.redraw()
+    r.wait(500)
+}
+
+test "a conversation comes back where it was left, also when it has to be read again" {
+    let (a, b) = (long_one(), model.samples.sample_history()[1].clone())
+    let unread = model.conversation.Conversation { entries: [], ..a.clone() }
+    // What shows between leaving it and having all of it again.
+    let ways: Vec<Vec<model.conversation.Conversation>> = [
+        [b.clone()], [b.clone(), unread.clone()], [b.clone(), unread.clone(), b.clone(), unread.clone()]
+    ]
+    for between in ways {
+        let r = room(a)
+        r.frames(5)
+        let end = heard(r)
+        for _ in 0..6 { r.send(.Wheel { x: 400.0, y: 300.0, dy: -400.0, precise: true }) }
+        r.wait(1500)
+        let was = heard(r)
+        assert was != end
+        for c in between { turn_to(mut r, c) }
+        turn_to(mut r, a)
+        assert heard(r) == was
+    }
+}
+
+test "a request that arrives with its conversation is in sight, wherever the reader was" {
+    let a = long_one()
+    let r = room(a)
+    r.frames(5)
+    for _ in 0..6 { r.send(.Wheel { x: 400.0, y: 300.0, dy: -400.0, precise: true }) }
+    r.wait(1500)
+    turn_to(mut r, model.samples.sample_history()[1].clone())
+    a.phase = .Waiting(model.samples.sample_review())
+    turn_to(mut r, model.conversation.Conversation { entries: [], ..a.clone() })
+    turn_to(mut r, a)
+    assert heard(r).contains("Answer 59")
+}
