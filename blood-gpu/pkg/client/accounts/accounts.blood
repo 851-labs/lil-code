@@ -20,7 +20,7 @@ priv const STATE: f32 = 124.0
 
 pub enum Msg {
     Host(model.accounts.Host)
-    Connect { account: str, on: bool }
+    Connect { account: model.AccountId, on: bool }
     Access(client.access.Msg)
     Tip(kit.TipMsg)
 }

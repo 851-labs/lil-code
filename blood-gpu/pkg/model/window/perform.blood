@@ -170,11 +170,11 @@ priv fn App.choose_in_sample(mut app: App, move choice: Choice) -> Vec<Effect> {
             app.fresh.identity.host = host
         }
         .Account(id) => {
-            if !app.selected.is_empty() || app.fresh.identity.account_id == id { return [] }
+            if !app.selected.is_empty() || app.fresh.identity.account_id == .Some(id.clone()) { return [] }
             let .Some(i) = app.accounts.find_index { a => a.id == id } else { return [] }
             let account = app.accounts[i].clone()
             app.fresh.identity = model.accounts.Identity {
-                account_id: id, provider: account.provider.clone(), host: app.fresh.identity.host
+                account_id: .Some(id), provider: account.provider.clone(), host: app.fresh.identity.host
                 model: account.models[0].clone()
             }
         }

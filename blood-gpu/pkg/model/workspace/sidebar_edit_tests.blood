@@ -2,11 +2,14 @@ namespace model.workspace
 
 /// Nine conversations on two hosts and in two projects called Notes.
 fn directory_state(grouping: SidebarGrouping) -> ConnectedState {
-    let state = ConnectedState { project: "No project", provider: .Tool(.Codex), account_id: "one", account_name: "Home", projects: [
+    let state = ConnectedState {
+        project: "No project", provider: .Tool(.Codex), account_id: .Some(.new("one")), account_name: "Home"
+        projects: [
         Project { id: .new("one"), name: "Notes", path: "/Personal/Clients/Notes" }
         Project { id: .new("two"), name: "Notes", path: "/Work/Clients/Notes" }
         Project { id: .new("three"), name: "Chats", path: "/Work/Chats" }
-    ] }
+    ]
+    }
     let entries: Vec<model.conversation.DirectoryEntry> = []
     for i in 0..9 {
         let remote = i % 2 == 0
@@ -17,7 +20,7 @@ fn directory_state(grouping: SidebarGrouping) -> ConnectedState {
             owner_id: if remote { "remote-id" } else { "mac" }, host: if remote { "Host 1" } else { "This Mac" }
             project_id: if loose { .None } else if remote { .Some(.new("one")) } else { .Some(.new("two")) }
             project: if loose { model.window.NO_PROJECT } else { "Notes" }
-            account_id: "one", provider: .Tool(if remote { .Claude } else { .Codex })
+            account_id: .Some(.new("one")), provider: .Tool(if remote { .Claude } else { .Codex })
         })
     }
     let sections: Vec<DirectorySection> = [

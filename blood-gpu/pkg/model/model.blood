@@ -22,6 +22,8 @@ pub fn ProjectId.known(id: ProjectId) -> Option<ProjectId> { if id.is_empty() { 
 @derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct AccountId { pub text: str = "" }
 pub fn AccountId.new(text: str) -> AccountId { AccountId { text: text.clone() } }
 pub fn AccountId.is_empty(id: AccountId) -> bool { id.text.is_empty() }
+/// Like `ProjectId.known`.
+pub fn AccountId.known(id: AccountId) -> Option<AccountId> { if id.is_empty() { .None } else { .Some(id.clone()) } }
 
 /// A section of the sidebar.
 @derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct SectionId { pub text: str = "" }

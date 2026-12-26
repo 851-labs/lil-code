@@ -80,7 +80,7 @@ test "an account with a very long name leaves the title of its row alone" {
     let d = desk()
     let long = "An account of the whole team, whose name somebody made much too long"
     let id = d.page.work.app.draft().identity.account_id.clone()
-    for account in mut d.page.work.app.accounts { if account.id == id { account.name = long.clone() } }
+    for account in mut d.page.work.app.accounts { if id == .Some(account.id.clone()) { account.name = long.clone() } }
     d.redraw()
     d.frames(2)
     let (title, button) = (d.place("Account"), d.place("Manage $long in Accounts"))

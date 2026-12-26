@@ -56,7 +56,9 @@ priv fn exchange(id: str, project: str, title: str, age: str, reply: str) -> mod
 
 /// The same conversation on the Mac mini, with another account.
 priv fn remote(move c: model.conversation.Conversation) -> model.conversation.Conversation {
-    c.draft.identity = model.accounts.Identity { account_id: "personal", provider: .Claude, host: .Mini, model: "Balanced" }
+    c.draft.identity = model.accounts.Identity {
+        account_id: .Some(.new("personal")), provider: .Claude, host: .Mini, model: "Balanced"
+    }
     c
 }
 

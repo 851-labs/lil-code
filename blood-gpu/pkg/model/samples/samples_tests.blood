@@ -8,7 +8,7 @@ test "every sample conversation can be opened and belongs to an account and a pr
         assert seen.insert(c.id.clone()) && !c.title.is_empty() && !c.entries.is_empty()
         assert c.entries[0].starts_turn() && client.projects.contains(c.project)
         let who = c.draft.identity.clone()
-        let i = client.accounts.find_index({ a => a.id == who.account_id }) ?? fail NotFound {}
+        let i = client.accounts.find_index({ a => who.account_id == .Some(a.id.clone()) }) ?? fail NotFound {}
         let account = client.accounts[i].clone()
         assert account.provider == who.provider && account.models.contains(who.model)
         assert account.connected.contains(who.host)
@@ -21,7 +21,7 @@ test "a turn ends once, at any pace, and asks only for access that includes edit
         for model_name in account.models {
             for access in model.conversation.Access.all() {
                 let identity = model.accounts.Identity {
-                    account_id: account.id.clone(), provider: account.provider.clone(), model: model_name.clone()
+                    account_id: .Some(account.id.clone()), provider: account.provider.clone(), model: model_name.clone()
                 }
                 let input = model.conversation.Draft { text: "Fix the focus ring", access, identity }
                 let steps = MockClient.run(model.conversation.Turn { thread: "t", run: 7, project: "miso", input })

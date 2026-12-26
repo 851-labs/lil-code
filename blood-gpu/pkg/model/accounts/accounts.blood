@@ -11,7 +11,7 @@ pub fn Host.find(name: str) -> Option<Host> { Host.all().find({ h => h.name() ==
 
 /// An account the simulated client can send with.
 @derive(Eq) pub struct Account {
-    pub id: str
+    pub id: model.AccountId
     pub name: str
     pub provider: Provider
     pub models: Vec<str>
@@ -20,7 +20,7 @@ pub fn Host.find(name: str) -> Option<Host> { Host.all().find({ h => h.name() ==
 
 /// The account, host and model a draft will be sent with.
 @derive(Eq) pub struct Identity {
-    pub account_id: str = "work"
+    pub account_id: Option<model.AccountId> = .Some(model.AccountId { text: "work" })
     pub provider: Provider = Provider.Tool(.Codex)
     pub host: Host = Host.Mac
     pub model: str = "Standard"

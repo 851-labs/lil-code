@@ -6,11 +6,11 @@ fn workspace() -> model.window.App {
 }
 fn workspace_state() -> model.workspace.ConnectedState {
     model.workspace.ConnectedState {
-        project: "Notes", provider: .Tool(.Codex), account_id: "a", account_name: "Personal"
+        project: "Notes", provider: .Tool(.Codex), account_id: .Some(.new("a")), account_name: "Personal"
         project_id: .Some(.new("one")), project_path: "/work/left/Notes"
         accounts: [
-            model.workspace.ConnectedAccount { id: "a", name: "Personal", provider: .Tool(.Codex), subscription: true }
-            model.workspace.ConnectedAccount { id: "b", name: "Team", provider: .Tool(.OpenCode) }
+            model.workspace.ConnectedAccount { id: .new("a"), name: "Personal", provider: .Tool(.Codex), subscription: true }
+            model.workspace.ConnectedAccount { id: .new("b"), name: "Team", provider: .Tool(.OpenCode) }
         ]
         harnesses: [
             model.workspace.Harness { tool: .Codex, setup: .Subscription }
@@ -37,7 +37,7 @@ test "Only visible billing sources can be chosen, and stale choices are ignored"
     assert harness_action(app, "harness:codex", initial) is .None
     assert harness_action(app, "harness:opencode", initial) is .None
     assert harness_action(app, "harness:claude", initial) is .Some(.Harness(.Claude))
-    assert harness_action(app, "b", initial) is .Some(.Account(id)) && id == "b"
+    assert harness_action(app, "b", initial) is .Some(.Account(id)) && id.text == "b"
 
     app.state.accounts[0].needs_connection = true
     assert harness_action(app, "b", initial) is .None
@@ -98,7 +98,7 @@ test "Recovery is checked again when a window becomes locked" {
 test "A disconnected sample asks the host for accounts" {
     let app = model.window.App.sample(model.samples.MockClient {})
     assert composer_notice(app) is .None
-    let _ = app.perform(.Choose(.Connection { account: "work", host: .Mac, enabled: false }))
+    let _ = app.perform(.Choose(.Connection { account: .new("work"), host: .Mac, enabled: false }))
     let .Some(shown) = composer_notice(app) else { assert false }
     assert shown.title == "Connect Work on This Mac in Accounts"
     assert follow_notice(app, shown) == NoticeStep.OpenAccounts
@@ -107,9 +107,9 @@ test "A disconnected sample asks the host for accounts" {
 test "Undo follows a draft to another account, but not to a new grant" {
     let app = workspace()
     let before = app.draft_key()
-    app.state.account_id = "b"
+    app.state.account_id = .Some(.new("b"))
     assert app.draft_key().continues_draft(before)
-    app.state.account_id = "a"
+    app.state.account_id = .Some(.new("a"))
     app.state.authorization_id = "next"
     assert app.draft_key() != before && !app.draft_key().continues_draft(before)
 }

@@ -156,7 +156,7 @@ test "Changing the harness keeps the draft" {
         && b.s.work.app.state.provider == .Tool(.Codex)
     b.perform(.Choose(.AddAccount))
     assert b.s.driver.take_news() == .Some("Added Claude Code")
-    b.perform(.Choose(.Account("claude")))
+    b.perform(.Choose(.Account(.new("claude"))))
     assert b.s.work.app.state.provider == .Tool(.Claude) && b.s.work.app.draft().text == "Hello"
 }
 
@@ -164,16 +164,16 @@ test "Shared history opens with its original harness" {
     let b = bench(example(Start { sample_history: true }))
     assert b.s.work.app.selected == "map" && b.s.work.app.threads.len() == 2
     b.perform(.Choose(.Select("keys")))
-    assert b.s.work.app.selected == "keys" && b.s.work.app.state.account_id == "claude"
+    assert b.s.work.app.selected == "keys" && b.s.work.app.state.account_id == .Some(.new("claude"))
         && b.s.work.app.threads.len() == 2
     b.perform(.Choose(.Select("map")))
-    assert b.s.work.app.state.account_id == "codex" && b.s.work.app.threads[0].entries.len() == 2
+    assert b.s.work.app.state.account_id == .Some(.new("codex")) && b.s.work.app.threads[0].entries.len() == 2
 }
 
 test "Text that another draft pushes out can be reopened" {
     let b = bench(example(Start { project: .Some(fieldbook()), input: model.conversation.Input { text: "First" } }))
-    b.perform(.Choose(.Account("claude")))
-    b.perform(.Choose(.Account("codex")))
+    b.perform(.Choose(.Account(.new("claude"))))
+    b.perform(.Choose(.Account(.new("codex"))))
     assert b.s.work.app.state.notice == "" && b.s.work.app.draft().text == "First"
     b.perform(.Choose(.Project(.Some(.new("home")))))
     b.perform(.Write(""))

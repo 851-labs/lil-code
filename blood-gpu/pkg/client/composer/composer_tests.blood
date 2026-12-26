@@ -152,7 +152,7 @@ test "hiding a project keeps its menu open, and another draft closes it" {
     d.kind("hide")
     d.key(.Enter)
     assert d.page.c.hidden.len() == 1 && d.page.c.bar.project.is_open()
-    d.say(.Compose(.Do(.Choose(.Account("claude")))))
+    d.say(.Compose(.Do(.Choose(.Account(.new("claude"))))))
     assert !d.page.c.bar.project.is_open()
 }
 

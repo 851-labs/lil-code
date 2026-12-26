@@ -108,10 +108,10 @@ pub enum Choice {
     /// How every window of this workspace groups its sidebar. A sample's sidebar decides alone.
     GroupBy(model.workspace.SidebarGrouping)
     Host(model.accounts.Host)
-    Account(str)
+    Account(model.AccountId)
     Model(str)
     /// Connects or disconnects a sample account on a host.
-    Connection { account: str, host: model.accounts.Host, enabled: bool }
+    Connection { account: model.AccountId, host: model.accounts.Host, enabled: bool }
 }
 
 /// What the window has to do now.
@@ -156,7 +156,7 @@ pub fn App.draft(app: App) -> view model.conversation.Draft {
 }
 
 pub fn App.account(app: App) -> Option<model.accounts.Account> {
-    let id = app.draft().identity.account_id
+    let id = app.draft().identity.account_id.clone() ?? model.AccountId {}
     app.accounts.find({ a => a.id == id })
 }
 /// The project's path, or its name when it has none.

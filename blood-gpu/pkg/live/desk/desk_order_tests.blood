@@ -53,7 +53,7 @@ priv fn Floor.draw(mut f: Floor) {
         }
         let .Some(i) = f.at(a.id) else { continue }
         let s = f.windows[i].app.state.clone()
-        let own = a.bound is .Some(scope) && scope.account.text == s.account_id
+        let own = a.bound is .Some(scope) && scope.account.known() == s.account_id
         f.check(s.locked || !s.selected.is_empty() || own, "a window shows drafts of another account")
     }
 }
@@ -195,7 +195,7 @@ priv fn Floor.person(mut f: Floor) {
         0 | 1 | 2 => f.write(i)
         3 | 4 => f.act(window, .Send)
         5 => f.act(window, .RetryPending)
-        6 => f.act(window, .Choose(.Account(if f.rng.below(2) == 0 { "work" } else { "home" })))
+        6 => f.act(window, .Choose(.Account(.new(if f.rng.below(2) == 0 { "work" } else { "home" }))))
         7 => {
             let rows = f.windows[i].app.state.threads.len()
             if f.rng.below(2) == 0 || rows == 0 {

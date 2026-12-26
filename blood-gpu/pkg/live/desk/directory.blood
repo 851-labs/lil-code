@@ -38,7 +38,7 @@ priv fn live.link.Snapshot.entry(
     model.conversation.DirectoryEntry {
         id: t.thread_id.text.clone(), owner_id: t.owner_id.clone(), host, project_id: project.known()
         project: if project.is_empty() { "No Project" } else { w.project_name(project) }
-        account_id: (t.account_id.clone() ?? model.AccountId {}).text
+        account_id: t.account_id.clone()
         provider: model.accounts.Provider.from_agent(t.agent)
         title: t.title.clone(), archived: t.archived
         can_resume: t.owner_id == w.device_id && trusted && known && !t.is_imported() && !t.archived

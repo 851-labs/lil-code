@@ -232,7 +232,7 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.window.App, intent: mode
     if d.windows[i].is_moving() || d.windows[i].is_waiting() { return Handled {} }
     match intent {
         .ChooseHarness(id) => return d.choose_harness(i, .Some(id))
-        .ChooseAccount(id) if d.needs_repair(model.AccountId.new(id)) => return d.repair(i, model.AccountId.new(id))
+        .ChooseAccount(id) if d.needs_repair(id) => return d.repair(i, id.clone())
         .Recover(.SignIn) => return d.start_sign_in(i)
 
         .AddProject => {
@@ -263,7 +263,7 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.window.App, intent: mode
         }
         .ChooseAccount(account) => {
             d.windows[i].trouble = .None
-            d.windows[i].leave(app, d.windows[i].project.clone(), model.AccountId.new(account), model.ThreadId {})
+            d.windows[i].leave(app, d.windows[i].project.clone(), account.clone(), model.ThreadId {})
         }
         other => return Handled { rest: .Some(.Send(other.clone())) }
     }

@@ -1,7 +1,7 @@
 /// The rules of a sample workspace: one page of conversations per account and project.
 namespace client.samples
 
-@derive(Eq, Hash) priv struct SampleScope { account: str, project: Option<model.ProjectId> }
+@derive(Eq, Hash) priv struct SampleScope { account: Option<model.AccountId>, project: Option<model.ProjectId> }
 /// An account's conversations while another one is on screen.
 priv struct SamplePage { state: model.workspace.ConnectedState, window: model.workspace.SavedWindow }
 
@@ -34,7 +34,7 @@ priv fn SampleWorkspace.start(
     mut w: SampleWorkspace, account: model.workspace.ConnectedAccount, project: Option<model.workspace.Project>
 ) -> model.workspace.ConnectedState {
     let state = model.workspace.ConnectedState {
-        project: "No project", provider: account.provider.clone(), account_id: account.id.clone()
+        project: "No project", provider: account.provider.clone(), account_id: account.id.known()
         account_name: account.name.clone()
         subscription: account.subscription, can_send: !account.id.is_empty(), harnesses: sample_harnesses()
         fresh_identity: w.next_id("draft")
@@ -114,12 +114,12 @@ fn SampleWorkspace.receive(
         }
         .ChooseHarness(tool) => {
             let id = tool.id()
-            let known = [a.clone() for a in [codex_account(), claude_account()] if a.id == id]
+            let known = [a.clone() for a in [codex_account(), claude_account()] if a.id.text == id]
             if known.is_empty() { return .Said("Set up OpenCode with an API key and model in Accounts") }
             next.accounts.push(known[0].clone())
-            w.visit(next, window, SampleVisit { account: id.clone(), ..same })
+            w.visit(next, window, SampleVisit { account: .Some(known[0].id.clone()), ..same })
         }
-        .ChooseAccount(id) => w.visit(next, window, SampleVisit { account: id.clone(), ..same })
+        .ChooseAccount(id) => w.visit(next, window, SampleVisit { account: .Some(id.clone()), ..same })
         .AddAccount => {
             let missing = [a.clone() for a in [
                 codex_account(), claude_account(),
@@ -141,7 +141,7 @@ priv fn SampleWorkspace.select(
             state, window, SampleVisit { account: state.account_id.clone(), project: .None, new_thread: true }
         )
     }
-    if !id.is_empty() && state.directory is .Some(d) && d.entry(id) is .Some(entry) && !entry.account_id.is_empty() {
+    if !id.is_empty() && state.directory is .Some(d) && d.entry(id) is .Some(entry) && entry.account_id is .Some(_) {
         if entry.account_id != state.account_id || entry.project_id != state.project_id {
             return w.visit(
                 state, window,
@@ -171,16 +171,18 @@ priv fn SampleWorkspace.reopen(
 }
 
 /// Where a window goes next. An empty thread means none.
-priv struct SampleVisit { account: str, project: Option<model.ProjectId>, thread: str = "", new_thread: bool = false }
+priv struct SampleVisit {
+    account: Option<model.AccountId>, project: Option<model.ProjectId>, thread: str = "", new_thread: bool = false
+}
 
 /// Opens another account or project. An unsent new message moves along with its
 /// words. Its permissions belong to the project it leaves.
 priv fn SampleWorkspace.visit(
     mut w: SampleWorkspace, state: model.workspace.ConnectedState, window: model.workspace.SavedWindow, to: SampleVisit
 ) -> SampleAnswer {
-    let account = state.accounts.find { a => a.id == to.account } ?? model.workspace.ConnectedAccount {}
+    let account = state.accounts.find { a => to.account == .Some(a.id.clone()) } ?? model.workspace.ConnectedAccount {}
     let folder = state.projects.find { p => to.project == .Some(p.id.clone()) }
-    if account.id != to.account || (to.project is .Some(_) && folder is .None) { return .Nothing }
+    if account.id.known() != to.account || (to.project is .Some(_) && folder is .None) { return .Nothing }
     let origin = scope_of(state)
     let destination = SampleScope { account: to.account.clone(), project: to.project.clone() }
     if destination == origin { return .Nothing }

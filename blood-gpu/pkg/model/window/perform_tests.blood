@@ -7,7 +7,7 @@ test "an account that isn't connected can't send or fall back" {
     assert !app.available() && app.perform(.Send).is_empty()
     assert app.selected == "" && app.draft().text == "review"
     assert app.account() is .Some(a) && a.name == "Work"
-    let _ = app.perform(.Choose(.Account("personal")))
+    let _ = app.perform(.Choose(.Account(.new("personal"))))
     assert app.available() && app.draft().identity.model == "Balanced"
     let _ = app.perform(.Choose(.Model("Fast")))
     assert app.draft().identity.model == "Balanced"
@@ -16,15 +16,15 @@ test "an account that isn't connected can't send or fall back" {
     let identity = app.draft().identity.clone()
     let _ = app.perform(.Stop)
     let _ = app.perform(.Choose(.Host(.Mac)))
-    let _ = app.perform(.Choose(.Account("studio")))
+    let _ = app.perform(.Choose(.Account(.new("studio"))))
     assert app.draft().identity == identity
     assert identity.host == model.accounts.Host.Mini && identity.model == "Quick"
 }
 
 test "a sample connection belongs to one host" {
     let app = sample()
-    let _ = app.perform(.Choose(.Connection { account: "work", host: .Mac, enabled: false }))
-    let _ = app.perform(.Choose(.Connection { account: "work", host: .Mini, enabled: true }))
+    let _ = app.perform(.Choose(.Connection { account: .new("work"), host: .Mac, enabled: false }))
+    let _ = app.perform(.Choose(.Connection { account: .new("work"), host: .Mini, enabled: true }))
     assert !app.available()
     let _ = app.perform(.Choose(.Host(.Mini)))
     assert app.available()

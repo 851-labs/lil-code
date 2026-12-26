@@ -27,7 +27,7 @@ pub fn live.link.Snapshot.show(w: live.link.Snapshot, scope: WindowScope, now: u
     ]
     let saved = w.known.accounts.find_index { a => a.id == account }
     let s = model.workspace.ConnectedState {
-        project: w.project_name(project), project_id: project.known(), account_id: account.text.clone()
+        project: w.project_name(project), project_id: project.known(), account_id: account.known()
         subscription
         provider: if record is .Some(a) {
             model.accounts.Provider.from_agent(a.agent)
@@ -81,7 +81,7 @@ priv fn live.link.Snapshot.add_elsewhere(w: live.link.Snapshot, mut s: model.wor
         let account = t.account_id.clone() ?? model.AccountId {}
         let owner = if w.account(account) is .Some(a) { w.connected(a) } else {
             model.workspace.ConnectedAccount {
-                id: account.text.clone(), name: "Unavailable account", provider: model.accounts.Provider.from_agent(t.agent)
+                id: account.clone(), name: "Unavailable account", provider: model.accounts.Provider.from_agent(t.agent)
             }
         }
         s.threads.push(model.workspace.ConversationRow {
@@ -127,7 +127,7 @@ fn live.link.Snapshot.connected(w: live.link.Snapshot, a: live.sync.AccountRecor
     let subscription = a.billing() is .Subscription
     let missing = w.harnesses().any { h => h.tool.id() == a.agent && h.setup is .Install }
     model.workspace.ConnectedAccount {
-        id: a.account_id.text.clone(), name: a.name.clone(), provider: model.accounts.Provider.from_agent(a.agent)
+        id: a.account_id.clone(), name: a.name.clone(), provider: model.accounts.Provider.from_agent(a.agent)
         subscription
         needs_connection: missing || a.credential() != (if subscription { .LocalLogin } else { .ApiKey })
     }
@@ -210,8 +210,8 @@ priv fn live.link.Snapshot.permit(
         .Ready => {
             if !s.project_available { ("Project unavailable · Review setup", .Some(.Setup)) }
             else if scope.selected.is_empty() {
-                s.can_send = !s.account_id.is_empty() && w.offers("thread.start")
-                if s.account_id.is_empty() {
+                s.can_send = s.account_id is .Some(_) && w.offers("thread.start")
+                if s.account_id is .None {
                     ("Add an account to start a conversation", .Some(.Setup))
                 } else {
                     ("", .None)

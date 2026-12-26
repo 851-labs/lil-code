@@ -24,7 +24,7 @@ test "choosing a provider that is ready connects it in the window, which then go
     assert p.app.state.connecting_to == .Some(.Codex) && p.app.state.accepts_draft_edits() && !p.app.state.can_send
     let _ = d.hear(.Setup { ticket: ticket_in(asked.errands), answer: .Connected(model.AccountId.new("home")) })
     d.play(window, mut p, [])
-    assert p.app.state.account_id == "home" && !p.app.state.connecting() && p.app.drafts.input("").text == "unsent"
+    assert p.app.state.account_id == .Some(.new("home")) && !p.app.state.connecting() && p.app.drafts.input("").text == "unsent"
 }
 
 test "a provider that isn’t installed opens the accounts panel" {
@@ -44,7 +44,7 @@ test "an account that lost its key is billed again only after a review" {
         credential_status: "reauthenticationRequired"
     }
     let _ = d.hear(.Snapshot(live.link.Snapshot { agents: [CODEX], accounts: [lost], ..snapshot()? }))
-    let asked = d.handle(window, mut p.app, .Send(.ChooseAccount("k")), 0)
+    let asked = d.handle(window, mut p.app, .Send(.ChooseAccount(.new("k"))), 0)
     assert asked.errands.is_empty() && asked.deliveries[0] is .Accounts { provider: .Some(.Codex), api: true, .. }
 }
 
@@ -140,5 +140,5 @@ test "a panel that closes ends its sign-in, and leaves windows with an account a
     let _ = d.hear(.Setup { ticket: ticket_in(asked), answer: .Connected(model.AccountId.new("home")) })
     let p = Played { app: new_app() }
     d.play(window, mut p, [])
-    assert p.app.state.account_id == "work"
+    assert p.app.state.account_id == .Some(.new("work"))
 }

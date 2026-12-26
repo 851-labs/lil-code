@@ -19,9 +19,9 @@ pub struct MockClient {
 }
 
 priv fn sample_accounts() -> Vec<model.accounts.Account> { [
-    model.accounts.Account { id: "work", name: "Work", provider: .Tool(.Codex), models: ["Standard", "Fast"], connected: [.Mac] }
-    model.accounts.Account { id: "personal", name: "Personal", provider: .Claude, models: ["Balanced", "Quick"], connected: [.Mac, .Mini] }
-    model.accounts.Account { id: "studio", name: "Studio", provider: .Tool(.Codex), models: ["Standard", "Fast"], connected: [.Mini] }
+    model.accounts.Account { id: .new("work"), name: "Work", provider: .Tool(.Codex), models: ["Standard", "Fast"], connected: [.Mac] }
+    model.accounts.Account { id: .new("personal"), name: "Personal", provider: .Claude, models: ["Balanced", "Quick"], connected: [.Mac, .Mini] }
+    model.accounts.Account { id: .new("studio"), name: "Studio", provider: .Tool(.Codex), models: ["Standard", "Fast"], connected: [.Mini] }
 ] }
 
 priv fn sample_branches(project: str) -> Vec<str> {

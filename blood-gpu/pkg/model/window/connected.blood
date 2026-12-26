@@ -49,8 +49,10 @@ fn App.project_window(mut app: App) {
     models.sort()
     app.project = state.project.clone()
     app.projects = if state.project_id is .None { [] } else { [state.project.clone()] }
+    // Without an account there is still a provider with its models to show.
     app.accounts = [model.accounts.Account {
-        id: state.account_id.clone(), name: state.account_name.clone(), provider: state.provider.clone(), models
+        id: state.account_id.clone() ?? model.AccountId {}, name: state.account_name.clone()
+        provider: state.provider.clone(), models
         connected: if state.has_account() { [.Mac] } else { [] }
     }]
     app.sections = if state.directory is .Some(d) {
@@ -70,7 +72,7 @@ priv fn model.workspace.ConnectedState.shown_draft(
     owner: Option<model.workspace.ConnectedAccount>
 ) -> model.conversation.Draft {
     let (account, provider) = if owner is .Some(o) {
-        (o.id.clone(), o.provider.clone())
+        (Option.Some(o.id.clone()), o.provider.clone())
     } else {
         (s.account_id.clone(), s.provider.clone())
     }
@@ -167,7 +169,9 @@ fn App.ask(mut app: App, move choice: Choice) -> Vec<Effect> {
         .Account(id) => {
             let .Some(i) = app.state.accounts.find_index { a => a.id == id } else { return [] }
             let again = app.state.accounts[i].needs_connection || app.state.recovery is .Some(_)
-            if app.state.browsing || app.state.connecting() || (id == app.state.account_id && !again) { return [] }
+            if app.state.browsing || app.state.connecting() || (app.state.account_id == .Some(id.clone()) && !again) {
+                return []
+            }
             .ChooseAccount(id)
         }
         .Organize(change) => return app.organize_directory(change)

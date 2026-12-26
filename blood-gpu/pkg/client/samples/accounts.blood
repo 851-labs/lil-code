@@ -2,14 +2,14 @@
 namespace client.samples
 
 priv fn codex_account() -> model.workspace.ConnectedAccount {
-    model.workspace.ConnectedAccount { id: "codex", name: "Codex", provider: .Tool(.Codex), subscription: true }
+    model.workspace.ConnectedAccount { id: .new("codex"), name: "Codex", provider: .Tool(.Codex), subscription: true }
 }
 pub fn claude_account() -> model.workspace.ConnectedAccount {
-    model.workspace.ConnectedAccount { id: "claude", name: "Claude Code", provider: .Tool(.Claude), subscription: true }
+    model.workspace.ConnectedAccount { id: .new("claude"), name: "Claude Code", provider: .Tool(.Claude), subscription: true }
 }
 /// An account that pays per message.
 pub fn api_account() -> model.workspace.ConnectedAccount {
-    model.workspace.ConnectedAccount { id: "api", name: "Studio", provider: .Tool(.Codex) }
+    model.workspace.ConnectedAccount { id: .new("api"), name: "Studio", provider: .Tool(.Codex) }
 }
 
 priv fn sample_harnesses() -> Vec<model.workspace.Harness> { [

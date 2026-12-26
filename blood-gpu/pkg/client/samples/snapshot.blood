@@ -19,7 +19,7 @@ fn SampleWorkspace.snapshot(
     for row in state.threads { sources.insert(row.id.clone(), scope.clone()) }
     for other in w.saved.keys() {
         if other == scope { continue }
-        let .Some(account) = state.accounts.find({ a => a.id == other.account }) else { continue }
+        let .Some(account) = state.accounts.find({ a => other.account == Option.Some(a.id.clone()) }) else { continue }
         let .Some(page) = w.saved.get_cloned(other) else { continue }
         for thread in page.state.threads {
             sources.insert(thread.id.clone(), other.clone())

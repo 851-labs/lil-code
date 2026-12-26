@@ -9,7 +9,7 @@ namespace model.workspace
 @derive(Copy, Eq) pub enum HarnessSetup { Subscription, Key, Install }
 
 @derive(Eq) pub struct ConnectedAccount {
-    pub id: str = ""
+    pub id: model.AccountId = model.AccountId {}
     pub name: str = ""
     pub provider: model.accounts.Provider = model.accounts.Provider.Other("")
     pub subscription: bool = false
@@ -59,7 +59,7 @@ pub struct ConversationRow {
 pub struct ConnectedState {
     pub project: str = ""
     pub provider: model.accounts.Provider = model.accounts.Provider.Other("")
-    pub account_id: str = ""
+    pub account_id: Option<model.AccountId> = .None
     pub account_name: str = ""
     pub subscription: bool = true
     pub project_id: Option<model.ProjectId> = .None
@@ -97,7 +97,7 @@ pub struct ConnectedState {
 }
 
 pub fn ConnectedState.connecting(s: ConnectedState) -> bool { s.connecting_to is .Some(_) }
-pub fn ConnectedState.has_account(s: ConnectedState) -> bool { !s.account_id.is_empty() && !s.connecting() }
+pub fn ConnectedState.has_account(s: ConnectedState) -> bool { s.account_id is .Some(_) && !s.connecting() }
 pub fn ConnectedState.accepts_draft_edits(s: ConnectedState) -> bool {
     !s.locked || s.connecting() || s.choosing_project
 }
@@ -121,7 +121,7 @@ pub fn ConnectedState.show_archived_conversation(mut s: ConnectedState) {
 /// Whose unsent text the editor holds. A new grant starts a new editor.
 @derive(Eq, Hash) pub struct EditorScope {
     pub authorization_id: str = ""
-    pub account_id: str = ""
+    pub account_id: Option<model.AccountId> = .None
     pub project_id: Option<model.ProjectId> = .None
     pub project_binding: str = ""
 }
@@ -140,7 +140,7 @@ fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
     Organize(SidebarEdit)
     ChooseProject(Option<model.ProjectId>)
     AddProject
-    ChooseAccount(str)
+    ChooseAccount(model.AccountId)
     ChooseHarness(model.accounts.LocalProvider)
     AddAccount
     Select(str)
