@@ -1,0 +1,16 @@
+/// Where a dragged row lands.
+namespace miso_ui.navigation
+
+priv fn State.chats(s: State, folder: u64) -> Vec<str> { [c.0.clone() for c in s.folders[folder].chats] }
+
+test "a dropped row leaves its folder and goes before the row it was dropped on, or last" {
+    let s = start()
+    let sink = ui.Cmds.new<Msg>()
+    s.answer(.Dropped { id: "water", group: "site", before: "fonts" }, mut sink)
+    assert s.chats(0) == ["beds", "bulbs"] && s.chats(1) == ["menu", "water", "fonts"]
+    s.answer(.Dropped { id: "beds", group: "site", before: "" }, mut sink)
+    assert s.chats(0) == ["bulbs"] && s.chats(1) == ["menu", "water", "fonts", "beds"]
+    // In its own folder too.
+    s.answer(.Dropped { id: "beds", group: "site", before: "menu" }, mut sink)
+    assert s.chats(1) == ["beds", "menu", "water", "fonts"] && s.folders[1].chats[0].1 == "Plan the raised beds"
+}

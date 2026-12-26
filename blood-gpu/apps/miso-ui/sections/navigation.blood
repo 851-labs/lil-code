@@ -114,7 +114,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
-priv fn State.answer(mut s: State, move e: kit.navigation.Event, mut cmds: ui.Cmds<Msg>) {
+fn State.answer(mut s: State, move e: kit.navigation.Event, mut cmds: ui.Cmds<Msg>) {
     match move e {
         .Selected { id, .. } => s.said = s.title_of(id)
         .Highlighted(_) => {}
@@ -135,12 +135,14 @@ priv fn State.answer(mut s: State, move e: kit.navigation.Event, mut cmds: ui.Cm
             let chat = (id.clone(), s.title_of(id))
             s.remove(id)
             for i in 0..s.folders.len() { if s.folders[i].id == group {
-                let at = if s.folders[i].chats.find_index({ c => c.0 == before }) is .Some(k) {
-                    k
-                } else {
-                    s.folders[i].chats.len()
+                let chats: Vec<(str, str)> = []
+                for c in s.folders[i].chats {
+                    if c.0 == before { chats.push(chat.clone()) }
+                    chats.push(c.clone())
                 }
-                try { s.folders[i].chats.insert(at, chat.clone())? } catch { std.NotFound { .. } => {} }
+                // Without one to go before, it goes last.
+                if !chats.contains(chat) { chats.push(chat.clone()) }
+                s.folders[i].chats = move chats
                 s.folders[i].open = true
             } }
             s.show(id, cmds.now())
@@ -169,11 +171,7 @@ priv fn State.title_of(s: State, id: str) -> str {
     "New Thread"
 }
 priv fn State.remove(mut s: State, id: str) {
-    for i in 0..s.folders.len() {
-        if s.folders[i].chats.find_index({ c => c.0 == id }) is .Some(k) {
-            try { let _ = s.folders[i].chats.remove(k)? } catch { std.NotFound { .. } => {} }
-        }
-    }
+    for folder in mut s.folders { folder.chats.retain({ c => c.0 != id }) }
 }
 /// Moves a thread to the last folder.
 priv fn State.archive(mut s: State, id: str, now: u64) {
