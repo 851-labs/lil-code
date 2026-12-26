@@ -181,6 +181,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `apps/chat/samples` | `demo`, files |
 | `apps/chat/window/screens` | files, `setup` |
 | `pkg/settings` | `samples`, files |
+| `pkg/text` | `markdown`, files, `code` |
 | `pkg/kit` | `testing` |
 | `pkg/kit` | `composer` |
 | `pkg/kit` | `dock` |
