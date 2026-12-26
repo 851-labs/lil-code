@@ -54,6 +54,7 @@ pub fn with_lines(move event: Event, texts: [(str, str)], read: |str| -> Option<
     let answer = match move event {
         .Found(found) => found
         .Outdated => return .Outdated
+        .Busy => return .Busy
         .Uses { places, more } => return .Uses { places, more }
     }
     let last = ""

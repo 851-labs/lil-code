@@ -37,10 +37,23 @@ pub fn ProjectLink.new(line: worker.Line<Asked, code.project.Heard>) -> ProjectL
 priv fn ProjectLink.ask(mut a: ProjectLink, move job: Job) -> core.Ticket {
     a.made += 1
     let ticket = core.Ticket.new(a.made)
-    let silent = job is .Close | .LetGo(_) | .Reveal { .. }
-    if !silent { a.open += 1 }
-    a.line.send(Asked { ticket, job: move job })
+    a.open += 1
+    a.line.send(Asked { ticket, job: move job }, { late => late.refused() })
     ticket
+}
+/// For what has no answer.
+priv fn ProjectLink.tell(mut a: ProjectLink, move job: Job, joins: Job -> bool) {
+    a.line.tell(Asked { ticket: .new(0), job: move job }, { old => joins(old.job) })
+}
+/// The answer to one that found no room. Nothing of it was done.
+priv fn Asked.refused(a: Asked) -> code.project.Heard {
+    let path = match a.job {
+        .Open(path) | .List(path) | .Read(path) | .LetGo(path) | .Save { path, .. } | .Create { path, .. }
+        | .Rename { from: path, .. } | .Make { path, .. } | .Trash { path, .. } | .Reveal { path, .. }
+        | .Forget(path) => path.clone()
+        .Close | .Restore { .. } | .Names | .Recents | .Settle { .. } => ""
+    }
+    code.project.Heard { ticket: .Some(a.ticket), event: .Failed { path, why: .Busy } }
 }
 
 /// For whoever runs the app, and for no window.
@@ -59,10 +72,12 @@ pub layer Files(move start: ProjectLink):
 {
     let held: Mutex<ProjectLink> = std.sync.Mutex.new(move start)
     fn open(root: str) -> core.Ticket { held.with { mut a => a.ask(.Open(root.clone())) } }
-    fn close() { let _ = held.with { mut a => a.ask(.Close) } }
+    fn close() { held.with { mut a => a.tell(.Close, { old => old is .Close }) } }
     fn list(folder: str) -> core.Ticket { held.with { mut a => a.ask(.List(folder.clone())) } }
     fn read(path: str) -> core.Ticket { held.with { mut a => a.ask(.Read(path.clone())) } }
-    fn let_go(path: str) { let _ = held.with { mut a => a.ask(.LetGo(path.clone())) } }
+    fn let_go(path: str) {
+        held.with { mut a => a.tell(.LetGo(path.clone()), { old => old is .LetGo(p) && p == path }) }
+    }
     fn save(
         root: str, path: str, contents: code.project.Contents, stamp: code.project.Stamp
     ) -> core.Ticket {
@@ -88,7 +103,10 @@ pub layer Files(move start: ProjectLink):
         held.with { mut a => a.ask(.Restore { root: root.clone(), trashed }) }
     }
     fn reveal(root: str, path: str) {
-        let _ = held.with { mut a => a.ask(.Reveal { root: root.clone(), path: path.clone() }) }
+        // The Finder comes to the front with one of them anyway.
+        held.with { mut a =>
+            a.tell(.Reveal { root: root.clone(), path: path.clone() }, { old => old is .Reveal { .. } })
+        }
     }
     fn names() -> core.Ticket { held.with { mut a => a.ask(.Names) } }
     fn recents() -> core.Ticket { held.with { mut a => a.ask(.Recents) } }

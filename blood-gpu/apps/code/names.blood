@@ -278,6 +278,7 @@ priv fn State.hear_name(
     if !s.is_waiting(q) { return }
     match heard.event {
         .Outdated => s.close_names(mut cmds)
+        .Busy => s.say_names("Too much to do already. Try again in a moment.", .Some(HUSH_MS), mut cmds)
         .Found(a) => {
             if a.places.is_empty() || a.word != q.word {
                 let words = if q.word.is_empty() { "No name here" } else { "No definition found for “${q.word}”" }

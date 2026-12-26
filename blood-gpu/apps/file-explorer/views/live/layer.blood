@@ -42,20 +42,20 @@ pub struct ViewsLink {
 /// `Refused`: it couldn't be read. The next change tries again.
 @derive(Copy, Eq) priv enum File { Asked, Refused, Known }
 pub fn ViewsLink.new(line: worker.Line<Job, Answer>) -> ViewsLink {
-    line.send(.Load)
+    line.send(.Load, { _ => .Unread })
     ViewsLink { line: line.clone() }
 }
 priv fn ViewsLink.save(mut a: ViewsLink) {
     if !a.changed || a.saves || a.file is .Asked { return }
     if a.file is .Refused {
         a.file = .Asked
-        a.line.send(.Load)
+        a.line.send(.Load, { _ => .Unread })
         return
     }
     a.changed = false
     a.failed = false
     a.saves = true
-    a.line.send(.Save(a.kept.clone()))
+    a.line.send(.Save(a.kept.clone()), { _ => .NotSaved })
 }
 priv fn ViewsLink.take(mut a: ViewsLink) -> Vec<file_explorer.views.News> {
     let out: Vec<file_explorer.views.News> = []

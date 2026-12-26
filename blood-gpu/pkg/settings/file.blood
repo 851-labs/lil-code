@@ -46,6 +46,7 @@ pub fn Why.words(why: Why, place: Place) -> str {
         .Broken => "$name has an error, so the change wasn’t saved."
         .Changed => "$name was changed meanwhile, so nothing was saved."
         .NotSaved => "$name couldn’t be saved."
+        .Busy => "There is too much to save already, so $name wasn’t changed. Try again in a moment."
     }
 }
 priv fn File.show(mut f: File, move text: str) {

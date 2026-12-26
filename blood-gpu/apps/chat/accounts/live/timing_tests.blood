@@ -16,11 +16,13 @@ priv linear struct Ends {
     setups: worker.Near<SetupNote, Heard>
     sign_ins: worker.Near<SignInNote, Heard>
 }
-priv fn Ends.start(l: Ends, n: u64, provider: chat.accounts.LocalProvider) {
-    l.sign_ins.send(.Start { asker: .Form, ticket: .new(n), provider, program: .Some("/program") })
+/// What would come if a line were full, which none is here.
+priv fn unasked(n: u64) -> Heard { Turn { asker: .Form, ticket: .new(n) }.ended(.Failed) }
+priv fn Ends.start(mut l: Ends, n: u64, provider: chat.accounts.LocalProvider) {
+    l.sign_ins.send(.Start { asker: .Form, ticket: .new(n), provider, program: .Some("/program") }, { _ => unasked(n) })
 }
-priv fn Ends.cancel(l: Ends, n: u64) { l.sign_ins.send(.Cancel { asker: .Form, ticket: .new(n) }) }
-priv fn Ends.take(l: Ends) -> Vec<Heard> {
+priv fn Ends.cancel(mut l: Ends, n: u64) { l.sign_ins.tell(.Cancel { asker: .Form, ticket: .new(n) }, { _ => false }) }
+priv fn Ends.take(mut l: Ends) -> Vec<Heard> {
     let out = l.setups.take_if({ _ => true })
     out.append_move(l.sign_ins.take_if({ _ => true }))
     out
@@ -48,14 +50,14 @@ priv fn rehearse<T: std.Portable>(seed: u64, play: |mut Ends| -> T) -> T needs {
     played
 }
 /// The tickets of the sign-ins that ended, and whether each was cancelled.
-priv fn ended(l: Ends) -> Vec<(u64, bool)> {
+priv fn ended(mut l: Ends) -> Vec<(u64, bool)> {
     let all: Vec<(u64, bool)> = []
     for h in l.take() { if h.news is .SignIn(end) { all.push((h.ticket.number, end is .Cancelled)) } }
     all
 }
 
 /// Cancels a sign-in that waits, then the one that runs. Returns the ones that ended, in that order.
-priv fn cancel_both(l: Ends) -> Vec<(u64, bool)> needs { std.tasks.Tasks } {
+priv fn cancel_both(mut l: Ends) -> Vec<(u64, bool)> needs { std.tasks.Tasks } {
     l.start(1, .Claude)
     chat.connection.link.after(200)
     l.start(2, .Codex)
@@ -63,23 +65,23 @@ priv fn cancel_both(l: Ends) -> Vec<(u64, bool)> needs { std.tasks.Tasks } {
     chat.connection.link.after(500)
     l.cancel(1)
     chat.connection.link.after(5000)
-    ended(l)
+    ended(mut l)
 }
 test "a cancelled sign-in answers once, whether it ran or waited" {
     provide { chat.connection.link.Rehearsal } { provide { PlayedBrowser(0) } {
-        let all = rehearse<Vec<(u64, bool)>>(1) { l => cancel_both(l) }
+        let all = rehearse<Vec<(u64, bool)>>(1) { l => cancel_both(mut l) }
         assert all == [(2, true), (1, true)]
     } }
 }
 
 priv const ASKED: u64 = 15
 /// Asks for programs and sign-ins in any order and cancels at random. Returns the tickets that were answered.
-priv fn ask_for_all(l: Ends, seed: u64) -> Vec<u64> needs { std.tasks.Tasks } {
+priv fn ask_for_all(mut l: Ends, seed: u64) -> Vec<u64> needs { std.tasks.Tasks } {
     let rng = std.rand.seeded(seed)
     let answered: Vec<u64> = []
     for n in 1..ASKED + 1 {
         if rng.below(2) == 0 {
-            l.setups.send(SetupNote { asker: .Form, ticket: .new(n), job: .Detect(.Claude) })
+            l.setups.send(SetupNote { asker: .Form, ticket: .new(n), job: .Detect(.Claude) }, { _ => unasked(n) })
         } else {
             l.start(n, .Claude)
         }
@@ -96,7 +98,7 @@ priv fn ask_for_all(l: Ends, seed: u64) -> Vec<u64> needs { std.tasks.Tasks } {
 }
 test "whatever is cancelled when, everything that was asked gets exactly one answer" (seed: u64) {
     provide { chat.connection.link.Rehearsal } { provide { PlayedBrowser(0) } {
-        let answered = rehearse<Vec<u64>>(seed) { l => ask_for_all(l, seed) }
+        let answered = rehearse<Vec<u64>>(seed) { l => ask_for_all(mut l, seed) }
         assert answered == [n for n in 1..ASKED + 1]
     } }
 }
@@ -129,7 +131,7 @@ test "quitting ends a sign-in" (seed: u64) {
             l.start(1, .Claude)
             chat.connection.link.after(200)
             let done = l.settle(worker.clock_millis() + worker.LAST_SAVES_MS)
-            (done, ended(l))
+            (done, ended(mut l))
         } }
         assert settled && all == [(1, true)]
     } }

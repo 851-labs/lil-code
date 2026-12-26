@@ -471,6 +471,8 @@ priv fn State.hear(mut s: State, move heard: code.project.Heard, mut cmds: ui.Cm
         }
         return
     }
+    // One answer is here, so one more question has room.
+    if !(event is .Failed { why: .Busy, .. }) { s.project.explorer.catch_up() }
     if s.project.doing is .Some(d) && d.ticket == t {
         s.finish(move event, mut cmds)
         return
@@ -483,7 +485,9 @@ priv fn State.hear(mut s: State, move heard: code.project.Heard, mut cmds: ui.Cm
     if s.project.explorer.hears(t) {
         match event {
             .Listed { folder, entries } => s.project.explorer.fill(folder, entries, now)
-            .Failed { path, .. } => s.project.explorer.lose(path)
+            .Failed { path, why } => if why is .Busy { s.project.explorer.put_off(path) } else {
+                s.project.explorer.lose(path)
+            }
             .Opened(_) | .Read { .. } | .Picture { .. } | .Saved { .. } | .Moved { .. } | .Made { .. }
             | .Trashed { .. } | .Restored { .. } | .Names { .. } | .Recents(_) | .Changed { .. } => {}
         }
@@ -552,6 +556,7 @@ fn refusal(path: str, why: code.project.Fault) -> ui.Alert<Msg> {
         .Missing => "The folder it was in is gone."
         .NoPermission => "You don’t have permission to change it."
         .NoRoom => "The disk is full, or it can’t be written."
+        .Busy => "There is too much to do already. Your changes are still in the editor."
         .Outside | .WrongKind | .Binary | .NotUtf8 | .TooLarge | .Changed | .Exists | .BadName | .NoTrash | .Other => {
             "Your changes are still in the editor."
         }

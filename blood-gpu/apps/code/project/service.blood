@@ -144,5 +144,7 @@ pub fn aside_name(n: u8) -> str { ".miso-save-$n" }
     /// The disk can't have such a name. Most take 255 bytes.
     BadName
     NoTrash
+    /// So much was asked before this that it didn't even begin.
+    Busy
     Other
 }

@@ -2,4 +2,5 @@
 Package {
     name: "worker"
     caps: [.Clock]
+    test_caps: [.Scheduler]
 }

@@ -24,7 +24,11 @@ pub fn ServerLink.new(
 priv fn ServerLink.ask(mut a: ServerLink, move job: Job) -> core.Ticket {
     a.made += 1
     let ticket = core.Ticket.new(a.made)
-    a.line.send(Asked { ticket, job: move job })
+    a.line.send(Asked { ticket, job: move job }, { late =>
+        let host: chat.accounts.Host = if late.job is .Review(host) { host } else { .Mac }
+        let report = chat.server.ServerReport.offline(host)
+        chat.server.Heard { ticket: late.ticket, event: .Refused { why: .Unresolved, report } }
+    })
     ticket
 }
 

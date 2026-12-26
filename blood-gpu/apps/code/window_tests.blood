@@ -324,6 +324,22 @@ test "the tree remembers its open folders, and follows new files" {
     d.frames(30)
     assert d.shows("new.rs")
 }
+test "a folder that finds no room to be listed stays as it is, and is listed after the next answer" {
+    let d = opened()
+    let late = core.Ticket.new(9000)
+    d.page.inner.project.explorer.waiting.push(late)
+    d.say(.Heard([code.project.Heard { ticket: .Some(late), event: .Failed { path: "src", why: .Busy } }]))
+    assert d.page.inner.project.explorer.later == ["src"]
+    d.frames(4)
+    assert d.shows("main.rs") && d.page.inner.project.explorer.listed.contains("src")
+    // Only an answer from the service brings the file back.
+    d.page.inner.project.explorer.tree.fill(.Some("src"), [])
+    news(mut d)
+    assert !d.shows("main.rs")
+    d.say(.Heard([code.project.Heard { ticket: .Some(.new(9001)), event: .Restored { path: "a" } }]))
+    news(mut d)
+    assert d.shows("main.rs") && d.page.inner.project.explorer.later.is_empty()
+}
 test "a file is found by a part of its name" {
     let d = opened()
     d.say(.Do(.GoToFile))

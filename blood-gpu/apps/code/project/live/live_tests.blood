@@ -452,3 +452,42 @@ test "what can't be read just now isn't taken for gone" {
         assert [r.root.clone() for r in recents(own)] == [root]
     }
 }
+
+test "a save that finds no room fails at once, and nothing waits for its answer" {
+    let (line, way) = line()
+    provide { std.sys.Host, Files(ProjectLink.new(line)) } {
+        for i in 0..worker.MOST_JOBS { let _ = code.project.Look.list("folder $i") }
+        assert code.project.News.take().is_empty()
+        let contents = code.project.Contents { text: "mine" }
+        let save = code.project.Write.save("/box", "a.txt", contents, code.project.Stamp.new(1, 2, 3))
+        let trash = code.project.Trash.trash("/box", "b.txt")
+        code.project.Look.close()
+        assert code.project.News.take() == [
+            code.project.Heard { ticket: .Some(save), event: .Failed { path: "a.txt", why: .Busy } }
+            code.project.Heard { ticket: .Some(trash), event: .Failed { path: "b.txt", why: .Busy } }
+        ]
+        assert Works.awaits()
+        let (answers, closes): (u64, u64) = (0, 0)
+        if move (try way.recv()) is .Ok(far) {
+            for i in 0..worker.MOST_JOBS {
+                let .Some(asked) = far.next() else { break }
+                provide { worker.Wake.Silent } {
+                    far.post(code.project.Heard { ticket: .Some(asked.ticket), event: .Restored { path: "$i" } })
+                }
+            }
+            answers = code.project.News.take().len()
+            while far.try_next() is .Some(asked) { if asked.job is .Close { closes += 1 } }
+            worker.Far.hang_up<Asked, code.project.Heard>(move far)
+        }
+        assert answers == worker.MOST_JOBS && closes == 1 && !Works.awaits()
+    }
+    line.close(move way)
+}
+test "changes that the app hasn’t heard of are told once, with all their folders and files" {
+    let old = code.project.Heard { event: .Changed { folders: ["", "a"], files: ["a/x"] } }
+    let new = code.project.Heard { event: .Changed { folders: ["a", "b"], files: ["y"] } }
+    assert join_news(old, mut new)
+    assert new.event == .Changed { folders: ["", "a", "b"], files: ["a/x", "y"] }
+    let answer = code.project.Heard { ticket: .Some(.new(1)), event: .Restored { path: "a" } }
+    assert !join_news(answer, mut new)
+}

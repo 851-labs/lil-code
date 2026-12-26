@@ -49,6 +49,7 @@ fn folder_words(why: code.project.Fault) -> str {
         .Missing => "The folder was moved or deleted."
         .NoPermission => "You don’t have permission to see what is in it."
         .WrongKind => "It is not a folder."
+        .Busy => "There is too much to do already. Try again in a moment."
         .Outside | .Binary | .NotUtf8 | .TooLarge | .Changed | .Aside(_) | .NoRoom | .Exists | .BadName | .NoTrash
         | .Other => {
             "Something went wrong while opening the folder."

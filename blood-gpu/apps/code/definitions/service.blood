@@ -14,7 +14,7 @@ pub service Service {
     /// The text of a file as an editor has it. It counts instead of the one on the disk until `let_go`.
     fn keep(path: str, version: u64, words: str)
     fn let_go(path: str)
-    /// What the word at a place means. The answer is `Found`, or `Outdated`.
+    /// What the word at a place means. The answer is `Found`, `Outdated` or `Busy`.
     fn find(at: Spot) -> core.Ticket
     /// Where the project uses what is defined at `home`. A new question ends it without an answer.
     fn uses(word: str, home: Place) -> core.Ticket
@@ -31,6 +31,8 @@ pub service Service {
     Uses { places: Vec<Place>, more: bool }
     /// The text has another version, or the file is gone.
     Outdated
+    /// So much was asked before this that nobody looked.
+    Busy
 }
 /// How many places `Uses` gives.
 pub const USES: u64 = 500

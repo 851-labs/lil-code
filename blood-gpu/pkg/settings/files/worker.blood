@@ -13,7 +13,8 @@ pub fn serve(
     let far = way.recv() ?? return
     let watch = disk.Watch.new()
     let known: std.sync.Mutex<Known> = std.sync.Mutex.new(Known { folder: folder.clone() })
-    let voices = std.sync.Channel.unbounded<worker.Voice<settings.Heard>>()
+    // It hands over this one voice.
+    let voices = std.sync.Channel.new<worker.Voice<settings.Heard>>(1)
     if move voices.try_send(far.voice()) is .Err(.Full { item } | .Closed { item }) {
         worker.Voice.end<settings.Heard>(move item)
     }
@@ -59,7 +60,12 @@ priv fn tell_changes(
     voices: std.sync.Channel<worker.Voice<settings.Heard>>
 ) needs { std.sys.Fs, disk.Calls, worker.Wake } {
     let voice = voices.recv() ?? return
-    while watch.next() is .Some(_) { for heard in known.with({ mut k => k.news() }) { voice.post(heard.clone()) } }
+    while watch.next() is .Some(_) {
+        for heard in known.with({ mut k => k.news() }) {
+            // The newest text of a file is all there is to know about it.
+            voice.tell(heard.clone(), { old, new => old.ticket is .None && old.place == new.place })
+        }
+    }
     worker.Voice.end<settings.Heard>(move voice)
 }
 

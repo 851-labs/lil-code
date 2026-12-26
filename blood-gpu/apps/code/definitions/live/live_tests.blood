@@ -40,7 +40,7 @@ priv fn until(wanted: str) -> str needs { code.definitions.Service, worker.Bell,
         }
         last = match answer {
             .Some(.Found(a)) => std.text.join(["${p.path}:${p.span.line}" for p in a.places], " ")
-            .Some(.Uses { .. } | .Outdated) | .None => "other"
+            .Some(.Uses { .. } | .Outdated | .Busy) | .None => "other"
         }
         if last == wanted { return last }
         std.sys.Clock.sleep(std.time.millis(20))

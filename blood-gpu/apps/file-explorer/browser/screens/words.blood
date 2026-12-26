@@ -83,6 +83,7 @@ fn fault_words(f: file_explorer.browser.Fault, what: str) -> str {
         .NoTrash => "The disk of $what has no Trash. Nothing was deleted.", .Busy => "$what is in use."
         .Gone => "The disk with $what isn’t there any more.", .TooLarge => "$what is too large for this disk."
         .Changed => "Another program changed $what meanwhile."
+        .Crowded => "There is too much to do already, so this didn’t begin. Try again in a moment."
         .Shared => "$what is also in another place under a second name, and would change there too.", .Other => "Something went wrong with $what."
     }
 }

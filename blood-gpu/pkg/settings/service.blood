@@ -45,4 +45,6 @@ pub fn Place.name(p: Place) -> str {
     /// Another program wrote it meanwhile.
     Changed
     NotSaved
+    /// So much was asked before this that it didn't even begin.
+    Busy
 }

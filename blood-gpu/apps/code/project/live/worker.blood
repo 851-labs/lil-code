@@ -3,6 +3,9 @@
 /// no save waits for it.
 namespace code.project.live
 
+/// So many searches for names wait. One can take seconds, and nobody needs two of the same project.
+priv const MOST_SEARCHES: u64 = 8
+
 /// Does jobs in their order until the line is closed. `folder` is the app's own.
 pub fn serve(
     way: std.sync.Channel<worker.Far<Asked, code.project.Heard>>
@@ -28,19 +31,24 @@ fn serve_with(
     let far = way.recv() ?? return
     let watch = disk.Watch.new()
     let project: std.sync.Mutex<Known> = std.sync.Mutex.new(Known {})
-    let voices = std.sync.Channel.unbounded<worker.Voice<code.project.Heard>>()
+    // It hands over these two voices.
+    let voices = std.sync.Channel.new<worker.Voice<code.project.Heard>>(2)
     for _ in 0..2 {
         if move voices.try_send(far.voice()) is .Err(.Full { item } | .Closed { item }) {
             worker.Voice.end<code.project.Heard>(move item)
         }
     }
-    let questions = std.sync.Channel.unbounded<Question>()
+    let questions = std.sync.Channel.new<Question>(MOST_SEARCHES)
     scope {
         let watching = fork { tell_changes(watch, project, voices) }
         let naming = fork { find_names(questions, voices) }
         while far.next() is .Some(asked) {
             if asked.job is .Names && project.with({ mut p => p.open.clone() }) is .Some(root) {
-                let _ = questions.try_send(Question { ticket: asked.ticket, root })
+                // This task saves too, so it can't wait for room.
+                if questions.try_send(Question { ticket: asked.ticket, root }) is .Err(_) {
+                    let event = code.project.Event.Failed { path: "", why: .Busy }
+                    far.post(code.project.Heard { ticket: .Some(asked.ticket), event })
+                }
                 continue
             }
             let event = do_job(asked, watch, folder, project, far) ?? continue
@@ -67,9 +75,20 @@ priv fn tell_changes(
     while watch.next() is .Some(moved) {
         let (folders, files) = project.with { mut p => p.news(moved) }
         if folders.is_empty() && files.is_empty() { continue }
-        voice.post(code.project.Heard { event: .Changed { folders, files } })
+        voice.tell(code.project.Heard { event: .Changed { folders, files } }, { old, new => join_news(old, mut new) })
     }
     worker.Voice.end<code.project.Heard>(move voice)
+}
+
+/// Puts what the app was told and hasn't heard yet into the newer news.
+fn join_news(old: code.project.Heard, mut new: code.project.Heard) -> bool {
+    let .Changed { folders, files } = old.event else { return false }
+    let .Changed { folders: more, files: others } = new.event else { return false }
+    let (all, both) = (folders.clone(), files.clone())
+    for f in more { if !all.contains(f) { all.push(f.clone()) } }
+    for f in others { if !both.contains(f) { both.push(f.clone()) } }
+    new.event = .Changed { folders: move all, files: move both }
+    true
 }
 
 /// Where to look for names.

@@ -25,16 +25,28 @@ pub fn NamesLink.new(line: worker.Line<Asked, code.definitions.Heard>) -> NamesL
 fn NamesLink.ask(mut a: NamesLink, move job: Job) -> core.Ticket {
     a.made += 1
     let ticket = core.Ticket.new(a.made)
-    a.line.send(Asked { ticket, job: move job })
+    a.line.send(Asked { ticket, job: move job }, { late =>
+        code.definitions.Heard { ticket: late.ticket, event: .Busy }
+    })
     ticket
 }
+/// For what has no answer.
+priv fn NamesLink.tell(mut a: NamesLink, move job: Job, joins: Job -> bool) {
+    a.line.tell(Asked { ticket: .new(0), job: move job }, { old => joins(old.job) })
+}
+/// What is said about the text of a file. Only the last word counts.
+priv fn Job.is_text_of(j: Job, path: str) -> bool { j is .Keep { path: p, .. } | .LetGo(p) && p == path }
 
 pub layer Names(held: view Mutex<NamesLink>): code.definitions.Service {
-    fn follow(root: str) { let _ = held.with { mut a => a.ask(.Follow(root.clone())) } }
+    fn follow(root: str) { held.with { mut a => a.tell(.Follow(root.clone()), { old => old is .Follow(_) }) } }
     fn keep(path: str, version: u64, words: str) {
-        let _ = held.with { mut a => a.ask(.Keep { path: path.clone(), version, words: words.clone() }) }
+        held.with { mut a =>
+            a.tell(.Keep { path: path.clone(), version, words: words.clone() }, { old => old.is_text_of(path) })
+        }
     }
-    fn let_go(path: str) { let _ = held.with { mut a => a.ask(.LetGo(path.clone())) } }
+    fn let_go(path: str) {
+        held.with { mut a => a.tell(.LetGo(path.clone()), { old => old.is_text_of(path) }) }
+    }
     fn find(at: code.definitions.Spot) -> core.Ticket { held.with { mut a => a.ask(.Find(at.clone())) } }
     fn uses(word: str, home: code.definitions.Place) -> core.Ticket {
         held.with { mut a => a.ask(.Uses { word: word.clone(), home: home.clone() }) }

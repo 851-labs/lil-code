@@ -75,6 +75,8 @@ pub enum SetupProblem {
 pub fn setup(p: SetupProblem) -> Failure { .Setup(p) }
 
 pub fn problem(p: Problem) -> Failure { .Service(p) }
+/// So much was asked before this that it didn't even begin.
+pub fn crowded() -> Failure { .Invalid { reason: "There is too much to do already. Try again in a moment." } }
 
 fn Failure.message(f: Failure) -> str {
     match f {

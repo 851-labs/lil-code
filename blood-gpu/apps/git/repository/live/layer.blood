@@ -42,7 +42,7 @@ pub fn line() -> (
     std.sync.Channel<worker.Far<Asked, git.repository.Heard>>
 ) { worker.line<Asked, git.repository.Heard>() }
 
-/// So many questions can wait. That keeps the queues of the line short, which have no limit of their own.
+/// So many questions can wait. The worker takes them out of the line while git runs, and has no more than these.
 priv const MOST_WAITING: u64 = 256
 
 pub struct GitLink {
@@ -62,14 +62,18 @@ priv fn GitLink.ask(mut l: GitLink, root: str, move job: Job) -> core.Ticket {
         return ticket
     }
     l.waiting.push(ticket)
-    l.line.send(Asked { ticket, root: root.clone(), job: move job })
+    l.line.send(Asked { ticket, root: root.clone(), job: move job }, { late =>
+        git.repository.Heard { ticket: .Some(late.ticket), event: .Failed(fault(.Busy)) }
+    })
     ticket
 }
 priv fn GitLink.forget(mut l: GitLink, asked: core.Ticket) {
     l.own.retain { h => h.ticket != .Some(asked) }
     let .Some(i) = l.waiting.find_index({ t => t == asked }) else { return }
     let _ = l.waiting.try_remove(i)
-    l.line.send(Asked { ticket: asked, root: "", job: .Forget(asked) })
+    l.line.tell(Asked { ticket: asked, root: "", job: .Forget(asked) }, { old =>
+        old.ticket == asked && old.job is .Forget(_)
+    })
 }
 /// Answers that nobody waits for were on their way when they were forgotten.
 priv fn GitLink.take(mut l: GitLink) -> Vec<git.repository.Heard> {

@@ -118,6 +118,7 @@ fn sign_in(
     s: chat.connection.sync.LinkConfig
 ) needs { chat.connection.sync.Host, worker.Wake, Browser } {
     let far = way.recv() ?? return
+    // What came during another sign-in. The form and each window start one at a time, so it stays short.
     let next: Vec<SignInNote> = []
     loop {
         let note = next.try_remove(0) ?? far.next() ?? break
@@ -149,7 +150,7 @@ priv fn login_with(
 ) -> Option<Login> needs { std.sys.Fs } fails { chat.connection.service.Failure } {
     login_of(provider, program.clone() ?? chat.accounts.tool_path(s.files.tools()?, provider))
 }
-priv fn Turn.ended(t: Turn, end: SignInEnd) -> Heard { Heard { asker: t.asker, ticket: t.ticket, news: .SignIn(end) } }
+fn Turn.ended(t: Turn, end: SignInEnd) -> Heard { Heard { asker: t.asker, ticket: t.ticket, news: .SignIn(end) } }
 
 /// What a note means for the sign-in that runs now. Others wait for their turn. `dropped` hears of each one
 /// that won't get it.

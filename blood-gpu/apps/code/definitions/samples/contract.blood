@@ -33,7 +33,7 @@ priv fn ask(
 priv fn said(event: Option<code.definitions.Event>) -> str {
     match event {
         .None => "no answer"
-        .Some(.Outdated) => "outdated"
+        .Some(.Outdated) => "outdated", .Some(.Busy) => "busy"
         .Some(.Found(a)) => {
             let sure = if a.is_home { "home" } else if a.is_sure { "sure" } else { "maybe" }
             "$sure ${std.text.join([line(p) for p in a.places], ", ")}"

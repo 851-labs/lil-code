@@ -30,8 +30,17 @@ pub fn SettingsLink.new(line: worker.Line<Asked, settings.Heard>) -> SettingsLin
 priv fn SettingsLink.ask(mut a: SettingsLink, move job: Job) -> core.Ticket {
     a.made += 1
     let ticket = core.Ticket.new(a.made)
-    a.line.send(Asked { ticket, job: move job })
+    a.line.send(Asked { ticket, job: move job }, { late => late.refused() })
     ticket
+}
+/// The answer to one that found no room.
+priv fn Asked.refused(a: Asked) -> settings.Heard {
+    let place: settings.Place = match a.job {
+        .Change(place, _) | .Write { place, .. } => place.clone()
+        // They don't go with `send`.
+        .Follow(_) | .Settle { .. } => .Person
+    }
+    settings.Heard { ticket: .Some(a.ticket), place: move place, event: .Failed(.Busy) }
 }
 
 /// For whoever runs the app, and for no window.
@@ -43,7 +52,10 @@ pub service Works {
 
 pub layer Settings(move start: SettingsLink): settings.Service, Works needs { std.sys.Clock } {
     let held: Mutex<SettingsLink> = std.sync.Mutex.new(move start)
-    fn follow(project: Option<str>) { let _ = held.with { mut a => a.ask(.Follow(project.clone())) } }
+    fn follow(project: Option<str>) {
+        let job = Asked { ticket: .new(0), job: .Follow(project.clone()) }
+        held.with { mut a => a.line.tell(move job, { old => old.job is .Follow(_) }) }
+    }
     fn change(place: settings.Place, changes: Vec<settings.Change>) -> core.Ticket {
         held.with { mut a => a.ask(.Change(place.clone(), changes.clone())) }
     }

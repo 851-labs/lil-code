@@ -38,16 +38,47 @@ priv fn FilesLink.ask(mut l: FilesLink, move ask: Ask) -> core.Ticket {
     l.made += 1
     let ticket = core.Ticket.new(l.made)
     l.open.push(ticket)
-    l.line.send(Asked { ticket, ask: move ask })
+    l.line.send(Asked { ticket, ask: move ask }, { late => late.refused(.Crowded) })
     ticket
+}
+/// The answer to one that doesn't begin.
+priv fn Asked.refused(a: Asked, why: file_explorer.browser.Fault) -> file_explorer.browser.Heard {
+    let path = match a.ask {
+        .Look { at: .Folder(path), .. } | .Resolve { path, .. } | .Details(path) | .Measure(path) | .Apps(path)
+        | .Eject(path) => path.clone()
+        .Open { paths, .. } => if paths.is_empty() { "" } else { paths[0].clone() }
+        // A job says how it went, whatever it was about.
+        .Begin(_) | .EmptyTrash | .Erase(_) => {
+            let troubles: Vec<file_explorer.browser.Trouble> = [file_explorer.browser.Trouble { path: "", why }]
+            return heard(a.ticket, .Finished(file_explorer.browser.Outcome { troubles }))
+        }
+        .Look { .. } | .Arrange { .. } | .Leave(_) | .Places | .Settle { .. } | .Stop(_) | .Favor(_) => ""
+    }
+    failed(a.ticket, path, why)
 }
 /// A ticket of nothing.
 priv fn FilesLink.unasked(mut l: FilesLink) -> core.Ticket {
     l.made += 1
     core.Ticket.new(l.made)
 }
-/// For what has no answer.
-priv fn FilesLink.tell(mut l: FilesLink, move ask: Ask) { l.line.send(Asked { ticket: .new(0), ask: move ask }) }
+/// For what has no answer of its own. It is never refused: a person who stops a job has to be heard.
+priv fn FilesLink.tell(mut l: FilesLink, move ask: Ask) {
+    let next = ask.clone()
+    l.line.tell(Asked { ticket: .new(0), ask: move ask }, { old => old.ask.gives_way(next) })
+}
+/// Whether it says nothing more once `next` was said.
+priv fn Ask.gives_way(old: Ask, next: Ask) -> bool {
+    match next {
+        .Arrange { look, .. } => old is .Arrange { look: l, .. } && l == look
+        .Leave(look) => old is .Arrange { look: l, .. } | .Leave(l) && l == look
+        .Settle { job, .. } => old is .Settle { job: j, .. } && j == job
+        .Stop(job) => old is .Settle { job: j, .. } | .Stop(j) && j == job
+        .Places => old is .Places
+        .Favor(_) => old is .Favor(_)
+        .Look { .. } | .Resolve { .. } | .Details(_) | .Measure(_) | .Apps(_) | .Begin(_) | .EmptyTrash | .Erase(_)
+        | .Open { .. } | .Eject(_) => false
+    }
+}
 priv fn FilesLink.end(mut l: FilesLink, ticket: core.Ticket) { l.open.retain({ t => t != ticket }) }
 /// Whether something is on its way, a job that asks aside.
 pub fn FilesLink.awaits(l: FilesLink) -> bool { !l.open.is_empty() }
@@ -144,4 +175,32 @@ test "what a trial would open is noted, and nobody is asked to open it" {
     assert std.sync.Mutex.into_inner(move notes) == [
         "open /box/a.txt, /box/b.txt", "open /box/a.txt with /Applications/Text.app", "eject /box/Stick"
     ]
+}
+
+test "a job that finds no room ends at once with a reason, and a word to stop one waits" {
+    let (line, way) = line()
+    let held = std.sync.Mutex.new(FilesLink.new(line))
+    provide { MacFolders(held), MacJobs(held), MacNews(held) } {
+        for i in 0..worker.MOST_JOBS { let _ = file_explorer.browser.Folders.details("/box/$i") }
+        let open = held.with { l => l.open.len() }
+        let late = file_explorer.browser.Jobs.begin(.Trash(["/box/a.txt"]))
+        file_explorer.browser.Jobs.settle(.new(1), .Skip, false)
+        file_explorer.browser.Jobs.stop(.new(1))
+        let heard = file_explorer.browser.News.take()
+        assert heard.len() == 1 && heard[0].ticket == .Some(late)
+        assert heard[0].event is .Finished(o) && o.troubles[0].why == .Crowded && o.changes.is_empty()
+        // Only what is on its way, and the job that was asked about.
+        assert held.with({ l => l.open.len() }) == open + 1
+    }
+    let said: Vec<Ask> = []
+    if move (try way.recv()) is .Ok(far) {
+        for _ in 0..worker.MOST_JOBS { let _ = far.next() }
+        // The next look at the answers sends what waited.
+        let _ = line.take()
+        while far.try_next() is .Some(asked) { said.push(asked.ask.clone()) }
+        worker.Far.hang_up<Asked, file_explorer.browser.Heard>(move far)
+    }
+    line.close(move way)
+    let _ = std.sync.Mutex.into_inner(move held)
+    assert said.len() == 1 && said[0] is .Stop(job) && job == .new(1)
 }

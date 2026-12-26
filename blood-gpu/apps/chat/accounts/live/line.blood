@@ -56,16 +56,25 @@ pub fn serve(
 }
 
 pub fn Line.arrange(l: Line, asker: Asker, ticket: core.Ticket, move job: SetupJob) {
-    l.setups.send(SetupNote { asker, ticket, job: move job })
+    l.setups.send(SetupNote { asker, ticket, job: move job }, { late =>
+        let news = SetupAnswer.Failed { failure: chat.connection.service.crowded(), stop: .None }
+        Heard { asker: late.asker, ticket: late.ticket, news: .Setup(news) }
+    })
 }
 /// Starts a provider's own sign-in, which opens the browser. Without a `program` it is the one in use.
 pub fn Line.sign_in(
     l: Line, asker: Asker, ticket: core.Ticket, provider: chat.accounts.LocalProvider, program: Option<str>
 ) {
-    l.sign_ins.send(.Start { asker, ticket, provider, program: program.clone() })
+    l.sign_ins.send(.Start { asker, ticket, provider, program: program.clone() }, { _ =>
+        Turn { asker, ticket }.ended(.Failed)
+    })
 }
 /// Ends a sign-in. The answer still comes.
-pub fn Line.cancel_sign_in(l: Line, asker: Asker, ticket: core.Ticket) { l.sign_ins.send(.Cancel { asker, ticket }) }
+pub fn Line.cancel_sign_in(l: Line, asker: Asker, ticket: core.Ticket) {
+    l.sign_ins.tell(.Cancel { asker, ticket }, { old =>
+        old is .Cancel { asker: a, ticket: t } && a == asker && t == ticket
+    })
+}
 /// What happened since the last call, for one of those who ask.
 pub fn Line.take(l: Line, asker: Asker) -> Vec<Heard> {
     let out = l.setups.take_if({ h => h.asker == asker })

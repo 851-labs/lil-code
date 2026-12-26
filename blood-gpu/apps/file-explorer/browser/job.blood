@@ -131,6 +131,8 @@ pub fn Outcome.follow(o: Outcome, path: str) -> Option<str> {
     Changed
     /// The file has another name somewhere, and would change there too.
     Shared
+    /// So much was asked before this that it didn't even begin.
+    Crowded
     Other
 }
 

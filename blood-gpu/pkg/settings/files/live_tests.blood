@@ -86,3 +86,26 @@ test "changes from outside are heard, and a file is only written where the perso
         line.close(move way)
     }
 }
+
+test "a change that finds no room is answered at once, and the project to follow waits" {
+    let (line, way) = line()
+    provide { std.sys.Host, Settings(SettingsLink.new(line)) } {
+        for _ in 0..worker.MOST_JOBS { let _ = settings.Service.change(.Person, []) }
+        assert settings.Service.take().is_empty()
+        for name in ["/one", "/two"] { settings.Service.follow(.Some(name.clone())) }
+        let late = settings.Service.write(.Keys, "{}", "")
+        let heard = settings.Service.take()
+        assert heard.len() == 1 && heard[0].ticket == .Some(late)
+        assert heard[0].place == .Keys && heard[0].event == .Failed(.Busy)
+    }
+    let followed: Vec<str> = []
+    if move (try way.recv()) is .Ok(far) {
+        for _ in 0..worker.MOST_JOBS { let _ = far.next() }
+        // The next look at the answers sends what waited.
+        let _ = line.take()
+        while far.try_next() is .Some(asked) { if asked.job is .Follow(.Some(root)) { followed.push(root.clone()) } }
+        worker.Far.hang_up<Asked, settings.Heard>(move far)
+    }
+    line.close(move way)
+    assert followed == ["/two"]
+}

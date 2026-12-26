@@ -6,6 +6,8 @@ struct Explorer {
     /// The folders whose entries are known, so that they can be read again.
     listed: Vec<str> = []
     waiting: Vec<core.Ticket> = []
+    /// Folders to list once the service has room for more questions.
+    later: Vec<str> = []
     /// The path to choose once the folders around it are there.
     seeks: str = ""
     /// Whether it shows names that begin with a dot.
@@ -21,8 +23,21 @@ fn Explorer.list(mut e: Explorer, folder: str) needs { code.project.Look } {
 /// Reads every folder again that was open before.
 fn Explorer.refresh(mut e: Explorer) needs { code.project.Look } {
     e.waiting = []
+    e.later = []
     if !e.listed.contains("") { e.listed.push("") }
     for folder in e.listed.clone() { e.waiting.push(code.project.Look.list(folder)) }
+}
+/// The service has too much to do. What the tree shows of the folder stays meanwhile.
+fn Explorer.put_off(mut e: Explorer, folder: str) {
+    if !e.later.contains(folder) { e.later.push(folder.clone()) }
+}
+fn Explorer.catch_up(mut e: Explorer) needs { code.project.Look } {
+    // One that is gone by now isn't asked about.
+    while e.later.try_remove(0) is .Some(folder) {
+        if !e.listed.contains(folder) { continue }
+        e.waiting.push(code.project.Look.list(folder))
+        return
+    }
 }
 /// Whether the answer was for the tree.
 fn Explorer.hears(mut e: Explorer, ticket: core.Ticket) -> bool {

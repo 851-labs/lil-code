@@ -18,10 +18,15 @@ pub fn line() -> (Line, std.sync.Channel<worker.Far<Asked, Added>>) {
     (Line { line: move near }, move way)
 }
 pub fn Line.remember(l: Line, device: str, place: chat.connection.service.Place) {
-    l.line.send(Asked { job: .Remember { device: device.clone(), place: place.clone() } })
+    // The next start needs only the last place.
+    l.line.tell(Asked { job: .Remember { device: device.clone(), place: place.clone() } }, { old =>
+        old.job is .Remember { device: d, .. } && d == device
+    })
 }
 fn Line.add(l: Line, ticket: core.Ticket, folder: str) {
-    l.line.send(Asked { job: .Add { ticket, folder: folder.clone() } })
+    l.line.send(Asked { job: .Add { ticket, folder: folder.clone() } }, { _ =>
+        Added { ticket, result: .Err(chat.connection.service.crowded()) }
+    })
 }
 fn Line.take(l: Line) -> Vec<Added> { l.line.take() }
 /// Ends the line, after its task was cancelled.

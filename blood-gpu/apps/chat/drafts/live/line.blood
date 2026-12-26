@@ -23,14 +23,16 @@ pub fn line() -> (Line, std.sync.Channel<worker.Far<Asked, Heard>>) {
     (Line { ends: move ends }, move way)
 }
 pub fn Line.load(l: Line, ticket: core.Ticket, scope: DraftScope) {
-    l.ends.send(Asked { ticket, job: .Load(scope.clone()) })
+    // A window takes no message until it has its drafts, so this one is never refused. There is one for each window.
+    l.ends.tell(Asked { ticket, job: .Load(scope.clone()) }, { _ => false })
 }
 /// Saves one window's drafts. Saves happen in the order of the calls. `order` is from `DraftOrder.save`.
 pub fn Line.save(
     l: Line, ticket: core.Ticket, scope: DraftScope, window: chat.drafts.SavedWindow, order: InOrder
 ) {
     let _ = order
-    l.ends.send(Asked { ticket, job: .Save { scope: scope.clone(), window: window.clone() } })
+    let job = Job.Save { scope: scope.clone(), window: window.clone() }
+    l.ends.send(Asked { ticket, job: move job }, { late => unsaved(late) })
 }
 /// Every answer since the last call.
 pub fn Line.take(l: Line) -> Vec<Heard> { l.ends.take() }
@@ -39,6 +41,7 @@ pub fn Line.take(l: Line) -> Vec<Heard> { l.ends.take() }
 pub fn Line.settle(l: Line, until: u64) -> bool needs { std.sys.Clock } {
     l.ends.settle(until, { round => last(round) })
 }
+fn unsaved(a: Asked) -> Heard { Heard { ticket: a.ticket, news: .Saved { ok: false } } }
 fn last(round: u64) -> Asked { Asked { ticket: .new(0), job: .Settle { round } } }
 /// Ends the line, after its task was cancelled.
 pub fn Line.close(l: Line, move way: std.sync.Channel<worker.Far<Asked, Heard>>) { l.ends.close(move way) }

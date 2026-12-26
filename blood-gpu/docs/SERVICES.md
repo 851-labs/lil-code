@@ -46,7 +46,7 @@ One rule for every channel and every list that one thread fills and another empt
 
 A lock is never held while a file is read, a program runs or a server answers. Copy out what that needs, do it, and take the lock again. `apps/chat/connection/link/notes.blood` and `apps/code/definitions/live/room.blood` are examples of both.
 
-`pkg/worker`, `pkg/settings/files` and the live layers of `code.project` and `file_explorer.browser` don't follow this yet.
+The live layer of `file_explorer.browser` doesn't follow this yet.
 
 ## The services
 
