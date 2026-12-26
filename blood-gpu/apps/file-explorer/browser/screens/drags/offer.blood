@@ -46,13 +46,20 @@ priv fn State.is_writing(s: State) -> bool {
 }
 
 /// What closing it asks first. The offer has it too, and costs more.
-pub fn State.leave(s: State) -> block.Leave {
-    if s.jobs.is_empty() { return .Free }
-    .Asks {
-        title: "“${s.jobs[0].title}” isn’t finished.", text: "Closing stops it. What is done already stays."
-        go: "Stop and Close", stay: "Cancel"
+pub fn State.leave(s: State) -> block.Leave { leave_words([j.title.clone() for j in s.jobs]) }
+/// The question before these jobs are stopped. It names each of them, as the yes is for all.
+pub fn leave_words(titles: Vec<str>) -> block.Leave {
+    if titles.is_empty() { return .Free }
+    let (go, stay) = ("Stop and Close", "Cancel")
+    let kept = "What is done already stays."
+    if titles.len() == 1 {
+        return .Asks { title: "“${titles[0]}” isn’t finished.", text: "Closing stops it. $kept", go, stay }
     }
+    let all = std.text.join(["“$t”" for t in titles], "\n")
+    .Asks { title: "${titles.len()} jobs aren’t finished.", text: "Closing stops all of them. $kept\n\n$all", go, stay }
 }
+/// What `close` would stop, with its name.
+pub fn State.unfinished(s: State) -> Vec<(core.Ticket, str)> { [(j.ticket, j.title.clone()) for j in s.jobs] }
 
 /// Whether it can be done now.
 fn State.can(s: State, a: Act) -> bool {

@@ -47,7 +47,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
         }
         .Run(command) => s.run(s.lead, command, mut cmds)
         .At(id, m) => s.on_win(id, move m, mut cmds)
-        .Close(ids) => s.drop(ids, mut cmds)
+        .Close { tabs, stops } => s.close(tabs, stops, mut cmds)
         .Detach(tab) => s.detach(tab)
         .Look(look) => s.look = look
         .ToggleHud => s.tools.toggle_hud()
@@ -125,7 +125,7 @@ priv fn State.on_win(mut s: State, id: u64, move m: WinMsg, mut cmds: ui.Cmds<Ms
             s.wins[w].carry.on(move m, mut c)
         }
         .Drop(m) => s.wins[w].on_drop(move m, mut cmds)
-        .CloseOthers(tab) => s.close([t.id for t in s.wins[w].tabs if t.id != tab], mut cmds)
+        .CloseOthers(tab) => s.close([t.id for t in s.wins[w].tabs if t.id != tab], [], mut cmds)
     }
 }
 priv fn State.on_strip(mut s: State, w: u64, move e: kit.strip.Event, mut cmds: ui.Cmds<Msg>)
@@ -136,7 +136,7 @@ priv fn State.on_strip(mut s: State, w: u64, move e: kit.strip.Event, mut cmds: 
     let win = s.wins[w].id
     match move e {
         .Select(id) => s.wins[w].show(s.wins[w].number(id))
-        .Close(id) => s.close([s.wins[w].number(id)], mut cmds)
+        .Close(id) => s.close([s.wins[w].number(id)], [], mut cmds)
         .Menu(id) => {
             let menu = ui.Menu.new<Msg>()
             let n = s.wins[w].number(id)
@@ -243,34 +243,38 @@ priv fn Win.keep_shown(mut w: Win, gone: u64) {
     if w.at(w.shown) is .None && !w.tabs.is_empty() { w.show(w.tabs[std.num.min(gone, w.tabs.len() - 1)].id) }
 }
 
-/// Asks first if something is unfinished in one of them that can't go on in another tab.
-priv fn State.close(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
+/// Asks first if something is unfinished in one of them that can't go on in another tab. The person agreed to stop
+/// `stops` already. A job that began since then is asked about too.
+fn State.close(mut s: State, ids: Vec<u64>, stops: Vec<core.Ticket>, mut cmds: ui.Cmds<Msg>)
     needs {
         file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.QuickLook
         file_explorer.views.Service
     } {
     let others = s.tab_ids().any({ id => !ids.contains(id) })
+    let (jobs, titles): (Vec<core.Ticket>, Vec<str>) = ([], [])
     for w in s.wins {
         for t in w.tabs {
             if !ids.contains(t.id) || others && t.browser.hands_over() { continue }
-            if t.browser.leave() is .Asks { title, text, go, stay } {
-                let ask = ui.Alert.new<Msg>(title, text)
-                ask.button(go, .Destructive, .Close(ids.clone()))
-                ask.cancel(stay)
-                cmds.alert(move ask)
-                return
+            for (job, title) in t.browser.unfinished() {
+                jobs.push(job)
+                titles.push(title.clone())
             }
         }
     }
-    s.drop(ids, mut cmds)
+    if jobs.all({ j => stops.contains(j) }) { return s.drop(ids, stops, mut cmds) }
+    let .Asks { title, text, go, stay } = file_explorer.browser.screens.leave_words(titles) else { return }
+    let ask = ui.Alert.new<Msg>(title, text)
+    ask.button(go, .Destructive, .Close { tabs: ids.clone(), stops: move jobs })
+    ask.cancel(stay)
+    cmds.alert(move ask)
 }
 /// Without a tab there is no window, and without a window nothing left to do. Jobs go on in another tab.
-fn State.drop(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
+priv fn State.drop(mut s: State, ids: Vec<u64>, stops: Vec<core.Ticket>, mut cmds: ui.Cmds<Msg>)
     needs {
         file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.QuickLook
         file_explorer.views.Service
     } {
-    if s.tab_ids().all({ id => ids.contains(id) }) && !s.may_end(ids, mut cmds) { return }
+    if s.tab_ids().all({ id => ids.contains(id) }) && !s.may_end(ids, stops, mut cmds) { return }
     for id in ids {
         let .Some((w, i)) = s.at(id) else { continue }
         let .Some(t) = s.wins[w].tabs.try_remove(i) else { continue }
@@ -322,12 +326,12 @@ priv fn State.run(mut s: State, win: u64, command: str, mut cmds: ui.Cmds<Msg>)
                 s.put(s.wins.len() - 1, Tab { id: s.number(), browser: move look }, true)
             }
             .NewTab => s.add(win, s.wins[w].tabs[i].browser.spot(), true)
-            .CloseTab => s.close([shown], mut cmds)
+            .CloseTab => s.close([shown], [], mut cmds)
             .NextTab => s.wins[w].show(s.wins[w].tabs[(i + 1) % n].id)
             .PreviousTab => s.wins[w].show(s.wins[w].tabs[(i + n - 1) % n].id)
             .Detach => s.detach(shown)
             .Merge => s.merge(win)
-            .CloseWindow if s.wins.len() > 1 => s.close([t.id for t in s.wins[w].tabs], mut cmds)
+            .CloseWindow if s.wins.len() > 1 => s.close([t.id for t in s.wins[w].tabs], [], mut cmds)
             .CloseWindow | .Quit => {
                 let writes = false
                 for k in 0..s.infos.len() {
@@ -338,7 +342,7 @@ priv fn State.run(mut s: State, win: u64, command: str, mut cmds: ui.Cmds<Msg>)
                 }
                 // Once that is done, or it is said to be unfinished.
                 if writes { return cmds.send(.At(win, .Run(command.clone()))) }
-                s.close(s.tab_ids(), mut cmds)
+                s.close(s.tab_ids(), [], mut cmds)
             }
         }
         return
@@ -399,7 +403,7 @@ priv fn State.answer(mut s: State, id: u64, move asks: Vec<block.Ask>, mut cmds:
                 s.options = !s.options
                 s.step_back(.Options)
             }
-            .Close => s.close([id], mut cmds)
+            .Close => s.close([id], [], mut cmds)
         }
     }
 }

@@ -306,3 +306,23 @@ test "a job goes on in another window when its own closes, and only the last win
     d.say(.Run("undo"))
     assert !d.page.world.has(made)
 }
+test "quitting names the jobs of all windows, and its yes is for no other job" {
+    let d = opened()
+    d.page.world.is_slow = true
+    d.say(.Run("new-folder"))
+    press(mut d, .Char { ch: 'n' })
+    d.say(.Run("pictures"))
+    d.say(.Run("new-folder"))
+    let (first, second) = (front_of(d, 0).unfinished(), front_of(d, 1).unfinished())
+    assert first.len() == 1 && second.len() == 1
+    let words = file_explorer.browser.screens.leave_words([first[0].1.clone(), second[0].1.clone()])
+    assert words is .Asks { title, text, .. } && title.starts_with("2 jobs") && text.contains(second[0].1)
+    d.say(.Run("window-quit"))
+    assert d.page.inner.wins.len() == 2 && alerts(d) == 1
+    let tabs = d.page.inner.tab_ids()
+    // The second job began after the alert that this answers.
+    d.say(.Close { tabs: tabs.clone(), stops: [first[0].0] })
+    assert d.page.inner.wins.len() == 2 && front_of(d, 0).unfinished().len() == 1
+    d.say(.Close { tabs, stops: [first[0].0, second[0].0] })
+    assert d.page.inner.wins.is_empty()
+}

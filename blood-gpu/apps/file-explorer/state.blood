@@ -40,7 +40,7 @@ pub enum Msg {
     /// For the window with this number.
     At(u64, WinMsg)
     /// The answer to whether these tabs may close although something is unfinished.
-    Close(Vec<u64>)
+    Close { tabs: Vec<u64>, stops: Vec<core.Ticket> }
     /// This tab gets a window of its own.
     Detach(u64)
     Look(ui.Appearance), ToggleHud

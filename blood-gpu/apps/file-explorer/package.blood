@@ -3,7 +3,7 @@ Package {
     name: "file_explorer"
     entry: "file_explorer.main"
     deps: [
-        Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }
+        Dep { name: "core" }, Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }
         Dep { name: "block", allow_ffi: true }, Dep { name: "replay", allow_ffi: true }
         Dep { name: "file_explorer.pictures", allow_ffi: true }, Dep { name: "file_explorer.browser" }, Dep { name: "file_explorer.outside" }
         Dep { name: "file_explorer.views" }, Dep { name: "file_explorer.browser.screens", allow_ffi: true }
@@ -17,5 +17,5 @@ Package {
         symbols: ["file_explorer_*"]
         macos: Link { c_sources: ["bell.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit"] }
     }
-    test_deps: [Dep { name: "core" }, Dep { name: "verify", source: .Blood }]
+    test_deps: [Dep { name: "verify", source: .Blood }]
 }

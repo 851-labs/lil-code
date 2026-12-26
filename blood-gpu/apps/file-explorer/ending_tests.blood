@@ -43,7 +43,7 @@ test "quitting tries a failed save again, and asks when it fails once more" {
     assert !is_over(d) && alerts(d) == 0 && d.page.views.saving is .Waits
     hear(mut d, .Failed, .NotSaved)
     assert !is_over(d) && alerts(d) == 1
-    d.say(.End(.Stay))
+    d.say(.End(.Stay(d.page.inner.rounds)))
     assert !is_over(d) && d.page.inner.ending is .None
     // News that comes later quits nothing.
     hear(mut d, .Done, .Saved)
@@ -51,7 +51,10 @@ test "quitting tries a failed save again, and asks when it fails once more" {
     d.page.views.saving = .Failed
     d.say(.Run("window-quit"))
     hear(mut d, .Failed, .NotSaved)
-    d.say(.End(.Anyway))
+    // The answer to the question before that.
+    d.say(.End(.Anyway(d.page.inner.rounds - 1)))
+    assert !is_over(d)
+    d.say(.End(.Anyway(d.page.inner.rounds)))
     assert is_over(d)
 }
 test "quitting asks when saving takes too long, once" {

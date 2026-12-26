@@ -2,16 +2,19 @@
 namespace file_explorer
 
 /// Quitting waits for the file with the views, or has asked what to do without it. `tabs` are those that may close:
-/// what is unfinished in them was asked about, and one that is opened meanwhile stays.
-struct Ending { round: u64, tabs: Vec<u64>, asked: bool = false }
+/// one that is opened meanwhile stays. `stops` are the jobs that may end with them.
+struct Ending { round: u64, tabs: Vec<u64>, stops: Vec<core.Ticket>, asked: bool = false }
 @derive(Copy) enum EndMsg {
     /// This round of waiting takes too long.
     Late(u64)
-    Anyway, Stay
+    /// The answers to the question of this round, and to no later one.
+    Anyway(u64), Stay(u64)
 }
 
 /// Whether the last tabs may go now. If not, it goes on by itself or asks.
-fn State.may_end(mut s: State, tabs: Vec<u64>, mut cmds: ui.Cmds<Msg>) -> bool needs { file_explorer.views.Service } {
+fn State.may_end(
+    mut s: State, tabs: Vec<u64>, stops: Vec<core.Ticket>, mut cmds: ui.Cmds<Msg>
+) -> bool needs { file_explorer.views.Service } {
     if s.anyway || file_explorer.views.Service.saving() is .Done {
         s.ending = .None
         return true
@@ -21,7 +24,7 @@ fn State.may_end(mut s: State, tabs: Vec<u64>, mut cmds: ui.Cmds<Msg>) -> bool n
     // The disk may have room again.
     file_explorer.views.Service.save_again()
     s.rounds += 1
-    s.ending = .Some(Ending { round: s.rounds, tabs: tabs.clone() })
+    s.ending = .Some(Ending { round: s.rounds, tabs: tabs.clone(), stops: stops.clone() })
     cmds.after(std.time.millis(worker.LAST_SAVES_MS.to_i64()), .End(.Late(s.rounds)))
     false
 }
@@ -36,18 +39,19 @@ fn State.end_after(mut s: State, mut cmds: ui.Cmds<Msg>)
         .Waits => {}
         .Failed => if !e.asked { s.ask_to_end("They couldn’t be saved.", mut cmds) }
         .Done => {
-            let tabs = e.tabs.clone()
+            let (tabs, stops) = (e.tabs.clone(), e.stops.clone())
             s.ending = .None
-            s.drop(tabs, mut cmds)
+            s.close(tabs, stops, mut cmds)
         }
     }
 }
 priv fn State.ask_to_end(mut s: State, why: str, mut cmds: ui.Cmds<Msg>) {
-    let .Some(e) = s.ending else { return }
-    s.ending = .Some(Ending { round: e.round, tabs: e.tabs.clone(), asked: true })
+    let .Some(e) = std.mem.replace(mut s.ending, .None) else { return }
+    let round = e.round
+    s.ending = .Some(Ending { asked: true, ..move e })
     let a = ui.Alert.new<Msg>("Do you want to quit without your last changes to how folders are shown?", why)
-    a.button("Cancel", .Cancel, .End(.Stay))
-    a.button("Quit Anyway", .Destructive, .End(.Anyway))
+    a.button("Cancel", .Cancel, .End(.Stay(round)))
+    a.button("Quit Anyway", .Destructive, .End(.Anyway(round)))
     cmds.alert(move a)
 }
 fn State.on_end(mut s: State, m: EndMsg, mut cmds: ui.Cmds<Msg>)
@@ -59,12 +63,12 @@ fn State.on_end(mut s: State, m: EndMsg, mut cmds: ui.Cmds<Msg>)
         .Late(round) => if s.ending is .Some(e) && e.round == round && !e.asked {
             s.ask_to_end("They are still being saved.", mut cmds)
         }
-        .Anyway => if s.ending is .Some(e) {
-            let tabs = e.tabs.clone()
+        .Anyway(round) => if s.ending is .Some(e) && e.round == round {
+            let (tabs, stops) = (e.tabs.clone(), e.stops.clone())
             s.anyway = true
-            s.drop(tabs, mut cmds)
+            s.close(tabs, stops, mut cmds)
             s.anyway = false
         }
-        .Stay => s.ending = .None
+        .Stay(round) => if s.ending is .Some(e) && e.round == round { s.ending = .None }
     }
 }

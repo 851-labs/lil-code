@@ -68,6 +68,7 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
                 "Delete everything in the Trash for good?", "This is the Trash of every disk. It can’t be undone."
             )
             ask.critical = true
+            // It names no files: the yes is for whatever is there by then, as the title says.
             ask.button("Empty Trash", .Destructive, .EmptyTrash)
             ask.cancel("Cancel")
             cmds.alert(move ask)
