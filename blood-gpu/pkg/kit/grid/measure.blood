@@ -56,7 +56,8 @@ pub fn bench_band(mut b: std.perf.Bencher) -> u64 {
     page.grid.band = .Some(Band { x: 2.0, y: 2.0, to: from, was: [], turns: false })
     while b.step() {
         n += 1
-        let _ = page.grid.pull(Spot { x: 700.0 + (n % 2).to_f32() * 300.0, y: 300.0, up: end, ..from }, 0)
+        let to = Spot { x: 700.0 + (n % 2).to_f32() * 300.0, y: 300.0, up: end, ..from }
+        let _ = page.grid.pull(to, 0) { _i => Item { name: "" } }
         scene.invalidate()
         let _ = scene.step(page, mut shell, ui.OutlineText {})
     }

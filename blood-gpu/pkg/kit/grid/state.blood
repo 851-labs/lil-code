@@ -25,6 +25,8 @@ pub struct Item {
     pub note: str = ""
     /// Something can be dropped on it, and it opens when that is held over it for a moment.
     pub takes: bool = false
+    /// The name has no ending, so all of it is selected when it is edited.
+    pub whole: bool = false
     /// It is there and yet not: hidden, or cut.
     pub faint: bool = false
 }
@@ -52,6 +54,8 @@ pub struct State {
     priv pending: Option<u64> = .None
     priv typed: kit.list.Typed = kit.list.Typed.new()
     priv grab: Option<Grab> = .None
+    /// What was taken from here last. It stays in the hand when a folder that opened shows other cells.
+    priv hand: Hand = Hand {}
     priv band: Option<Band> = .None
     /// When the grid last scrolled under the hand.
     priv crept: u64 = 0
@@ -72,7 +76,10 @@ pub struct State {
     /// The press was on the name of what was chosen alone already.
     again: bool
     moved: bool = false
+    /// The cell isn't shown any more. Only the hand still has it.
+    gone: bool = false
 }
+struct Hand { id: str = "", name: str = "", ids: Vec<str> = [] }
 struct Band {
     /// Where it began in the content, and where the hand is in the box.
     x: f32
@@ -84,14 +91,7 @@ struct Band {
 }
 @derive(Copy, Eq) struct Aim { cell: u64, since: u64, done: bool = false }
 @derive(Copy) struct Slow { cell: u64, since: u64 }
-struct Edit {
-    cell: u64
-    field: ui.TextField
-    /// The field had the keyboard, so losing it ends the editing.
-    seen: bool = false
-    /// Why it can't be the name, or "".
-    problem: str = ""
-}
+struct Edit { cell: u64, name: kit.Renaming }
 
 /// The pointer, in the box and from its top left in the window. `up` is how far the content was scrolled.
 @derive(Copy, Eq) pub struct Spot { priv x: f32, priv y: f32, priv left: f32, priv top: f32, priv up: f32 }
@@ -170,11 +170,15 @@ pub fn State.show(mut s: State, move ids: Vec<str>, move groups: Vec<Group> = []
     s.picks.moved({ i => places.lookup(old[i]) })
     if s.pending is .Some(i) { s.pending = places.lookup(old[i]) }
     if s.grab is .Some(g) {
-        s.grab = match places.lookup(old[g.cell]) { .Some(cell) => .Some(Grab { cell, ..g }), .None => .None }
+        let to: Option<u64> = if g.gone { .None } else { places.lookup(old[g.cell]) }
+        s.grab = match to {
+            .Some(cell) => .Some(Grab { cell, ..g })
+            .None => if g.moved { .Some(Grab { cell: 0, gone: true, ..g }) } else { .None }
+        }
     }
     if s.edit is .Some(e) {
         s.edit = match places.lookup(old[e.cell]) {
-            .Some(cell) => .Some(Edit { cell, field: e.field.clone(), seen: e.seen, problem: e.problem.clone() })
+            .Some(cell) => .Some(Edit { cell, name: e.name.clone() })
             .None => .None
         }
     }
@@ -202,6 +206,8 @@ priv fn State.settle(mut s: State, at: f32) {
 }
 
 pub fn State.ids(s: State) -> [str] { s.ids.view_of() }
+/// What was dragged from here last, also when other cells are shown by now.
+pub fn State.dragged(s: State) -> [str] { s.hand.ids.view_of() }
 /// In the order of the grid.
 pub fn State.chosen(s: State) -> Vec<str> { [s.ids[i].clone() for i in s.picks.rows()] }
 pub fn State.count_chosen(s: State) -> u64 { s.picks.count() }
@@ -237,11 +243,14 @@ priv fn State.place(s: State, t: Target) -> Place {
         .Before(i) => .Before(std.num.min(i, s.ids.len())), .Inside => .Inside
     }
 }
-/// The same for the content. `own` came from this grid.
+/// The same for the content. `own` is for what came from this grid.
 fn State.target(s: State, x: f32, y: f32, own: bool, about: |u64| -> Item) -> Option<Target> {
-    if s.lay.hit(x, y) is .Some((i, _)) && !(own && s.picks.has(i)) && about(i).takes { return .Some(.On(i)) }
+    if s.lay.hit(x, y) is .Some((i, _)) && about(i).takes && !(own && s.hand.ids.contains(s.ids[i])) {
+        return .Some(.On(i))
+    }
     if s.o.between { return .Some(.Before(s.lay.gap(x, y))) }
-    if own { .None } else { .Some(.Inside) }
+    // What is here already doesn't move.
+    if own && s.find(s.hand.id) is .Some(_) { .None } else { .Some(.Inside) }
 }
 
 /// Scrolls just far enough that the cell shows, and the heading with it if it is in the first line.
@@ -262,38 +271,35 @@ priv fn State.around(s: State, cell: u64) -> (f32, f32) {
     (top, std.num.min(r.bottom() + TOP, top + std.num.max(s.held.view, 1.0)))
 }
 
-/// Edits the name of a cell in its place. All of it is selected but the ending.
-pub fn State.begin_rename<M>(mut s: State, id: str, name: str, mut cmds: ui.Cmds<M>) {
+/// Edits the name of a cell in its place.
+pub fn State.begin_rename<M>(mut s: State, id: str, item: Item, mut cmds: ui.Cmds<M>) {
     let .Some(cell) = s.find(id) else { return }
     s.picks.only(cell)
     let (top, bottom) = s.around(cell)
     // It is there at once: what is typed next is for the field.
     if s.held.view > 0.0 { s.held.put(std.num.min(top, std.num.max(s.held.target(), bottom - s.held.view))) }
-    let field = ui.TextField {}
-    field.set(name)
-    field.select(0, kit.stem(name))
     s.slow = .None
-    s.edit = .Some(Edit { cell, field: move field })
+    s.edit = .Some(Edit { cell, name: kit.Renaming.of(item.name, item.whole) })
     cmds.focus(s.focus_id())
 }
 /// What is wrong with the name that is typed, or "". It can't be left with Return then, and leaving it otherwise
 /// changes nothing.
 pub fn State.set_problem(mut s: State, problem: str) {
     let .Some(e) = s.edit else { return }
-    s.edit = .Some(Edit { cell: e.cell, field: e.field.clone(), seen: e.seen, problem: problem.clone() })
+    s.edit = .Some(Edit { cell: e.cell, name: kit.Renaming { problem: problem.clone(), ..e.name.clone() } })
 }
 priv fn State.end_edit(mut s: State, keep: bool, about: |u64| -> Item) -> Option<Out> {
     let .Some(e) = std.mem.replace(mut s.edit, .None) else { return .None }
-    let name = e.field.value.clone()
-    if !keep || !e.problem.is_empty() || name.trim().is_empty() || name == about(e.cell).name { return .None }
+    if !keep { return .None }
+    let name = e.name.result(about(e.cell).name)?
     .Some(.Edited { id: s.ids[e.cell].clone(), name: move name })
 }
 priv fn State.type_in(mut s: State, change: ui.FieldChange) -> Option<Out> {
     let .Some(e) = s.edit else { return .None }
-    let field = e.field.clone()
+    let field = e.name.field.clone()
     let _ = field.apply_change(change)
     let out: Out = .Typed { id: s.ids[e.cell].clone(), name: field.value.clone() }
-    s.edit = .Some(Edit { cell: e.cell, field: move field, seen: e.seen })
+    s.edit = .Some(Edit { cell: e.cell, name: kit.Renaming { field: move field, seen: e.name.seen } })
     .Some(move out)
 }
 
@@ -323,7 +329,7 @@ pub fn State.on<M>(mut s: State, move m: Msg, mut cmds: ui.Cmds<M>, about: |u64|
             cmds.focus(s.focus_id())
             return s.press(hit, at, clicks, mods, front)
         }
-        .Pull(to) => return s.pull(to, now)
+        .Pull(to) => return s.pull(to, now, about)
         .Release(at) => {
             if s.band is .Some(_) { s.band = .None }
             let .Some(g) = std.mem.replace(mut s.grab, .None) else { return .None }
@@ -372,7 +378,7 @@ pub fn State.on<M>(mut s: State, move m: Msg, mut cmds: ui.Cmds<M>, about: |u64|
         }
         .Slow => if std.mem.replace(mut s.slow, .None) is .Some(w) && w.cell < s.ids.len() {
             let id = s.ids[w.cell].clone()
-            s.begin_rename(id, about(w.cell).name, mut cmds)
+            s.begin_rename(id, about(w.cell), mut cmds)
         }
         .Land(t) => {
             s.aim = .None
@@ -380,7 +386,7 @@ pub fn State.on<M>(mut s: State, move m: Msg, mut cmds: ui.Cmds<M>, about: |u64|
         }
         .Field(.Edit(change)) => return s.type_in(change)
         .Field(.Enter) => {
-            if s.edit is .Some(e) && !e.problem.is_empty() { return .None }
+            if s.edit is .Some(e) && !e.name.problem.is_empty() { return .None }
             cmds.focus(s.focus_id())
             return s.end_edit(true, about)
         }
@@ -390,7 +396,7 @@ pub fn State.on<M>(mut s: State, move m: Msg, mut cmds: ui.Cmds<M>, about: |u64|
         }
         .FieldWaits => if s.edit is .Some(_) { cmds.focus_caret(s.field_id()) }
         .FieldSeen => if s.edit is .Some(e) {
-            s.edit = .Some(Edit { cell: e.cell, field: e.field.clone(), seen: true, problem: e.problem.clone() })
+            s.edit = .Some(Edit { cell: e.cell, name: kit.Renaming { seen: true, ..e.name.clone() } })
         }
         .FieldLeft => return s.end_edit(true, about)
     }
@@ -426,7 +432,7 @@ priv fn State.press(
     .Some(.Chose)
 }
 
-fn State.pull(mut s: State, to: Spot, now: u64) -> Option<Out> {
+fn State.pull(mut s: State, to: Spot, now: u64, about: |u64| -> Item) -> Option<Out> {
     if s.band is .Some(b) {
         let moved = b.moved || far(b.to, to)
         // Until it has moved, `to` is where it was pressed.
@@ -443,6 +449,7 @@ fn State.pull(mut s: State, to: Spot, now: u64) -> Option<Out> {
     let f = g.from
     let from = s.lay.room(g.cell).offset(f.left, f.top - f.up)
     let id = s.ids[g.cell].clone()
+    s.hand = Hand { id: id.clone(), name: about(g.cell).name.clone(), ids: s.chosen() }
     .Some(.Carry(.Lift { id, node: ui.NO_KEY, from, start_x: f.left + f.x, start_y: f.top + f.y, x, y }))
 }
 fn far(a: Spot, b: Spot) -> bool {
@@ -488,7 +495,10 @@ priv fn State.key<M>(
 ) -> Option<Out> {
     let now = cmds.now()
     s.slow = .None
-    if s.edit is .Some(_) { return s.early(key, mut cmds, about) }
+    if s.edit is .Some(e) {
+        let typed = e.name.early(key)?
+        return s.on(.Field(move typed), mut cmds, about)
+    }
     let n = s.ids.len()
     match key {
         .Escape => if std.mem.replace(mut s.band, .None) is .Some(b) {
@@ -500,7 +510,7 @@ priv fn State.key<M>(
             if !s.picks.has(i) { return .None }
             let id = s.ids[i].clone()
             if !s.o.edits { return .Some(.Opened(move id)) }
-            if s.picks.count() == 1 { s.begin_rename(id, about(i).name, mut cmds) }
+            if s.picks.count() == 1 { s.begin_rename(id, about(i), mut cmds) }
         }
         .Char { .. } => if n > 0 {
             s.picks.all(n, 0)
@@ -537,24 +547,11 @@ fn State.next(s: State, key: ui.KeyIn) -> Option<u64> {
         _ => .None
     }
 }
-/// What is typed before the field has the keyboard.
-priv fn State.early<M>(mut s: State, key: ui.KeyIn, mut cmds: ui.Cmds<M>, about: |u64| -> Item) -> Option<Out> {
-    let .Some(e) = s.edit else { return .None }
-    let selection = e.field.selection
-    match key {
-        .Enter => s.on(.Field(.Enter), mut cmds, about)
-        .Escape => s.on(.Field(.Escape), mut cmds, about)
-        .Space => s.type_in(ui.FieldChange { operation: .Type, selection, text: " " })
-        .Backspace => s.type_in(ui.FieldChange { operation: .Backspace, selection, text: "" })
-        .Delete => s.type_in(ui.FieldChange { operation: .ForwardDelete, selection, text: "" })
-        _ => .None
-    }
-}
 priv fn State.letters(mut s: State, text: str, now: u64, about: |u64| -> Item) -> Option<Out> {
     s.slow = .None
     if s.edit is .Some(e) {
-        let selection = e.field.selection
-        return s.type_in(ui.FieldChange { operation: .Type, selection, text: text.clone() })
+        let .Edit(change) = e.name.typing(text) else { return .None }
+        return s.type_in(change)
     }
     let i = s.typed.next(text, now, s.ids.len(), s.picks.at()) { i, letters =>
         kit.list.begins(about(i).name, letters)

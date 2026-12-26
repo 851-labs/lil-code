@@ -111,7 +111,7 @@ impl ui.App<PageMsg> for Page {
             }) { mut v, move c =>
                 let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, c.side, c.side), fill: p.accent })
             }
-            s.grid.draw_carried(s.carry, p, mut v, { i => s.names[i].clone() })
+            s.grid.draw_carried(s.carry, p, mut v)
             s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
         }
     }
@@ -253,6 +253,22 @@ test "chosen cells are dragged onto one that takes them, which opens when they s
     d.send(.Up { x: from.0 + 12.0, y: from.1 })
     d.frames(3)
     assert d.page.said.len() == 2 && d.page.carry.held() is .None
+}
+
+test "a folder that opens under the hand shows other cells, and the drag goes on into them" {
+    let d = page(40)
+    let (from, to) = (at(d, 1), at(d, 10))
+    drag(mut d, [from, (from.0 + 10.0, from.1), to])
+    d.wait(800)
+    d.page.names = ["Inner $i.txt" for i in 0..3]
+    d.page.grid.show(["inner $i" for i in 0..3])
+    d.redraw()
+    d.send(.Move { x: 300.0, y: 300.0 })
+    assert d.page.carry.holds("1") && d.page.carry.held() is .Some(h) && h.x == 300.0
+    d.send(.Up { x: 300.0, y: 300.0 })
+    d.frames(3)
+    assert d.page.said == ["spring 10", "inside"] && d.page.grid.dragged() == ["1"]
+    assert d.page.carry.held() is .None && d.page.grid.grab is .None
 }
 
 test "with an order of its own, something lands between two cells" {

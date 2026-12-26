@@ -73,7 +73,7 @@ pub fn State.draw<M: std.Clone>(
     let aimed: Option<u64> = match target { .Some(.On(i)) => .Some(i), _ => .None }
     let k = l.look
     let font = ui.Font.sized(k.text, p.m.type.face(ui.FACE_REGULAR))
-    let lifted = c.held() is .Some(one) && s.grab is .Some(g) && g.moved && s.ids[g.cell] == one.id
+    let lifted = c.held() is .Some(one) && s.grab is .Some(g) && g.moved && !g.gone && s.hand.id == one.id
     let front = v.is_focused(box.child("cells")) && p.key
     let f = Frame {
         p, up, h, front, lifted, aimed, font
@@ -108,10 +108,10 @@ pub fn State.draw<M: std.Clone>(
 }
 
 /// What the hand took from this grid, over everything in the window: the name of the cell and how many there are.
-pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>, name: |u64| -> str) {
-    let .Some(one) = c.held() else { return }
-    let .Some(i) = s.find(one.id) else { return }
-    kit.list.draw_hand(mut v, p, c, name(i), .None, s.picks.count())
+pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>) {
+    if !s.hand.id.is_empty() && c.holds(s.hand.id) {
+        kit.list.draw_hand(mut v, p, c, s.hand.name, .None, s.hand.ids.len())
+    }
 }
 
 priv fn State.draw_lines<M: std.Clone>(
@@ -292,14 +292,16 @@ priv fn State.draw_field<M>(s: State, mut v: ui.View<M>, l: Layout, p: kit.Palet
     let x = std.num.clamp(r.x + words.x + (words.w - wide) / 2.0, 0.0, std.num.max(l.w - wide, 0.0))
     kit.place(mut v, "edit", ui.Rect.new(x, words.y, wide, tall)) { mut v =>
         let id = kit.field_id(v.scope_id().child("name"))
-        let look = kit.Field { w: wide, h: tall, side: WORD_SIDE, problem: e.problem.clone() }
-        kit.owned_field(mut v, "name", "Name", e.field, look, p) { move c => send(.Field(move c)) }
+        let look = kit.Field { w: wide, h: tall, side: WORD_SIDE, problem: e.name.problem.clone() }
+        kit.owned_field(mut v, "name", "Name", e.name.field, look, p) { move c => send(.Field(move c)) }
         let here = v.is_focused(id)
         let at = v.focused_id()
         // Somebody may have gone elsewhere in the meantime.
-        if !here && !e.seen { v.tell(send(if at.is_none() || at == s.focus_id() { .FieldWaits } else { .FieldLeft })) }
-        if here && !e.seen { v.tell(send(.FieldSeen)) }
-        if !here && e.seen { v.tell(send(.FieldLeft)) }
+        if !here && !e.name.seen {
+            v.tell(send(if at.is_none() || at == s.focus_id() { .FieldWaits } else { .FieldLeft }))
+        }
+        if here && !e.name.seen { v.tell(send(.FieldSeen)) }
+        if !here && e.name.seen { v.tell(send(.FieldLeft)) }
     }
     v.end(move line)
     v.end(move list)
@@ -320,7 +322,7 @@ priv fn State.hand<M>(
     let r = c.over(mut v, s.box)?
     let h = c.held()?
     s.creep(mut v, kit.reorder.pull(h.y, r.y, r.bottom()), send)
-    let to = s.target(h.x - r.x, h.y - r.y + up, s.find(h.id) is .Some(_), about)?
+    let to = s.target(h.x - r.x, h.y - r.y + up, h.id == s.hand.id, about)?
     c.land(mut v, send(.Land(to)))
     .Some(to)
 }

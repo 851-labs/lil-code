@@ -1,0 +1,36 @@
+/// A name that is edited in its place, for a view that keeps the field: a grid, or columns.
+namespace kit
+
+pub struct Renaming {
+    pub field: ui.TextField
+    /// The field had the keyboard, so losing it ends the editing.
+    pub seen: bool = false
+    /// Why it can't be the name, or "".
+    pub problem: str = ""
+}
+
+/// All of the name is selected but its ending, or all of it if it is `whole`.
+pub fn Renaming.of(name: str, whole: bool) -> Renaming {
+    let field = ui.TextField {}
+    field.set(name)
+    field.select(0, if whole { name.len() } else { stem(name) })
+    Renaming { field: move field }
+}
+/// The new name, if there is one that can be. `was` is the old one.
+pub fn Renaming.result(r: Renaming, was: str) -> Option<str> {
+    let name = r.field.value
+    if !r.problem.is_empty() || name.trim().is_empty() || name == was { .None } else { .Some(name.clone()) }
+}
+/// What a key means for the field that hasn't the keyboard yet. Until then what is typed comes to the view.
+pub fn Renaming.early(r: Renaming, key: ui.KeyIn) -> Option<FieldEvent> {
+    match key {
+        .Enter => .Some(.Enter), .Escape => .Some(.Escape)
+        .Space => .Some(r.typing(" "))
+        .Backspace => .Some(.Edit(ui.FieldChange { operation: .Backspace, selection: r.field.selection, text: "" }))
+        .Delete => .Some(.Edit(ui.FieldChange { operation: .ForwardDelete, selection: r.field.selection, text: "" }))
+        _ => .None
+    }
+}
+pub fn Renaming.typing(r: Renaming, text: str) -> FieldEvent {
+    .Edit(ui.FieldChange { operation: .Type, selection: r.field.selection, text: text.clone() })
+}
