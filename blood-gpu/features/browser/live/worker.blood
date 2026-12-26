@@ -16,6 +16,12 @@ pub fn serve_unseen(
     let _ = try std.sys.Fs.make_dir_all(trash)
     provide { BoxPerson(home, trash), disk.BoxTrash(trash) } { serve_with(way, data) }
 }
+/// The same for the person who runs the app and sees it, with their own Trash.
+pub fn serve(
+    way: std.sync.Channel<connection.link.Far<Asked, model.browser.Heard>>, home: str, data: str
+) needs {
+    std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, connection.link.Wake, Mac, Hands, Shovel, disk.Calls
+} { provide { MacIndex, MacPerson(home), disk.MacTrash } { serve_with(way, data) } }
 fn serve_with(way: std.sync.Channel<connection.link.Far<Asked, model.browser.Heard>>, data: str) needs {
     std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, connection.link.Wake, Mac, Hands, Shovel, Person
     disk.Calls, disk.Trash

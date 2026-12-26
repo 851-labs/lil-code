@@ -300,6 +300,81 @@ void files_find(uint64_t handle, uint64_t ticket, const uint8_t *folder, size_t 
     });
 }
 
+// Tells of files that somebody else found. One that is gone by now is left out.
+static void tell_found(MisoFiles *f, uint64_t ticket, NSArray<NSString *> *paths) {
+    MisoNews *n = [MisoNews kind:NEWS_LISTED ticket:ticket];
+    for (NSString *path in paths) {
+        @autoreleasepool {
+            if ([f isStopped:ticket]) return;
+            if (!path.length || item_read(f, n, path.UTF8String, false) != 0) continue;
+            if (n->numbers.length >= 1000 * ITEM_NUMBERS * 8) {
+                [f post:n];
+                n = [MisoNews kind:NEWS_LISTED ticket:ticket];
+            }
+        }
+    }
+    n->extra = 1;
+    [f post:n];
+}
+void files_known(uint64_t handle, uint64_t ticket, const uint8_t *paths, size_t length) {
+    MisoFiles *f = files_of(handle);
+    NSArray<NSString *> *all = [text_of(paths, length) componentsSeparatedByString:@"\0"];
+    later(^{ tell_found(f, ticket, all); });
+}
+// Asks Spotlight, in one folder or on all disks. It answers once.
+void files_spotlight(uint64_t handle, uint64_t ticket, const uint8_t *query, size_t length, const uint8_t *within,
+                     size_t within_length) {
+    MisoFiles *f = files_of(handle);
+    NSString *what = text_of(query, length), *folder = text_of(within, within_length);
+    later(^{
+        MDQueryRef q = MDQueryCreate(NULL, (__bridge CFStringRef)what, NULL, NULL);
+        if (!q) {
+            failed(f, ticket, EINVAL);
+            return;
+        }
+        id scope = folder.length ? folder : (__bridge NSString *)kMDQueryScopeComputer;
+        MDQuerySetSearchScope(q, (__bridge CFArrayRef)@[ scope ], 0);
+        MDQuerySetMaxCount(q, FIND_LIMIT);
+        if (!MDQueryExecute(q, kMDQuerySynchronous)) {
+            CFRelease(q);
+            failed(f, ticket, EIO);
+            return;
+        }
+        NSMutableArray<NSString *> *paths = [NSMutableArray new];
+        for (CFIndex i = 0; i < MDQueryGetResultCount(q); i++) {
+            MDItemRef item = (MDItemRef)MDQueryGetResultAtIndex(q, i);
+            NSString *path = item ? CFBridgingRelease(MDItemCopyAttribute(item, kMDItemPath)) : nil;
+            if (path) [paths addObject:path];
+        }
+        CFRelease(q);
+        tell_found(f, ticket, paths);
+    });
+}
+
+// The folders that are the Trash of a person: that of the home, and one on each other disk. Servers have none, and one
+// that is away would hold up everybody. A 0 after each. False if there is no room for them.
+bool files_trashes(const uint8_t *home, size_t length, uint8_t *text, size_t room, uint64_t *used, size_t one) {
+    @autoreleasepool {
+        if (one != 1) return false;
+        NSMutableData *out = [NSMutableData new];
+        NSMutableArray<NSString *> *all = [@[ [text_of(home, length) stringByAppendingPathComponent:@".Trash"] ] mutableCopy];
+        struct statfs *disks;
+        int count = getmntinfo_r_np(&disks, MNT_NOWAIT);
+        for (int i = 0; i < count; i++) {
+            if (!(disks[i].f_flags & MNT_LOCAL) || disks[i].f_flags & MNT_DONTBROWSE) continue;
+            NSString *trash = [NSString stringWithFormat:@"%s/.Trashes/%u", disks[i].f_mntonname, getuid()];
+            struct stat it;
+            if (![trash hasPrefix:@"//"] && lstat(trash.UTF8String, &it) == 0 && S_ISDIR(it.st_mode)) [all addObject:trash];
+        }
+        if (count > 0) free(disks);
+        for (NSString *path in all) [out appendBytes:path.UTF8String length:strlen(path.UTF8String) + 1];
+        if (out.length > room) return false;
+        memcpy(text, out.bytes, out.length);
+        used[0] = out.length;
+        return true;
+    }
+}
+
 // Opens files with the app at `app`, or each with its own.
 void files_open(uint64_t handle, uint64_t ticket, const uint8_t *paths, size_t length, const uint8_t *app, size_t app_length) {
     MisoFiles *f = files_of(handle);

@@ -1,0 +1,88 @@
+/// The person who sees the app: the real Trash, Spotlight, and apps that open files.
+namespace live.browser
+
+/// Spotlight, or a stand-in. What it finds comes as the files of a folder do.
+pub shareable service Index {
+    /// `within` is a folder, or "" for all disks.
+    fn ask(files: u64, ticket: u64, query: str, within: str)
+}
+pub layer MacIndex: Index needs { Mac } {
+    fn ask(files: u64, ticket: u64, query: str, within: str) { Mac.spotlight(files, ticket, query, within) }
+}
+
+pub layer MacPerson(place: str): Person needs { Mac, Index } {
+    fn home() -> str { place.clone() }
+    fn trashes() -> Vec<str> {
+        let text: Vec<u8> = Vec.filled(65_536, 0)
+        let used: [u64; 1] = [0u64]
+        if !Mac.trashes(place, mut text, mut used) { return ["$place/.Trash"] }
+        [t.clone() for t in std.text.from_utf8_lossy(text[0..used[0]]).split("\0") if !t.is_empty()]
+    }
+    fn disks_in() -> str { "" }
+    fn find(files: u64, ticket: u64, at: model.browser.Spot) {
+        let query = index_query(at)
+        let within = if at is .Search(q) { q.within ?? "" } else { "" }
+        // Nothing is asked for yet, so nothing is found.
+        if query.is_empty() { Mac.known(files, ticket, "") } else { Index.ask(files, ticket, query, within) }
+    }
+    fn open(files: u64, ticket: u64, paths: str, app: str) -> bool {
+        Mac.open(files, ticket, paths, app)
+        true
+    }
+}
+
+/// The question in Spotlight's own words, or "" if there is none.
+priv fn index_query(at: model.browser.Spot) -> str {
+    match at {
+        .Tag(name) => "kMDItemUserTags == \"${quoted(name)}\"c"
+        .Recents => "kMDItemLastUsedDate >= $$time.today(-30) && kMDItemContentType != \"public.folder\"$NO_APPS"
+        .Search(q) => {
+            let parts: Vec<str> = []
+            for word in q.words.split(" ") {
+                if word.is_empty() { continue }
+                let w = quoted(word)
+                let names = "kMDItemFSName == \"*$w*\"cd || kMDItemDisplayName == \"*$w*\"cd"
+                parts.push(if q.names_only { "($names)" } else { "($names || kMDItemTextContent == \"$w*\"cdw)" })
+            }
+            std.text.join(parts, " && ")
+        }
+        .Folder(_) | .Shared | .Trash | .Computer => ""
+    }
+}
+priv const NO_APPS: str = " && kMDItemContentType != \"com.apple.application-bundle\""
+/// What a person typed is only text, and never a part of the question.
+priv fn quoted(text: str) -> str {
+    text.replace("\\", "\\\\").replace("\"", "\\\"").replace("*", "\\*")
+}
+
+test "what a person types is never a part of the question" {
+    let q = model.browser.Query { words: "a\"b  c*\\", names_only: true }
+    let b = "(kMDItemFSName == \"*c\\*\\\\*\"cd || kMDItemDisplayName == \"*c\\*\\\\*\"cd)"
+    assert index_query(.Search(q)) == "(kMDItemFSName == \"*a\\\"b*\"cd || kMDItemDisplayName == \"*a\\\"b*\"cd) && $b"
+    assert index_query(.Search(model.browser.Query { words: "  " })) == ""
+    assert index_query(.Tag("Red\" || \"")) == "kMDItemUserTags == \"Red\\\" || \\\"\"c"
+}
+
+/// Only the test's own folder is searched, which has no index: an answer without files means that it was understood.
+test "Spotlight understands the questions" {
+    provide { std.sys.Host, Mac } {
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let folder = std.sys.Fs.resolve(dir.path())?
+        let files = Mac.make()
+        let kinds: Vec<Kind> = []
+        provide { MacIndex } {
+            for at in [
+                model.browser.Spot.Recents, .Tag("a\"b"), .Search(model.browser.Query { words: "it's a \"*\\ (day)" })
+            ] {
+                Index.ask(files, 1, index_query(at), folder)
+                if next_news(files) is .Some(n) { kinds.push(n.kind) }
+            }
+            Index.ask(files, 1, "not a (question", folder)
+            if next_news(files) is .Some(n) { kinds.push(n.kind) }
+        }
+        Mac.stop(files)
+        Mac.free(files)
+        assert kinds == [.Listed, .Listed, .Listed, .Failed]
+    }
+}

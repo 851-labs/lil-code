@@ -184,10 +184,10 @@ test "only what lies in a Trash or was named is deleted for good, and links are 
     }
 }
 
-priv fn mount(camp: Camp, name: str, megabytes: u64) -> str needs { std.sys.Process } {
+fn mount(camp: Camp, name: str, megabytes: u64) -> str needs { std.sys.Process } {
     let make = "hdiutil create -quiet -size ${megabytes}m -fs APFS -volname MisoTest $name.dmg"
     sh(camp.data, "$make && hdiutil attach -quiet -nobrowse -noautoopen -mountpoint ../home/$name $name.dmg")
 }
-priv fn unmount(camp: Camp, name: str) needs { std.sys.Process } {
+fn unmount(camp: Camp, name: str) needs { std.sys.Process } {
     let _ = sh(camp.data, "chflags -R nouchg ../home/$name; hdiutil detach -quiet -force ../home/$name")
 }

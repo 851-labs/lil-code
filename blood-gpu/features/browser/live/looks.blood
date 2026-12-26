@@ -49,7 +49,10 @@ fn Looks.look(
             Mac.look(files, ticket.number, "${std.text.join(folders, "\0")}\0")
             []
         }
-        .Computer => l.tell_disks()
+        .Computer => {
+            if l.volumes is .None { Mac.volumes(files, Person.disks_in()) }
+            l.tell_disks()
+        }
         .Recents | .Tag(_) | .Search(_) => {
             Person.find(files, ticket.number, at)
             []
@@ -92,7 +95,12 @@ fn Looks.hear(mut l: Looks, n: News, files: u64) -> Vec<model.browser.Heard> nee
             if l.wants_places { out.push(l.places()) }
             out
         }
-        .Done => [heard(n.ticket, if take_path(mut l.ejecting, n.ticket) is .Some(_) { .Ejected } else { .Opened })]
+        .Done => {
+            if take_path(mut l.ejecting, n.ticket) is .None { return [heard(n.ticket, .Opened)] }
+            // Not every disk is where the watch for new ones looks.
+            Mac.volumes(files, Person.disks_in())
+            [heard(n.ticket, .Ejected)]
+        }
         // `Shop.copied` has it.
         .Copied => []
     }
