@@ -29,7 +29,7 @@ priv const CLOSE: f32 = 18.0
 /// From the close button to the end of the tab.
 priv const CLOSE_PAD: f32 = 5.0
 /// So much of a title can always be read: about eight letters, whichever they are, and what stands for the rest.
-priv const READABLE: str = "readable…"
+priv const READABLE: str = "document…"
 /// Over which tabs that go on past an end fade out.
 priv const FADE: f32 = 24.0
 
@@ -255,7 +255,7 @@ priv fn take<Msg>(
     carry.creep(mut v, view_id(strip), row_id(strip), .Across) { move m => send(.Drag(move m)) }
 }
 
-/// The ends where tabs go on.
+/// The ends where tabs go on. Only as tall as a tab, so that a line around the strip stays whole.
 priv fn fades<Msg>(mut v: ui.View<Msg>, id: ui.Id, b: Bar, p: kit.Palette) {
     let .Some(view) = v.place_of(view_id(id)) else { return }
     let .Some(row) = v.place_of(row_id(id)) else { return }
@@ -264,11 +264,11 @@ priv fn fades<Msg>(mut v: ui.View<Msg>, id: ui.Id, b: Bar, p: kit.Palette) {
     let through = ui.Style { blocks_input: false }
     if row.rect.x < view.rect.x - 0.5 {
         let look = ui.Style { gradient: .Some(ui.Gradient { from: under, to: clear }), ..through }
-        kit.ornament(mut v, "before", ui.Rect.new(0.0, 0.0, FADE, HEIGHT), look) { mut _v => }
+        kit.ornament(mut v, "before", ui.Rect.new(0.0, TOP, FADE, TAB_H), look) { mut _v => }
     }
     if row.rect.right() > view.rect.right() + 0.5 {
         let look = ui.Style { gradient: .Some(ui.Gradient { from: clear, to: under }), ..through }
-        kit.ornament(mut v, "after", ui.Rect.new(b.w - FADE, 0.0, FADE, HEIGHT), look) { mut _v => }
+        kit.ornament(mut v, "after", ui.Rect.new(b.w - FADE, TOP, FADE, TAB_H), look) { mut _v => }
     }
 }
 
