@@ -12,8 +12,15 @@ pub fn App.connect(move state: chat.window.workspace.ConnectedState, move drafts
 /// Shows a new snapshot.
 pub fn App.apply(mut app: App, move state: chat.window.workspace.ConnectedState) -> Vec<Effect> {
     app.state = move state
-    app.project_window()
+    let entries = std.mem.take(mut app.state.transcript.entries)
+    app.project_window(move entries)
     [.Changed]
+}
+/// Shows the same snapshot again, after a change to the drafts.
+fn App.project_again(mut app: App) {
+    let entries: Vec<chat.conversation.Entry> = []
+    for c in mut app.threads { if !c.entries.is_empty() { entries = std.mem.take(mut c.entries) } }
+    app.project_window(move entries)
 }
 
 /// Moves the window to another workspace or account, with that one's drafts.
@@ -33,8 +40,9 @@ fn App.row(app: App, id: chat.ids.ThreadId) -> Option<view chat.window.workspace
 }
 
 /// Rebuilds what the views read. IDs are the server's own, so a row, an open
-/// tool call or a scroll position survives every snapshot.
-fn App.project_window(mut app: App) {
+/// tool call or a scroll position survives every snapshot. `entries` are the messages of the open conversation.
+/// `state` has no copy of them: there is a snapshot every 35 ms while an answer is written.
+priv fn App.project_window(mut app: App, move entries: Vec<chat.conversation.Entry>) {
     let window = app.drafts.value.clone()
     app.selected = window.selected.clone()
     app.state.selected = window.selected.clone()
@@ -72,6 +80,7 @@ fn App.project_window(mut app: App) {
             for row in state.threads
         ]
     } else { [state.conversation(row, .None, .None) for row in state.threads] }
+    if app.current_index() is .Some(i) { app.threads[i].entries = entries }
 }
 
 /// A draft as the composer shows it. Without a project there is nothing to give access to.
@@ -100,7 +109,6 @@ priv fn chat.window.workspace.ConnectedState.conversation(
         id: row.id.clone(), project: s.project.clone(), title: row.title.clone(), age: row.age.clone()
         pinned: row.pinned
         draft: s.shown_draft(row.input, row.model, row.owner)
-        entries: if open { s.transcript.entries.clone() } else { [] }
         work_revision: if open { s.transcript.revision } else { 0 }
         phase: row.status.phase(), needs_review: row.needs_review
         changes: if open { s.changes.clone() } else { chat.changes.Changes {} }

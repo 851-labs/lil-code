@@ -7,7 +7,7 @@ priv fn turn(status: str, finished_at: Option<u64>, error: Option<str>) -> Turn 
     }
 }
 priv fn rows(turn: Turn, entries: Vec<Entry>) -> Vec<chat.conversation.Entry> {
-    transcript([TurnHistory { turn: turn.clone(), entries: entries.clone() }])
+    TurnHistory { turn: turn.clone(), entries: entries.clone() }.shown()
 }
 priv fn prompt(id: str) -> Entry { read_entry(id, 1, r#""kind":"message","role":"user","text":"Go""#) }
 priv fn reply(id: str) -> Entry { read_entry(id, 2, r#""kind":"message","role":"assistant","text":"Done""#) }

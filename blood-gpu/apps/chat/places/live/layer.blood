@@ -10,8 +10,8 @@ namespace chat.places.live
 
 pub struct PlacesLink {
     priv line: Line
-    /// What the windows were drawn from.
-    priv view: chat.connection.link.Snapshot = chat.connection.link.Snapshot {}
+    /// Where each conversation was when the windows were drawn.
+    priv homes: Map<chat.ids.ThreadId, chat.places.Home> = Map.new()
     priv errands: Vec<chat.connection.link.Errand> = []
     priv coming: Vec<chat.places.Heard> = []
     priv made: u64 = 0
@@ -19,7 +19,13 @@ pub struct PlacesLink {
 pub fn PlacesLink.new(line: Line) -> PlacesLink { PlacesLink { line: line.clone() } }
 
 pub fn PlacesLink.hear(mut l: PlacesLink, update: chat.connection.link.Update) {
-    if update is .Snapshot(w) { l.view = w.clone() }
+    let .Snapshot(w) = update else { return }
+    l.homes = Map.new()
+    for t in w.threads {
+        l.homes.insert(
+            t.thread_id.clone(), chat.places.Home { project: t.project_id.clone(), account: t.account_id.clone() }
+        )
+    }
 }
 /// What the connection has to do since the last call.
 pub fn PlacesLink.errands(mut l: PlacesLink) -> Vec<chat.connection.link.Errand> { std.mem.replace(mut l.errands, []) }
@@ -46,12 +52,8 @@ pub layer Places(held: view Mutex<PlacesLink>): chat.places.Service {
     fn find(thread: chat.ids.ThreadId) -> core.Ticket {
         held.with { mut l =>
             let ticket = l.ticket()
-            let news: chat.places.News = if l.view.thread(thread) is .Some(t) {
-                .Found(chat.places.Home { project: t.project_id.clone(), account: t.account_id.clone() })
-            } else {
-                .Unlisted
-            }
-            l.coming.push(chat.places.Heard { ticket, news })
+            let home = l.homes.get_cloned(thread)
+            l.coming.push(chat.places.Heard { ticket, news: if home is .Some(h) { .Found(h) } else { .Unlisted } })
             ticket
         }
     }

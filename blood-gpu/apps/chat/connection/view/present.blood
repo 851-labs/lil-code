@@ -59,7 +59,8 @@ pub fn chat.connection.link.Snapshot.show(
             s.threads.push(w.row(t, subscription, now))
         } else {
             elsewhere = true
-            let owner = if t.account_id is .Some(id) && places.get_cloned(id) is .Some(i) { s.accounts[i].clone() } else {
+            let place: Option<u64> = if t.account_id is .Some(id) { places.get_cloned(id) } else { .None }
+            let owner = if place is .Some(i) { s.accounts[i].clone() } else {
                 chat.window.workspace.ConnectedAccount {
                     id: t.account_id.clone() ?? chat.ids.AccountId {}, name: "Unavailable account"
                     provider: chat.accounts.Provider.from_agent(t.agent)

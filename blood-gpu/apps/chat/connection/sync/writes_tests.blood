@@ -147,7 +147,7 @@ test "real server: turns are steered, stopped, approved and never doubled" {
             let _ = a.send(a.respond(fresh_request()?, question, ["Brief"])?)?
             let whole = a.wait(thread, .Completed)?
             assert whole.question is .None && whole.turns[whole.turns.len() - 1].turn.finished_at is .Some(_)
-            let rows = chat.protocol.transcript([whole.turns[whole.turns.len() - 1].clone()])
+            let rows = whole.turns[whole.turns.len() - 1].shown()
             assert [line(r.block) for r in rows] == [
                 "entries", "Plan · 1 of 1 done", "Checking.", "Read sample", "Context compacted", "Question answered"
                 "Brief summary."

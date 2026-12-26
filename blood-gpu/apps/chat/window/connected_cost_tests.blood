@@ -39,3 +39,23 @@ test "ten times as many conversations are ten times the work for a window" {
     // Looking for each in all of them would take a hundred times.
     if large > small * 20 { std.test.fail_msg("400: $small, 4,000: $large") }
 }
+
+test "a window keeps the messages of a snapshot without a copy" {
+    let took: Vec<u64> = []
+    let one = page("")
+    one.threads = [chat.window.workspace.ConversationRow { id: .new("one"), title: "One", model: "Fast" }]
+    let drafts = chat.drafts.WindowDrafts.new(chat.drafts.SavedWindow { selected: .Some(.new("one")) }, false)
+    let app = App.connect(one.clone(), drafts)
+    for n in [20u64, 2_000] {
+        let state = one.clone()
+        state.transcript.entries = [
+            chat.conversation.Entry { id: "entry/$i", block: .Reply("Words that are too long to be kept in place") }
+            for i in 0..n
+        ]
+        let start = std.perf.heap_bytes()
+        let _ = app.apply(state)
+        took.push(std.perf.heap_bytes() - start)
+        assert app.current() is .Some(c) && c.entries.len() == n
+    }
+    assert took[1] <= took[0] + 1_000
+}

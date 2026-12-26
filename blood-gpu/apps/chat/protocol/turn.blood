@@ -56,10 +56,10 @@ priv fn Turn.outcome(t: Turn, notice: str) -> chat.conversation.Outcome {
     }
 }
 
-/// How `turns` read, oldest first.
-pub fn transcript(turns: Vec<TurnHistory>) -> Vec<chat.conversation.Entry> {
+/// What one turn shows.
+pub fn TurnHistory.shown(t: TurnHistory) -> Vec<chat.conversation.Entry> {
     let out: Vec<chat.conversation.Entry> = []
-    for t in turns { t.turn.add_rows(t.entries, mut out) }
+    t.turn.add_rows(t.entries, mut out)
     out
 }
 

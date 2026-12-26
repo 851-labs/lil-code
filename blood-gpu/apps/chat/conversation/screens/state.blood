@@ -92,13 +92,15 @@ priv fn State.grew(mut s: State, c: chat.conversation.Conversation, now: u64) ->
     }
     let last = c.entries[s.entries - 1]
     let .Reply(text) = last.block else { return false }
-    let .Some(plan) = s.plan.clone() else { return false }
+    // Out and in again, so that the plan of a long conversation isn't copied for a few words.
+    let .Some(plan) = std.mem.replace(mut s.plan, .None) else { return false }
     let n = plan.nodes.len()
     // The first words of an answer add a row.
-    if n == 0 || !(plan.nodes[n - 1].body is .Message(.Reply(_))) || !plan.update_tail(last) { return false }
-    let id = row_id(plan.nodes[n - 1].id)
-    s.plan = .Some(plan)
-    s.view.rewrite(id, text, now)
+    let grows = n > 0 && plan.nodes[n - 1].body is .Message(.Reply(_)) && plan.update_tail(last)
+    let id: Option<kit.transcript.RowId> = if grows { .Some(row_id(plan.nodes[n - 1].id)) } else { .None }
+    s.plan = .Some(move plan)
+    let .Some(row) = id else { return false }
+    s.view.rewrite(row, text, now)
 }
 
 /// Every row for `plan`. One that shows the same as before is only named.

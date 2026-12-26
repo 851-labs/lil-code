@@ -2,7 +2,7 @@
 namespace chat.desk.sending
 
 pub struct SendingLink {
-    /// What the windows were drawn from. A message has to fit it when it goes.
+    /// What the windows were drawn from, without the messages. A message has to fit it when it goes.
     priv view: chat.connection.link.Snapshot = chat.connection.link.Snapshot {}
     priv errands: Vec<chat.connection.link.Errand> = []
     priv coming: Vec<chat.sending.Heard> = []
@@ -18,7 +18,7 @@ fn SendingLink.errands(mut s: SendingLink) -> Vec<chat.connection.link.Errand> {
 /// Takes in what the connection reported. Updates about other things change nothing here.
 fn SendingLink.hear(mut s: SendingLink, update: chat.connection.link.Update) {
     match update {
-        .Snapshot(w) => { s.view = w.clone() }
+        .Snapshot(w) => { s.view = w.without_messages() }
         .Answer(.Conversation { ticket, result }) => {
             let outcome: chat.sending.Outcome = match result {
                 .Ok(thread) => .Taken(thread.clone())

@@ -163,7 +163,7 @@ priv fn App.finish(mut app: App, outcome: chat.sending.Outcome) -> Vec<Effect> {
 priv fn App.accept(mut app: App, p: Pending, thread: chat.ids.ThreadId) -> Vec<Effect> {
     if thread.is_empty() || (p.thread is .Some(id) && id != thread) { return app.refuse(p, .Changed) }
     let cleared = p.draft is .Some(draft) && app.drafts.acknowledge(draft, p.thread)
-    app.project_window()
+    app.project_again()
     if !cleared { return [] }
     let effects = keep(app.drafts.flush())
     if p.navigation == app.navigation && !app.composing {
@@ -176,7 +176,7 @@ priv fn App.refuse(mut app: App, p: Pending, why: chat.sending.Refusal) -> Vec<E
     if p.draft is .Some(draft) {
         if why == chat.sending.Refusal.StaleTurn { let _ = app.drafts.reject_stale(draft, p.thread) }
         if why == chat.sending.Refusal.Invalid { app.drafts.withdraw(draft, p.thread) }
-        app.project_window()
+        app.project_again()
     }
     // An unconfirmed message has its own notice, with a retry.
     let unconfirmed = app.drafts.input(app.selected).request is .Some(_)

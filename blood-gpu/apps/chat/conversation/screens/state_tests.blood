@@ -295,3 +295,23 @@ fn preview_ends(mut r: kit.testing.Desk<Seen, Msg>, key: ui.KeyIn) -> bool {
     let Sheet.File { view, .. } = r.page.s.sheet else { return false }
     view.following()
 }
+
+test "a few more words of an answer copy nothing of a long conversation" {
+    let took: Vec<u64> = []
+    for n in [10u64, 1_000] {
+        let c = waiting(.Streaming)
+        let turn = c.entries.clone()
+        c.entries = []
+        for i in 0..n {
+            for e in turn { c.entries.push(chat.conversation.Entry { id: "${e.id}/turn/$i", ..e.clone() }) }
+        }
+        c.entries.push(chat.conversation.Entry { id: "the last prompt", block: .Prompt("Go on") })
+        c.entries.push(chat.conversation.Entry { id: "the last reply", block: .Reply("An answer that is getting") })
+        let s = State.of(c, "Codex", 0)
+        c.entries[c.entries.len() - 1].block = .Reply("An answer that is getting longer")
+        let start = std.perf.heap_bytes()
+        s.update(c, 1)
+        took.push(std.perf.heap_bytes() - start)
+    }
+    assert took[1] <= took[0] + 1_000
+}

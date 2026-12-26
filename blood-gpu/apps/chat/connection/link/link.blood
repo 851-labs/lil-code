@@ -212,7 +212,7 @@ priv fn session(
         defer std.tasks.Task.cancel(move writer)
         let clerk = fork { look_up(a, questions, notes) }
         defer std.tasks.Task.cancel(move clerk)
-        r.run(a, notes, starts, questions, begun) { snapshot => post(inbox, .Snapshot(snapshot.clone())) }
+        r.run(a, notes, starts, questions, begun) { move snapshot => post(inbox, .Snapshot(move snapshot)) }
     }
 }
 

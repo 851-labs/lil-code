@@ -34,6 +34,14 @@ priv fn History.turn_index(h: History, id: chat.ids.TurnId) -> Option<u64> {
     h.turns.find_index { t => t.turn.turn_id == id }
 }
 
+/// What waits in it and how its last turn stands, without what anyone said.
+pub fn History.without_messages(h: History) -> History {
+    History {
+        thread: h.thread.clone(), question: h.question.clone(), pending: h.pending.clone(), before: h.before
+        turns: if h.last_turn() is .Some(t) { [TurnHistory { turn: t.to_owned() }] } else { [] }
+    }
+}
+
 /// The newest page, read again, with the older turns that `old` has. After a long disconnect there may be a gap
 /// between them. Then only the new page counts, and it says where older ones begin.
 pub fn History.after(move head: History, old: History) -> History {

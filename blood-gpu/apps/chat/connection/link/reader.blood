@@ -233,7 +233,7 @@ fn Reader.run(
     starts: std.sync.Channel<str>
     questions: std.sync.Channel<Question>
     begun: std.sync.Atomic<u64>
-    publish: |Snapshot| -> () from { publish }
+    publish: |move Snapshot| -> () from { publish }
 ) -> Ending needs { chat.connection.sync.Host } {
     loop {
         while notes.try_recv() is .Ok(note) {

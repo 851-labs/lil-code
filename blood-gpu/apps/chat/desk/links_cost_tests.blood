@@ -1,0 +1,38 @@
+/// What the services do with each snapshot while an answer is written, one every 35 ms.
+namespace chat.desk
+
+/// The blocks of memory that all of them take for a snapshot whose last reply got longer, after `turns` turns.
+priv fn growth(turns: u64) -> u64 fails { std.json.Bad } {
+    let (before, thread) = (snapshot()?, chat.ids.ThreadId.new("t"))
+    let h = chat.protocol.page(1, turns, .None, "A question that is too long to be kept in place")?
+    h.thread.thread_id = thread.clone()
+    before.transcripts.insert(thread.clone(), h.clone())
+    let after = before.clone()
+    let last = turns - 1
+    h.turns[last].entries[0].block = .Reply("An answer that is getting longer and longer")
+    after.transcripts.insert(thread.clone(), h)
+    let took: u64 = 0
+    on_idle_lines() { lines =>
+        let l = Links.new(lines)
+        provide { chat.desk.conversation.ConversationLayer(l.conversation) } {
+            chat.conversation.Service.follow([thread.clone()])
+            l.hear(.Snapshot(before.clone()))
+            let _ = chat.conversation.Service.take()
+            let update = chat.connection.link.Update.Snapshot(after.clone())
+            let start = std.perf.heap_allocs()
+            l.hear(update)
+            took = std.perf.heap_allocs() - start
+            let heard = chat.conversation.Service.take()
+            assert heard.len() == 1 && heard[0].news is .Rest { from, entries } && from == last && entries.len() == 1
+        }
+        l.close()
+    }
+    took
+}
+
+test "a longer answer takes the services no more memory in a long conversation" {
+    provide { worker.Wake.Silent } {
+        let (short, long) = (growth(20)?, growth(2_000)?)
+        assert long <= short + 4
+    }
+}

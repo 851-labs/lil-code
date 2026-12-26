@@ -43,6 +43,19 @@ pub struct Snapshot {
 /// What the windows show. Only this is read in full.
 struct Shown { threads: Vec<chat.ids.ThreadId> = [], projects: Vec<chat.ids.ProjectId> = [] }
 
+/// What decides about sending and stopping. The conversations keep only their last turn, without what it says, so a
+/// copy takes no longer when they are long.
+pub fn Snapshot.without_messages(w: Snapshot) -> Snapshot {
+    let transcripts: Map<chat.ids.ThreadId, chat.protocol.History> = Map.new()
+    w.transcripts.for_each { id, h => transcripts.insert(id.clone(), h.without_messages()) }
+    Snapshot {
+        generation: w.generation, pass: w.pass, phase: w.phase.clone(), device_id: w.device_id.clone()
+        client_id: w.client_id.clone(), commands: w.commands.clone(), projects: w.projects.clone()
+        known: w.known.clone(), accounts: w.accounts.clone(), agents: w.agents.clone(), threads: w.threads.clone()
+        sidebar: w.sidebar.clone(), transcripts
+    }
+}
+
 pub fn Snapshot.thread(w: Snapshot, id: chat.ids.ThreadId) -> Option<view chat.protocol.Thread> {
     if w.threads.find_index({ t => t.thread_id == id }) is .Some(i) { w.threads.get_view(i) } else { .None }
 }

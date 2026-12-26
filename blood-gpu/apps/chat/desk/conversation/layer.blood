@@ -4,10 +4,13 @@ namespace chat.desk.conversation
 pub struct ConversationLink {
     priv followed: Vec<chat.ids.ThreadId> = []
     /// What was heard of each of them.
-    priv told: Map<chat.ids.ThreadId, chat.conversation.Transcript> = Map.new()
+    priv told: Map<chat.ids.ThreadId, Told> = Map.new()
     priv errands: Vec<chat.connection.link.Errand> = []
     priv coming: Vec<chat.conversation.Heard> = []
 }
+/// What was told of a conversation, turn by turn. Only the turns that changed are made into rows again.
+priv struct Told { turns: Vec<ToldTurn> = [], has_older: bool = false }
+priv struct ToldTurn { turn: chat.protocol.TurnHistory, rows: Vec<chat.conversation.Entry> }
 fn ConversationLink.new() -> ConversationLink { ConversationLink {} }
 
 /// What the connection has to do since the last call.
@@ -19,17 +22,47 @@ fn ConversationLink.errands(mut c: ConversationLink) -> Vec<chat.connection.link
 fn ConversationLink.hear(mut c: ConversationLink, update: chat.connection.link.Update) {
     let .Snapshot(w) = update else { return }
     for id in c.followed {
-        let now: Option<chat.conversation.Transcript> = if w.transcripts.get_view(id) is .Some(h) {
-            .Some(chat.conversation.Transcript {
-                entries: chat.protocol.transcript(h.turns), has_older: h.before is .Some(_)
-            })
-        } else {
-            .None
-        }
-        let news = chat.conversation.News.between(c.told.get_view(id), now) ?? continue
-        if now is .Some(t) { c.told.insert(id.clone(), t) } else { let _ = c.told.remove(id) }
-        c.coming.push(chat.conversation.Heard { thread: id.clone(), news })
+        let before: Option<Told> = c.told.remove(id)
+        let news: Option<chat.conversation.News> = if w.transcripts.get_view(id) is .Some(h) {
+            let first = before is .None
+            let told = move before ?? Told {}
+            let news = told.take_in(h, first)
+            c.told.insert(id.clone(), told)
+            news
+        } else if before is .Some(_) { .Some(.Gone) } else { .None }
+        if move news is .Some(n) { c.coming.push(chat.conversation.Heard { thread: id.clone(), news: n }) }
     }
+}
+/// Takes over what `h` says now, and tells what is new in it: all of it the `first` time.
+priv fn Told.take_in(mut t: Told, h: chat.protocol.History, first: bool) -> Option<chat.conversation.News> {
+    let has_older = h.before is .Some(_)
+    let all = first || has_older != t.has_older
+    t.has_older = has_older
+    let same: u64 = 0
+    let from: u64 = 0
+    while same < t.turns.len() && same < h.turns.len() && t.turns[same].turn == h.turns[same] {
+        from += t.turns[same].rows.len()
+        same += 1
+    }
+    if !all && same == t.turns.len() && same == h.turns.len() { return .None }
+    let old: Vec<chat.conversation.Entry> = []
+    for i in same..t.turns.len() { old.append_move(std.mem.take(mut t.turns[i].rows)) }
+    t.turns.truncate(same)
+    let new: Vec<chat.conversation.Entry> = []
+    for i in same..h.turns.len() {
+        let rows = h.turns[i].shown()
+        new.append_move(rows.clone())
+        t.turns.push(ToldTurn { turn: h.turns[i].clone(), rows })
+    }
+    let equal: u64 = 0
+    while equal < old.len() && equal < new.len() && old[equal] == new[equal] { equal += 1 }
+    if !all && equal == old.len() && equal == new.len() { return .None }
+    if all || from + equal == 0 {
+        let entries: Vec<chat.conversation.Entry> = []
+        for turn in t.turns { entries.append_move(turn.rows.clone()) }
+        return .Some(.Whole { entries, has_older })
+    }
+    .Some(.Rest { from: from + equal, entries: new.slice(equal, new.len()) })
 }
 priv fn ConversationLink.follow(mut c: ConversationLink, threads: Vec<chat.ids.ThreadId>) {
     if threads == c.followed { return }

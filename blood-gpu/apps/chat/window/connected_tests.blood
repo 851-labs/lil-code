@@ -43,6 +43,9 @@ test "a snapshot keeps the window's own text and selection" {
     assert app.selected == .Some(.new("one")) && app.draft().text == "Unsent" && app.draft().identity.model == "Fast"
     assert app.current() is .Some(c) && c.entries[0].id == "status/n" && c.work_revision == 3
     assert app.accounts[0].models == ["Default", "Fast"]
+    // An answer about a message shows the same snapshot again.
+    app.project_again()
+    assert app.current() is .Some(c) && c.entries.len() == 1
 }
 
 test "while an account is checked, only the text of a new message changes" {

@@ -86,6 +86,7 @@ pub struct ConnectedState {
     pub threads: Vec<ConversationRow> = []
     pub selected: Option<chat.ids.ThreadId> = .None
     /// What the open conversation says. The owner has it from `chat.conversation.Transcripts`.
+    /// `App.apply` moves the entries on into the conversation.
     pub transcript: chat.conversation.Transcript = chat.conversation.Transcript {}
     /// What the open conversation changed. The owner has it from `chat.changes.Reviews`.
     pub changes: chat.changes.Changes = chat.changes.Changes {}

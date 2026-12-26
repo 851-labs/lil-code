@@ -1,7 +1,7 @@
 namespace chat.desk
 
 /// Calls `body` with the lines of an app whose background never starts.
-priv fn on_idle_lines(body: |Lines| -> () from { body }) {
+fn on_idle_lines(body: |Lines| -> () from { body }) {
     let (link, far) = chat.connection.link.pair()
     let (accounts, ways) = chat.accounts.live.line()
     let (places, way) = chat.places.live.line()
