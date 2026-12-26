@@ -317,7 +317,8 @@ static NSArray<MisoNews *> *look_at_all(MisoFiles *f, int dir, const char *folde
     NSMutableArray<MisoNews *> *all = [NSMutableArray new];
     for (size_t i = 0; i < parts; i++) [all addObject:[MisoNews kind:0 ticket:0]];
     const char *start = strcmp(folder, "/") == 0 ? "" : folder;
-    dispatch_apply(parts, DISPATCH_APPLY_AUTO, ^(size_t part) {
+    // Named, so that it is on the heap before the threads get it. --tsan calls the copying of an unnamed one a race.
+    void (^look)(size_t) = ^(size_t part) {
         @autoreleasepool {
             for (size_t i = part * AT_ONCE; i < count && i < (part + 1) * AT_ONCE; i++) {
                 char path[PATH_MAX];
@@ -325,7 +326,8 @@ static NSArray<MisoNews *> *look_at_all(MisoFiles *f, int dir, const char *folde
                 add_item(f, all[part], dir, facts[i].name, path, facts[i].name, &facts[i], made_up);
             }
         }
-    });
+    };
+    dispatch_apply(parts, DISPATCH_APPLY_AUTO, look);
     return all;
 }
 int items_read(MisoFiles *f, uint64_t ticket, const char *folder, bool (^piece)(MisoNews *)) {

@@ -55,7 +55,8 @@ enum { FLAG_HIDDEN = 1, FLAG_LOCKED = 2, FLAG_READ_ONLY = 4, FLAG_SHORT = 8, FLA
     NSMutableDictionary<NSNumber *, NSMutableDictionary<NSString *, NSData *> *> *originals;
     // The folders to stay in, which `fence.m` knows how to read.
     NSMutableData *fence;
-    bool over;
+    // Jobs read it while they work, without the lock of the news.
+    _Atomic bool over;
 }
 - (void)post:(MisoNews *)news;
 // Ticket 0 is what has to be done in any case, like removing our own parts. It never stops.
