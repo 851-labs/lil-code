@@ -13,7 +13,7 @@ fn Look.type_to(l: Look, i: u64, stop: u64, mut steps: u64) -> str {
         if p.line_of(at) != p.line_of(at - 1) && !goes_on(p, at) { return t }
         if p.is(at, '.') {
             if t.is_empty() { return "" }
-            if at + 1 < p.len() && p.tokens[at + 1].sort is .Number {
+            if at + 1 < p.len() && p.sort(at + 1) is .Number {
                 let places = p.word(at + 1).to_owned()
                 for k in places.split(".") {
                     let parts = parts_of(t)
@@ -113,7 +113,7 @@ fn Look.type_of_hit(l: Look, id: Id, owner: str, name: u64, end: u64, mut steps:
 /// The type of the first thing of an expression, and the token after it.
 priv fn Look.start_of(l: Look, i: u64, stop: u64, mut steps: u64) -> (str, u64) {
     let p = l.p
-    match p.tokens[i].sort {
+    match p.sort(i) {
         .Text => ("str", i + 1)
         .Number => (number(p.word(i)), i + 1)
         .Sign(mark) => match mark {

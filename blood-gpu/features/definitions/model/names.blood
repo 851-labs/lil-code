@@ -277,7 +277,7 @@ priv fn expr_end(p: Page, at: u64) -> u64 {
     let i = at
     while i < p.len() {
         if i > at && p.line_of(i) != p.line_of(i - 1) && !goes_on(p, i) { return i }
-        let .Sign(mark) = p.tokens[i].sort else {
+        let .Sign(mark) = p.sort(i) else {
             i += 1
             continue
         }
@@ -292,7 +292,7 @@ priv fn expr_end(p: Page, at: u64) -> u64 {
 /// Whether the line that starts here belongs to the expression on the one before.
 fn goes_on(p: Page, i: u64) -> bool {
     if p.is_name(i) { if p.word(i) is "else" | "catch" | "is" { return true } }
-    if p.tokens[i].sort is .Sign(mark) {
+    if p.sort(i) is .Sign(mark) {
         match mark {
             // A method, and not a case.
             '.' => if p.is_name(i + 1) {
@@ -303,7 +303,7 @@ fn goes_on(p: Page, i: u64) -> bool {
             _ => {}
         }
     }
-    if p.tokens[i - 1].sort is .Sign(mark) {
+    if p.sort(i - 1) is .Sign(mark) {
         return mark is AND | OR | OR_ELSE | COMPARES | '+' | '-' | '*' | '/' | '=' | '<' | '>' | '.'
     }
     p.is_name(i - 1) && p.word(i - 1) is "is" | "move" | "try" | "else" | "in"

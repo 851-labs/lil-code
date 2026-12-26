@@ -375,7 +375,7 @@ priv fn joins(p: Page, open: u64) -> bool {
 /// Whether a value can end with this token.
 fn ends_operand(p: Page, i: u64) -> bool {
     if p.is_name(i) { return !is_keyword(p.word(i)) || i > 0 && p.is(i - 1, '.') }
-    p.tokens[i].sort is .Text | .Number || p.closes(i) || p.is(i, '?') || p.is(i, '>')
+    p.sort(i) is .Text | .Number || p.closes(i) || p.is(i, '?') || p.is(i, '>')
 }
 priv fn angle_start(p: Page, end: u64) -> u64 {
     let depth: u64 = 0

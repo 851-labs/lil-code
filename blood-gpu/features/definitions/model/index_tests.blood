@@ -63,6 +63,10 @@ test "locals come before the names of the file" {
     assert blood("fn f() {\n let a = 1\n g({ b =>\n »b + a }) }") == "a.blood:4"
     assert blood("fn f() {\n let »a = 1 }") == "a.blood:3 home"
 }
+test "a brace that isn't closed yet doesn't end the app" {
+    assert blood("fn f() { let a = Row { »x") == ""
+    assert blood("fn f(r: kit.Row) { let a = kit.Row { at: r.»at") == "kit.blood:2"
+}
 test "nothing is nothing, and never a guess" {
     assert blood("fn f() { \"»kit\" } // kit") == "" && blood("// »kit") == ""
     assert blood("fn f(n: »u64) {}") == "" && blood("»fn f() {}") == "" && blood("fn f() { std.mem.»take(a) }") == ""

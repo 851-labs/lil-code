@@ -320,7 +320,7 @@ priv fn imported(p: Page) -> Vec<str> {
         while end < p.len() && p.line_of(end) == p.line_of(end - 1) { end += 1 }
         for k in i..end {
             if p.is_name(k) { out.push(p.word(k).to_owned()) }
-            if p.tokens[k].sort is .Text {
+            if p.sort(k) is .Text {
                 let quoted = p.word(k).to_owned().replace("\"", "").replace("'", "").replace("<", "").replace(">", "")
                 let name = model_name(quoted)
                 out.push(if (try name.find(".")) is .Ok(at) { name[..at].clone() } else { name })
