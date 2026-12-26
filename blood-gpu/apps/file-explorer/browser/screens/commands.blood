@@ -6,7 +6,7 @@ namespace file_explorer.browser.screens
     NewFolder, NewFolderWith, Rename, Tags, Duplicate, Alias, Original, Favor
     Compress, Trash, PutBack, Erase, EmptyTrash
     Eject, Find, Undo, Redo
-    AsIcons, AsList, AsColumns, AsGallery, SideBar, PathBar, StatusBar, Hidden, ViewOptions, Larger, Smaller
+    AsIcons, AsList, AsColumns, AsGallery, SideBar, PathBar, StatusBar, Preview, Hidden, ViewOptions, Larger, Smaller
     Back, Forward, Enclosing
     Recents, Documents, Desktop, Downloads, Home, Computer, Applications, Utilities, GoTo
     // Buttons that open a menu.
@@ -38,6 +38,7 @@ fn Act.facts(a: Act) -> (view str, view str, view str) {
         .SideBar => ("side-bar", "Show Sidebar", "opt+cmd+s, ctrl+cmd+s")
         .PathBar => ("path-bar", "Show Path Bar", "opt+cmd+p")
         .StatusBar => ("status-bar", "Show Status Bar", "cmd+/")
+        .Preview => ("preview", "Show Preview", "shift+cmd+p")
         .Hidden => ("hidden", "Show Hidden Files", "shift+cmd+.")
         .ViewOptions => ("view-options", "Show View Options", "cmd+j")
         // On many keyboards the plus needs Shift, and people leave it out.

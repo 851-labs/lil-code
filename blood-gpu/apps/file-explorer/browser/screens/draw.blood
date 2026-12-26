@@ -93,7 +93,11 @@ priv fn State.draw_page(s: State, f: block.Frame, left: f32, p: kit.Palette, mut
     }
     let from = top + f.shelf + scope
     let room = std.num.max(1.0, f.h - from - feet)
-    kit.place(mut v, "items", ui.Rect.new(0.0, from, w, room)) { mut v => s.draw_files(w, room, p, mut v) }
+    let aside = s.aside_width(w)
+    kit.place(mut v, "items", ui.Rect.new(0.0, from, w - aside, room)) { mut v =>
+        s.draw_files(w - aside, room, p, mut v)
+    }
+    if aside > 0.0 { s.draw_aside(ui.Rect.new(w - aside, from, aside, room), w, p, mut v) }
     s.take_drops(false, mut v)
     let y = from + room
     if jobs > 0.0 {

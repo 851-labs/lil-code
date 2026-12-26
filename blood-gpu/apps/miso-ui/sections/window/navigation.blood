@@ -100,7 +100,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
 fn State.answer(mut s: State, move e: kit.navigation.Event, mut cmds: ui.Cmds<Msg>) {
     match move e {
         .Selected { id, .. } => s.said = s.title_of(id)
-        .Highlighted(_) => {}
+        .Beside(_) | .Highlighted(_) => {}
         .Toggled(id) => {
             for i in 0..s.folders.len() { if s.folders[i].id == id { s.folders[i].open = !s.folders[i].open } }
             s.show(.None, cmds.now())

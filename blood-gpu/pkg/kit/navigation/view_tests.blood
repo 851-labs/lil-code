@@ -405,6 +405,24 @@ test "a right click leaves the list where it is, and a menu from the keyboard sh
     assert d.page.events[1] == .Menu(.Some("0")) && d.page.list.offset(d.scene.now_ns) == 0.0
 }
 
+test "rows that open beside still scroll the list, have menus and are chosen by a click" {
+    let s = listed(rows_of(100, 27.0), "0")
+    s.opens_beside = true
+    let d = desk(move s)
+    for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] {
+        d.host(ui.engine.HostEvent {
+            kind, mods: ui.engine.mac_mod_bits(ui.Mods { cmd: true }), t_ns: d.scene.now_ns, a: 1600, b: 640
+        })
+    }
+    assert d.page.events == [.Beside("1")] && d.page.list.selected() == .Some("0")
+    d.right_click_at(100.0, 40.0)
+    d.click_at(100.0, 40.0)
+    assert d.page.events[1] == .Menu(.Some("1")) && d.page.events[2] == .Selected { id: "1", keys: false }
+    d.send(.Wheel { x: 100.0, y: 50.0, dy: 300.0, precise: true })
+    d.frames(2)
+    assert d.page.list.offset(d.scene.now_ns) > 0.0
+}
+
 test "only rows in sight offer tooltips" {
     let items = rows_of(100, 27.0)
     items[1].tool_tip = "Second"

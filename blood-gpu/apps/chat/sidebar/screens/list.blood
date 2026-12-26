@@ -101,7 +101,7 @@ fn Sidebar.on_list(mut s: Sidebar, move m: kit.navigation.Msg, app: chat.window.
             .Nothing
         }
         .Some(.Dropped { id, group, before }) => s.drop(id, group, before, app)
-        .Some(.Highlighted(_) | .Renamed { .. }) | .None => .Nothing
+        .Some(.Beside(_) | .Highlighted(_) | .Renamed { .. }) | .None => .Nothing
     }
 }
 

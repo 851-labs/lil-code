@@ -7,7 +7,7 @@ pub enum Msg {
     /// A fold is over.
     Settled
     Roll(kit.scroll.HeldMsg)
-    Press(str)
+    Press(str), Beside(str)
     Toggle(str)
     Act { id: str, action: str }
     Point(str)
@@ -58,6 +58,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<E
             s.let_go = false
             return s.activate(id, false, now, mut cmds)
         }
+        .Beside(id) => return .Some(.Beside(move id))
         .Toggle(id) => return s.toggle(id)
         .Act { id, action } => if s.row_actions && s.layout.index.contains(id) {
             return .Some(.Acted { id: move id, action: move action })

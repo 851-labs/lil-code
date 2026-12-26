@@ -6,6 +6,8 @@ namespace file_explorer.browser.screens
 pub enum Msg {
     Side(kit.navigation.Msg)
     Grip(kit.panes.DividerMsg)
+    /// The edge of the preview beside icons or a list.
+    AsideGrip(kit.panes.DividerMsg)
     Bar(block.Press)
     List(kit.table.Msg)
     Grid(kit.grid.Msg)
@@ -121,6 +123,7 @@ pub struct State {
     priv aim: Option<Aim> = .None
     priv path_bar: bool = true
     priv status_bar: bool = false
+    priv aside: Aside = Aside {}
 
     priv past: file_explorer.browser.Past = file_explorer.browser.Past.new()
     /// Where the pictures of the files come from.
@@ -176,6 +179,7 @@ priv fn new_side() -> kit.navigation.State {
     let side = kit.navigation.State.new("Sidebar", top: block.BAR + 1.0)
     side.snug = true
     side.drags = true
+    side.opens_beside = true
     side
 }
 /// As wide as the Finder's.
@@ -202,6 +206,7 @@ pub fn State.like(s: State, at: file_explorer.browser.Spot) -> State {
     new.slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: if s.side_on { s.side_width } else { 0.0 } })
     new.path_bar = s.path_bar
     new.status_bar = s.status_bar
+    new.aside = Aside { on: s.aside.on, w: s.aside.w }
     new
 }
 /// Something was asked for that isn't there yet.

@@ -67,6 +67,8 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
                 .Menu(id) => {
                     let menu = ui.Menu.new<Msg>()
                     let n = s.number(id)
+                    menu.item("New Tab", .Run(Act.NewTab.command().id))
+                    menu.line()
                     menu.item("Close Tab", .Strip(.Close { id: move id, next: ui.NO_KEY }))
                     menu.item("Close Other Tabs", .CloseOthers(n))
                     cmds.context_menu(move menu)

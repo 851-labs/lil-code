@@ -27,6 +27,8 @@ pub struct State {
     pub top: f32 = 0.0
     /// Rows can be dragged to another place.
     pub drags: bool = false
+    /// A Command-click on a row asks for `Event.Beside`, such as a tab.
+    pub opens_beside: bool = false
     /// Whether rows offer their buttons.
     pub row_actions: bool = true
     /// The arrow keys also stop at headings that fold.
@@ -76,6 +78,8 @@ struct Rename { id: str, text: str, seen: bool = false }
 @derive(Eq, Show) pub enum Event {
     /// A row was chosen, with the keyboard or not. The list already shows it selected.
     Selected { id: str, keys: bool }
+    /// A Command-click on a row, with `State.opens_beside`. The selection stays where it is.
+    Beside(str)
     /// The pointer moved the selection of a `Menu` list, without choosing.
     Highlighted(str)
     /// Fold or unfold this row: change its `expanded` and what is under it, and `apply`.

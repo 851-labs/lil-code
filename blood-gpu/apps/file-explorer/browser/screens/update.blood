@@ -107,6 +107,9 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
             }
             let .Some(o) = out else { return [] }
             if o is .Selected { id, .. } && s.place_called(id) is .Some(at) { s.go(at.spot.clone(), mut cmds) }
+            if o is .Beside(id) && s.place_called(id) is .Some(at) && at.spot is .Folder(path) {
+                return [.Another { at: path.clone(), front: true }]
+            }
             if o is .Menu(row) {
                 let m = s.side_menu(row)
                 if !m.is_empty() { cmds.context_menu_at(s.side.menu_id(row), move m) }
@@ -124,6 +127,9 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
                 .None => return []
             }
             s.slide.put(kit.panes.Widths { left: s.side_width })
+        }
+        .AsideGrip(m) => if s.aside.grip.on(m) is .Some(to) {
+            s.aside.w = match to { .To(w) => w, .Reset => ASIDE_WIDTH }
         }
         .Bar(b) => {
             if b.menu {

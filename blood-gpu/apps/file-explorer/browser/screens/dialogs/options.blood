@@ -102,7 +102,7 @@ priv fn State.set_order(mut s: State, order: file_explorer.browser.Order) needs 
     s.show_order()
     s.arrange()
 }
-priv fn State.set_panel(mut s: State, on: bool, now: u64) {
+fn State.set_panel(mut s: State, on: bool, now: u64) {
     s.viewing.panel = on
     s.gallery.set_panel(on)
     let folder = s.chosen_one() is .Some(path) && s.opens(path)

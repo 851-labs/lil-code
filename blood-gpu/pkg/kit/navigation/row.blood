@@ -83,10 +83,29 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, f:
     v.describe(open | if l.selected { ui.SELECTED } else { 0 }, "")
     if editing { return }
     v.on_click(.Press(item.id.clone()))
+    if s.opens_beside && item.role is .Item {
+        v.on_input { move e => s.beside(item.id, move e) }
+    }
     v.skip_tab()
     v.keep_focus()
 }
 
+/// A row that hears the pointer keeps it from the list, so it also does what the list would do.
+priv fn State.beside(s: State, id: str, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    if e.kind is .Wheel { .. } && s.held.input(e) is .Some(r) {
+        return match r { .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass }
+    }
+    if e.kind is .Down { button, .. } {
+        if button is .Right || button is .Left && e.mods.ctrl {
+            return .Menu(.Menu { id: .Some(id.clone()), keys: false })
+        }
+        // Taken, it is neither a click nor the start of a drag.
+        return if button is .Left && e.mods.cmd && !e.mods.shift && !e.mods.opt { .Take } else { .Pass }
+    }
+    if !(e.kind is .Up { button: .Left }) { return .Pass }
+    let inside = e.x >= 0.0 && e.x <= e.rect.w && e.y >= 0.0 && e.y <= e.rect.h
+    if inside { .Send(.Beside(id.clone())) } else { .Take }
+}
 /// What a press that moves on the row `id` asks for.
 priv fn dragged(id: str, e: ui.DragEvent, stale: bool) -> Option<Msg> {
     if e.kind is .Cancel || e.kind is .Start && stale { return .Some(.DragOff { keys: false }) }
