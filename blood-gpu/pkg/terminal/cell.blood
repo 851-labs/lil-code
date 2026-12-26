@@ -51,6 +51,8 @@ pub struct Pool {
     priv extras: Vec<Extra>
     priv extra_at: Map<u64, u32>
     priv links: Vec<str>
+    /// The bytes in `links`.
+    priv link_bytes: u64
     priv link_at: Map<str, u32>
 }
 
@@ -58,6 +60,8 @@ priv const MOST_KEPT: u64 = 65_535
 /// In bytes. The longest emoji have about 40. Marks piled on a letter beyond this are left out.
 priv const LONGEST_LETTER: u64 = 64
 priv const LONGEST_LINK: u64 = 4096
+/// For all links together.
+priv const MOST_LINK_BYTES: u64 = 4_000_000
 
 fn Pool.new() -> Pool {
     Pool {
@@ -66,6 +70,7 @@ fn Pool.new() -> Pool {
         extras: [Extra {}]
         extra_at: Map.new()
         links: [""]
+        link_bytes: 0
         link_at: Map.new()
     }
 }
@@ -95,8 +100,9 @@ fn Pool.pen(mut p: Pool, s: Style, link: str) -> Cell {
 priv fn Pool.link_number(mut p: Pool, link: str) -> u32 {
     if link.is_empty() || link.len() > LONGEST_LINK { return 0 }
     if p.link_at.lookup(link) is .Some(n) { return n }
-    if p.links.len() >= MOST_KEPT { return 0 }
+    if p.links.len() >= MOST_KEPT || p.link_bytes + link.len() > MOST_LINK_BYTES { return 0 }
     let n = p.links.len().to_u32()
+    p.link_bytes += link.len()
     p.links.push(link.clone())
     p.link_at.insert(link.clone(), n)
     n

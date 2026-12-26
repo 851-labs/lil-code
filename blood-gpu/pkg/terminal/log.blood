@@ -58,6 +58,8 @@ priv const LONGEST_LINE: u64 = 4000
 priv const TAB: u64 = 8
 /// What a line costs beside its letters, for the limit.
 priv const LINE_COST: u64 = 48
+/// The same for each change of color.
+priv const SPAN_COST: u64 = 24
 
 /// Keeps about `limit` bytes. Past that, the oldest quarter goes.
 pub fn Log.new(limit: u64 = 64_000_000) -> Log {
@@ -313,7 +315,7 @@ priv fn Lines.finish_line(mut s: Lines, goes_on: bool) {
     }
     s.open.clear()
     s.col = 0
-    if s.text.len() + s.lines.len() * LINE_COST > s.limit { s.drop_oldest() }
+    if s.text.len() + s.lines.len() * LINE_COST + s.spans.len() * SPAN_COST > s.limit { s.drop_oldest() }
 }
 
 /// Dropping a quarter at once keeps the work for each line small.

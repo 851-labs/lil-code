@@ -12,7 +12,8 @@ pub struct Piece {
     pub to: u64
     /// For `Pool.style` and `Pool.link`.
     pub look: Cell
-    priv ascii: bool
+    /// One ASCII character for each cell, so a byte is a cell.
+    pub ascii: bool
 }
 
 pub struct Strip {
@@ -145,7 +146,11 @@ pub fn Strip.word_at(s: Strip, col: u64) -> Stretch {
     while from > 0 && s.is_word(from - 1) { from = s.letter_at(from - 1).from }
     while to < s.cols && s.is_word(to) { to = s.letter_at(to).to }
     // The point that ends a sentence, or the colon after a file name.
-    while to > here.to && ".:?".contains(s.cut(to - 1, to)) { to -= 1 }
+    while to > here.to {
+        let last = s.letter_at(to - 1)
+        if !".:?".contains(s.cut(last.from, last.to)) { break }
+        to = last.from
+    }
     Stretch { from, to }
 }
 

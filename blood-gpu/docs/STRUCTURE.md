@@ -11,7 +11,7 @@ Each package uses only those below it. `./b style` compares both tables here wit
 | `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
-| `pkg/kit` | Our tokens and controls | `text`, `ui`, and `appkit` in tests |
+| `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
 | `pkg/live` | The server connection. No app uses it yet | `model` |
 | `pkg/model` | State and rules, without drawing | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |
@@ -33,6 +33,7 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 | `pkg/kit` | `transcript` |
 | `pkg/kit` | `markdown` |
 | `pkg/kit` | `editor` |
+| `pkg/kit` | `terminal` |
 | `pkg/kit` | `navigation` |
 | `pkg/kit` | `strip` |
 | `pkg/kit` | `toolbar` |

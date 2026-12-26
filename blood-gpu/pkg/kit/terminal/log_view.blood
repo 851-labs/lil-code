@@ -1,0 +1,147 @@
+/// Draws the rows of a log in sight and turns input into messages.
+namespace kit.terminal
+
+/// Draws it in the open container, `w` by `h`. `name` is what a screen reader calls it.
+pub fn LogState.draw(s: LogState, p: kit.Palette, mut v: ui.View<LogMsg>, name: str, w: f32, h: f32) {
+    let now = v.now_ns
+    let grid = Grid.new(mut v, PAD_X, PAD_Y)
+    let width = std.num.max(1, ((w - 2.0 * PAD_X) / grid.cell).to_u64())
+    if width != s.width || h != s.held.view { v.tell(.Sized { width, h }) }
+    if s.held.busy(now) { v.keep_moving() }
+    let at = ui.engine.on_pixels(s.held.at(now))
+    let place = LogPlace { grid, at, h }
+    let g = v.open_stack(
+        "log", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) },
+    )
+    let said = ""
+    let rows = v.open_stack("rows", ui.Box { w: .Fixed(w), h: .Fixed(h) })
+    s.paint_rows(mut v, p, place, mut said)
+    v.end(move rows)
+    let all = s.fold.rows().to_f32() * grid.line + 2.0 * PAD_Y
+    if s.held.knob(ui.Rect.new(0.0, 0.0, w, h), all, at, now, v.scrollers_take_room) is .Some(k) {
+        s.held.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> LogMsg { .Roll(m) })
+    }
+    v.end(move g)
+    v.describe(ui.READ_ONLY, said)
+    v.describe_role(.TextArea)
+    v.describe_name(name)
+    v.on_input { move e => s.reply(e, place) }
+    v.always_tab()
+    if s.hover is .Some(_) { v.pointer(.Pointer) } else { v.pointer(.Text) }
+}
+
+@derive(Copy) priv struct LogPlace { grid: Grid, at: f32, h: f32 }
+
+/// Paints what shows, and adds its text to `said`.
+priv fn LogState.paint_rows(s: LogState, mut v: ui.View<LogMsg>, p: kit.Palette, place: LogPlace, mut said: str) {
+    let grid = place.grid
+    let first = (std.num.max(0.0, place.at - PAD_Y) / grid.line).to_u64()
+    let last = std.num.min(s.fold.rows(), (std.num.max(0.0, place.at - PAD_Y + place.h) / grid.line).to_u64() + 1)
+    let strip = terminal.Strip {}
+    let row = first
+    while row < last {
+        let (line, within) = s.fold.line_at(row)
+        s.log().read(line, mut strip)
+        let art = RowArt { strip, pool: s.log().pool(), p, grid }
+        // At least one, so a line that changed since the rows were counted can't hold this up.
+        let end = std.num.min(last, std.num.max(row + 1, s.fold.row_of(line + 1)))
+        for r in row..end {
+            let from = (within + r - row) * s.width
+            let at = RowAt { from, to: from + s.width, y: grid.y + r.to_f32() * grid.line - place.at }
+            art.paint_grounds(mut v, at)
+            s.paint_marks(mut v, p, grid, line, strip.cols, at)
+            art.paint_letters(mut v, at)
+        }
+        said.push(strip.text)
+        said.push("\n")
+        row = end
+    }
+}
+
+/// The selection and the link under the pointer, in one row.
+priv fn LogState.paint_marks(
+    s: LogState, mut v: ui.View<LogMsg>, p: kit.Palette, grid: Grid, line: u64, cols: u64, at: RowAt,
+) {
+    if s.chosen() is .Some(chosen) {
+        let on = chosen.on_line(line, cols)
+        let (from, to) = (std.num.max(on.from, at.from), std.num.min(on.to, at.to))
+        if from < to {
+            let _ = v.paint_rect(ui.PaintRect {
+                at: grid.rect(at.y, from - at.from, to - at.from), fill: p.selected_text(s.focused)
+            })
+        }
+    }
+    if s.hover is .Some(link) && link.line == line {
+        let (from, to) = (std.num.max(link.at.from, at.from), std.num.min(link.at.to, at.to))
+        if from < to { underline(mut v, grid.rect(at.y, from - at.from, to - at.from), p.label) }
+    }
+}
+
+/// The cell at (`x`, `y`) of the view, or the nearest one.
+priv fn LogState.spot(s: LogState, place: LogPlace, x: f32, y: f32) -> Spot {
+    let down = std.num.max(0.0, std.num.clamp(y, 0.0, place.h - 1.0) + place.at - PAD_Y)
+    let row = std.num.min((down / place.grid.line).to_u64(), s.fold.rows().saturating_sub(1))
+    let (line, within) = s.fold.line_at(row)
+    let cols = s.log().cols(line)
+    let start = within * s.width
+    let col = start + std.num.min(place.grid.col(x), s.width)
+    let edge = start + std.num.min(place.grid.col(x + place.grid.cell / 2.0), s.width)
+    Spot { line, col, edge: std.num.min(edge, cols) }
+}
+
+priv fn LogState.reply(s: LogState, e: ui.InputEvent, place: LogPlace) -> ui.Reply<LogMsg> {
+    if s.held.input(e) is .Some(r) {
+        return match r { .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass }
+    }
+    match e.kind {
+        .Down { button, clicks } => {
+            let spot = s.spot(place, e.x, e.y)
+            if button is .Right || button is .Left && e.mods.ctrl { return .Menu(.Menu(spot)) }
+            if !(button is .Left) { return .Pass }
+            .Send(.Press { spot, clicks, extend: e.mods.shift })
+        }
+        .Move => {
+            let spot = s.spot(place, e.x, e.y)
+            if s.pressed is .Some(from) {
+                let pull = if e.y < 0.0 { e.y } else if e.y > place.h { e.y - place.h } else { 0.0 }
+                return if spot == from && pull == 0.0 && !s.moved { .Take } else { .Send(.Drag { spot, pull }) }
+            }
+            let over = s.link_under(spot)
+            if over == s.hover { .Take } else { .Send(.Over(if over is .Some(_) { .Some(spot) } else { .None })) }
+        }
+        .Up { .. } => .Send(.Release(s.spot(place, e.x, e.y)))
+        .Cancel => .Send(.Drop)
+        .Leave => if s.hover is .None { .Pass } else { .Send(.Over(.None)) }
+        .Focus => .Send(.Focus(true))
+        .Blur => .Send(.Focus(false))
+        .Key { key, .. } => s.key(key, e.mods)
+        _ => .Pass
+    }
+}
+
+priv fn LogState.link_under(s: LogState, spot: Spot) -> Option<HoverLink> {
+    match s.link_at(spot) { .Some(link) => .Some(HoverLink { line: spot.line, at: link.at }), .None => .None }
+}
+
+priv fn LogState.key(s: LogState, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<LogMsg> {
+    let target = s.held.target()
+    let page = kit.scroll.page(s.held)
+    match key {
+        .Char { ch } => {
+            if !mods.cmd || mods.opt || mods.ctrl || mods.shift { return .Pass }
+            if ch == 'c' { return .Send(.Copy) }
+            if ch == 'a' { return .Send(.SelectAll) }
+            .Pass
+        }
+        .Up => .Send(.Glide(if mods.cmd { 0.0 } else { target - KEY_STEP }))
+        .Down => .Send(.Glide(if mods.cmd { s.held.most() } else { target + KEY_STEP }))
+        .PageUp => .Send(.Glide(target - page))
+        .PageDown => .Send(.Glide(target + page))
+        .Space => .Send(.Glide(if mods.shift { target - page } else { target + page }))
+        .Home => .Send(.Glide(0.0))
+        .End => .Send(.Glide(s.held.most()))
+        _ => .Pass
+    }
+}
+/// Three lines.
+priv const KEY_STEP: f32 = 45.0

@@ -90,6 +90,28 @@ test "old lines go when there is too much, and the others keep their number" {
     }
 }
 
+test "colors count for the limit as letters do" {
+    let l = Log.new(100_000)
+    for i in 0..400 {
+        for k in 0..50 { l.feed("\u{1b}[3${k % 8}mx") }
+        l.feed(b"\n")
+    }
+    // Each line has 50 colors, which take more room than its letters.
+    assert l.end() == 400 && l.end() - l.first() < 100
+}
+
+test "links stop being kept when they take too much room" {
+    let l = Log.new()
+    let long: Vec<u8> = Vec.filled(4000, 'x')
+    let address = std.text.from_utf8_lossy(long)
+    for i in 0..1100 { l.feed("\u{1b}]8;;$i$address\u{7}a\u{1b}]8;;\u{7}\n") }
+    let strip = Strip {}
+    l.read(0, mut strip)
+    assert strip.link_at(l.pool(), 0) is .Some(_)
+    l.read(1099, mut strip)
+    assert strip.text == "a" && strip.link_at(l.pool(), 0) is .None
+}
+
 test "finds words in any case, and only that case with a capital" {
     let l = log_of("日 Error: no error here\n")
     let strip = Strip {}
@@ -109,6 +131,9 @@ test "a double click takes a path, and not what stands around it" {
         words.push(strip.cut(at.from, at.to))
     }
     assert words == ["src/main.rs", "in", " ", "(", "a日b"]
+    let wide = log_of("a日本 日本: x\n")
+    wide.read(0, mut strip)
+    assert strip.word_at(0) == Stretch { from: 0, to: 5 } && strip.word_at(7) == Stretch { from: 6, to: 10 }
     assert strip.word_at(99) == Stretch { from: 99, to: 99 }
 }
 

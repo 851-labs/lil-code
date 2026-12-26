@@ -1,0 +1,81 @@
+/// The output of a command, as it is while it runs and after.
+namespace miso_ui.output
+
+pub enum Msg { Log(kit.terminal.LogMsg), Run, Step(u64), Many, End }
+
+pub struct State { log: kit.terminal.LogState, step: u64 = 0, link: str = "" }
+
+const TALL: f32 = 300.0
+const STEP: std.time.Duration = std.time.millis(60)
+/// How many steps a run has.
+const STEPS: u64 = 60
+
+/// A made-up build. Every color and mark that programs use is somewhere in it.
+priv const BUILD: str = "\u{1b}[1;32m   Compiling\u{1b}[m lantern v0.4.2\n\u{1b}[1;32m   Compiling\u{1b}[m lantern-cli v0.4.2\n\u{1b}[1;33mwarning\u{1b}[m\u{1b}[1m: unused variable: `wick`\u{1b}[m\n  \u{1b}[1;34m-->\u{1b}[m src/flame.rs:42:9\n   \u{1b}[1;34m|\u{1b}[m\n\u{1b}[1;34m42 |\u{1b}[m     let wick = Wick::new(\u{1b}[32m\"cotton\"\u{1b}[m);\n   \u{1b}[1;34m|\u{1b}[m         \u{1b}[1;33m^^^^\u{1b}[m \u{1b}[33mhelp: put an underscore before it: `_wick`\u{1b}[m\n\u{1b}[2mSee https://example.com/lints/unused for more, or \u{1b}]8;;https://example.com/guide\u{7}\u{1b}[4mthe guide\u{1b}[m\u{1b}]8;;\u{7}.\u{1b}[m\n\u{1b}[1;32m    Finished\u{1b}[m in 3.18s\n\n"
+priv const TESTS: str = "running 4 tests\ntest flame::burns ... \u{1b}[32mok\u{1b}[m\ntest flame::flickers ... \u{1b}[32mok\u{1b}[m\ntest wick::is_long_enough_for_a_whole_evening_and_the_next_morning_without_being_cut_in_between ... \u{1b}[31mFAILED\u{1b}[m\ntest 灯::明るい 🏮 ... \u{1b}[32mok\u{1b}[m\n\n\u{1b}[41;97m FAIL \u{1b}[m \u{1b}[42;30m 3 passed \u{1b}[m \u{1b}[7m 1 failed \u{1b}[m \u{1b}[9mignored\u{1b}[m \u{1b}[4:3;58:5:1mwavy\u{1b}[m \u{1b}[4:4mdotted\u{1b}[m \u{1b}[4:5mdashed\u{1b}[m \u{1b}[21mdouble\u{1b}[m\n"
+
+pub fn start() -> State {
+    let s = State { log: kit.terminal.LogState.new() }
+    s.log.feed(BUILD, 0)
+    s.log.feed(TESTS, 0)
+    for first in [40u64, 100] {
+        for n in first..first + 8 { s.log.feed("\u{1b}[${n}m    ", 0) }
+        s.log.feed("\u{1b}[m\n", 0)
+    }
+    for i in 0..48 { s.log.feed("\u{1b}[48;2;${i * 5};90;${255 - i * 5}m ", 0) }
+    s.log.feed("\u{1b}[m\n", 0)
+    s
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), 720.0)
+    let well = v.style(ui.Style {
+        bg: .Some(p.content), radius: kit.RADIUS_GROUP, squircle: true, border: .Some(p.separator), border_w: 1.0
+        clip_children: true
+    })
+    miso_ui.shelf(mut v, "Output", 24.0, w, p) { mut v => v.col("parts", ui.Box { gap: 10.0 }) { mut v =>
+        v.stack("well", ui.Box { w: .Fixed(room), h: .Fixed(TALL), style: well }) { mut v =>
+            v.scope("log", |move m: kit.terminal.LogMsg| -> Msg { .Log(move m) }) { mut v =>
+                s.log.draw(p, mut v, "Command output", room, TALL)
+            }
+        }
+        v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+            kit.button(mut v, "run", "Run", kit.Button {}, p, .Run)
+            kit.button(mut v, "many", "Add 100,000 Lines", kit.Button {}, p, .Many)
+            kit.button(mut v, "end", "Go to the End", kit.Button {}, p, .End)
+        }
+        let words = if s.link.is_empty() { "${s.log.rows()} rows" } else { "Clicked ${s.link}" }
+        miso_ui.say(mut v, "words", words, 0.0, kit.Text.Subheadline.font(), p.secondary)
+    } }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let now = cmds.now()
+    match move msg {
+        .Log(m) => {
+            let out = cmds.scope(|move m: kit.terminal.LogMsg| -> Msg { .Log(move m) }) { mut c =>
+                s.log.on(move m, mut c)
+            }
+            if out is .Some(.Open(link)) { s.link = link.clone() }
+        }
+        .Run => {
+            s.step = 0
+            s.log.to_end(now)
+            cmds.after(STEP, .Step(1))
+        }
+        .Step(n) => if n == s.step + 1 {
+            s.step = n
+            let done = n * 100 / STEPS
+            if n % 6 == 0 { s.log.feed("\r\u{1b}[K\u{1b}[32m✓\u{1b}[m Lit lamp ${n / 6}\n", now) }
+            let bar = "█".repeat(n / 2)
+            s.log.feed("\r\u{1b}[36m$bar\u{1b}[2m${"░".repeat(STEPS / 2 - n / 2)}\u{1b}[m $done%", now)
+            if n < STEPS { cmds.after(STEP, .Step(n + 1)) } else { s.log.feed("\n", now) }
+        }
+        .Many => {
+            let text = ""
+            for i in 0..100_000 { text.push("\u{1b}[2m$i\u{1b}[m a line of a very long log\n") }
+            s.log.feed(text, now)
+        }
+        .End => s.log.to_end(now)
+    }
+}

@@ -1,7 +1,7 @@
 /// Miso's controls, drawn by Metal to look like the Mac's. `ffi` paints the sample images.
 Package {
     name: "kit"
-    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "text" }]
+    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "text" }, Dep { name: "terminal" }]
     test_deps: [Dep { name: "appkit", allow_ffi: true }]
     ffi: Ffi {
         macos: Link {

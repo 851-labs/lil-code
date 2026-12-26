@@ -1,0 +1,235 @@
+/// The output of a command, with its colors: a build, a test run, a log that grows. It wraps long lines, stays at
+/// the end while more arrives unless someone scrolled up, and draws only what shows, however long it is.
+///
+///     s.log.feed(bytes, now)              // as they come, cut anywhere
+///     v.scope("log", OwnerMsg.Log) { mut v => s.log.draw(p, mut v, "Output", w, h) }
+///     if s.log.on(m, mut c) is .Some(.Open(link)) { … }
+namespace kit.terminal
+
+pub struct LogState {
+    priv log: terminal.Log
+    pub fold: Fold = Fold {}
+    pub held: kit.scroll.Held = kit.scroll.Held.new()
+    /// It shows the end, and stays there while more arrives.
+    pub follow: bool = true
+    /// Cells in a row.
+    pub width: u64 = 80
+    priv selection: Option<Selection> = .None
+    /// The pointer's button is down, and how far beyond the top or the bottom a drag is.
+    pub pressed: Option<Spot> = .None
+    pub moved: bool = false
+    priv pull: f32 = 0.0
+    priv turn: u64 = 0
+    /// The link under the pointer.
+    pub hover: Option<HoverLink> = .None
+    pub focused: bool = false
+}
+
+@derive(Copy, Eq) struct HoverLink { line: u64, at: terminal.Stretch }
+
+pub enum LogMsg {
+    /// Draw saw a new size.
+    Sized { width: u64, h: f32 }
+    Roll(kit.scroll.HeldMsg)
+    /// The offset that a key goes to.
+    Glide(f32)
+    Press { spot: Spot, clicks: u32, extend: bool }
+    /// The pointer moved with the button down, `pull` points past the top or the bottom.
+    Drag { spot: Spot, pull: f32 }
+    /// Time to scroll on under a drag beyond the edge.
+    Pull(u64)
+    Release(Spot)
+    Drop
+    Over(Option<Spot>)
+    Menu(Spot)
+    Focus(bool)
+    Copy
+    SelectAll
+    Follow(str)
+    CopyLink(str)
+}
+
+pub enum LogOut {
+    /// Someone clicked this link. It comes from the program, so look at it before opening it.
+    Open(str)
+}
+
+/// Around the text.
+const PAD_X: f32 = kit.SPACE_M
+const PAD_Y: f32 = kit.SPACE_S
+priv const PULL_STEP: std.time.Duration = std.time.millis(16)
+/// How much of the way beyond the edge a drag scrolls in each step.
+priv const PULL_SHARE: f32 = 0.4
+priv const PULL_MOST: f32 = 40.0
+
+pub fn LogState.new() -> LogState { LogState { log: terminal.Log.new() } }
+
+pub fn LogState.log(s: LogState) -> view terminal.Log from { s } { s.log }
+
+/// Takes what the command wrote next.
+pub fn LogState.feed(mut s: LogState, bytes: [u8], now: u64) {
+    s.log.feed(bytes)
+    let gone = s.fold.follow(s.log, s.width)
+    // While fingers are on it, it moves by itself only to keep up with lines that went.
+    if s.follow || gone > 0 {
+        let at = s.held.at(now) - gone.to_f32() * TYPE.line()
+        s.held.all = s.height()
+        s.held.put(if s.follow { s.held.most() } else { at })
+    } else {
+        s.held.all = s.height()
+    }
+}
+
+/// The height of all of it.
+priv fn LogState.height(s: LogState) -> f32 { s.fold.rows().to_f32() * TYPE.line() + 2.0 * PAD_Y }
+
+/// How many rows it takes, for a place that grows with it.
+pub fn LogState.rows(s: LogState) -> u64 { s.fold.rows() }
+
+/// Goes back to the end and follows it again.
+pub fn LogState.to_end(mut s: LogState, now: u64) {
+    s.follow = true
+    s.held.glide(s.held.most(), now)
+}
+
+pub fn LogState.selected_text(s: LogState) -> str {
+    let .Some(chosen) = s.selection else { return "" }
+    let (from, to) = chosen.ends()
+    s.log.copied(from, to)
+}
+
+fn LogState.strip(s: LogState, line: u64) -> terminal.Strip {
+    let out = terminal.Strip {}
+    s.log.read(line, mut out)
+    out
+}
+fn LogState.chosen(s: LogState) -> Option<Selection> { s.selection }
+fn LogState.link_at(s: LogState, spot: Spot) -> Option<terminal.Link> {
+    s.strip(spot.line).link_at(s.log.pool(), spot.col)
+}
+
+pub fn LogState.on(mut s: LogState, move msg: LogMsg, mut cmds: ui.Cmds<LogMsg>) -> Option<LogOut> {
+    let now = cmds.now()
+    match move msg {
+        .Sized { width, h } => {
+            // The line at the top stays there when lines wrap elsewhere.
+            let (line, _) = s.fold.line_at((std.num.max(0.0, s.held.at(now) - PAD_Y) / TYPE.line()).to_u64())
+            let turned = width != s.width
+            s.width = width
+            let _ = s.fold.follow(s.log, width)
+            s.held.on(.Sized { view: h, all: s.height() }, now)
+            if s.follow {
+                s.held.put(s.held.most())
+            } else if turned {
+                s.held.put(s.fold.row_of(line).to_f32() * TYPE.line() + PAD_Y)
+            }
+        }
+        .Roll(m) => {
+            s.held.on(m, now)
+            s.see_end()
+        }
+        .Glide(to) => {
+            s.held.glide(to, now)
+            s.see_end()
+        }
+        .Press { spot, clicks, extend } => {
+            s.pressed = .Some(spot)
+            s.moved = false
+            s.press(spot, clicks, extend)
+        }
+        .Drag { spot, pull } => {
+            s.moved = true
+            s.hover = .None
+            s.pull_to(spot)
+            if pull != 0.0 && s.pull == 0.0 {
+                s.turn += 1
+                cmds.after(PULL_STEP, .Pull(s.turn))
+            }
+            s.pull = pull
+        }
+        .Pull(turn) => if turn == s.turn && s.pull != 0.0 && s.pressed is .Some(_) {
+            let by = std.num.clamp(s.pull * PULL_SHARE, 0.0 - PULL_MOST, PULL_MOST)
+            s.held.put(s.held.at(now) + by)
+            s.see_end()
+            // The end of the selection goes along with what comes into sight.
+            let edge = s.held.at(now) - PAD_Y + if s.pull < 0.0 { 0.0 } else { s.held.view - 1.0 }
+            let row = std.num.min((std.num.max(0.0, edge) / TYPE.line()).to_u64(), s.fold.rows().saturating_sub(1))
+            let (line, within) = s.fold.line_at(row)
+            let col = (within + if s.pull < 0.0 { 0 } else { 1 }) * s.width
+            s.pull_to(Spot { line, col, edge: std.num.min(col, s.log.cols(line)) })
+            cmds.after(PULL_STEP, .Pull(turn))
+        }
+        .Release(spot) => {
+            let click = !s.moved && s.selection is .Some(chosen) && chosen.is_empty()
+            s.let_go()
+            if click && s.link_at(spot) is .Some(link) { return .Some(.Open(link.to.clone())) }
+        }
+        .Drop => s.let_go()
+        .Over(spot) => {
+            s.hover = .None
+            if spot is .Some(at) && s.link_at(at) is .Some(link) {
+                s.hover = .Some(HoverLink { line: at.line, at: link.at })
+            }
+        }
+        .Menu(spot) => {
+            // A right click outside the selection takes the word under it.
+            let kept = s.selection is .Some(chosen) && chosen.has(spot)
+            if !kept { s.press(spot, 2, false) }
+            cmds.context_menu(s.menu(spot))
+        }
+        .Focus(on) => s.focused = on
+        .Copy => {
+            let chosen = s.selected_text()
+            if !chosen.is_empty() { cmds.copy_text(move chosen) }
+        }
+        .SelectAll => {
+            let last = s.log.end().saturating_sub(1)
+            let from = terminal.Place { line: s.log.first(), col: 0 }
+            let to = terminal.Place { line: last, col: s.log.cols(last) }
+            s.selection = .Some(Selection { from, to, head: to })
+        }
+        .Follow(link) => return .Some(.Open(move link))
+        .CopyLink(link) => cmds.copy_text(move link)
+    }
+    .None
+}
+
+priv fn LogState.see_end(mut s: LogState) { s.follow = s.held.target() >= s.held.most() - 1.0 }
+
+priv fn LogState.press(mut s: LogState, spot: Spot, clicks: u32, extend: bool) {
+    if extend && s.selection is .Some(_) {
+        s.pull_to(spot)
+    } else {
+        s.selection = .Some(Selection.start(spot, clicks, s.strip(spot.line)))
+    }
+}
+priv fn LogState.pull_to(mut s: LogState, spot: Spot) {
+    if s.selection is .Some(chosen) {
+        let next = chosen
+        next.pull(spot, s.strip(spot.line))
+        s.selection = .Some(next)
+    }
+}
+priv fn LogState.let_go(mut s: LogState) {
+    s.pressed = .None
+    s.moved = false
+    s.pull = 0.0
+    s.turn += 1
+}
+
+priv fn LogState.menu(s: LogState, spot: Spot) -> ui.Menu<LogMsg> {
+    let m = ui.Menu.new<LogMsg>()
+    if s.link_at(spot) is .Some(link) {
+        m.item("Open Link", .Follow(link.to.clone()))
+        kit.menu_symbol(mut m, .Safari)
+        m.item("Copy Link", .CopyLink(link.to.clone()))
+        kit.menu_symbol(mut m, .Link)
+        m.line()
+    }
+    m.item("Copy", .Copy)
+    kit.menu_symbol(mut m, .DocOnDoc)
+    m.enabled(match s.selection { .Some(chosen) => !chosen.is_empty(), .None => false })
+    m.item("Select All", .SelectAll)
+    kit.menu_symbol(mut m, .SelectionPinInOut)
+    m
+}

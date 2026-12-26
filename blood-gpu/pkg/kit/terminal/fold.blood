@@ -1,0 +1,51 @@
+/// Where the lines of a log are when they wrap: how many rows there are above each.
+namespace kit.terminal
+
+struct Fold {
+    /// Cells in a row.
+    priv width: u64 = 80
+    /// The number of the first line it knows.
+    priv first: u64 = 0
+    /// For each finished line, how many rows it and those above it take.
+    priv ends: Vec<u64> = []
+    /// The rows of the line that is still being written.
+    priv open: u64 = 0
+}
+
+priv fn rows_for(cols: u64, width: u64) -> u64 { std.num.max(1, (cols + width - 1) / width) }
+
+/// Takes in what is new in `log`. Answers how many rows went at the top, with lines the log dropped.
+fn Fold.follow(mut f: Fold, log: terminal.Log, width: u64) -> u64 {
+    let gone: u64 = 0
+    if log.first() > f.first {
+        let lines = std.num.min(log.first() - f.first, f.ends.len())
+        if lines > 0 { gone = f.ends[lines - 1] }
+    }
+    if width != f.width || log.first() != f.first {
+        f.width = width
+        f.first = log.first()
+        f.ends.clear()
+    }
+    let above = f.above(f.ends.len())
+    for line in f.first + f.ends.len()..log.finished() {
+        above += rows_for(log.cols(line), width)
+        f.ends.push(above)
+    }
+    f.open = if log.end() > log.finished() { rows_for(log.cols(log.finished()), width) } else { 0 }
+    gone
+}
+
+priv fn Fold.above(f: Fold, i: u64) -> u64 { if i == 0 { 0 } else { f.ends[std.num.min(i, f.ends.len()) - 1] } }
+
+fn Fold.rows(f: Fold) -> u64 { f.above(f.ends.len()) + f.open }
+/// The first row of line `line`.
+fn Fold.row_of(f: Fold, line: u64) -> u64 { f.above(line.saturating_sub(f.first)) }
+/// The line that row `row` is part of, and which of its rows that is.
+fn Fold.line_at(f: Fold, row: u64) -> (u64, u64) {
+    let (low, high) = (0u64, f.ends.len())
+    while low < high {
+        let middle = (low + high) / 2
+        if f.ends[middle] <= row { low = middle + 1 } else { high = middle }
+    }
+    (f.first + low, row - f.above(low))
+}
