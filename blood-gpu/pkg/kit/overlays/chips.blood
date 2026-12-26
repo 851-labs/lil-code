@@ -1,0 +1,132 @@
+/// A field with several choices, each on a chip that can be taken away. The choices come from the menu of a combo box,
+/// which stays open while they are made.
+///
+/// ```blood
+/// let list = kit.ComboMenu { options: labels(), chosen: .Some(s.labels.clone()) }
+/// kit.chips_field(mut v, "labels", s.box, list, kit.ChipsField { label: "Labels" }, p) { move m => .Labels(move m) }
+/// // at the end of the window's root
+/// kit.chips_menu(mut v, "labels menu", s.box, list, kit.Combo { … }, p) { move m => .Labels(move m) }
+/// // and in `on`
+/// .Labels(m) => if kit.chips_on(mut s.box, move m, list, mut cmds) is .Some(id) { kit.toggle(mut s.labels, id) }
+/// ```
+namespace kit
+
+pub struct ChipsField {
+    pub label: str
+    /// Shown while nothing is chosen.
+    pub prompt: str = "None"
+    pub w: f32 = 260.0
+    /// What is wrong with the choice. It colors the edge, and VoiceOver says it.
+    pub problem: str = ""
+    pub use: Use = Use {}
+}
+
+pub enum ChipMsg { Menu(ComboMsg), Drop(str), DropLast }
+
+priv const CHIP_H: f32 = 20.0
+priv const CHIP_PAD: f32 = 7.0
+/// The button that takes a chip away.
+priv const CHIP_X: f32 = 16.0
+/// Around the chips, and between them.
+priv const CHIP_GAP: f32 = 4.0
+/// The room for the arrows at the end.
+priv const CHIPS_END: f32 = 22.0
+
+/// Takes `id` out of `all`, or puts it at the end.
+pub fn toggle(mut all: Vec<str>, id: str) {
+    if all.contains(id) { all.retain { x => x != id } } else { all.push(id.clone()) }
+}
+
+/// The option that was added or taken away.
+pub fn chips_on<Msg>(mut s: ComboBox, move m: ChipMsg, menu: ComboMenu, mut c: ui.Cmds<Msg>) -> Option<str> {
+    match move m {
+        .Menu(m) => { let pick = s.on(move m, menu, mut c)?; .Some(pick.id) }
+        .Drop(id) => .Some(move id)
+        .DropLast => {
+            let .Some(all) = menu.chosen else { return .None }
+            if all.is_empty() { .None } else { .Some(all[all.len() - 1].clone()) }
+        }
+    }
+}
+
+/// A chip: what it stands for, and where it is in the field.
+priv struct Chip { id: str, title: str, at: ui.Rect }
+
+priv fn chips_of<Msg>(mut v: ui.View<Msg>, menu: ComboMenu, o: ChipsField, p: Palette) -> Vec<Chip> {
+    let out: Vec<Chip> = []
+    let .Some(all) = menu.chosen else { return out }
+    let room = o.w - CHIP_GAP - CHIPS_END
+    let (x, y) = (CHIP_GAP, CHIP_GAP)
+    for id in all {
+        let title = id.clone()
+        for option in menu.options { if option.id == id { title = option.title.clone() } }
+        let font = p.font(.Callout)
+        let short = shorten(mut v, title, font, room - CHIP_PAD - CHIP_X - CHIP_GAP, .Middle)
+        let w = CHIP_PAD + std.f32.ceil(v.measure_text(short, font)) + CHIP_X + 2.0
+        if x > CHIP_GAP && x + w > room {
+            x = CHIP_GAP
+            y += CHIP_H + CHIP_GAP
+        }
+        out.push(Chip { id: id.clone(), title: move short, at: ui.Rect.new(x, y, w, CHIP_H) })
+        x += w + CHIP_GAP
+    }
+    out
+}
+
+/// Click it, or press Return or an arrow key, to choose. Backspace takes the last chip away. It is as high as its
+/// chips need.
+pub fn chips_field<Msg>(
+    mut v: ui.View<Msg>, key: str, s: ComboBox, menu: ComboMenu, o: ChipsField, p: Palette,
+    send: |move ChipMsg| -> Msg
+) {
+    let chips = chips_of(mut v, menu, o, p)
+    let end: f32 = if chips.is_empty() { CHIP_GAP + CHIP_H } else {
+        let last = chips[chips.len() - 1].at
+        last.y + last.h
+    }
+    let h = end + CHIP_GAP
+    let id = v.scope_id().child(key)
+    let f = feel(mut v, id, o.use, p)
+    let box = v.style(ui.Style { radius: p.m.radii.field, focus_for: id })
+    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: box }) { mut v =>
+        let names = std.text.join([chip.title.clone() for chip in chips], ", ")
+        let says = ComboVoice {
+            name: o.label.clone(), value: if chips.is_empty() { o.prompt.clone() } else { move names }
+            help: o.problem.clone(), enabled: o.use.enabled
+        }
+        combo_opens(mut v, s, says) { move m => send(.Menu(move m)) }
+        if o.use.enabled && !chips.is_empty() { v.on_key(.Backspace, ui.Mods {}, send(.DropLast)) }
+        field_face(mut v, f, o.w, h, p)
+        field_problem(mut v, o.problem, o.w, h, p)
+        if chips.is_empty() {
+            let ink = if o.use.enabled { p.secondary } else { p.shade(DIM) }
+            let x = p.field_pad(h).left
+            line(mut v, o.prompt, x, o.w - CHIPS_END - x, p.font(.Body), ink)
+        }
+        for chip in chips { draw_chip(mut v, chip, o.use, p, send(.Drop(chip.id.clone()))) }
+        let ink = if o.use.enabled { p.secondary } else { p.shade(DIM) }
+        ornament(mut v, "arrows", ui.Rect.new(o.w - CHIPS_END, 0.0, CHIPS_END, h), ui.Style {}) { mut v =>
+            symbol_at(mut v, "symbol", .ChevronUpChevronDown, CHIPS_END / 2.0, 10.0, 0u8, ink)
+        }
+    }
+}
+
+priv fn draw_chip<Msg>(mut v: ui.View<Msg>, chip: Chip, u: Use, p: Palette, move drop: Msg) {
+    place(mut v, "chip ${chip.id}", chip.at) { mut v =>
+        let r = ui.Rect.new(0.0, 0.0, chip.at.w, chip.at.h)
+        plate(mut v, r, p.m.radii.small, p.shade(if u.enabled { CONTROL } else { CONTROL_OFF }))
+        line(mut v, chip.title, CHIP_PAD, chip.at.w - CHIP_PAD - CHIP_X, p.font(.Callout), p.words(u.enabled))
+        if !u.enabled { return }
+        let x = ui.Rect.new(chip.at.w - CHIP_X - 1.0, 0.0, CHIP_X, chip.at.h)
+        place(mut v, "drop", x) { mut v =>
+            let over = v.is_hovered(touch_id(v.scope_id()))
+            symbol_at(mut v, "x", .Xmark, CHIP_X / 2.0, 8.0, 0u8, if over { p.label } else { p.secondary })
+            touch(mut v, "Remove ${chip.title}", Use { tab: false }, move drop)
+        }
+    }
+}
+
+/// The menu of a `chips_field`.
+pub fn chips_menu<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, s: ComboBox, menu: ComboMenu, o: Combo, p: Palette, send: |move ChipMsg| -> Msg
+) { combo_menu(mut v, key, s, menu, o, p) { move m => send(.Menu(move m)) } }

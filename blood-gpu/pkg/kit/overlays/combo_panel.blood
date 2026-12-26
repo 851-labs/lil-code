@@ -10,8 +10,12 @@
 /// ```
 namespace kit
 
-/// What a menu offers. An option with a page of the same id opens that page in its place.
-pub struct ComboMenu { pub options: Vec<ComboOption>, pub selected: str = "", pub pages: Vec<ComboPage> = [] }
+/// What a menu offers. An option with a page of the same id opens that page in its place. With `chosen` several can be
+/// checked, and the menu stays open for the next one.
+pub struct ComboMenu {
+    pub options: Vec<ComboOption>, pub selected: str = "", pub pages: Vec<ComboPage> = []
+    pub chosen: Option<Vec<str>> = .None
+}
 
 /// A second level. Choosing there keeps the menu open, so a page can hold several switches.
 /// Close it with `ComboBox.dismiss`. `help` is for VoiceOver.
@@ -66,6 +70,12 @@ priv fn ComboMenu.help_of(m: ComboMenu, page: str) -> str {
 }
 /// The checked option. A page has none.
 fn ComboMenu.checked(m: ComboMenu, page: str) -> str { if page.is_empty() { m.selected.clone() } else { "" } }
+
+/// Whether `id` has a check on this page.
+priv fn ComboMenu.checks(m: ComboMenu, page: str, id: str) -> bool {
+    if id.is_empty() || !page.is_empty() { return false }
+    if m.chosen is .Some(all) { all.contains(id) } else { id == m.selected }
+}
 
 /// Tells one set of options from another.
 priv fn stamp_of(options: Vec<ComboOption>, selected: str) -> u64 {
@@ -232,7 +242,7 @@ fn combo_contents<Msg: std.Clone>(
         ) { mut v =>
             v.col("rows", ui.Box { h: .Hug, style: v.style(ui.Style { swap_children: true }) }) { mut v =>
                 let room = ui.Size { w, h: h - MENU_HEADER - MENU_INSET }
-                combo_rows(mut v, options, found[..], lit, selected, room, p, send)
+                combo_rows(mut v, menu, s.page, found[..], lit, room, p, send)
             }
             v.describe_role(.List)
             v.describe_help(menu.name_of(s.page), menu.help_of(s.page))
@@ -260,9 +270,10 @@ priv fn combo_head<Msg: std.Clone>(
 }
 
 priv fn combo_rows<Msg: std.Clone>(
-    mut v: ui.View<Msg>, options: Vec<ComboOption>, found: [u64], lit: u64, selected: str, room: ui.Size, p: Palette,
+    mut v: ui.View<Msg>, menu: ComboMenu, page: str, found: [u64], lit: u64, room: ui.Size, p: Palette,
     send: |move ComboPanelMsg| -> Msg
 ) {
+    let options = menu.shown(page)
     // A search can leave room under the last row. Then it doesn't touch the glass.
     let full = rows_in(options, found).to_f32() * MENU_ROW >= room.h
     let section = ""
@@ -275,7 +286,7 @@ priv fn combo_rows<Msg: std.Clone>(
             )
         }
         section = x.section.clone()
-        let checked = x.id == selected && !selected.is_empty()
+        let checked = menu.checks(page, x.id)
         let spoken = x.title.clone()
         if !x.detail.is_empty() { spoken.push(", ${x.detail}") }
         if checked { spoken.push(", Current value") }

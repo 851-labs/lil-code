@@ -77,7 +77,7 @@ pub fn ComboBox.on<Msg>(mut s: ComboBox, move m: ComboMsg, menu: ComboMenu, mut 
         s.list = ComboState { page: move pick.id }
         return .None
     }
-    s.dismiss(mut c)
+    if menu.chosen is .None { s.dismiss(mut c) }
     .Some(move pick)
 }
 

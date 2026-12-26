@@ -1,7 +1,7 @@
 /// Pop-ups with a native menu, and combo boxes that can be searched.
 namespace miso_ui.combo
 
-pub enum Msg { Ask(u64), Access(u64), Branch(kit.ComboMsg), Bare(kit.ComboMsg) }
+pub enum Msg { Ask(u64), Access(u64), Branch(kit.ComboMsg), Bare(kit.ComboMsg), Labels(kit.ChipMsg) }
 
 pub struct State {
     access: u64 = 1
@@ -10,6 +10,8 @@ pub struct State {
     chosen: str = "main"
     sort: str = "recent"
     hide: bool = false
+    labels: kit.ComboBox = kit.ComboBox.new()
+    chosen_labels: Vec<str> = ["bug", "macos", "design"]
 }
 
 const ACCESS: [str; 3] = ["Read Only", "Ask Before Edits", "Full Access"]
@@ -42,6 +44,17 @@ priv fn sorts(s: State) -> kit.ComboMenu {
             kit.ComboOption { id: "more", title: "Options", section: "More" }
         ]
         pages: [kit.ComboPage { id: "more", title: "Options", options: [move hide] }]
+    }
+}
+
+priv fn labels(s: State) -> kit.ComboMenu {
+    let all: [(str, str); 7] = [
+        ("bug", "Bug"), ("design", "Design"), ("docs", "Documentation"), ("macos", "macOS")
+        ("speed", "Performance"), ("question", "Question"), ("security", "Security")
+    ]
+    kit.ComboMenu {
+        options: [kit.ComboOption { id: one.0.clone(), title: one.1.clone() } for one in all]
+        chosen: .Some(s.chosen_labels.clone())
     }
 }
 
@@ -89,6 +102,15 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         let b = kit.ComboButton { label: "Sort", title: "Sort by" }
         kit.combo_button(mut v, "sort", s.bare, order, b, p) { move m => .Bare(move m) }
     }
+    let marks = labels(s)
+    miso_ui.shelf(mut v, "Several choices", 28.0, w, p) { mut v =>
+        v.row("chips", ui.Box { gap: 12.0 }) { mut v =>
+            let look = kit.ChipsField { label: "Labels", prompt: "No labels", w: 230.0 }
+            kit.chips_field(mut v, "labels", s.labels, marks, look, p) { move m => .Labels(move m) }
+            let look = kit.ChipsField { label: "Labels, off", w: 230.0, use: off }
+            kit.chips_field(mut v, "labels off", s.labels, marks, look, p) { move m => .Labels(move m) }
+        }
+    }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -102,6 +124,8 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     ) { move m =>
         .Bare(move m)
     }
+    let look = kit.Combo { glass: PANES + 3, prompt: "Search labels…" }
+    kit.chips_menu(mut v, "labels menu", s.labels, labels(s), look, p) { move m => .Labels(move m) }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
@@ -118,6 +142,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Branch(m) => {
             let list = branches(s)
             if s.branch.on(move m, list, mut cmds) is .Some(pick) { s.chosen = pick.id.clone() }
+        }
+        .Labels(m) => {
+            let picked = kit.chips_on(mut s.labels, move m, labels(s), mut cmds)
+            if picked is .Some(id) { kit.toggle(mut s.chosen_labels, id) }
         }
         .Bare(m) => {
             let list = sorts(s)
