@@ -198,6 +198,7 @@ priv fn State.on_tree(
 priv fn State.on_strip(
     mut s: State, move m: kit.strip.TabMsg, mut cmds: ui.Cmds<Msg>
 ) needs { code.project.Look, code.project.Write, code.project.Trash, code.project.Recents, settings.Service } {
+    let walks = m is .Walk { .. }
     match move s.project.strip.on(mut s.project.carry, move m, mut cmds) {
         .Some(.Select(id)) => {
             // A second click keeps the file, as on its row.
@@ -206,6 +207,8 @@ priv fn State.on_strip(
             if twice && s.project.at(id) is .Some(i) { s.project.files[i].preview = false }
             s.pressed = .Some((id.clone(), now))
             s.show(id, false, mut cmds)
+            // The arrows go on along the tabs, and after a click the text has the keyboard.
+            if !walks { s.wants = .Some(code_id(id)) }
         }
         .Some(.Close(id)) => s.handle(Msg.at(id, .Close), mut cmds)
         .Some(.Menu(id)) => cmds.context_menu(s.project.tab_menu(id))

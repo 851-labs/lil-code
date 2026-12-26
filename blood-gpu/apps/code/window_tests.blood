@@ -110,6 +110,21 @@ test "a click looks at a file, and the next one takes its place" {
     }
     assert d.page.inner.project.files[1].preview
 }
+test "a click on a tab gives its text the keyboard, and the arrows go along the tabs" {
+    let d = opened()
+    for path in ["README.md", "src/main.rs"] {
+        d.say(Msg.at(path, .Show))
+        pause(mut d)
+    }
+    let at = d.scene.rect_of(tab("README.md")) ?? ui.Rect.zero()
+    d.click_at(at.x + 20.0, at.y + at.h / 2.0)
+    pause(mut d)
+    assert shown(d) == "README.md" && d.scene.focused() == code_id("README.md")
+    // What the strip says for an arrow.
+    d.say(.In(.Strip(.Walk { id: "src/main.rs", at: tab("src/main.rs") })))
+    pause(mut d)
+    assert shown(d) == "src/main.rs" && d.scene.focused() == tab("src/main.rs")
+}
 test "typing keeps the file, marks it, and Save writes it" {
     let d = opened()
     d.click("main.rs")
