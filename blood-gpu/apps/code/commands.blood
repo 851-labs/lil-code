@@ -2,7 +2,7 @@
 namespace code
 
 @derive(Copy, Eq, std.Variants) enum Act {
-    OpenFolder, CloseFolder, Save, CloseTab, CloseWindow, Quit
+    OpenFolder, CloseFolder, GoToFile, Save, CloseTab, CloseWindow, Quit
     Find, Replace, FindNext, FindPrevious
     Sidebar, Explorer, NextTab, PreviousTab
 }
@@ -10,6 +10,7 @@ namespace code
 fn Act.facts(a: Act) -> (view str, view str, view str) {
     match a {
         .OpenFolder => ("open", "Open Folder…", "cmd+o"), .CloseFolder => ("close-folder", "Close Folder", "")
+        .GoToFile => ("go-to-file", "Go to File…", "cmd+p")
         .Save => ("save", "Save", "cmd+s"), .CloseTab => ("close", "Close Tab", "cmd+w")
         .CloseWindow => ("close-window", "Close Window", "shift+cmd+w"), .Quit => ("quit", "Quit Miso Code", "cmd+q")
         .Find => ("find", "Find…", "cmd+f"), .Replace => ("replace", "Replace…", "opt+cmd+f")
@@ -36,7 +37,7 @@ fn State.can(s: State, a: Act) -> bool {
     match a {
         .OpenFolder | .CloseWindow | .Quit => true
         .CloseTab => true
-        .CloseFolder | .Sidebar | .Explorer => s.has_project()
+        .CloseFolder | .GoToFile | .Sidebar | .Explorer => s.has_project()
         .Save => s.shown() is .Some(f) && f.may_save()
         .Find | .Replace => s.shown() is .Some(f) && f.body is .Code
         .FindNext | .FindPrevious => s.shown() is .Some(f) && f.finding
@@ -85,6 +86,7 @@ fn Bar.menus(b: Bar, map: kit.commands.Keymap) -> ui.Menu<Msg> {
                 r.enabled(false)
             }
         }
+        b.item(mut f, map, .GoToFile)
         f.line()
         b.item(mut f, map, .Save)
         f.line()

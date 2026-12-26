@@ -1,0 +1,78 @@
+/// Going to a file by a part of its name.
+namespace code
+
+struct Quick {
+    palette: kit.CommandPalette = kit.CommandPalette.new()
+    /// Every file of the project, and the same in lowercase.
+    names: Vec<(str, str)> = []
+    /// The ones that the palette gets for its search. It looks at each of its rows in every frame.
+    few: Vec<kit.PaletteAction> = []
+    asked: Option<core.Ticket> = .None
+}
+/// Nobody scrolls further than this. Another letter is quicker.
+priv const FEW: u64 = 60
+
+/// The names of the last time are there until the new ones come.
+fn Quick.open(mut q: Quick) needs { model.project.Service } {
+    if q.palette.is_open() { return }
+    q.asked = .Some(model.project.Service.names())
+    q.narrow("")
+    q.palette.present("")
+}
+fn Quick.fill(mut q: Quick, files: Vec<str>) {
+    q.asked = .None
+    q.names = [(path.clone(), std.text.lower(path)) for path in files]
+    q.narrow(q.palette.typed())
+}
+/// Takes the names that may fit, the likely ones first. The palette puts them in order.
+priv fn Quick.narrow(mut q: Quick, words: str) {
+    let terms = std.text.split_whitespace(std.text.lower(words))
+    let kinds: [Vec<u64>; 3] = [[], [], []]
+    if terms.is_empty() {
+        for path in q.palette.recent() {
+            if q.names.find_index({ n => n.0 == path }) is .Some(i) { kinds[0].push(i) }
+        }
+    }
+    let last = kinds[0].len()
+    let letters = std.text.join(terms, "")
+    for i in 0..q.names.len() {
+        let low = q.names[i].1
+        let name = low[low.len() - model.project.name_of(low).len()..low.len()]
+        let at: Option<u64> = if terms.all({ t => name.contains(t) }) { .Some(0) }
+            else if terms.all({ t => low.contains(t) }) { .Some(1) }
+            else if has_letters(name, letters) { .Some(2) } else { .None }
+        if at is .Some(k) && kinds[k].len() < FEW && !(last > 0 && kinds[0].contains(i)) { kinds[k].push(i) }
+    }
+    q.few = []
+    for kind in kinds {
+        for i in kind {
+            if q.few.len() == FEW { return }
+            let path = q.names[i].0
+            let name = model.project.name_of(path)
+            q.few.push(kit.PaletteAction {
+                id: path.clone(), symbol: kit.tree.symbol_of(name), title: move name
+                hint: model.project.folder_of(path), keywords: path.clone()
+            })
+        }
+    }
+}
+/// Whether `letters` are in `name`, in that order.
+priv fn has_letters(name: str, letters: str) -> bool {
+    let at: u64 = 0
+    for i in 0..name.len() { if at < letters.len() && name.byte(i) == letters.byte(at) { at += 1 } }
+    at == letters.len()
+}
+/// Gives the file to go to.
+fn Quick.on(mut q: Quick, move m: kit.PaletteMsg, mut cmds: ui.Cmds<Msg>) -> Option<str> {
+    if m is .Query { text, .. } { q.narrow(text) }
+    q.palette.on(move m, q.few, mut cmds) { move m => .Quick(move m) }
+}
+fn Quick.draw(q: Quick, p: kit.Palette, mut v: ui.View<Msg>) {
+    let look = kit.PaletteLook {
+        prompt: "Go to file", label: "Files"
+        empty: if q.asked is .Some(_) && q.names.is_empty() { "Reading the names…" } else { "No matching files" }
+    }
+    kit.command_palette(mut v, "quick", q.palette, q.few, look, ui.Size { w: v.vw, h: v.vh }, p) { move m =>
+        .Quick(move m)
+    }
+}

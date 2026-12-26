@@ -85,6 +85,7 @@ priv fn State.in_project(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) ne
                 _ => {}
             }
         }
+        .Quick(m) => if s.project.quick.on(move m, mut cmds) is .Some(path) { s.show(path, true, mut cmds) }
         .Strip(m) => match move s.project.strip.on(mut s.project.carry, move m, mut cmds) {
             .Some(.Select(id)) => s.show(id, false, mut cmds)
             .Some(.Close(id)) => s.leave(.Tab(move id), mut cmds)
@@ -138,6 +139,7 @@ fn State.act(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { model.proje
             ui.FilePanel { message: "Choose a folder to work in", prompt: "Open", files: false, folders: true }, .Picked
         )
         .CloseFolder => s.leave(.Folder, mut cmds)
+        .GoToFile => s.project.quick.open()
         .Save => if s.shown_at() is .Some((_, i)) { s.project.files[i].save() }
         // Without a tab it is the window's, as in other apps with tabs.
         .CloseTab => {
@@ -291,6 +293,10 @@ priv fn State.hear(mut s: State, move heard: model.project.Heard, mut cmds: ui.C
             for folder in folders { if s.project.explorer.listed.contains(folder) { s.project.explorer.list(folder) } }
             for f in mut s.project.files { if files.contains(f.path) && !(f.body is .Excuse(_)) { f.ask() } }
         }
+        return
+    }
+    if s.project.quick.asked == .Some(t) {
+        if event is .Names { files, .. } { s.project.quick.fill(files) }
         return
     }
     if s.project.explorer.hears(t) {

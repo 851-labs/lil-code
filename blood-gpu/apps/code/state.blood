@@ -18,7 +18,7 @@ pub enum Msg {
     Tree(kit.tree.Msg), Grip(kit.panes.DividerMsg)
     Strip(kit.strip.TabMsg), Carry(kit.reorder.CarryMsg), Nowhere
     Path(kit.bars.BarMsg), Reveal(str)
-    Show(str), Keep(str), Close(str), CloseOthers(str), Copy(str)
+    Quick(kit.PaletteMsg), Show(str), Keep(str), Close(str), CloseOthers(str), Copy(str)
     /// For the open file with this path.
     Edit(str, kit.editor.Msg), Find(str, kit.FindMsg), Zoom(str, kit.viewer.ZoomMsg)
     KeepMine(str), ReadAgain(str), SaveAnew(str), Retry(str)
@@ -71,6 +71,7 @@ struct Project {
     root: str = ""
     name: str = ""
     explorer: Explorer = Explorer {}
+    quick: Quick = Quick {}
     strip: kit.strip.Strip = kit.strip.Strip.new()
     carry: kit.reorder.Carry = kit.reorder.Carry.new()
     /// The open files in the order of their tabs.
