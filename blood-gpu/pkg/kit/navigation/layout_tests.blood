@@ -133,3 +133,10 @@ test "whatever rows come and go, each has one place, they touch, and the end is 
     assert !l.is_moving() && l.slots.len() == items.len()
     for i in 0..items.len() { assert l.slots[i].current.height == items[i].height }
 }
+
+test "a theme makes every row taller by the same" {
+    let l = Layout { more: 5.0 }
+    let tall = Item { height: 40.0, ..Item.new("b", "B", .None) }
+    l.set([Item.new("a", "A", .None), move tall], false, 0.0, 300.0)
+    assert l.height() == 27.0 + 40.0 + 10.0
+}

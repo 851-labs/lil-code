@@ -24,7 +24,7 @@ fn State.draw_editor(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32, now:
     let .Some(r) = s.rename else { return }
     let .Some(at) = s.rect(r.id, now) else { return }
     let .Some(item) = s.item(r.id) else { return }
-    let k = s.marks(item, Metrics.of(item), w)
+    let k = s.marks(item, Metrics.of(item, s.layout.more), w)
     let x = s.title_x(item, k) - 3.0
     let y = at.y + k.mid - 10.0
     if y < s.top - 20.0 { return }

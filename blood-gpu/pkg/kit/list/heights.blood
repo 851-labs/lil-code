@@ -18,6 +18,14 @@ pub fn Heights.of(heights: [f32]) -> Heights {
     }
     .Own(move tops)
 }
+/// Every row `more` points taller.
+fn Heights.grown(move s: Heights, more: f32) -> Heights {
+    if more == 0.0 { return move s }
+    match move s {
+        .Same { h, count } => .Same { h: h + more, count }
+        .Own(tops) => .Own([tops[i] + more * i.to_f32() for i in 0..tops.len()])
+    }
+}
 pub fn Heights.count(s: Heights) -> u64 {
     match s { .Same { count, .. } => count, .Own(tops) => tops.len().saturating_sub(1) }
 }

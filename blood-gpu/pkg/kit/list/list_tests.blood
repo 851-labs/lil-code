@@ -276,3 +276,20 @@ test "events of a fast scroll that come before the next frame don't move the pag
     d.frames(2)
     assert d.shows("Row 101") && d.place("Row 100").y == at
 }
+
+priv fn sized(more: f32) -> Act { .Sized { box: ui.Id.none(), h: 240.0, calm: true, more } }
+test "a theme's rows grow under a list that is scrolled, and shrink back" {
+    let r = Rows.new(Habits {})
+    r.lay(.Same { h: 24.0, count: 100 }, { i => .Some(i) })
+    let cmds = ui.Cmds.new<Act>()
+    let _ = r.on(sized(0.0), mut cmds, { i => Row { key: i } }, { _, _ => false })
+    r.held.put(1200.0)
+    let _ = r.on(sized(4.0), mut cmds, { i => Row { key: i } }, { _, _ => false })
+    assert r.held.all == 2800.0 && r.top(50, 0) == 0.0
+    // The owner still counts in its own heights.
+    r.lay(.Same { h: 24.0, count: 50 }, { i => .Some(i) })
+    assert r.held.all == 1400.0
+    let _ = r.on(sized(0.0), mut cmds, { i => Row { key: i } }, { _, _ => false })
+    assert r.held.all == 1200.0
+    assert Heights.of([28.0, 24.0]).grown(4.0).top(2) == 60.0
+}

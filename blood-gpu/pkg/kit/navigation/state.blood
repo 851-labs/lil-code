@@ -241,6 +241,16 @@ pub fn State.finish(mut s: State) {
     }
 }
 
+/// The theme makes every row this much taller. What was in the middle of a long list stays near it.
+fn State.grow(mut s: State, more: f32) {
+    s.finish()
+    let was = s.end()
+    let at = s.held.target()
+    s.layout.more = more
+    s.layout.set(s.items, false, 0.0, 0.0)
+    s.held.all = s.end()
+    s.held.put(at * s.held.all / was)
+}
 /// Scrolls to the first row, at once.
 pub fn State.scroll_to_top(mut s: State) {
     s.finish()

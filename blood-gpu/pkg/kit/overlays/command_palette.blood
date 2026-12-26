@@ -25,9 +25,9 @@ pub enum PaletteMsg {
     Run
     Pick(str)
     /// Fingers left the list, `y` points down. It comes to rest on a whole row, unless it still coasts.
-    Lift { list: ui.Id, y: f32 }
+    Lift { list: ui.Id, y: f32, row: f32 }
     Coast
-    Rest { list: ui.Id, y: f32, turn: u64 }
+    Rest { list: ui.Id, y: f32, row: f32, turn: u64 }
 }
 
 /// `back` had the keyboard before it was on screen.
@@ -65,7 +65,8 @@ pub struct PaletteLook {
     pub scrim: f32 = 0.0
 }
 
-priv const PALETTE_ROW: f32 = 31.0
+/// Its rows are a little taller than those of a menu.
+priv fn Metrics.palette_row(m: Metrics) -> f32 { m.menu_row + 3.0 }
 priv const PALETTE_ROWS: f32 = 8.0
 priv const PALETTE_W: f32 = 400.0
 /// How long to wait for a list to start coasting after the fingers lift.
@@ -142,11 +143,14 @@ pub fn CommandPalette.on<Msg>(
             let found = matching_actions(actions, s.query, s.recent.view_of())
             if found.any({ i => actions[i].id == id }) { return s.run(id, mut c) }
         }
-        .Lift { list, y } => { s.turn += 1; c.after(std.time.millis(LIFT_MS), send(.Rest { list, y, turn: s.turn })) }
+        .Lift { list, y, row } => {
+            s.turn += 1
+            c.after(std.time.millis(LIFT_MS), send(.Rest { list, y, row, turn: s.turn }))
+        }
         .Coast => { s.turn += 1 }
-        .Rest { list, y, turn } => {
+        .Rest { list, y, row, turn } => {
             if turn == s.turn && y > 0.0 {
-                c.scroll(list, .To { y: std.f32.round(y / PALETTE_ROW) * PALETTE_ROW }, true)
+                c.scroll(list, .To { y: std.f32.round(y / row) * row }, true)
             }
         }
     }
@@ -173,16 +177,16 @@ priv fn CommandPalette.lit(s: CommandPalette, actions: Vec<PaletteAction>, found
 priv fn action_key(id: str) -> str { "action:$id" }
 
 /// Where the panel is in a space of `room`, and how tall its list is. Filtering never moves the field.
-priv fn palette_frame(room: ui.Size, count: u64) -> (ui.Rect, f32) {
+priv fn palette_frame(room: ui.Size, count: u64, row: f32) -> (ui.Rect, f32) {
     let w = std.num.min(PALETTE_W, std.num.max(1.0, room.w - 28.0))
-    let full = MENU_HEADER + PALETTE_ROWS * PALETTE_ROW + MENU_INSET
+    let full = MENU_HEADER + PALETTE_ROWS * row + MENU_INSET
     let y = std.f32.round(std.num.max(12.0, std.num.min(room.h * 0.19, room.h - full - 12.0)))
     let left = std.num.max(0.0, room.h - y - MENU_HEADER - MENU_INSET - 12.0)
-    let most = std.num.min(PALETTE_ROWS, std.f32.floor(left / PALETTE_ROW))
+    let most = std.num.min(PALETTE_ROWS, std.f32.floor(left / row))
     let list = if count == 0 {
         std.num.min(left, 52.0)
     } else {
-        std.num.min(most, count.to_f32()) * PALETTE_ROW
+        std.num.min(most, count.to_f32()) * row
     }
     (ui.Rect.new((room.w - w) / 2.0, y, w, list + MENU_HEADER + MENU_INSET), list)
 }
@@ -194,7 +198,7 @@ pub fn command_palette<Msg: std.Clone>(
 ) {
     if !s.is_open() { return }
     let found = matching_actions(actions, s.query, s.recent.view_of())
-    let (r, list_h) = palette_frame(room, found.len())
+    let (r, list_h) = palette_frame(room, found.len(), p.m.palette_row())
     let all = v.open_stack(key, ui.Box { w: .Fixed(room.w), h: .Fixed(room.h) })
     if o.scrim > 0.0 {
         let dim = v.style(ui.Style { bg: .Some(p.scrim.with_alpha(o.scrim)), overlay: true })
@@ -278,7 +282,7 @@ priv fn palette_list<Msg: std.Clone>(
                     mut v, action_key(a.id),
                     MenuRow {
                         title: a.title.clone(), symbol: a.symbol.clone(), detail: a.hint.clone(), spoken,
-                        place: .Some((i + 1, found.len())), h: PALETTE_ROW
+                        place: .Some((i + 1, found.len())), h: p.m.palette_row()
                     },
                     w, lit == .Some(i), p, send(.Point(a.id.clone())), send(.Pick(a.id.clone()))
                 )
@@ -289,7 +293,8 @@ priv fn palette_list<Msg: std.Clone>(
         v.on_input() { move e =>
             let .Wheel { phase, momentum, .. } = e.kind else { return .Pass }
             if momentum is .Began { return .Send(send(.Coast)) }
-            if phase is .Ended || momentum is .Ended { .Send(send(.Lift { list, y: top - e.rect.y })) } else { .Pass }
+            let lift = PaletteMsg.Lift { list, y: top - e.rect.y, row: p.m.palette_row() }
+            if phase is .Ended || momentum is .Ended { .Send(send(move lift)) } else { .Pass }
         }
     }
 }

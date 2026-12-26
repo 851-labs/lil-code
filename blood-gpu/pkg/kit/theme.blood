@@ -89,9 +89,13 @@ pub struct Metrics {
     /// How tall controls are, and the room at both ends of their titles.
     pub heights: Steps = Steps { mini: 16.0, small: 20.0, regular: 24.0, large: 28.0, extra_large: 36.0 }
     pub pads: Steps = Steps { mini: 8.0, small: 10.0, regular: 12.0, large: 14.0, extra_large: 18.0 }
-    /// The least height of a row in a form, and of one in a menu.
+    /// The least height of a row in a form, and of one in a menu with a search field. Other menus go along.
     pub form_row: f32 = 38.0
     pub menu_row: f32 = MENU_ROW
+    /// The height of a plain row in a sidebar, and of one in a list, a file tree or a table. Rows that their owner
+    /// makes taller or lower grow by as much as these do.
+    pub nav_row: f32 = SIDEBAR_ROW
+    pub list_row: f32 = LIST_ROW
     /// A line around controls that have a fill. The Mac has none.
     pub outline: f32 = 0.0
     /// The focus ring, outside of the control. At most 3 points.

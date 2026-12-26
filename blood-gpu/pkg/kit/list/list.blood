@@ -2,7 +2,7 @@
 /// use `Rows`, which this is built on.
 namespace kit.list
 
-pub const ROW: f32 = 24.0
+pub const ROW: f32 = kit.LIST_ROW
 /// With a second line.
 priv const TALL_ROW: f32 = 40.0
 priv const HEADER: f32 = 28.0
@@ -165,7 +165,8 @@ priv fn State.draw_pinned(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32)
     if s.headers.is_empty() || s.items.is_empty() { return }
     let now = v.now_ns
     let at: Option<u64> = .None
-    let next: f32 = HEADER
+    let tall = HEADER + s.rows.more()
+    let next = tall
     for i in s.headers {
         let y = s.rows.top(i, now)
         if y < 0.0 {
@@ -176,17 +177,17 @@ priv fn State.draw_pinned(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32)
         }
     }
     let .Some(i) = at else { return }
-    let y = std.num.min(0.0, next - HEADER)
+    let y = std.num.min(0.0, next - tall)
     let room = v.open_stack(
         "pinned", ui.Box {
-            w: .Fixed(w), h: .Fixed(HEADER + y)
+            w: .Fixed(w), h: .Fixed(tall + y)
             style: v.style(ui.Style { clip_children: true, bg: .Some(p.content) })
         }
     )
     // The words sit at the bottom, so they leave through the top.
     let title = kit.shorten(mut v, s.items[i].title, header_font(p), w - (INSET + PAD) * 2.0, .End)
     let _ = v.paint_text(title, ui.PaintText {
-        at: ui.Rect.new(INSET + PAD, y, w, HEADER), color: p.secondary, font: header_font(p), pin_y: .Center
+        at: ui.Rect.new(INSET + PAD, y, w, tall), color: p.secondary, font: header_font(p), pin_y: .Center
     })
     v.end(move room)
     v.decorative()
@@ -226,7 +227,7 @@ priv fn draw_item<M>(mut v: ui.View<M>, p: kit.Palette, item: Item, r: Shown) {
         end -= kit.SPACE_S
     }
     let line = p.line(.Body)
-    let top = if item.note.is_empty() { middle - line / 2.0 } else { 4.0 }
+    let top = if item.note.is_empty() { middle - line / 2.0 } else { 4.0 + (r.h - TALL_ROW) / 2.0 }
     let ink = r.ink(p, if off { p.disabled } else { p.label })
     let title = kit.shorten(mut v, item.title, font, end - x, .End)
     kit.place_named_text(mut v, "title", title, ui.Rect.new(x, top, end - x, line), font, ink)

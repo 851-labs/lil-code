@@ -190,7 +190,7 @@ pub fn combo_menu<Msg: std.Clone>(
     let pop = Popper {
         at: o.at, radius: p.menu_radius(), shadow: o.shadow, top: o.top, focus: field_id(on.child("head"))
     }
-    let a = pop_at(mut v, s.pop, pop) { room => combo_fit(size, room) }
+    let a = pop_at(mut v, s.pop, pop) { room => combo_fit(size, room, p.m) }
     let g = pop_open(mut v, key, s.pop, a, pop, p)
     if a.at is .Some(r) { combo_contents(mut v, s.list, menu, look, r.w, r.h, p) { move m => send(.List(move m)) } }
     let says: Vec<Msg> = []

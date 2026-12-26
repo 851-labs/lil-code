@@ -10,20 +10,20 @@ priv const SHARE: f32 = 0.4
 
 priv fn State.most_kept(s: State) -> u64 {
     if !s.o.parents { return 0 }
-    std.num.min(MOST, std.f32.floor(s.rows.view() * SHARE / ROW)).to_u64()
+    std.num.min(MOST, std.f32.floor(s.rows.view() * SHARE / s.tall())).to_u64()
 }
 /// The rows that are kept, from the top. Each has its own place, and the last is pushed up where its folder ends.
 fn State.kept(s: State, now: u64) -> Vec<Kept> {
     let out: Vec<Kept> = []
     for depth in 0..s.most_kept() {
-        let place = ROW * depth.to_f32()
+        let place = s.tall() * depth.to_f32()
         // The first row that isn't under those before.
         let .Some(first) = s.rows.under(place, now) else { break }
         let .Some(row) = s.nodes.around(first, depth) else { break }
         if s.rows.top(row, now) >= place { break }
         let next = first + 1
         let ends = next >= s.nodes.lines.len() || s.nodes.lines[next].depth <= depth
-        let room = s.rows.top(first, now) + ROW - (place + ROW)
+        let room = s.rows.top(first, now) + s.tall() - (place + s.tall())
         if ends && room < 0.0 {
             out.push(Kept { row, y: place + room })
             break
@@ -44,11 +44,11 @@ priv fn Nodes.around(s: Nodes, row: u64, depth: u64) -> Option<u64> {
 fn State.reveal(mut s: State, row: u64, now: u64) {
     if row >= s.nodes.lines.len() { return }
     let above = std.num.min(s.nodes.lines[row].depth, s.most_kept())
-    s.rows.reveal(row, now, ROW * above.to_f32())
+    s.rows.reveal(row, now, s.tall() * above.to_f32())
 }
 /// The row at `y` of the tree as it looks, and where that is.
 fn State.row_at(s: State, y: f32, now: u64) -> Option<u64> {
-    for k in s.kept(now) { if y >= k.y && y < k.y + ROW { return .Some(k.row) } }
+    for k in s.kept(now) { if y >= k.y && y < k.y + s.tall() { return .Some(k.row) } }
     s.rows.under(y, now)
 }
 fn State.top_of(s: State, row: u64, now: u64) -> f32 {
@@ -67,13 +67,13 @@ fn State.draw_kept(s: State, mut v: ui.View<Msg>, f: Frame, w: f32) {
         let hold = kit.open_at(mut v, "kept ${all.len() - 1 - i}", 0.0, k.y)
         let id = v.scope_id().child("row")
         let r = kit.list.Shown {
-            row: k.row, w, h: ROW, y: k.y, chosen: s.rows.picks.has(k.row), front, hovered: v.hover_within(id)
+            row: k.row, w, h: s.tall(), y: k.y, chosen: s.rows.picks.has(k.row), front, hovered: v.hover_within(id)
             ringed: false, above: false, below: false
         }
         let look = v.style(ui.Style { bg: .Some(f.p.content) })
-        let g = v.open_stack("row", ui.Box { w: .Fixed(w), h: .Fixed(ROW), style: look })
+        let g = v.open_stack("row", ui.Box { w: .Fixed(w), h: .Fixed(s.tall()), style: look })
         if i == 0 {
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, ROW - 1.0, w, 1.0), fill: f.p.separator })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, s.tall() - 1.0, w, 1.0), fill: f.p.separator })
         }
         s.draw_row(mut v, f, r)
         v.end(move g)

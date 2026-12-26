@@ -1,7 +1,9 @@
 /// Draws the rows of the tree, and where something dragged would go.
 namespace kit.tree
 
-const ROW: f32 = 24.0
+const ROW: f32 = kit.LIST_ROW
+/// The height of a row in the theme the tree was last drawn in.
+fn State.tall(s: State) -> f32 { ROW + s.rows.more() }
 /// How much further in each level starts.
 priv const INDENT: f32 = 14.0
 /// Before the arrow of the top level, and at the end of a row.
@@ -90,11 +92,11 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Shown) {
     if l.node == DRAFT {
         let folder = match s.edit { .Some(e) => e.what == .New { folder: true }, .None => false }
         v.describe_name(if folder { "New folder" } else { "New file" })
-        draw_guides(mut v, f, r.row, l.depth)
+        draw_guides(mut v, f, r, l.depth)
         let typed = match s.edit { .Some(e) => e.field.value.clone(), .None => "" }
         let symbol: kit.Symbol = if folder { .Folder } else { symbol_of(typed) }
         kit.symbol_at(mut v, "symbol", symbol, x + ARROW + ICON / 2.0 - 1.0, kit.BODY, 0u8, p.secondary)
-        s.draw_field(mut v, p, x + ARROW + ICON, r.w)
+        s.draw_field(mut v, p, x + ARROW + ICON, r)
         return
     }
     let e: view Entry = s.nodes.all[l.node]
@@ -108,10 +110,10 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Shown) {
     if r.chosen || r.hovered || r.ringed {
         // They lie over the fill, which is a box of its own.
         let over = v.open_stack("guides", ui.Box { w: .Fill, h: .Fill })
-        draw_guides(mut v, f, r.row, l.depth)
+        draw_guides(mut v, f, r, l.depth)
         v.end(move over)
         v.decorative()
-    } else { draw_guides(mut v, f, r.row, l.depth) }
+    } else { draw_guides(mut v, f, r, l.depth) }
     if n.folder { draw_arrow(mut v, r, p, x, s.nodes.ref(l.node), e.open, name) }
     let quiet = r.ink(p, if n.mark is .Ignored { p.tertiary } else { p.secondary })
     let symbol: kit.Symbol = if !n.symbol.is_none() {
@@ -124,13 +126,13 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Shown) {
     )
     let from = x + ARROW + ICON
     if !f.kept && s.edit is .Some(edit) && edit.what == .Old(l.node) {
-        s.draw_field(mut v, p, from, r.w)
+        s.draw_field(mut v, p, from, r)
         return
     }
     let end = r.w - PAD - MARK
     if e.stock is .Asked { at } && e.open {
         if f.now >= at + PATIENCE_MS.to_u64() * 1_000_000 {
-            kit.place(mut v, "wait", ui.Rect.new(end, (ROW - 14.0) / 2.0, 14.0, 14.0)) { mut v =>
+            kit.place(mut v, "wait", ui.Rect.new(end, (r.h - 14.0) / 2.0, 14.0, 14.0)) { mut v =>
                 kit.spinner(mut v, "spinner", "Loading", 14.0, p)
             }
         }
@@ -138,27 +140,27 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Shown) {
         let font = p.centered(.Subheadline, ui.FACE_SEMIBOLD)
         let line = p.line(.Subheadline)
         let ink = r.ink(p, n.mark.color(p))
-        let at = ui.Rect.new(end, (ROW - line) / 2.0, MARK, line)
+        let at = ui.Rect.new(end, (r.h - line) / 2.0, MARK, line)
         kit.place_named_text(mut v, "mark", n.mark.letter(), at, font, ink)
     } else if n.folder && e.marks > 0 {
         let look = ui.Style { bg: .Some(r.ink(p, kit.Tone.Warning.color(p)).scale_alpha(0.8)), corners: .Circle }
-        kit.ornament(mut v, "dot", ui.Rect.new(end + MARK / 2.0 - 3.0, ROW / 2.0 - 3.0, 6.0, 6.0), look) { mut _v => }
+        kit.ornament(mut v, "dot", ui.Rect.new(end + MARK / 2.0 - 3.0, r.h / 2.0 - 3.0, 6.0, 6.0), look) { mut _v => }
     }
     let font = p.font(.Body)
     let line = p.line(.Body)
     let room = std.num.max(end - from - kit.SPACE_XS, 0.0)
     let short = kit.shorten(mut v, name, font, room, .End)
     let ink = r.ink(p, if n.folder && e.marks > 0 { Mark.Changed.color(p) } else { n.mark.color(p) })
-    let at = ui.Rect.new(from, (ROW - line) / 2.0, room, line)
+    let at = ui.Rect.new(from, (r.h - line) / 2.0, room, line)
     kit.place_named_text(mut v, "name", short, at, font, ink.scale_alpha(faint))
 }
 
 /// A line down from every folder that the row is in. The one the keyboard is in stands out.
-priv fn draw_guides(mut v: ui.View<Msg>, f: Frame, row: u64, depth: u64) {
+priv fn draw_guides(mut v: ui.View<Msg>, f: Frame, r: kit.list.Shown, depth: u64) {
     for d in 0..depth {
-        let own = f.within is .Some((first, end, at)) && d == at && row >= first && row < end
+        let own = f.within is .Some((first, end, at)) && d == at && r.row >= first && r.row < end
         let ink = if own { f.p.tertiary } else { f.p.separator }
-        let at = ui.Rect.new(left_of(d) + ARROW / 2.0 - 0.5, 0.0, 1.0, ROW)
+        let at = ui.Rect.new(left_of(d) + ARROW / 2.0 - 0.5, 0.0, 1.0, r.h)
         let _ = v.paint_rect(ui.PaintRect { at, fill: ink })
     }
 }
@@ -167,9 +169,9 @@ priv fn draw_arrow(
     mut v: ui.View<Msg>, r: kit.list.Shown, p: kit.Palette, x: f32, node: Ref, open: bool, name: str,
 ) {
     let hold = kit.open_at(mut v, "arrow", x, 0.0)
-    let arrow = v.open_stack("press", ui.Box { w: .Fixed(ARROW), h: .Fixed(ROW), justify: .Center })
+    let arrow = v.open_stack("press", ui.Box { w: .Fixed(ARROW), h: .Fixed(r.h), justify: .Center })
     let turn = v.spring("turn", if open { 1.0 } else { 0.0 }, p.motion().token())
-    let g = kit.open_at(mut v, "mid", 0.0, (ROW - ARROW) / 2.0)
+    let g = kit.open_at(mut v, "mid", 0.0, (r.h - ARROW) / 2.0)
     kit.chevron(mut v, turn, ARROW, r.ink(p, p.secondary))
     v.end(move g)
     v.end(move arrow)
@@ -182,13 +184,13 @@ priv fn draw_arrow(
 }
 
 /// The field for a name, from `x` to the end of the row.
-priv fn State.draw_field(s: State, mut v: ui.View<Msg>, p: kit.Palette, x: f32, w: f32) {
+priv fn State.draw_field(s: State, mut v: ui.View<Msg>, p: kit.Palette, x: f32, r: kit.list.Shown) {
     let .Some(e) = s.edit else { return }
     // The words stay where the name was.
     let left = x - 6.0
-    let wide = std.num.max(w - left - PAD, 40.0)
+    let wide = std.num.max(r.w - left - PAD, 40.0)
     let label = match e.what { .Old(_) => "Name", .New { folder } => if folder { "Folder name" } else { "File name" } }
-    kit.place(mut v, "edit", ui.Rect.new(left, (ROW - FIELD) / 2.0, wide, FIELD)) { mut v =>
+    kit.place(mut v, "edit", ui.Rect.new(left, (r.h - FIELD) / 2.0, wide, FIELD)) { mut v =>
         let id = kit.field_id(v.scope_id().child("name"))
         let look = kit.Field { w: wide, h: FIELD, problem: s.problem() }
         kit.owned_field(mut v, "name", label, e.field, look, p) { move c => .Name(move c) }
@@ -209,7 +211,7 @@ priv fn State.draw_problem(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32
     if words.is_empty() { return }
     let .Some(row) = s.nodes.row_of(match e.what { .Old(i) => i, .New { .. } => DRAFT }) else { return }
     let x = left_of(s.nodes.lines[row].depth) + ARROW + ICON - 6.0
-    let y = s.rows.top(row, v.now_ns) + ROW
+    let y = s.rows.top(row, v.now_ns) + s.tall()
     let font = p.font(.Subheadline)
     let room = std.num.max(w - x - PAD, 40.0)
     let hold = kit.open_at(mut v, "problem", x, y)
@@ -254,7 +256,7 @@ priv fn State.draw_target(s: State, mut v: ui.View<Msg>, c: kit.reorder.Carry, p
         let below = s.rows.top(row, v.now_ns)
         let (first, end) = s.nodes.below(row)
         top = std.num.max(y, top)
-        bottom = std.num.min(below + ROW * (1 + end - first).to_f32(), bottom)
+        bottom = std.num.min(below + s.tall() * (1 + end - first).to_f32(), bottom)
     }
     if bottom > top {
         let look = ui.Style {

@@ -9,7 +9,10 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     let now = v.now_ns
     let calm = p.reduce_motion || !(v.springs.pref is .Full)
     let box = v.scope_id().child("list")
-    if s.box != box || s.held.view != h || s.calm != calm { v.tell(.Sized { box, h, calm }) }
+    let more = p.m.nav_row - kit.SIDEBAR_ROW
+    if s.box != box || s.held.view != h || s.calm != calm || s.layout.more != more {
+        v.tell(.Sized { box, h, calm, more })
+    }
     if s.start.is_some() { if s.clock(now) >= 1.0 { v.tell(.Settled) } else { v.keep_moving() } }
     if s.drag is .Some(d) && d.home is .Some(since) {
         if now >= since + FOLD_NS { v.tell(.Landed) } else { v.keep_moving() }

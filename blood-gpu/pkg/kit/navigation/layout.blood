@@ -9,9 +9,11 @@ namespace kit.navigation
     subtitle: f32
     disclosure: f32
 }
-fn Metrics.of(item: Item) -> Metrics {
+/// `more` is what the theme adds to the height of a row.
+fn Metrics.of(item: Item, more: f32) -> Metrics {
+    let height = item.height + more
     Metrics {
-        height: item.height, content_height: item.height, opacity: 1.0, indent: item.indentation
+        height, content_height: height, opacity: 1.0, indent: item.indentation
         subtitle: if item.subtitle.is_empty() { 0.0 } else { 1.0 }
         disclosure: if item.expanded ?? false { 1.0 } else { 0.0 }
     }
@@ -55,6 +57,8 @@ struct Layout {
     /// The slot of every item that is staying.
     index: Map<str, u64> = Map.new()
     serial: u64 = 0
+    /// How much taller than its item says each row is in this theme.
+    more: f32 = 0.0
 }
 fn Layout.height(l: Layout) -> f32 { if l.slots.is_empty() { 0.0 } else { l.slots[l.slots.len() - 1].bottom() } }
 
@@ -65,7 +69,7 @@ fn Layout.set(mut l: Layout, items: Vec<Item>, animated: bool, top: f32, height:
         for i in 0..items.len() {
             l.slots[i].item = items[i].clone()
             l.slots[i].from = l.slots[i].current
-            l.slots[i].target = Metrics.of(items[i])
+            l.slots[i].target = Metrics.of(items[i], l.more)
             l.slots[i].begins = 0.0
             l.slots[i].ends = 1.0
         }
@@ -146,7 +150,7 @@ priv fn Layout.reorder(mut l: Layout, items: Vec<Item>, animated: bool) {
             old += 1
             continue
         }
-        let end = Metrics.of(items[next])
+        let end = Metrics.of(items[next], l.more)
         let start = end.collapsed()
         let key = l.serial + 1
         if matches[next] == NOWHERE {

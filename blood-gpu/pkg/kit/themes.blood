@@ -41,7 +41,8 @@ pub const GRID: Theme = Theme {
         }
         heights: Steps { mini: 14.0, small: 18.0, regular: 21.0, large: 24.0, extra_large: 30.0 }
         pads: Steps { mini: 6.0, small: 7.0, regular: 9.0, large: 10.0, extra_large: 14.0 }
-        form_row: 30.0, menu_row: 23.0, outline: 1.0, ring: 2.0, shadow: 0.6, off_contrast: 3.0, pace: 0.6, bounce: 0.0
+        form_row: 30.0, menu_row: 23.0, nav_row: 23.0, list_row: 20.0, outline: 1.0, ring: 2.0, shadow: 0.6
+        off_contrast: 3.0, pace: 0.6, bounce: 0.0
     }
 }
 
@@ -90,7 +91,8 @@ pub const CLAY: Theme = Theme {
         }
         heights: Steps { mini: 18.0, small: 24.0, regular: 30.0, large: 34.0, extra_large: 42.0 }
         pads: Steps { mini: 9.0, small: 12.0, regular: 16.0, large: 18.0, extra_large: 22.0 }
-        form_row: 46.0, menu_row: 32.0, fill: 1.15, shadow: 1.4, off_contrast: 3.0, pace: 1.2, bounce: 1.5
+        form_row: 46.0, menu_row: 32.0, nav_row: 32.0, list_row: 28.0, fill: 1.15, shadow: 1.4
+        off_contrast: 3.0, pace: 1.2, bounce: 1.5
     }
 }
 

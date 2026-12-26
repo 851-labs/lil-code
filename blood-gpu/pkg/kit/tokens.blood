@@ -213,6 +213,7 @@ pub const SPACE_XL: f32 = 24.0
 
 pub const TOOLBAR_HEIGHT: f32 = 52.0
 const SIDEBAR_ROW: f32 = 27.0
+const LIST_ROW: f32 = 24.0
 const MENU_ROW: f32 = 28.0
 pub const COLUMN_WIDTH: f32 = 736.0
 

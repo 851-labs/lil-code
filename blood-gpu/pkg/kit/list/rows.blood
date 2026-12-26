@@ -23,6 +23,8 @@ priv const HELD_ROWS: u64 = 400
 pub struct Rows {
     pub picks: Picks = Picks {}
     priv heights: Heights = .Same { h: 24.0, count: 0 }
+    /// How much taller the theme makes each row than its owner says.
+    priv more: f32 = 0.0
     priv pad: f32 = 0.0
     priv drags: bool = false
     priv held: kit.scroll.Held = kit.scroll.Held.new()
@@ -55,7 +57,7 @@ pub struct Rows {
 
 pub enum Act {
     /// Draw saw a new size or setting.
-    Sized { box: ui.Id, h: f32, calm: bool }
+    Sized { box: ui.Id, h: f32, calm: bool, more: f32 }
     Roll(kit.scroll.HeldMsg)
     /// The pointer is at `x` and `y` of the window, and `inside` is how far into the row that is.
     Press { row: u64, clicks: u32, mods: ui.Mods, x: f32, y: f32, inside: f32 }
@@ -133,10 +135,23 @@ pub fn Rows.lay(mut r: Rows, move heights: Heights, to: |u64| -> Option<u64>) {
     if r.grab is .Some(g) && !g.gone {
         r.grab = .Some(match to(g.row) { .Some(row) => Grab { row, ..g }, .None => Grab { gone: true, ..g } })
     }
-    r.heights = move heights
+    r.heights = heights.grown(r.more)
     r.held.all = r.heights.all() + r.pad * 2.0
     // A shorter list can't stay where the longer one was.
     if r.held.view > 0.0 && r.held.roll.target() > r.held.most() { r.held.put(r.held.most()) }
+}
+
+/// How much taller each row is in this theme than its owner said.
+pub fn Rows.more(r: Rows) -> f32 { r.more }
+priv fn Rows.grow(mut r: Rows, more: f32) {
+    let was = r.held.all
+    let at = r.held.target()
+    let old = std.mem.replace(mut r.heights, .Same { h: 0.0, count: 0 })
+    r.heights = old.grown(more - r.more)
+    r.more = more
+    r.held.all = r.heights.all() + r.pad * 2.0
+    // What was in sight stays near where it was.
+    if at > 0.0 && was > 0.0 { r.held.put(at * r.held.all / was) }
 }
 
 /// Scrolls just far enough that the row shows. Something may cover the top of the list, `cover` tall.
@@ -188,7 +203,8 @@ pub fn Rows.on<M>(
 ) -> Option<Event> {
     let now = cmds.now()
     match move act {
-        .Sized { box, h, calm } => {
+        .Sized { box, h, calm, more } => {
+            if more != r.more { r.grow(more) }
             let at = r.offset(now, h)
             r.box = box
             r.calm = calm

@@ -3,7 +3,7 @@ namespace kit.navigation
 
 pub enum Msg {
     /// Draw saw a new size, place or setting.
-    Sized { box: ui.Id, h: f32, calm: bool }
+    Sized { box: ui.Id, h: f32, calm: bool, more: f32 }
     /// A fold is over.
     Settled
     Roll(kit.scroll.HeldMsg)
@@ -31,13 +31,14 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<E
     let now = cmds.now()
     s.settle(now)
     match move msg {
-        .Sized { box, h, calm } => {
+        .Sized { box, h, calm, more } => {
             let was = s.held.view
             s.box = box
             s.calm = calm
             s.held.view = h
             s.held.all = s.end()
             if was != h { s.finish() }
+            if s.layout.more != more { s.grow(more) }
             if s.pending.clone() is .Some(id) {
                 s.reveal(id, now)
             } else if s.style is .Menu && was != h && s.selection.clone() is .Some(id) && s.layout.index.contains(id) {
@@ -158,7 +159,7 @@ priv fn State.next(s: State, key: ui.KeyIn, current: Option<u64>) -> Option<u64>
     let found: Option<u64> = .None
     while i >= 0 && i < n {
         let item = s.items[i.to_u64()]
-        went += item.height
+        went += item.height + s.layout.more
         if !(item.role is .Heading) || s.visits_headings && item.expanded.is_some() {
             found = .Some(i.to_u64())
             if !pages || went >= s.held.view - s.top { break }

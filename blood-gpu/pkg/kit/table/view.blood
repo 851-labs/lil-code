@@ -219,7 +219,7 @@ priv fn State.measure<M>(
     let most = v.measure_text(s.columns.all[at].title, p.weight(.Subheadline, ui.FACE_SEMIBOLD)) + ARROW
     let now = v.now_ns
     let first = s.rows.under(0.0, now) ?? 0
-    let end = std.num.min(first + ((h - HEAD) / s.o.row).to_u64() + 2, s.ids.len())
+    let end = std.num.min(first + ((h - HEAD) / (s.o.row + s.rows.more())).to_u64() + 2, s.ids.len())
     let font = p.font(.Body)
     for row in first..end { most = std.num.max(most, v.measure_text(text(row, at), font)) }
     v.tell(send(.SetWidth { at, w: std.f32.ceil(most) + PAD * 2.0 + 2.0 }))

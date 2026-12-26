@@ -350,9 +350,7 @@ priv fn toward(a: (f32, f32), b: (f32, f32), r: ui.Rect) -> bool {
 
 // How it looks
 
-priv const ITEM_H: f32 = 24.0
 priv const LINE_H: f32 = 11.0
-priv const HEADER_H: f32 = 22.0
 priv const DRAWN_RADIUS: f32 = 12.0
 /// From the panel's edge to the first column.
 priv const DRAWN_PAD: f32 = 14.0
@@ -362,8 +360,9 @@ priv const SYMBOL_W: f32 = 24.0
 /// Between a title and its shortcut.
 priv const KEYS_GAP: f32 = 24.0
 
-priv fn node_h(node: ui.MenuNode) -> f32 {
-    match node { .Line => LINE_H, .Header { .. } => HEADER_H, _ => ITEM_H }
+/// The rows are lower than those of a menu with a search field.
+priv fn node_h(node: ui.MenuNode, m: Metrics) -> f32 {
+    match node { .Line => LINE_H, .Header { .. } => m.menu_row - 6.0, _ => m.menu_row - 4.0 }
 }
 priv fn symbol_of(node: ui.MenuNode) -> str {
     match node { .Item { symbol, .. } | .SubmenuStart { symbol, .. } => symbol.clone(), _ => "" }
@@ -401,7 +400,7 @@ priv fn menu_panel<Msg>(
             KEYS_GAP
         } else if keys.is_empty() { 0.0 } else { KEYS_GAP + v.measure_text(keys, p.font(.Body)) }
         w = std.num.max(w, std.f32.ceil(lead + v.measure_text(menu_label(nodes[i]), p.font(.Body)) + end) + DRAWN_PAD)
-        h += node_h(nodes[i])
+        h += node_h(nodes[i], p.m)
     }
     out.at = ui.Rect.new(0.0, 0.0, std.num.min(w, o.max_w), h)
     move out
@@ -557,7 +556,7 @@ priv fn draw_panel<Msg: std.Clone>(
 priv fn drawn_row<Msg: std.Clone>(
     mut v: ui.View<Msg>, node: ui.MenuNode, r: DrawnRow, at: MenuSpot, p: Palette, send: |MenuMsg| -> Msg
 ) {
-    let h = node_h(node)
+    let h = node_h(node, p.m)
     let on = menu_can(node)
     v.stack("${r.node}", ui.Box { w: .Fixed(r.w), h: .Fixed(h) }) { mut v =>
         if node is .Line {
