@@ -3,7 +3,8 @@
 /// Apple's first, so menus keep theirs. To add one, name it in scripts/icons.py.
 namespace interface_icons
 
-extern service Shapes { fn add() = "interface_icons_add" }
+/// What an app provides to call `use_everywhere`.
+pub extern service Shapes { fn add() = "interface_icons_add" }
 
 /// Call it before the first window opens.
 pub fn use_everywhere() needs { Shapes } { Shapes.add() }

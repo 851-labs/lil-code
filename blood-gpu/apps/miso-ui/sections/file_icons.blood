@@ -51,7 +51,7 @@ priv fn cell(mut v: ui.View<Msg>, icon: file_icons.Icon, p: kit.Palette) {
         let font = p.font(.Subheadline)
         let words = kit.shorten(mut v, name, font, CELL_W - 46.0, .End)
         let line = p.line(.Subheadline)
-        let at = ui.Rect.new(46.0, (26.0 - line) / 2.0, CELL_W - 46.0, line + 4.0)
+        let at = ui.Rect.new(46.0, std.f32.floor((26.0 - line) / 2.0), CELL_W - 46.0, line)
         kit.place_text(mut v, "name", words, at, font, p.secondary)
         kit.icon_at(mut v, "colored", icon.symbol(.Colored), kit.IconLook { x: 10.0, ink: p.secondary }, p)
         kit.icon_at(mut v, "plain", icon.symbol(.Plain), kit.IconLook { x: 32.0, ink: p.label }, p)
@@ -62,7 +62,7 @@ priv fn row(mut v: ui.View<Msg>, name: str, chosen: bool, p: kit.Palette) {
     v.stack("row", ui.Box { w: .Fixed(CELL_W), h: .Fixed(26.0), style: v.style(look) }) { mut v =>
         let ink = if chosen { p.on_accent } else { p.label }
         let line = p.line(.Body)
-        let at = ui.Rect.new(26.0, (26.0 - line) / 2.0, CELL_W - 26.0, line + 4.0)
+        let at = ui.Rect.new(26.0, std.f32.floor((26.0 - line) / 2.0), CELL_W - 26.0, line)
         kit.place_text(mut v, "name", name, at, p.font(.Body), ink)
         let icon = kit.IconLook { x: 13.0, ink, plain: chosen }
         kit.icon_at(mut v, "icon", file_icons.symbol(name, .File, .Colored), icon, p)
