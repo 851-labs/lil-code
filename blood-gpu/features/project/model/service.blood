@@ -1,0 +1,89 @@
+/// What an editor asks of the project that is open. Whoever runs the app provides a layer: `live.project.Files` on a
+/// Mac, `model.project.samples.ProjectMock` for galleries and tests.
+///
+/// Paths inside the project count from its folder, without a slash at the start: `src/main.rs`. The folder itself is
+/// `""`. A path that leads out of it is refused as `Outside`.
+namespace model.project
+
+/// Whatever gives a ticket gets one answer for it. Nothing here waits. One project is open at a time.
+pub service Service {
+    /// Opens a folder by its full path in place of the one before, notes it as recent, and tells about changes in it
+    /// from then on.
+    fn open(root: str) -> core.Ticket
+    /// Ends what `open` began. Answers that are still on their way come with their old tickets.
+    fn close()
+    /// One level of a folder.
+    fn list(folder: str) -> core.Ticket
+    /// Reads a file, and tells when it changes on disk until `let_go`.
+    fn read(path: str) -> core.Ticket
+    fn let_go(path: str)
+    /// Writes a file that was read. `stamp` is from the last `Read` or `Saved` of it: with another version on disk
+    /// the answer is `Changed`, and nothing is written.
+    fn save(path: str, contents: Contents, stamp: Stamp) -> core.Ticket
+    /// The folders that were opened last, the newest first.
+    fn recents() -> core.Ticket
+    /// Takes a folder off that list. The answer is the new list.
+    fn forget(root: str) -> core.Ticket
+    /// The answers and the news since the last call.
+    fn take() -> Vec<Heard>
+}
+/// How many folders `recents` keeps.
+pub const RECENTS: u64 = 10
+/// A larger file isn't read, in bytes.
+pub const LARGEST: u64 = 20 * 1024 * 1024
+
+/// News have no ticket.
+@derive(Eq) pub struct Heard { pub ticket: Option<core.Ticket> = .None, pub event: Event }
+@derive(Eq) pub enum Event {
+    Opened(Project)
+    /// Folders first, then by name as the Finder has it.
+    Listed { folder: str, entries: Vec<Entry> }
+    Read { path: str, contents: Contents, stamp: Stamp }
+    Saved { path: str, stamp: Stamp }
+    Recents(Vec<Recent>)
+    /// Why `path` couldn't be opened, listed, read or saved.
+    Failed { path: str, why: Fault }
+    /// News: these folders have other entries now, and these open files another text, or are gone. It tells only
+    /// about folders that were listed, and not about our own saves.
+    Changed { folders: Vec<str>, files: Vec<str> }
+}
+
+/// An open folder. `root` is its real path, without links.
+@derive(Eq) pub struct Project { pub root: str, pub name: str }
+/// A folder that was open before. One that is gone stays in the list until it is forgotten.
+@derive(Eq) pub struct Recent { pub root: str, pub name: str, pub missing: bool = false }
+
+@derive(Eq) pub struct Entry { pub name: str, pub kind: Kind }
+@derive(Copy, Eq, Show) pub enum Kind { Folder, File, Link(Target) }
+/// What a link leads to. Only links to something in the project can be read or listed.
+@derive(Copy, Eq, Show) pub enum Target { Folder, File, Outside, Missing }
+
+/// The text exactly as it is on disk, with its line breaks and with or without a last one, but without the mark at the
+/// start that some programs write. `text.Buffer.of` takes it, and `Buffer.saved` gives back what to save.
+@derive(Eq) pub struct Contents { pub text: str, pub encoding: Encoding = .Utf8 }
+@derive(Copy, Eq, Show) pub enum Encoding { Utf8, Utf8Mark }
+/// What the lines end with, for a status bar.
+@derive(Copy, Eq, Show) pub enum Ending { Lf, CrLf, Mixed }
+pub fn Contents.ending(c: Contents) -> Ending {
+    let all = std.bytes.count_byte(c.text, '\n')
+    let pairs = c.text.split("\r\n").len() - 1
+    if pairs == 0 { .Lf } else if pairs == all { .CrLf } else { .Mixed }
+}
+
+/// Which version of a file this is. Two versions with the same bytes have the same one.
+@derive(Copy, Eq) pub struct Stamp { priv size: u64, priv high: u64, priv low: u64 }
+pub fn Stamp.new(size: u64, high: u64, low: u64) -> Stamp { Stamp { size, high, low } }
+
+@derive(Copy, Eq, Show) pub enum Fault {
+    Missing, NoPermission, Outside
+    /// A folder where a file should be, or the other way around.
+    WrongKind
+    /// By its name.
+    Image
+    Binary, NotUtf8, TooLarge
+    /// Another program has written the file since it was read.
+    Changed
+    /// The disk is full, or it is a volume that can't be written.
+    NoRoom
+    Other
+}
