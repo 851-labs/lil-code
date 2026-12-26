@@ -119,6 +119,28 @@ test "what is open goes along with a folder that gets another name, and that is 
     }
 }
 
+test "what was deleted comes back also after the same folder was opened again" {
+    provide { std.sys.Host, Disk, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        for root in ["$top/one", "$top/two"] { std.sys.Fs.make_dir_all(root)? }
+        put("$top/one/x", "kept")?
+        let (watch, project) = (disk.Watch.new(), std.sync.Mutex.new(Known {}))
+        defer disk.Watch.free(move watch)
+        defer { let _ = std.sync.Mutex.into_inner(move project) }
+        provide { disk.BoxTrash("$top/trash") } {
+            assert open("$top/one", watch, top, project) is .Opened(_)
+            assert project.with({ mut p => try p.trash(core.Ticket.new(1), "$top/one", "x") }) is .Ok(_)
+            assert open("$top/one", watch, top, project) is .Opened(_)
+            assert project.with({ mut p => try p.restore("$top/one", core.Ticket.new(1)) }) is .Ok(_)
+            assert words("$top/one/x") == "kept"
+            // Another folder knows nothing of it.
+            assert project.with({ mut p => try p.trash(core.Ticket.new(2), "$top/one", "x") }) is .Ok(_)
+            assert open("$top/two", watch, top, project) is .Opened(_) && project.with { p => p.trashed.is_empty() }
+        }
+    }
+}
 priv const TIMES: u64 = 120
 /// Another program makes files under the very names that we want, all the time. Whoever comes second is told so, and
 /// no text is ever lost.
