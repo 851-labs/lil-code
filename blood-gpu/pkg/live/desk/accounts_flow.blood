@@ -2,12 +2,16 @@
 /// them into errands, and what comes of those into orders for the panel.
 namespace live.desk
 
+/// The form's own number for a search or a sign-in it asked for.
+@derive(Copy, Eq) pub struct FormTicket { priv number: u64 }
+pub fn FormTicket.new(number: u64) -> FormTicket { FormTicket { number } }
+
 pub enum PanelOrder {
     Open { setup: model.accounts.AccountSetup, error: Option<str> }
     Act(model.accounts.SetupAction)
     /// Answers the form's own search or sign-in, under the number the form gave it.
-    Found { ticket: u64, provider: model.accounts.LocalProvider, path: str }
-    SignedIn { ticket: u64, result: model.accounts.SignInResult }
+    Found { ticket: FormTicket, provider: model.accounts.LocalProvider, path: str }
+    SignedIn { ticket: FormTicket, result: model.accounts.SignInResult }
     AskForKey { name: str }
     Guide { url: str }
     Error(model.accounts.SetupError)
@@ -25,8 +29,7 @@ struct AccountsFlow {
     /// The errand whose answer counts. Older ones are stale.
     ticket: Option<live.Ticket> = .None
     sign_in: Option<live.Ticket> = .None
-    /// The form's own number for a search or sign-in.
-    form: Option<u64> = .None
+    form: Option<FormTicket> = .None
     /// What the last request was about.
     tools: Vec<model.accounts.ToolPath> = []
     about: model.accounts.LocalProvider = model.accounts.LocalProvider.Codex
@@ -68,7 +71,9 @@ priv fn Desk.arrange_for_panel(mut d: Desk, move job: live.accounts.SetupJob) ->
 }
 
 /// What the form asks for. `ticket` is the form's own number for it.
-pub fn Desk.panel_work(mut d: Desk, ticket: u64, effect: model.accounts.SetupEffect) -> (Vec<PanelOrder>, Vec<Errand>) {
+pub fn Desk.panel_work(
+    mut d: Desk, ticket: FormTicket, effect: model.accounts.SetupEffect
+) -> (Vec<PanelOrder>, Vec<Errand>) {
     let .Some(flow) = d.accounts.clone() else { return ([], []) }
     match effect {
         .InstallGuide(provider) => ([.Guide { url: provider.installation_guide() }], [])

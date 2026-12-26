@@ -89,7 +89,7 @@ priv fn with_panel() -> (Desk, live.WindowId) fails { std.json.Bad } {
 
 test "a new key is named by the app, saved once and never shown again" {
     let (d, _) = with_panel()?
-    let (_, asked) = d.panel_work(1, .AddAccount { provider: .Codex, tools: [] })
+    let (_, asked) = d.panel_work(.new(1), .AddAccount { provider: .Codex, tools: [] })
     let (named, _) = d.hear(.Setup { ticket: ticket_in(asked), answer: .KeyName("Codex API 1") })
     assert named[1] is .Panel(.AskForKey { name: "Codex API 1" })
     let (_, saving) = d.panel_key("inert-test-value")
@@ -107,12 +107,12 @@ test "the panel offers to stop a server only when that is possible" {
     let choice = model.accounts.AccountChoice {
         provider: .Codex, executable: "/codex", tools: [model.accounts.ToolPath { provider: .Codex, path: "/codex" }]
     }
-    let (_, first) = d.panel_work(1, .Connect(choice.clone()))
+    let (_, first) = d.panel_work(.new(1), .Connect(choice.clone()))
     let (foreign, _) = d.hear(.Setup {
         ticket: ticket_in(first), answer: .Failed { failure: live.service.problem(.Configuration), stop: .None }
     })
     assert foreign[0] is .Panel(.Error(e)) && e.message.contains("Ask its owner") && d.panel_stop().is_empty()
-    let (_, second) = d.panel_work(1, .Connect(choice))
+    let (_, second) = d.panel_work(.new(1), .Connect(choice))
     let (own, _) = d.hear(.Setup {
         ticket: ticket_in(second), answer: .Failed { failure: live.service.problem(.Configuration), stop: .Some("one") }
     })
@@ -129,15 +129,15 @@ test "a panel that closes ends its sign-in, and leaves windows with an account a
     let choice = model.accounts.AccountChoice {
         provider: .Codex, executable: "/codex", tools: [model.accounts.ToolPath { provider: .Codex, path: "/codex" }]
     }
-    let (_, signing) = d.panel_work(7, .SignIn(choice.clone()))
+    let (_, signing) = d.panel_work(.new(7), .SignIn(choice.clone()))
     assert signing[0] is .SignIn { program: .Some("/codex"), .. }
     let ended = d.hear(.SignIn { ticket: ticket_in(signing), end: .Cancelled }).0
-    assert ended[0] is .Panel(.SignedIn { ticket: 7, result: .Cancelled(_) })
-    let _ = d.panel_work(8, .SignIn(choice.clone()))
+    assert ended[0] is .Panel(.SignedIn { ticket, result: .Cancelled(_) }) && ticket == .new(7)
+    let _ = d.panel_work(.new(8), .SignIn(choice.clone()))
     assert d.close_accounts()[0] is .CancelSignIn(_) && d.accounts_window() is .None
 
     let _ = d.open_accounts(window, .None, false)
-    let (_, asked) = d.panel_work(1, .Connect(choice))
+    let (_, asked) = d.panel_work(.new(1), .Connect(choice))
     let _ = d.hear(.Setup { ticket: ticket_in(asked), answer: .Connected(model.AccountId.new("home")) })
     let p = Played { app: new_app() }
     d.play(window, mut p, [])
