@@ -126,7 +126,22 @@ fn main() {
 }
 ''',
     "apps/one/above/above.blood": "namespace one.above\n\npub fn over() -> str { one.below.under() }\n",
-    "apps/one/below/below.blood": 'namespace one.below\n\npub fn under() -> str { "under" }\n',
+    "apps/one/below/below.blood": '''namespace one.below
+
+priv enum Role { Normal, Destructive }
+priv enum Answer { Drop(u64), Clear, Told(Kind) }
+priv enum Kind { All, One(u64) }
+priv struct Alert {}
+priv fn Alert.button(a: Alert, text: str, role: Role, to: Answer) -> str { "$text ${role is .Normal} ${to is .Clear}" }
+pub fn under() -> str {
+    let a = Alert {}
+    let some = a.button("Drop", .Destructive, .Drop(2))
+    let one = a.button("Tell", .Normal, .Told(.One(2)))
+    // It is for whatever is there by then.
+    let all = a.button("Clear", .Destructive, .Clear)
+    "$some $one $all"
+}
+''',
     "apps/one/notes/package.blood": 'Package { name: "one.notes", caps: [], deps: [Dep { name: "words" }] }\n',
     "apps/one/notes/notes.blood": '''namespace one.notes
 
@@ -212,6 +227,10 @@ BAD = [
         "\n\n\npub fn is_there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }\n"),
     ("dropped", "apps/one/notes/live", "a failure is dropped", "apps/one/notes/live/live.blood",
         "\n\n\npub fn remove(path: str) needs { std.sys.Fs } { std.sys.Fs.remove(path) ?? () }\n"),
+    ("asks", "apps/one", "doesn't say what the alert asked", "apps/one/below/below.blood",
+        '\n\n\npub fn wipe() -> str { Alert {}.button("Clear", .Destructive, .Clear) }\n'),
+    ("asks", "apps/one", "doesn't say what the alert asked", "apps/one/below/below.blood",
+        '\n\n\npub fn tell() -> str { Alert {}.button("Tell", .Normal, .Told(.All)) }\n'),
     ("worded", "pkg/words", "only a sentence", "pkg/words/words.blood",
         'pub fn told(n: u64) -> Result<u64, str> { if n > 3 { .Err("full") } else { .Ok(n) } }\n'),
     ("bare", "pkg/words", "alone is used only in its file", "pkg/words/help.blood", "fn alone() -> u64 { 2 }\n"),

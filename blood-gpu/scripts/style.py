@@ -24,6 +24,10 @@ scripts/style-allowance.json lets it have:
            of the JSON reader whose failure becomes a value, `.None` or `continue`. `?`, `fail` and an outcome with a
            name, as in `?? return .Unreadable`, are fine. So is a comment that says why nothing is lost, on the line
            or one of the two above. Tests and samples don't count.
+  asks     a button of an alert whose message says nothing about what the alert asked, such as `.Erase`. The alert
+           stays open while other things happen, so its answer carries what it named, or the number of its question:
+           `.Erase(files)`. `cancel` is the button that does nothing. So a comment is fine here too that says why it
+           doesn't matter, like in `dropped`. Tests and samples don't count.
   worded   an error that is only a sentence, `Result<_, str>`: an enum says what happened
   bare     a function or constant with neither `pub` nor `priv` that no other file mentions, so it should be
            `priv`, or any such item that another package names in full, so it should be `pub`. A method called
@@ -350,17 +354,27 @@ FALLIBLE = re.compile(r"\b(?:std\.sys\.(?:Fs|Net|Poll|Process|Random)\.\w+|std\.
 SAID = re.compile(r"\s*(?:fail\b|return (?:\.Err\b|\.(?!None\b)[A-Z])|\.(?!None\b)[A-Z]|\{|\?)")
 
 
+def has_reason(lines, n):
+    """Whether a comment in words is on line n, counted from 0, or on one of the two above."""
+    for at in range(max(0, n - 2), n + 1):
+        note = re.search(r"(?:^\s*|\s)//+(.*)", lines[at])
+        if note and re.search(r"[A-Za-z’']+,? [A-Za-z’']+,? [A-Za-z’']+", note[1]):
+            return True
+    return False
+
+
+def asks(path, source, code):
+    """The buttons of alerts whose message names nothing, without a reason beside them."""
+    lines = source.split("\n")
+    for m in re.finditer(r"\.button\([^\n]*?,\s*\.(?:Normal|Destructive|Cancel),\s*(?:\.?\w+\()*\.\w+[)\s]*\)", code):
+        n = code.count("\n", 0, m.start())
+        if not has_reason(lines, n):
+            yield f"{path}:{n + 1}: the button's message doesn't say what the alert asked: give it that, or the question's number"
+
+
 def dropped(path, source, code):
     """The failures that turn into nothing without a reason beside them."""
     lines = source.split("\n")
-
-    def has_reason(n):
-        for at in range(max(0, n - 2), n + 1):
-            note = re.search(r"(?:^\s*|\s)//+(.*)", lines[at])
-            if note and re.search(r"[A-Za-z’']+,? [A-Za-z’']+,? [A-Za-z’']+", note[1]):
-                return True
-        return False
-
     places = [m.start() for m in re.finditer(r"\blet _ = \(?try\b|\?\? \(\)", code)]
     places += [m.start() for m in re.finditer(r"\b(?:IoError|Nonzero) \{[^{}]*\} =>", code) if not SAID.match(code, m.end())]
     for m in FALLIBLE.finditer(code):
@@ -375,7 +389,7 @@ def dropped(path, source, code):
         if rest and not (SAID.match(code, rest.end()) or is_told or is_reader):
             places.append(rest.end())
     for n in sorted({code.count("\n", 0, at) for at in places}):
-        if not has_reason(n):
+        if not has_reason(lines, n):
             yield f"{path}:{n + 1}: a failure is dropped: tell it, handle it, or say in a comment why nothing is lost"
 
 
@@ -623,6 +637,7 @@ def findings(with_reach):
             if not path.endswith("_tests.blood"):
                 if "/samples/" not in path:
                     found[package(path), "dropped"] += dropped(path, source, code)
+                    found[package(path), "asks"] += asks(path, source, code)
                 found[package(path), "worded"] += worded(path, code)
                 found[package(path), "layers"] += outside(path, code)
                 if not is_app(package(path)):
