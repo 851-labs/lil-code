@@ -43,8 +43,8 @@ fn paint_bounds_ok(r: Rect) -> bool {
 
 @budget(max_heap_allocs: 0)
 fn paint_color_ok(c: Color, opacity: f32) -> bool {
-    let a = c.a * opacity
-    c.a >= 0.0 && c.a <= 1.0 && (c.r * a).abs() <= PAINT_HALF_MAX
+    let a = c.alpha() * opacity
+    c.alpha() >= 0.0 && c.alpha() <= 1.0 && (c.r * a).abs() <= PAINT_HALF_MAX
         && (c.g * a).abs() <= PAINT_HALF_MAX && (c.b * a).abs() <= PAINT_HALF_MAX
 }
 
@@ -52,13 +52,13 @@ fn paint_color_ok(c: Color, opacity: f32) -> bool {
 @budget(max_heap_allocs: 0)
 fn normalized_border(p: PaintRect) -> (f32, Color) {
     let bw = ui.nonneg_f32(p.border_w)
-    if bw > 0.0 && p.border_color.a > 0.0 { (bw, p.border_color) } else { (0.0, Color.clear()) }
+    if bw > 0.0 && p.border_color.alpha() > 0.0 { (bw, p.border_color) } else { (0.0, Color.clear()) }
 }
 
 @inline(always)
 @budget(max_heap_allocs: 0)
 fn PaintRect.emits(p: PaintRect, border_w: f32) -> bool {
-    p.material <= ui.engine.MAX_MATERIALS && (p.fill.a > 0.0 || border_w > 0.0 || p.material > 0u32)
+    p.material <= ui.engine.MAX_MATERIALS && (p.fill.alpha() > 0.0 || border_w > 0.0 || p.material > 0u32)
 }
 
 @budget(max_heap_allocs: 0)

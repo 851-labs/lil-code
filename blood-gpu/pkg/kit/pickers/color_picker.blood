@@ -204,7 +204,7 @@ fn swatch<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, radius: f32, c: ui.Col
     let round = std.num.min(radius, r.h / 2.0)
     ornament(mut v, key, r, ui.Style { radius: round, clip_children: true }) { mut v =>
         let all = ui.Rect.new(0.0, 0.0, r.w, r.h)
-        if c.a < 1.0 { chessboard(mut v, all) }
+        if c.alpha() < 1.0 { chessboard(mut v, all) }
         ornament(mut v, "fill", all, ui.Style { bg: .Some(c) }) { mut _v => }
         // So that white shows on white.
         let edge = ui.Style { radius: round, border_w: 1.0, border: .Some(p.ink(if p.contrast { 0.5 } else { 0.14 })) }

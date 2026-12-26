@@ -454,7 +454,7 @@ priv fn covered(d: Decl, shown: Shown, z: u64, x: f32, y: f32) -> bool {
         if !(if floats == st.overlay { j >= after } else { st.overlay }) { continue }
         if !(shown.alpha[j] > 0.01) || !shown.presented[j].contains(x, y) { continue }
         if !is_no_clip(shown.clip[j]) && !shown.clip[j].contains(x, y) { continue }
-        let filled = st.bg is .Some(c) && c.a > 0.0
+        let filled = st.bg is .Some(c) && c.alpha() > 0.0
         if filled || st.gradient is .Some(_) || st.frost > 0.0 || is_glass_style(st) || d.kind[j] is .Surface { .. }
             || is_clickable(d, j, d.kind[j]) || is_modal_backdrop(d, j) { return true }
     }

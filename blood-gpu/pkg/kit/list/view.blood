@@ -49,7 +49,7 @@ pub struct Cells {
 /// The color for words on the row, which is `rest` unless the row is chosen.
 pub fn Shown.ink(s: Shown, p: kit.Palette, rest: ui.Color) -> ui.Color {
     if !s.chosen || !s.front { return rest }
-    p.selection(true).label.with_alpha(std.num.max(rest.a, 0.7))
+    p.selection(true).label.with_alpha(std.num.max(rest.alpha(), 0.7))
 }
 /// Says what the open row is. It comes before anything is drawn in it.
 pub fn Shown.say<M>(s: Shown, mut v: ui.View<M>, name: str, flags: u8 = 0, value: str = "") {

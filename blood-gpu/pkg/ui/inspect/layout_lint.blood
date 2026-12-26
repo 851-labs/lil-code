@@ -179,7 +179,7 @@ priv fn ll_has_surface(st: ui.Style, k: ui.engine.Kind) -> bool {
     if !(k is ui.engine.Kind.Row { align: _ } | ui.engine.Kind.Col { align: _ } | ui.engine.Kind.Stack | ui.engine.Kind.Button) { return false }
     if st.gradient is .Some(_) || st.border_w > 0.0 || ui.engine.is_glass_style(st) { return true }
     match st.bg {
-        Option.Some(c) => c.a > 0.02
+        Option.Some(c) => c.alpha() > 0.02
         Option.None => k is ui.engine.Kind.Button
     }
 }
@@ -1125,8 +1125,8 @@ priv fn ll_paint_effective_alpha(pt: ui.PaintRect, nd: u64, s: ui.engine.Shown, 
     if pt.material > 0u32 && pt.material <= ui.engine.MAX_MATERIALS {
         return alpha
     }
-    let fa = ui.clamp01(pt.fill.a * alpha)
-    let ba = ui.clamp01(pbc.a * alpha)
+    let fa = ui.clamp01(pt.fill.alpha() * alpha)
+    let ba = ui.clamp01(pbc.alpha() * alpha)
     if in_border { ui.clamp01(ba + fa * (1.0 - ba)) } else { fa }
 }
 
@@ -1339,10 +1339,10 @@ priv fn ll_sidecars_before(
                     let vis = if ic.spec.kind is ui.IconKind.Symbol {
                         match ic.spec.tint {
                             .Native { alpha: na } => ui.engine.alpha_u8(na * alpha) > 0u8
-                            .Color { color: c } => ui.engine.alpha_u8(c.a * alpha) > 0u8
+                            .Color { color: c } => ui.engine.alpha_u8(c.alpha() * alpha) > 0u8
                             .StyleInk => {
                                 let c = ll_ink_color(st, s, nd, pal.text)
-                                ui.engine.alpha_u8(c.a * alpha) > 0u8
+                                ui.engine.alpha_u8(c.alpha() * alpha) > 0u8
                             }
                         }
                     } else {
@@ -1426,7 +1426,7 @@ priv fn ll_compute_bands(d: ui.engine.Decl, s: ui.engine.Shown, pal: ui.Theme, t
                 let fill = ui.Color.clear()
                 if gradient_none {
                     fill = ui.engine.resolve_quad_fill(st, is_btn, ui.engine.paint_state(s.state[i], s.focus_visible), theme)
-                    if !(frost > 0.0) && !keep_clear && !is_glass && !(fill.a > 0.0)
+                    if !(frost > 0.0) && !keep_clear && !is_glass && !(fill.alpha() > 0.0)
                         && !(border_w > 0.0) && !(shadow_alpha > 0.0) {
                         has_body = false
                     }
@@ -1502,7 +1502,7 @@ priv fn ll_compute_bands(d: ui.engine.Decl, s: ui.engine.Shown, pal: ui.Theme, t
                     let cull_ok = ui.engine.touches_clip(if is_btn { at } else { tr0 }, clip, 16.0 * f.effective_scale())
                     if cull_ok { bands.text_vis[i] = run_vis }
                     let fg = ll_ink_color(st, s, i, pal.text)
-                    let ink_vis = ui.engine.alpha_u8(fg.a * alpha) > 0u8
+                    let ink_vis = ui.engine.alpha_u8(fg.alpha() * alpha) > 0u8
                     if cull_ok && ink_vis && tr.w > 0.0 && tr.h > 0.0 {
                         text_b = ui.engine.band_place_rect(mut draw_bands, ov_i, ui.engine.RANK_GLYPH, tr, run_clip)
                     } else {
@@ -1737,7 +1737,7 @@ priv fn ll_node_contrast(
             s.alpha[j]
         } else {
             let fc = ui.engine.resolve_quad_fill(stj, kj is ui.engine.Kind.Button, ui.engine.paint_state(s.state[j], s.focus_visible), theme)
-            fc.a * s.alpha[j]
+            fc.alpha() * s.alpha[j]
         }
         if !complex && !(fa > 0.0) { continue }
         let j_ov = stj.overlay
@@ -1845,7 +1845,7 @@ priv fn ll_node_contrast(
                 unknown_bg = true
             } else {
                 let fc = ui.engine.resolve_quad_fill(stj, kj is ui.engine.Kind.Button, ui.engine.paint_state(s.state[j], s.focus_visible), theme)
-                let a = ui.clamp01(fc.a * s.alpha[j])
+                let a = ui.clamp01(fc.alpha() * s.alpha[j])
                 if a > 0.0 {
                     let inv = 1.0 - a
                     br = fc.r * a + br * inv
@@ -1871,7 +1871,7 @@ priv fn ll_node_contrast(
         }
     }
     if unknown_bg { return }
-    let fa = ui.clamp01(fg.a * s.alpha[i])
+    let fa = ui.clamp01(fg.alpha() * s.alpha[i])
     if fa <= 0.02 { return }
     let inv_f = 1.0 - fa
     let fr = fg.r * fa + br * inv_f

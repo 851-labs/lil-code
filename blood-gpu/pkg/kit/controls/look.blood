@@ -66,17 +66,17 @@ priv const TINT: Shade = Shade { usual: 0.024, light: 0.086, dark: 0.073 }
 priv const PUSHED: Shade = Shade { usual: 0.1, light: 0.35, dark: 0.3 }
 /// The accent, or red, of a control that is off. AppKit fades it in the screen's own colors, which
 /// leaves more red in the blue than sRGB can say.
-fn faded(c: ui.Color) -> ui.Color { ui.Color { r: std.num.max(c.r, 0.01), ..c }.with_alpha(c.a * FADED) }
+fn faded(c: ui.Color) -> ui.Color { ui.Color { r: std.num.max(c.r, 0.01), ..c }.with_alpha(c.alpha() * FADED) }
 /// The accent of a chosen segment or a switch that is on.
 fn Palette.tinted(p: Palette, c: ui.Color) -> ui.Color {
-    ui.Color { a: c.a, ..ui.Color.over_srgb(c, p.ink(1.0), p.amount(TINT)) }
+    ui.Color { a: c.alpha(), ..ui.Color.over_srgb(c, p.ink(1.0), p.amount(TINT)) }
 }
 
 fn Palette.words(p: Palette, enabled: bool) -> ui.Color { if enabled { p.label } else { p.shade(DIM) } }
 /// A colored fill under the pointer: darker on light, lighter on dark.
 fn Palette.pushed(p: Palette, c: ui.Color, press: f32) -> ui.Color {
     let to = ui.Color.over_srgb(c, p.ink(1.0), p.amount(PUSHED))
-    ui.Color.mix_srgb(c, ui.Color { a: c.a, ..to }, press)
+    ui.Color.mix_srgb(c, ui.Color { a: c.alpha(), ..to }, press)
 }
 
 /// What the person is doing to one control.
@@ -178,7 +178,7 @@ pub fn ornament<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.Style, bo
 fn elbow(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, tip: ui.canvas.Pt, b: ui.canvas.Pt, st: ui.canvas.StrokeStyle) {
     c.line(a, tip, st)
     let len = tip.dist(b)
-    let skip = if st.ink.a < 0.99 { st.width * 0.7 } else { 0.0 }
+    let skip = if st.ink.alpha() < 0.99 { st.width * 0.7 } else { 0.0 }
     if len > skip { c.line(ui.canvas.Pt.new(lerp(tip.x, b.x, skip / len), lerp(tip.y, b.y, skip / len)), b, st) }
 }
 

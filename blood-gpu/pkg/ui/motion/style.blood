@@ -185,7 +185,7 @@ fn style_target(s: ui.Style) -> ui.handoff.StyleTarget {
     ui.handoff.StyleTarget {
         radius: ui.nonneg_f32(s.radius)
         border_w: ui.nonneg_f32(s.border_w)
-        fill_rgba: [color.r, color.g, color.b, color.a]
+        fill_rgba: [color.r, color.g, color.b, color.alpha()]
         alpha: ui.clamp01(s.opacity)
     }
 }
@@ -322,7 +322,7 @@ fn Tracks.surface_at(t: Tracks, id: ui.Id, mut style: ui.Style, now: u64) {
         let sb = slot(t, id, .Blue)
         let sa = slot(t, id, .FillAlpha)
         if sr >= n && sg >= n && sb >= n && sa >= n { return }
-        let ca = ui.clamp01(c.a)
+        let ca = ui.clamp01(c.alpha())
         let a = if sa < n { ui.clamp01(t.items[sa].s.at(now).x) } else { ca }
         let fa_unpinned = sa < n && !(t.items[sa].pin is .Pinned { .. })
         if !(a > 0.0) {
@@ -348,7 +348,7 @@ fn Tracks.fill_velocity_at(t: Tracks, id: ui.Id, c: ui.Color, now: u64) -> [f32;
     let fa_pose = if has_fa { t.items[fa_slot].s.at(now) } else { ui.motion.Pose { x: 0.0, v: 0.0 } }
     let da_raw = finite_or_zero(fa_pose.v)
     let da: f32 = if has_fa { clamped_vel(fa_pose) } else { 0.0 }
-    let a = ui.clamp01(c.a)
+    let a = ui.clamp01(c.alpha())
     let straight: [f32; 3] = [finite_or_zero(c.r), finite_or_zero(c.g), finite_or_zero(c.b)]
     let out: [f32; 4] = [0.0, 0.0, 0.0, da_raw]
     for k in 0..3u64 {

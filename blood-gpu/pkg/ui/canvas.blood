@@ -460,10 +460,10 @@ priv fn half_nonneg(v: f32) -> f32 {
 
 priv fn ink_finite_half(ink: ui.Color, alpha_mul: f32) -> bool {
     if !std.f32.is_finite(ink.r) || !std.f32.is_finite(ink.g)
-        || !std.f32.is_finite(ink.b) || !std.f32.is_finite(ink.a) {
+        || !std.f32.is_finite(ink.b) || !std.f32.is_finite(ink.alpha()) {
         return false
     }
-    let a: f32 = ink.a * alpha_mul
+    let a: f32 = ink.alpha() * alpha_mul
     a > 0.0 && a <= ui.PAINT_HALF_MAX
         && (ink.r * a).abs() <= ui.PAINT_HALF_MAX
         && (ink.g * a).abs() <= ui.PAINT_HALF_MAX

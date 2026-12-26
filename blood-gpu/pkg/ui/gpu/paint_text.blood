@@ -194,7 +194,7 @@ pub fn View.paint_text<Msg>(mut v: ui.View<Msg>, text: str, mark: ui.PaintText) 
     // Even an empty, transparent, or zero-size mark edits the outer group (matching paint_rect).
     v.memo_edit(node.to_u64())
     let size_pt = mark.font.effective_pt()
-    if tlen > 0u64 && mark.color.a > 0.0 && size_pt > 0.0 && mark.at.w > 0.0 && mark.at.h > 0.0 {
+    if tlen > 0u64 && mark.color.alpha() > 0.0 && size_pt > 0.0 && mark.at.w > 0.0 && mark.at.h > 0.0 {
         let face: u8 = if mark.font.explicit_face || mark.font.face != 0u8 {
             mark.font.face
         } else {
@@ -203,7 +203,7 @@ pub fn View.paint_text<Msg>(mut v: ui.View<Msg>, text: str, mark: ui.PaintText) 
         let flags: u8 = pin_code(mark.pin_x)
             | (pin_code(mark.pin_y) << 2u8)
             | (if mark.trim_cap { ui.engine.PT_FLAG_TRIM_CAP } else { 0u8 })
-            | (if mark.color.vibrant { ui.engine.PT_FLAG_VIBRANT } else { 0u8 })
+            | (if mark.color.is_vibrant() { ui.engine.PT_FLAG_VIBRANT } else { 0u8 })
         let rgb: [u8; 3] = [
             ui.linear_to_srgb_u8(mark.color.r),
             ui.linear_to_srgb_u8(mark.color.g),
@@ -224,7 +224,7 @@ pub fn View.paint_text<Msg>(mut v: ui.View<Msg>, text: str, mark: ui.PaintText) 
             scale: mark.scale
             fade_y: mark.fade_y
             size_pt
-            color_a: mark.color.a
+            color_a: mark.color.alpha()
             ink_lin: ui.engine.lin_y(mark.color)
             rgb
             face

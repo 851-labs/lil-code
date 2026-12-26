@@ -198,11 +198,11 @@ priv fn resolve_fade_backdrop(decl: ui.engine.Decl, shown: ui.engine.Shown, i: u
             let pa = shown.alpha[p]
             let st = shown.style[p]
             if st.gradient is .Some(g) {
-                if 0.5 * (g.from.a + g.to.a) * pa >= 0.5 {
+                if 0.5 * (g.from.alpha() + g.to.alpha()) * pa >= 0.5 {
                     break (true, 0.5 * (lin_y(g.from) + lin_y(g.to)))
                 }
             } else if st.bg is .Some(fc) {
-                if fc.a * pa >= 0.5 { break (true, lin_y(fc)) }
+                if fc.alpha() * pa >= 0.5 { break (true, lin_y(fc)) }
             } else if pk is ui.engine.Kind.Button && pa >= 0.5 {
                 break (false, 0.0)
             }

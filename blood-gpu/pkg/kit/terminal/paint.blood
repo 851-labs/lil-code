@@ -99,7 +99,7 @@ fn RowArt.paint_letters<Msg>(a: RowArt, mut v: ui.View<Msg>, at: RowAt) {
         }
         let under = a.grid.rect(at.y, from - at.from, to - at.from)
         // Lines overlap where they meet, which would show with a see-through color.
-        let solid = ui.Color.over_srgb(paint.ground ?? a.p.content, paint.ink.with_alpha(1.0), paint.ink.a)
+        let solid = ui.Color.over_srgb(paint.ground ?? a.p.content, paint.ink.with_alpha(1.0), paint.ink.alpha())
         let drawn = !piece.ascii && paint_box(mut v, std.text.scalar_at(letters, 0), under, solid)
         if !drawn && !is_blank(letters) {
             let face = if style.has(terminal.BOLD) { kit.FACE_CODE_SEMIBOLD } else { ui.FACE_MONO }

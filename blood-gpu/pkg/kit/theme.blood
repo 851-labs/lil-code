@@ -217,14 +217,14 @@ pub fn Palette.corner(p: Palette, r: f32) -> f32 { std.num.min(r, p.m.radii.pill
 /// Where the theme asks for more contrast, they are the color that reads best, no stronger than it takes.
 fn Palette.off_words(p: Palette, on: ui.Color, fill: ui.Color, usual: f32) -> ui.Color {
     if p.m.off_contrast <= 0.0 { return on.scale_alpha(usual) }
-    let ground = ui.Color.over_srgb(p.content, fill, fill.a)
+    let ground = ui.Color.over_srgb(p.content, fill, fill.alpha())
     let best = on
     for c in [p.full, p.content] { if contrast(c, ground) > contrast(best, ground) { best = c } }
     p.readable(best, fill, usual, p.m.off_contrast)
 }
 /// `ink` at the strength `usual`, or at what it takes for the contrast `least` with `fill` on the page.
 fn Palette.readable(p: Palette, ink: ui.Color, fill: ui.Color, usual: f32, least: f32) -> ui.Color {
-    let ground = ui.Color.over_srgb(p.content, fill, fill.a)
+    let ground = ui.Color.over_srgb(p.content, fill, fill.alpha())
     let a = usual
     while a < 1.0 && contrast(ui.Color.over_srgb(ground, ink, a), ground) < least { a += 0.05 }
     ink.scale_alpha(std.num.min(a, 1.0))
@@ -291,7 +291,7 @@ priv fn color(rgb: Option<u32>, or: ui.Color) -> ui.Color {
     match rgb { .Some(c) => ui.Color.from_rgb(c, 1.0), .None => or }
 }
 /// A system color that is black or white at some strength, in the theme's ink.
-priv fn dyed(c: ui.Color, ink: Option<u32>) -> ui.Color { color(ink, c).with_alpha(c.a) }
+priv fn dyed(c: ui.Color, ink: Option<u32>) -> ui.Color { color(ink, c).with_alpha(c.alpha()) }
 
 /// How much ink a selection has in a list or a window without the keyboard.
 priv const QUIET: f32 = 0.2
@@ -333,7 +333,7 @@ pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
     let hers = own.accent is .Some(_)
     Palette {
         dark, full
-        label: dyed(c.label, own.ink), secondary: secondary.with_alpha(std.num.max(secondary.a, own.secondary))
+        label: dyed(c.label, own.ink), secondary: secondary.with_alpha(std.num.max(secondary.alpha(), own.secondary))
         tertiary: dyed(c.tertiary_label, own.ink), quaternary: dyed(c.quaternary_label, own.ink)
         placeholder: dyed(c.placeholder_text, own.ink), disabled: dyed(c.disabled_control_text, own.ink)
         link: color(own.link, if hers { accent } else { c.link })
@@ -357,7 +357,7 @@ pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
         }
         text_selection_quiet: grayed(base, c.unemphasized_selected_text_background, QUIET)
         focus: color(own.focus, if hers { accent } else { c.keyboard_focus_indicator })
-            .with_alpha(c.keyboard_focus_indicator.a)
+            .with_alpha(c.keyboard_focus_indicator.alpha())
         find: c.find_highlight
         red, on_red: if own.red is .Some(_) { readable_on(red, content) } else { ui.Color.from_rgb(0xFFFFFF, 1.0) }
         orange: color(own.orange, c.orange), yellow: color(own.yellow, c.yellow)

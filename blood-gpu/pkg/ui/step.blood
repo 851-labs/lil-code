@@ -3935,7 +3935,7 @@ priv fn shown_prop_pose(shown: ui.engine.Shown, id: ui.Id, prop: ui.Prop) -> ui.
             .Red => (shown.style[row].bg ?? ui.Color.clear()).r
             .Green => (shown.style[row].bg ?? ui.Color.clear()).g
             .Blue => (shown.style[row].bg ?? ui.Color.clear()).b
-            .FillAlpha => (shown.style[row].bg ?? ui.Color.clear()).a
+            .FillAlpha => (shown.style[row].bg ?? ui.Color.clear()).alpha()
             _ => prop.rest()
         }
         .None => prop.rest()

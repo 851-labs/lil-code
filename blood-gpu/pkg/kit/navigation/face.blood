@@ -145,7 +145,7 @@ priv fn Words.faded(w: Words, alpha: f32) -> Words { Words { ink: w.ink.scale_al
 
 /// Paints `words`, cut with an ellipsis if they need more than `room`.
 priv fn Words.write(w: Words, mut v: ui.View<Msg>, words: str, room: f32, cut: kit.Cut) {
-    if w.ink.a <= 0.0 || words.is_empty() { return }
+    if w.ink.alpha() <= 0.0 || words.is_empty() { return }
     let wide = v.measure_text(words, w.font)
     if wide <= room {
         w.paint(mut v, words, wide)

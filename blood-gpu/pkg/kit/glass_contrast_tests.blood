@@ -68,12 +68,12 @@ priv fn faces(p: kit.Palette, look: ui.Look, night: bool, pad: f32, grounds: Vec
 
 /// The contrast of `ink` on `glass`.
 priv fn contrast(ink: ui.Color, glass: [f64; 3]) -> f64 {
-    let a = ink.a.to_f64()
+    let a = ink.alpha().to_f64()
     let inks = [encoded(ink.b), encoded(ink.g), encoded(ink.r)]
     let text: [f64; 3] = [0.0; 3]
     for c in 0..3 {
         // What Color.vibrant does.
-        let moved = if !ink.vibrant { glass[c] + (inks[c] - glass[c]) * a } else if inks[c] > 0.5 {
+        let moved = if !ink.is_vibrant() { glass[c] + (inks[c] - glass[c]) * a } else if inks[c] > 0.5 {
             glass[c] + inks[c] * a
         } else { glass[c] - (1.0 - inks[c]) * a }
         text[c] = std.num.max(std.num.min(moved, 1.0), 0.0)

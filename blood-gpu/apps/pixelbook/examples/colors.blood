@@ -43,7 +43,7 @@ priv const COUNT: u64 = 13
 fn hex(c: ui.Color) -> str {
     let out = "#"
     for channel in [c.r, c.g, c.b] { out.push(pair(ui.linear_to_srgb_u8(channel))) }
-    if c.a < 1.0 { out.push(pair(std.f32.round(c.a * 255.0).to_u8())) }
+    if c.alpha() < 1.0 { out.push(pair(std.f32.round(c.alpha() * 255.0).to_u8())) }
     out
 }
 priv fn pair(byte: u8) -> str {

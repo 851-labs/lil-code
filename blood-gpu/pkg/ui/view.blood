@@ -3322,7 +3322,7 @@ priv fn push_theme_color(prefix: str, c: ui.Color, mut s: str) {
     s.push(", ")
     s.push_f32_shortest(c.b)
     s.push(", ")
-    s.push_f32_shortest(c.a)
+    s.push_f32_shortest(c.alpha())
     s.push(")")
 }
 

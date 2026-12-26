@@ -8,16 +8,31 @@ pub struct Color {
     r: f32
     g: f32
     b: f32
+    /// From 0 to 1, or 2 more in vibrant ink: every node on screen has a dozen colors in its style, and a field
+    /// of its own would make each half as large again. Read it with `alpha`.
     a: f32
-    /// For words and symbols on glass: a light ink is added to what is under it and a dark one taken away, `a` of
-    /// it, so both keep their distance from any color. Everything else draws the color as usual.
-    vibrant: bool = false
 }
+
+priv const VIBRANT: f32 = 2.0
 
 impl std.Eq for Color {
     @inline(always)
-    fn eq(a: Color, b: Color) -> bool { a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a && a.vibrant == b.vibrant }
+    fn eq(a: Color, b: Color) -> bool { a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a }
 }
+
+/// For words and symbols on glass: a light ink is added to what is under it and a dark one taken away, `alpha` of
+/// it, so both keep their distance from any color. Everything else draws the color as usual.
+@budget(max_heap_allocs: 0)
+pub fn Color.vibrant(c: ui.Color) -> ui.Color { ui.Color { a: VIBRANT + clamp01(c.alpha()), ..c } }
+
+@inline(always)
+@budget(max_heap_allocs: 0)
+pub fn Color.is_vibrant(c: ui.Color) -> bool { c.a >= VIBRANT }
+
+/// How strong the color is, vibrant or not.
+@inline(always)
+@budget(max_heap_allocs: 0)
+pub fn Color.alpha(c: ui.Color) -> f32 { if c.a >= VIBRANT { c.a - VIBRANT } else { c.a } }
 
 @inline(always)
 pub fn Color.clear() -> ui.Color { ui.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }
@@ -123,7 +138,7 @@ pub fn Color.over_srgb(bg: ui.Color, fg: ui.Color, alpha: f32) -> ui.Color {
         r: SRGB_U8_TO_LINEAR[blend_srgb_channel(bg.r, fg.r, t).to_u64()],
         g: SRGB_U8_TO_LINEAR[blend_srgb_channel(bg.g, fg.g, t).to_u64()],
         b: SRGB_U8_TO_LINEAR[blend_srgb_channel(bg.b, fg.b, t).to_u64()],
-        a: bg.a,
+        a: bg.alpha(),
     }
 }
 
@@ -133,21 +148,21 @@ pub fn Color.over_srgb(bg: ui.Color, fg: ui.Color, alpha: f32) -> ui.Color {
 pub fn Color.mix_srgb(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
     let u: f32 = clamp01(t)
     let rgb = ui.Color.over_srgb(a, b, u)
-    ui.Color { r: rgb.r, g: rgb.g, b: rgb.b, a: a.a * (1.0 - u) + b.a * u }
+    ui.Color { r: rgb.r, g: rgb.g, b: rgb.b, a: a.alpha() * (1.0 - u) + b.alpha() * u }
 }
 
-/// Returns `c` with its alpha replaced by `a`, preserving linear RGB channels.
+/// Returns `c` with its alpha replaced by `a`, preserving linear RGB channels. Vibrant ink stays vibrant.
 @inline(always)
 @budget(max_heap_allocs: 0)
 pub fn Color.with_alpha(c: ui.Color, a: f32) -> ui.Color {
-    ui.Color { a, ..c }
+    if c.is_vibrant() { ui.Color { a: VIBRANT + clamp01(a), ..c } } else { ui.Color { a, ..c } }
 }
 
 /// Returns `c` with its alpha scaled by `factor` clamped to `[0, 1]` (matching `ui.canvas.scale_alpha`).
 @inline(always)
 @budget(max_heap_allocs: 0)
 pub fn Color.scale_alpha(c: ui.Color, factor: f32) -> ui.Color {
-    ui.Color { a: c.a * clamp01(factor), ..c }
+    c.with_alpha(c.alpha() * clamp01(factor))
 }
 
 /// Unpacks a baked linear premultiplied RGBA8 `0xRRGGBBAA` word (as emitted by
@@ -282,26 +297,36 @@ namespace ui
 @derive(Eq, Show, Hash, Copy)
 pub enum Glass { Flat, Surface, Pill, Liquid(ui.Liquid) }
 
-/// How glass looks that shows what lies under it.
+/// The bits of an `f16`, which can't be compared or hashed itself.
+@derive(Eq, Show, Hash, Copy)
+pub struct Half { bits: u16 }
+
+@inline(always)
+@budget(max_heap_allocs: 0)
+fn Half.of(v: f32) -> ui.Half { ui.Half { bits: v.to_f16().to_bits() } }
+
+@inline(always)
+@budget(max_heap_allocs: 0)
+fn Half.value(h: ui.Half) -> f16 { std.f16.from_bits(h.bits) }
+
+/// A `ui.GlassLook` as the renderer reads it. It lies in the style of every node, glass or not, so it is small.
 @derive(Eq, Show, Hash, Copy)
 pub struct Liquid {
-    /// 1 blurs what is under it into soft colors, and 0 mostly bends it at the rim.
-    frost: f32 = 1.0
-    /// 0..1: how far it is held down, which lights it up.
-    press: f32 = 0.0
-    /// 0..1: how far it is off the page, which widens its shadow.
-    lift: f32 = 0.0
-    /// How strong the shadow and the light along the rim are. 1 is as the engine draws them.
-    shadow: f32 = 1.0
-    rim: f32 = 1.0
-    /// Pieces with the same number, 1..255, flow together when they come near each other.
-    group: u32 = 0u32
-    /// A lens instead of a pane: clear, and it pulls what is under it towards its edge.
-    lens: bool = false
-    ripple: Option<ui.Ripple> = .None
-    /// How dark the glass itself is, from the light look at 0 to the dark one at 1. `.None` is the window's look.
-    night: Option<f32> = .None
-    watch: ui.GlassWatch = ui.GlassWatch {}
+    frost: ui.Half
+    press: ui.Half
+    lift: ui.Half
+    shadow: ui.Half
+    rim: ui.Half
+    /// Below 0 for the window's look.
+    night: ui.Half
+    /// `ui.Ripple`, if `kinds` has `LIQUID_RIPPLE`.
+    x: ui.Half
+    y: ui.Half
+    age: ui.Half
+    /// `LIQUID_LENS`, `LIQUID_RIPPLE`, and above them the slot of a watched piece.
+    kinds: u16
+    /// The group, and above it what the watched piece lies over: 1 something bright, 2 something dark.
+    ground: u16
 }
 
 /// A piece of glass that is told whether it lies over something dark or bright: `View.glass_watch`.
@@ -871,7 +896,7 @@ priv fn half2(a: f32, b: f32) -> simd<f16, 2> {
 /// `c` premultiplied by its alpha times `alpha_mul`.
 @budget(max_heap_allocs: 0)
 priv fn premul(c: ui.Color, alpha_mul: f32) -> simd<f16, 4> {
-    let a: f32 = c.a * alpha_mul
+    let a: f32 = c.alpha() * alpha_mul
     half4(c.r * a, c.g * a, c.b * a, a)
 }
 
@@ -970,7 +995,7 @@ pub fn glow_quad(cx: f32, cy: f32, rx: f32, ry: f32, clip: ui.Rect, flags: u32, 
 }
 
 /// What the renderer has to know about the window's look to draw glass, in `QuadInst.shadow.y`. The number of a
-/// watched piece (`Liquid.watch`) lies above these bits, and what the scene holds for its ground above the group.
+/// watched piece (`GlassLook.watch`) lies above these bits, and what the scene holds for its ground above the group.
 pub const LIQUID_DARK: u32 = 1u32
 /// Reduce Transparency: glass is `second_ink` all over.
 pub const LIQUID_SOLID: u32 = 2u32
@@ -979,32 +1004,30 @@ pub const LIQUID_CONTRAST: u32 = 4u32
 pub const LIQUID_LENS: u32 = 8u32
 pub const LIQUID_RIPPLE: u32 = 16u32
 
+@budget(max_heap_allocs: 0)
+priv fn halves(a: ui.Half, b: ui.Half, c: ui.Half, d: ui.Half) -> simd<f16, 4> {
+    std.simd.f16x4.from_array([a.value(), b.value(), c.value(), d.value()])
+}
+
 /// Glass over what was drawn before it (`QUAD_LIQUID`). `tint` is straight, `solid` is what shows with
 /// `LIQUID_SOLID`, and `tone` holds the `LIQUID_*` bits.
 @budget(max_heap_allocs: 0)
 pub fn liquid_quad(rect: ui.Rect, clip: ui.Rect, flags: u32, radius: f32, g: ui.Liquid, tint: ui.Color, solid: ui.Color, tone: u32, alpha_mul: f32) -> ui.engine.QuadInst {
-    // Solid glass has no ripple and only one look, so these can lie where its color would be.
-    let waves = if (tone & ui.engine.LIQUID_SOLID) == 0u32 { g.ripple } else { Option<ui.Ripple>.None }
     let solid_glass = (tone & ui.engine.LIQUID_SOLID) != 0u32
-    let night = g.night ?? (if (tone & ui.engine.LIQUID_DARK) != 0u32 { 1.0 } else { 0.0 })
-    let slot = if solid_glass { 0u32 } else { g.watch.slot & 63u32 }
-    let known = match g.watch.over_dark {
-        .Some(dark) if !g.watch.stale => if dark { 2u32 } else { 1u32 }
-        _ => 0u32
-    }
-    let kinds = (slot << 5u32) | (if g.lens { ui.engine.LIQUID_LENS } else { 0u32 }) | (if waves is .Some(_) { ui.engine.LIQUID_RIPPLE } else { 0u32 })
+    // Solid glass has no ripple and only one look, so these can lie where its color would be, and nobody watches it.
+    let kinds = g.kinds.to_u32() & if solid_glass { ui.engine.LIQUID_LENS } else { 0xFFFFu32 }
+    let own = g.night.value().to_f32()
+    let night: f32 = if own >= 0.0 { own } else if (tone & ui.engine.LIQUID_DARK) != 0u32 { 1.0 } else { 0.0 }
     ui.engine.QuadInst {
         rect: rect4(rect)
         clip: rect4(clip)
         kind: ui.engine.QUAD_LIQUID
         flags
         radii: half4(radius, radius, radius, radius)
-        border: half4(ui.clamp01(g.frost), ui.clamp01(g.press), ui.clamp01(g.lift), ui.clamp01(alpha_mul))
+        border: halves(g.frost, g.press, g.lift, ui.Half.of(ui.clamp01(alpha_mul)))
         fill: premul(tint, 1.0)
-        second_ink: if solid_glass { premul(solid, 1.0) } else if waves is .Some(r) {
-            half4(r.x, r.y, r.age, ui.clamp01(night))
-        } else { half4(0.0, 0.0, 0.0, ui.clamp01(night)) }
-        shadow: half4(((g.group & 0xFFu32) | (known << 8u32)).to_f32(), (tone | kinds).to_f32(), ui.nonneg_f32(g.shadow), ui.nonneg_f32(g.rim))
+        second_ink: if solid_glass { premul(solid, 1.0) } else { halves(g.x, g.y, g.age, ui.Half.of(night)) }
+        shadow: halves(ui.Half.of(g.ground.to_f32()), ui.Half.of((tone | kinds).to_f32()), g.shadow, g.rim)
     }
 }
 

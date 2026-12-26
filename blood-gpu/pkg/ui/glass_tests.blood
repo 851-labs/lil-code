@@ -112,7 +112,7 @@ test "a lens and a ripple are told to the renderer, and solid glass keeps its co
     let at = ui.Rect.new(0.0, 0.0, 40.0, 40.0)
     let blue = ui.Color.from_rgb(0x0000FF, 1.0)
     for tone in [0u32, ui.engine.LIQUID_SOLID] {
-        let g = ui.Liquid { lens: true, ripple }
+        let g = ui.GlassLook { lens: true, ripple }.pack()
         let q = ui.engine.liquid_quad(at, ui.Rect.zero(), 0u32, 20.0, g, ui.Color.clear(), blue, tone, 1.0)
         let (kinds, lane) = (std.simd.f16x4.to_array(q.shadow)[1].to_f32().to_u32(), std.simd.f16x4.to_array(q.second_ink))
         assert (kinds & ui.engine.LIQUID_LENS) != 0u32
@@ -158,11 +158,25 @@ priv fn shown(color: ui.Color) -> [[i32; 3]; 2] needs { ui.WindowHost } {
     out
 }
 
+test "vibrant ink keeps its strength and its color, in the room that a color has" {
+    let c = ui.Color.srgb(10u8, 200u8, 90u8, 0.25)
+    let ink = c.vibrant()
+    assert std.mem.size_of<ui.Color>() == 16u64
+    assert ink.is_vibrant() && !c.is_vibrant() && ink != c && ink.alpha() == 0.25 && c.alpha() == 0.25
+    assert ink.with_alpha(0.5).is_vibrant() && ink.with_alpha(0.5).alpha() == 0.5
+    assert ink.scale_alpha(0.5).alpha() == 0.125
+    assert c.with_alpha(0.0).vibrant().alpha() == 0.0 && c.with_alpha(1.5).vibrant().alpha() == 1.0
+    // What it is laid over or mixed with is plain, and so is a strength that isn't one.
+    let mixed = ui.Color.mix_srgb(ink, c, 0.5)
+    assert !mixed.is_vibrant() && mixed.a == 0.25 && ui.Color.over_srgb(ink, c, 0.5).a == 0.25
+    assert !c.with_alpha(std.f32.NAN).is_vibrant() && !c.with_alpha(-1.0).is_vibrant()
+}
+
 test "vibrant ink adds light when it is light and takes light away when it is dark, in words and symbols" {
     if std.os.target_os() != 1u8 { return }
     provide { ui.WindowHost } {
-        let light = shown(ui.Color { vibrant: true, ..ui.Color.from_rgb(0xFFFFFF, 0.2) })
-        let dark = shown(ui.Color { vibrant: true, ..ui.Color.from_rgb(0x000000, 0.2) })
+        let light = shown(ui.Color.from_rgb(0xFFFFFF, 0.2).vibrant())
+        let dark = shown(ui.Color.from_rgb(0x000000, 0.2).vibrant())
         let under: [i32; 3] = [0x60, 0x40, 0x80]
         for i in 0..2 {
             for c in 0..3 {

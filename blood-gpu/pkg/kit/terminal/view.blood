@@ -48,7 +48,7 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str, w: f
 priv fn turned(p: kit.Palette) -> kit.Palette { kit.Palette { label: p.content, content: p.tone(0.85), ..p } }
 
 priv fn colors_of(p: kit.Palette) -> terminal.Colors {
-    let ink = hex(ui.Color.over_srgb(p.content, p.label.with_alpha(1.0), p.label.a))
+    let ink = hex(ui.Color.over_srgb(p.content, p.label.with_alpha(1.0), p.label.alpha()))
     terminal.Colors { ink, ground: hex(p.content), cursor: ink }
 }
 priv fn hex(c: ui.Color) -> u32 {
@@ -131,7 +131,7 @@ priv fn Marks.stamp(m: Marks, focused: bool) -> u64 {
 priv fn palette_stamp(p: kit.Palette, grid: Grid) -> u64 {
     let out = grid.cell.to_bits().to_u64()
     for c in [p.label, p.content, p.find, p.selected_text(true), p.selected_text(false)] {
-        out = ui.stamp_mix(out, (hex(c).to_u64() << 32) | c.a.to_bits().to_u64())
+        out = ui.stamp_mix(out, (hex(c).to_u64() << 32) | c.alpha().to_bits().to_u64())
     }
     for c in p.ansi { out = ui.stamp_mix(out, c.to_u64()) }
     out

@@ -857,7 +857,7 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
         if a.composing() {
             let from = a.head
             let end = from + a.marked.len
-            paint_span(flow, from, end, flow.line_h - 1.5, 1.0, scroll, box_h, false, ui.Color { a: look.color.a * 0.6, ..look.color }, mut v)
+            paint_span(flow, from, end, flow.line_h - 1.5, 1.0, scroll, box_h, false, ui.Color { a: look.color.alpha() * 0.6, ..look.color }, mut v)
             if a.mark_hi > a.mark_lo && a.mark_hi - a.mark_lo < a.marked.len {
                 paint_span(flow, from + a.mark_lo, from + a.mark_hi, flow.line_h - 2.0, 2.0, scroll, box_h, false, look.color, mut v)
             }
@@ -874,7 +874,7 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
         if bar > 0.01 {
             let h = std.num.max<f32>(view_h * view_h / flow.height(), 18.0)
             let y = (view_h - h) * scroll / most
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(flow.width - 5.0, y, 6.0, h), fill: ui.Color { a: look.bar.a * bar, ..look.bar }, radius: 3.0 })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(flow.width - 5.0, y, 6.0, h), fill: ui.Color { a: look.bar.alpha() * bar, ..look.bar }, radius: 3.0 })
         }
         let first = (scroll / flow.line_h).to_u64()
         for i in first..flow.lines.len() {

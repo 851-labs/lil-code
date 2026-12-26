@@ -223,7 +223,7 @@ priv fn field_caret_color(decl: ui.engine.Decl, styles: [ui.Style], node: u64) -
         if cur == ui.NO_NODE || steps >= n { break caret_ink_for_luma(0.0) }
         let p = cur.to_u64()
         if p >= n || p >= styles.len { break caret_ink_for_luma(0.0) }
-        if styles[p].bg is .Some(bg) && bg.a >= 0.5 {
+        if styles[p].bg is .Some(bg) && bg.alpha() >= 0.5 {
             let lin_y = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b
             break caret_ink_for_luma(lin_y)
         }

@@ -147,8 +147,8 @@ struct LookInk {
 fn LookInk.of(look: ui.Look) -> LookInk {
     let c = look.colors
     let own = if look.dark { look.dress.dark } else { look.dress.light }
-    let text = (own.text ?? c.label).with_alpha(c.label.a)
-    let ring = (own.focus ?? c.keyboard_focus_indicator).with_alpha(c.keyboard_focus_indicator.a)
+    let text = (own.text ?? c.label).with_alpha(c.label.alpha())
+    let ring = (own.focus ?? c.keyboard_focus_indicator).with_alpha(c.keyboard_focus_indicator.alpha())
     LookInk {
         text
         text_srgb: [ui.linear_to_srgb_u8(text.r), ui.linear_to_srgb_u8(text.g), ui.linear_to_srgb_u8(text.b)]
@@ -203,12 +203,12 @@ priv fn resolve_backdrop_lin_y(decl: ui.engine.Decl, shown: ui.engine.Shown, the
         if !(pk is ui.engine.Kind.Text | ui.engine.Kind.Spacer | ui.engine.Kind.Icon | ui.engine.Kind.Surface { slot: _ }) {
             let pa = shown.alpha[p]
             if shown.style[p].gradient is .Some(g) {
-                if 0.5 * (g.from.a + g.to.a) * pa >= 0.5 {
+                if 0.5 * (g.from.alpha() + g.to.alpha()) * pa >= 0.5 {
                     break 0.5 * (lin_y(g.from) + lin_y(g.to))
                 }
             } else {
                 let fill = resolve_quad_fill(shown.style[p], pk is ui.engine.Kind.Button, paint_state(shown.state[p], shown.focus_visible), theme)
-                if fill.a * pa >= 0.5 {
+                if fill.alpha() * pa >= 0.5 {
                     break lin_y(fill)
                 }
             }
@@ -225,11 +225,11 @@ priv fn resolve_ink_rgba_state(st: ui.Style, state: u8, ink: LookInk, alpha: f32
             ui.linear_to_srgb_u8(c.r),
             ui.linear_to_srgb_u8(c.g),
             ui.linear_to_srgb_u8(c.b),
-            alpha_u8(c.a * alpha),
+            alpha_u8(c.alpha() * alpha),
         ]
         .None => {
             let c = ink.text_srgb
-            [c[0u64], c[1u64], c[2u64], alpha_u8(alpha * ink.text.a)]
+            [c[0u64], c[1u64], c[2u64], alpha_u8(alpha * ink.text.alpha())]
         }
     }
 }
@@ -248,7 +248,7 @@ priv fn resolve_ink_with_luma_state(st: ui.Style, state: u8, ink: LookInk, alpha
 pub fn tint_alpha_u8(tint: ui.IconTint, alpha: f32) -> u8 {
     match tint {
         .Native { alpha: na } => alpha_u8(na * alpha)
-        .Color { color: c } => alpha_u8(c.a * alpha)
+        .Color { color: c } => alpha_u8(c.alpha() * alpha)
         .StyleInk => alpha_u8(alpha)
     }
 }
@@ -264,7 +264,7 @@ pub fn tint_alpha_u8(tint: ui.IconTint, alpha: f32) -> u8 {
 priv fn gradient_border(st: ui.Style, state: u8) -> Option<ui.Color> {
     if !(st.gradient is .Some(_)) || !(ui.nonneg_f32(st.border_w) > 0.0) { return .None }
     match resolve_quad_border(st, state) {
-        .Some(bc) => if bc.a > 0.0 { .Some(bc) } else { .None }
+        .Some(bc) => if bc.alpha() > 0.0 { .Some(bc) } else { .None }
         .None => .None
     }
 }
@@ -273,7 +273,7 @@ priv fn gradient_border(st: ui.Style, state: u8) -> Option<ui.Color> {
 @budget(max_heap_allocs: 0)
 priv fn border_visible(c: Option<ui.Color>) -> bool {
     match c {
-        .Some(bc) => bc.a > 0.0
+        .Some(bc) => bc.alpha() > 0.0
         .None => false
     }
 }
@@ -737,7 +737,7 @@ pub fn band_place_backdrop(mut bands: DrawBands, overlay: bool, group: u32, r: u
 /// The band of a box's surface. `reach` is all that it draws.
 @budget(max_heap_allocs: 0)
 pub fn surface_band(mut bands: DrawBands, st: ui.Style, reach: ui.Rect, clip: ui.Rect) -> u32 {
-    if st.glass is .Liquid(g) { return band_place_backdrop(mut bands, st.overlay, g.group, reach, clip) }
+    if st.glass is .Liquid(g) { return band_place_backdrop(mut bands, st.overlay, g.ground.to_u32() & 0xFFu32, reach, clip) }
     if st.frost > 0.0 { return band_place_backdrop(mut bands, st.overlay, 0u32, reach, clip) }
     band_place_rect(mut bands, st.overlay, RANK_QUAD, reach, clip)
 }
@@ -1009,7 +1009,7 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
     if shown.style[i].gradient is .None {
         fill = resolve_quad_fill(shown.style[i], is_btn, state, theme)
         if lift > 0.0 && shown.style[i].lift_bg is .Some(top) { fill = fill.mix_srgb(top, lift) }
-        if !(frost > 0.0) && !keep_clear && !is_glass && !(fill.a > 0.0) && !(border_w > 0.0) && !(shadow_alpha > 0.0) {
+        if !(frost > 0.0) && !keep_clear && !is_glass && !(fill.alpha() > 0.0) && !(border_w > 0.0) && !(shadow_alpha > 0.0) {
             has_body = false
             if !draw_focus { return false }
         }
@@ -1151,7 +1151,7 @@ priv fn emit_icon(spec: ui.IconSpec, at: ui.Rect, clip: ui.Rect, ic_r: [f32; 4],
                     ui.engine.icon_symbol(at, clip, off, len, spec.pt_size, color_w | ui.engine.ICON_MULTICOLOR, ov, 0u8, 0u8, 0u8, alpha_u8(na * alpha))
                 }
                 ui.IconTint.Color { color: c } => {
-                    ui.engine.icon_symbol(at, clip, off, len, spec.pt_size, base_w, ov, ui.linear_to_srgb_u8(c.r), ui.linear_to_srgb_u8(c.g), ui.linear_to_srgb_u8(c.b), alpha_u8(c.a * alpha))
+                    ui.engine.icon_symbol(at, clip, off, len, spec.pt_size, base_w, ov, ui.linear_to_srgb_u8(c.r), ui.linear_to_srgb_u8(c.g), ui.linear_to_srgb_u8(c.b), alpha_u8(c.alpha() * alpha))
                 }
                 ui.IconTint.StyleInk => {
                     let rgba = resolve_ink_rgba_state(st, state, bands.ink, alpha)
@@ -1160,8 +1160,8 @@ priv fn emit_icon(spec: ui.IconSpec, at: ui.Rect, clip: ui.Rect, ic_r: [f32; 4],
             }
             if spec.weight & ui.SYMBOL_LARGE != 0u8 { ir.size_milli |= ui.engine.ICON_LARGE }
             let vibrant = match spec.tint {
-                .Color { color: c } => c.vibrant
-                .StyleInk => resolve_ink_color(st, state) is .Some(c) && c.vibrant
+                .Color { color: c } => c.is_vibrant()
+                .StyleInk => resolve_ink_color(st, state) is .Some(c) && c.is_vibrant()
                 .Native { alpha: _ } => false
             }
             if vibrant { ir.size_milli |= ui.engine.ICON_VIBRANT }
@@ -1430,7 +1430,7 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
             } else {
                 lin_y(theme_palette(theme).bg)
             }
-            let vibrant = resolve_ink_color(shown.style[i], state) is .Some(c) && c.vibrant
+            let vibrant = resolve_ink_color(shown.style[i], state) is .Some(c) && c.is_vibrant()
             let pol_bit: u8 = if vibrant { ui.engine.RUN_VIBRANT } else if ink_lin < bg_lin { ui.engine.RUN_ON_LIGHT } else { ui.engine.RUN_ON_DARK }
             // RUN_TRIM_CAP is single-line non-field text only: multiline editors keep wrapping, and
             // single-line fields keep advance-width centering so caret/selection/IME stay aligned.
