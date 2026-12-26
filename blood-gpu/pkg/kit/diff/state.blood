@@ -157,8 +157,9 @@ pub fn State.show_file(mut s: State, file: u64, now: u64) {
 /// How high it is with everything in it, once it was drawn.
 pub fn State.height(s: State) -> f32 { s.heights.all() }
 
-/// The work that fits in a frame: about one for each letter that is read.
-priv const FRAME_WORK: u64 = 150_000
+/// The work of a frame: about one for each letter that is read. In a release build on an M4 Max one takes up
+/// to 5 ns, so this is 2 ms of the 8 that a frame has at 120 Hz.
+priv const FRAME_WORK: u64 = 400_000
 /// Reads some more colors, of as many lines as fit in a frame.
 fn State.read(mut s: State) {
     let budget = FRAME_WORK

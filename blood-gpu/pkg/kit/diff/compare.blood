@@ -186,7 +186,7 @@ fn words_changed(a: str, b: str) -> Reworded {
     let ys = numbered([b[p.from..p.to].clone() for p in y], mut names)
     let pairs = matches(xs.view_of(), ys.view_of(), MOST_APART)
     let steps = std.num.min(x.len() + y.len() - pairs.len() * 2, MOST_APART)
-    work += steps * steps
+    work += steps * steps / 3
     let kept: u64 = 0
     let in_a: Vec<bool> = Vec.filled(x.len(), false)
     let in_b: Vec<bool> = Vec.filled(y.len(), false)
