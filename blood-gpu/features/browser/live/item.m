@@ -12,6 +12,8 @@
 #include <unistd.h>
 
 enum { PIECE = 1000, PIECE_TEXT = 512 * 1024 };
+// So many files are looked at by one thread.
+enum { AT_ONCE = 64 };
 // `stat` leaves the birth of an unknown date before 1970, and dates go as numbers without a sign.
 static const int64_t DATE_FROM = 1ll << 40;
 
@@ -109,6 +111,18 @@ static NSArray *class_of(MisoFiles *f, const char *name, bool folder, bool runs)
     }
     return made;
 }
+static const char *const TAGS = "com.apple.metadata:_kMDItemUserTags", *const USED = "com.apple.lastuseddate#PS";
+// Which of the two a file has. Most have neither, and one question is quicker than two.
+static void extras_of(int file, bool *tags, bool *used) {
+    char names[4096];
+    ssize_t n = flistxattr(file, names, sizeof names, 0);
+    // Too many to list, so each is asked for.
+    *tags = *used = n < 0 && errno == ERANGE;
+    for (ssize_t i = 0; i < n; i += (ssize_t)strlen(names + i) + 1) {
+        *tags = *tags || strcmp(names + i, TAGS) == 0;
+        *used = *used || strcmp(names + i, USED) == 0;
+    }
+}
 static NSData *extra_of(int file, const char *name) {
     char some[4096];
     ssize_t n = fgetxattr(file, name, some, sizeof some, 0, 0);
@@ -116,7 +130,7 @@ static NSData *extra_of(int file, const char *name) {
 }
 // "Red\n6" for each tag, with a 0 after it.
 static void add_tags(MisoNews *into, int file) {
-    NSData *data = extra_of(file, "com.apple.metadata:_kMDItemUserTags");
+    NSData *data = extra_of(file, TAGS);
     if (!data) return;
     NSArray *tags = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
     if (![tags isKindOfClass:NSArray.class]) return;
@@ -187,7 +201,9 @@ static void add_item(MisoFiles *f, MisoNews *into, int folder, const char *at, c
     // Not to read it, which could fetch one that is only in iCloud.
     int file = extras && (is_dir || is_link || it->type == VREG)
                    ? openat(folder, at, O_EVTONLY | O_SYMLINK | O_CLOEXEC | O_NONBLOCK) : -1;
-    NSData *used = file >= 0 ? extra_of(file, "com.apple.lastuseddate#PS") : nil;
+    bool has_tags = false, was_used = false;
+    if (file >= 0) extras_of(file, &has_tags, &was_used);
+    NSData *used = was_used ? extra_of(file, USED) : nil;
     if (used.length >= sizeof opened) memcpy(&opened, used.bytes, sizeof opened);
 
     uint64_t stamp = mix(mix(0, (uint64_t)it->modified.tv_sec), (uint64_t)it->modified.tv_nsec);
@@ -215,7 +231,7 @@ static void add_item(MisoFiles *f, MisoNews *into, int folder, const char *at, c
     }
     size_t before = into->text.length;
     if (file >= 0) {
-        add_tags(into, file);
+        if (has_tags) add_tags(into, file);
         close(file);
     }
     [into number:into->text.length - before];
@@ -293,6 +309,25 @@ int32_t files_id(uint64_t handle, const uint8_t *path, size_t length, uint64_t *
     }
 }
 
+// Those of `facts` that are shown, in their order. Each is opened for its tags, which takes longest, so several threads
+// do it.
+static NSArray<MisoNews *> *look_at_all(MisoFiles *f, int dir, const char *folder, const Fact *facts, size_t count,
+                                        bool made_up) {
+    size_t parts = (count + AT_ONCE - 1) / AT_ONCE;
+    NSMutableArray<MisoNews *> *all = [NSMutableArray new];
+    for (size_t i = 0; i < parts; i++) [all addObject:[MisoNews kind:0 ticket:0]];
+    const char *start = strcmp(folder, "/") == 0 ? "" : folder;
+    dispatch_apply(parts, DISPATCH_APPLY_AUTO, ^(size_t part) {
+        @autoreleasepool {
+            for (size_t i = part * AT_ONCE; i < count && i < (part + 1) * AT_ONCE; i++) {
+                char path[PATH_MAX];
+                if (snprintf(path, sizeof path, "%s/%s", start, facts[i].name) >= (int)sizeof path) continue;
+                add_item(f, all[part], dir, facts[i].name, path, facts[i].name, &facts[i], made_up);
+            }
+        }
+    });
+    return all;
+}
 int items_read(MisoFiles *f, uint64_t ticket, const char *folder, bool (^piece)(MisoNews *)) {
     int dir;
     int outside = fence_open(f, folder, &dir);
@@ -304,11 +339,12 @@ int items_read(MisoFiles *f, uint64_t ticket, const char *folder, bool (^piece)(
     char *buffer = malloc(room);
     MisoNews *into = [MisoNews kind:NEWS_LISTED ticket:ticket];
     int why = 0;
-    for (;;) {
+    while (!why) {
         @autoreleasepool {
             int count = getattrlistbulk(dir, &list, buffer, room, FSOPT_ATTR_CMN_EXTENDED);
             if (count < 0) why = errno;
             if (count <= 0) break;
+            NSMutableData *facts = [NSMutableData new];
             const char *entry = buffer;
             for (int i = 0; i < count; i++) {
                 uint32_t length;
@@ -316,10 +352,9 @@ int items_read(MisoFiles *f, uint64_t ticket, const char *folder, bool (^piece)(
                 Fact it = fact_of(entry);
                 entry += length;
                 // One that can't be read is shown with its name alone.
-                if (!it.name || item_is_ours(it.name)) continue;
-                char path[PATH_MAX];
-                bool root = strcmp(folder, "/") == 0;
-                if (snprintf(path, sizeof path, "%s/%s", root ? "" : folder, it.name) >= (int)sizeof path) continue;
+                if (it.name && !item_is_ours(it.name)) [facts appendBytes:&it length:sizeof it];
+            }
+            for (MisoNews *part in look_at_all(f, dir, folder, facts.bytes, facts.length / sizeof(Fact), made_up)) {
                 if (into->numbers.length >= PIECE * ITEM_NUMBERS * 8 || into->text.length >= PIECE_TEXT) {
                     if (!piece(into)) {
                         why = ECANCELED;
@@ -327,14 +362,11 @@ int items_read(MisoFiles *f, uint64_t ticket, const char *folder, bool (^piece)(
                     }
                     into = [MisoNews kind:NEWS_LISTED ticket:ticket];
                 }
-                add_item(f, into, dir, it.name, path, it.name, &it, made_up);
+                [into->numbers appendData:part->numbers];
+                [into->text appendData:part->text];
             }
         }
-        if (why) break;
-        if ([f isStopped:ticket]) {
-            why = ECANCELED;
-            break;
-        }
+        if (!why && [f isStopped:ticket]) why = ECANCELED;
     }
     free(buffer);
     close(dir);

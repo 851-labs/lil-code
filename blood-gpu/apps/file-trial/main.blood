@@ -4,7 +4,8 @@
 ///     file_trial HOME DATA DISK LIST
 ///
 /// Each line of the list is a choice for all questions, a work, and what it is about, with tabs between them. An empty
-/// list only starts the layer, which cleans up after the last one.
+/// list only starts the layer, which cleans up after the last one. "look" says how many milliseconds a folder takes
+/// until its first rows are there, and all of them.
 namespace file_trial
 
 shareable service Bell { fn wait() }
@@ -34,7 +35,9 @@ pub fn main() -> u8 {
         let is_done = scope {
             let work = fork { live.browser.serve_unseen(way, .around(args[0], args[1], [args[2].clone()])) }
             defer std.tasks.Task.cancel(move work)
-            provide { live.browser.MacJobs(held), live.browser.MacNews(held) } { do_all(list.lines()) }
+            provide { live.browser.MacFolders(held), live.browser.MacJobs(held), live.browser.MacNews(held) } {
+                do_all(list.lines())
+            }
         }
         line.close(move way)
         let _ = std.sync.Mutex.into_inner(move held)
@@ -43,7 +46,7 @@ pub fn main() -> u8 {
 }
 /// False if one of them had no answer.
 priv fn do_all(lines: Vec<str>) -> bool needs {
-    model.browser.Jobs, model.browser.News, Bell, std.sys.Stdio
+    model.browser.Folders, model.browser.Jobs, model.browser.News, Bell, std.sys.Stdio, std.sys.Clock
 } {
     let done: Vec<core.Ticket> = []
     // The first answer comes after the cleaning.
@@ -52,12 +55,44 @@ priv fn do_all(lines: Vec<str>) -> bool needs {
     for line in all {
         let words = line.split("\t")
         if words.len() < 2 { continue }
+        if words[1] == "look" && words.len() == 3 {
+            time_look(words[2])
+            continue
+        }
         let job = model.browser.Jobs.begin(work_of(words[1], words.slice(2, words.len()), done))
         let o = finish(job, choice_of(words[0])) ?? return false
         done.push(job)
         for t in o.troubles { std.sys.Stdio.eprintln("${words[1]} ${t.why}") }
     }
     true
+}
+priv fn time_look(folder: str) needs {
+    model.browser.Folders, model.browser.News, Bell, std.sys.Stdio, std.sys.Clock
+} {
+    let began = connection.link.clock_millis()
+    let look = model.browser.Folders.look(.Folder(folder.clone()), model.browser.Order {})
+    let (first, pieces, items): (Option<u64>, u64, u64) = (.None, 0, 0)
+    loop {
+        let news = model.browser.News.take()
+        if news.is_empty() { Bell.wait() }
+        for h in news {
+            if h.ticket != .Some(look) { continue }
+            if h.event is .Failed { why, .. } {
+                std.sys.Stdio.eprintln("look $why")
+                return
+            }
+            let .Listed { items: more, whole, .. } = h.event else { continue }
+            let ms = connection.link.clock_millis() - began
+            pieces += 1
+            items += more.len()
+            if first is .None { first = .Some(ms) }
+            if whole {
+                std.sys.Stdio.eprintln("look first ${first ?? 0} ms, all $ms ms, $items items in $pieces pieces")
+                model.browser.Folders.leave(look)
+                return
+            }
+        }
+    }
 }
 priv fn finish(job: core.Ticket, choice: model.browser.Choice) -> Option<model.browser.Outcome> needs {
     model.browser.Jobs, model.browser.News, Bell
