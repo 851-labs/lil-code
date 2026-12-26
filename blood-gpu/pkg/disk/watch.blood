@@ -4,6 +4,10 @@
 ///     let _ = watch.open(["/a/folder"])
 ///     while watch.next() is .Some(moved) { .. }       // on a thread of its own, until `watch.stop()`
 ///     disk.Watch.free(move watch)                      // once that thread has ended
+///
+/// News come within 3 s, also on a busy Mac. But while many watches are opened and closed, macOS loses whole seconds of
+/// changes, for every program and without a word, and its own log doesn't have them either. So the kernel is asked too,
+/// about names right in a watched folder, and after that or after many changes `next` says `Anything`.
 namespace disk
 
 /// It belongs to whoever made it. Others borrow it, and `free` takes it away.
@@ -81,7 +85,22 @@ test "waiting for changes leaves nothing behind on its thread" {
     }
 }
 /// The system's side of a watch.
-priv shareable extern service System { fn told(watch: u64, paths: [u8], flags: u32) = "disk_watch_told" }
+priv shareable extern service System {
+    fn told(watch: u64, paths: [u8], flags: u32) = "disk_watch_told"
+    fn deafen(watch: u64) = "disk_watch_deafen"
+}
+test "a watch knows that something changed right in its folder, also when the system doesn't say it" {
+    provide { std.sys.Host, Calls, System } {
+        let dir = std.r#test.TempDir.with_prefix("miso-watch")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let watch = Watch.new()
+        defer Watch.free(move watch)
+        assert watch.open([std.sys.Fs.resolve(dir.path())?])
+        System.deafen(watch.handle)
+        std.sys.Fs.write(std.path.join(dir.path(), "x"), [])?
+        assert watch.next() is .Some(.Anything)
+    }
+}
 test "after changes that got lost, or too many to name, any folder can have changed" {
     provide { std.sys.Host, Calls, System } {
         let watch = Watch.new()
@@ -94,10 +113,21 @@ test "after changes that got lost, or too many to name, any folder can have chan
             System.told(watch.handle, "/b/\0", flag)
             assert watch.next() is .Some(.Anything)
         }
+        // As many names as there is room for, and one byte more.
+        for more in [0u64, 1u64] {
+            for n in 0..4u64 {
+                let name = "$n".repeat(16_382 + if n == 3 { more } else { 0 })
+                System.told(watch.handle, "$name/\0", 0)
+            }
+            let next = watch.next()
+            assert if more == 0 { next is .Some(.Folders(all)) && all.len() == 4 } else { next is .Some(.Anything) }
+        }
         let many = ""
         for n in 0..3000 { many.push("/a folder with a long name/$n/\0") }
         System.told(watch.handle, many, 0)
         assert watch.next() is .Some(.Anything)
+        // The system can have left out some, and the end of them too.
+        assert watch.next() is .Some(.Anything) && watch.next() is .Some(.Anything)
         // Nothing of that is told again.
         System.told(watch.handle, "/c/\0", 0)
         assert watch.next() is .Some(.Folders(last)) && last.len() == 1 && last[0] == "/c"

@@ -130,9 +130,11 @@ static void watch(MisoLook *l) {
     unwatch(l);
     FSEventStreamContext context = {.info = (__bridge void *)l, .retain = CFRetain, .release = CFRelease};
     FSEventStreamCreateFlags how = kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagWatchRoot |
-                                   kFSEventStreamCreateFlagFileEvents;
+                                   kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer;
+    // "Since now" would be since a busy system gets to it, and what changes until then would be missed. The first change
+    // is told at once: of what waits, a busy system leaves out more.
     l->stream = FSEventStreamCreate(NULL, on_events, &context, (__bridge CFArrayRef)l->folders,
-                                    kFSEventStreamEventIdSinceNow, 0.1, how);
+                                    FSEventsGetCurrentEventId(), 0.1, how);
     if (!l->stream) return;
     FSEventStreamSetDispatchQueue(l->stream, l->queue);
     FSEventStreamStart(l->stream);
@@ -242,6 +244,8 @@ static void on_events(ConstFSEventStreamRef stream, void *info, size_t count, vo
     FSEventStreamEventFlags lost = kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped |
                                    kFSEventStreamEventFlagKernelDropped;
     for (size_t i = 0; i < count; i++) {
+        // Only says that what was before the watch is over.
+        if (flags[i] & kFSEventStreamEventFlagHistoryDone) continue;
         if (flags[i] & kFSEventStreamEventFlagRootChanged) l->moved = true;
         if (flags[i] & lost) l->lost = true;
         for (NSString *folder in l->folders) {

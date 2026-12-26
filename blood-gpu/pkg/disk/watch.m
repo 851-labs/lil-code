@@ -1,8 +1,10 @@
 // Hearing about changes in folders, for `watch.blood`.
 #include <CoreServices/CoreServices.h>
 #include <Foundation/Foundation.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <string.h>
+#include <unistd.h>
 
 // The folders with changes that nobody took yet. `rest` guards the other fields and is signalled when there is
 // something to take.
@@ -14,10 +16,69 @@
     bool stopped;
     dispatch_queue_t queue;
     FSEventStreamRef stream;
+    // Under load the system leaves out changes without a word. So after many, anything can have changed: `heard` has the
+    // folders of about the last second. The kernel says too when names come and go right in a folder that is watched, and
+    // `felt` has those. `turn` is another one for each watch that is opened.
+    NSMutableSet<NSString *> *heard, *felt;
+    NSMutableArray<dispatch_source_t> *names;
+    bool busy, waits;
+    uint64_t turn;
 }
 @end
 @implementation MisoFolderWatch
 @end
+
+// With more folders than this in a second, some can be missing.
+enum { FEW = 8 };
+
+// A second later, with `rest` locked by the caller.
+static void doubt(MisoFolderWatch *w) {
+    if (w->waits) return;
+    w->waits = true;
+    uint64_t turn = w->turn;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), w->queue, ^{
+        [w->rest lock];
+        if (w->turn == turn) {
+            // Once more after the last of many, as their end can be missing too.
+            bool was = w->busy;
+            w->waits = false;
+            [w->felt minusSet:w->heard];
+            w->busy = w->heard.count > FEW || w->felt.count > 0;
+            [w->heard removeAllObjects];
+            [w->felt removeAllObjects];
+            if (was || w->busy) w->everything = true;
+            if (w->busy) doubt(w);
+            [w->rest signal];
+        }
+        [w->rest unlock];
+    });
+}
+
+static void feel(MisoFolderWatch *w, NSString *root) {
+    int folder = open(root.UTF8String, O_EVTONLY | O_CLOEXEC);
+    // One that isn't there yet has only the system to tell of it.
+    if (folder < 0) return;
+    dispatch_source_t source =
+        dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, (uintptr_t)folder, DISPATCH_VNODE_WRITE, w->queue);
+    if (!source) {
+        close(folder);
+        return;
+    }
+    // As the system names it.
+    NSString *name = [root hasSuffix:@"/"] ? root : [root stringByAppendingString:@"/"];
+    __weak MisoFolderWatch *watch = w;
+    dispatch_source_set_event_handler(source, ^{
+        MisoFolderWatch *one = watch;
+        if (!one) return;
+        [one->rest lock];
+        [one->felt addObject:name];
+        doubt(one);
+        [one->rest unlock];
+    });
+    dispatch_source_set_cancel_handler(source, ^{ close(folder); });
+    dispatch_resume(source);
+    [w->names addObject:source];
+}
 
 static void on_events(ConstFSEventStreamRef stream, void *info, size_t count, void *paths,
                       const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[]) {
@@ -30,9 +91,13 @@ static void on_events(ConstFSEventStreamRef stream, void *info, size_t count, vo
                                    kFSEventStreamEventFlagKernelDropped | kFSEventStreamEventFlagRootChanged;
     [w->rest lock];
     for (size_t i = 0; i < count; i++) {
+        // Only says that what was before the watch is over.
+        if (flags[i] & kFSEventStreamEventFlagHistoryDone) continue;
         if (flags[i] & lost) w->everything = true;
         else [w->moved addObject:all[i]];
+        [w->heard addObject:all[i]];
     }
+    if (w->heard.count > 0) doubt(w);
     [w->rest signal];
     [w->rest unlock];
 }
@@ -42,6 +107,9 @@ uint64_t disk_watch_new(void) {
         MisoFolderWatch *w = [MisoFolderWatch new];
         w->rest = [NSCondition new];
         w->moved = [NSMutableSet new];
+        w->heard = [NSMutableSet new];
+        w->felt = [NSMutableSet new];
+        w->names = [NSMutableArray new];
         w->queue = dispatch_queue_create("miso.disk.watch", DISPATCH_QUEUE_SERIAL);
         return (uint64_t)(uintptr_t)CFBridgingRetain(w);
     }
@@ -60,10 +128,17 @@ void disk_watch_told(uint64_t handle, const uint8_t *paths, size_t length, uint3
     }
 }
 
+// For tests: the system says nothing more.
+void disk_watch_deafen(uint64_t handle) {
+    @autoreleasepool { FSEventStreamStop(watch_of(handle)->stream); }
+}
+
 // Ends the watching of a folder, and forgets what nobody took.
 void disk_watch_close(uint64_t handle) {
     @autoreleasepool {
         MisoFolderWatch *w = watch_of(handle);
+        for (dispatch_source_t source in w->names) dispatch_source_cancel(source);
+        [w->names removeAllObjects];
         if (w->stream) {
             FSEventStreamStop(w->stream);
             FSEventStreamInvalidate(w->stream);
@@ -74,7 +149,10 @@ void disk_watch_close(uint64_t handle) {
         }
         [w->rest lock];
         [w->moved removeAllObjects];
-        w->everything = false;
+        [w->heard removeAllObjects];
+        [w->felt removeAllObjects];
+        w->everything = w->busy = w->waits = false;
+        w->turn++;
         [w->rest unlock];
     }
 }
@@ -91,11 +169,15 @@ bool disk_watch_open(uint64_t handle, const uint8_t *paths, size_t length, doubl
         [roots removeObject:@""];
         if (roots.count == 0) return false;
         FSEventStreamContext context = {.info = (__bridge void *)w};
+        // "Since now" would be since a busy system gets to it, and what changes until then would be missed. The first
+        // change is told at once: of what waits, a busy system leaves out more.
         w->stream = FSEventStreamCreate(NULL, on_events, &context, (__bridge CFArrayRef)roots,
-                                        kFSEventStreamEventIdSinceNow, seconds,
-                                        kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagWatchRoot);
+                                        FSEventsGetCurrentEventId(), seconds,
+                                        kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagWatchRoot |
+                                            kFSEventStreamCreateFlagNoDefer);
         if (!w->stream) return false;
         FSEventStreamSetDispatchQueue(w->stream, w->queue);
+        for (NSString *root in roots) feel(w, root);
         return FSEventStreamStart(w->stream);
     }
 }
