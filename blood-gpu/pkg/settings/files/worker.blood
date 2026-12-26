@@ -23,7 +23,8 @@ pub fn serve(
             match asked.job {
                 .Settle { round } => far.settle(round)
                 .Follow(project) => {
-                    // The watch begins first, so that no change is missed.
+                    // The watch begins first, so that no change is missed. Without one the app shows what it read last,
+                    // and nothing is lost: each change reads the file again before it writes.
                     let _ = watch.open(roots(folder, project))
                     let news = known.with { mut k => k.follow(project) }
                     for heard in move news { far.post(move heard) }
@@ -62,7 +63,8 @@ priv fn tell_changes(
     worker.Voice.end<settings.Heard>(move voice)
 }
 
-/// The folders to listen to. Somebody who keeps their settings elsewhere has a link in the app's folder.
+/// The folders to listen to. One that has no real path yet is heard of once it comes. Somebody
+/// who keeps their settings elsewhere has a link in the app's folder.
 priv fn roots(folder: str, project: Option<str>) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = [std.sys.Fs.resolve(folder) ?? folder.clone()]
     for place in [settings.Place.Person, settings.Place.Keys] {
