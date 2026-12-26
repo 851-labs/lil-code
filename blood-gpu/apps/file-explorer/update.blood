@@ -30,64 +30,30 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
         file_explorer.pictures.Service, file_explorer.views.Service
     } {
     match move msg {
-        .Start => {
-            let first = s.first.clone()
-            s.add(
-                if first.is_empty() { file_explorer.browser.Spot.Recents } else {
-                    file_explorer.browser.Spot.Folder(first)
-                }, true
-            )
-        }
+        .Start => for id in [w.id for w in s.wins if w.tabs.is_empty()] { s.add(id, s.start_spot(), true) }
         .In(id, m) => {
-            let .Some(i) = s.at(id) else { return }
+            let .Some((w, i)) = s.at(id) else { return }
             let asks = cmds.scope(|move m: file_explorer.browser.screens.Msg| -> Msg { .In(id, move m) }) { mut c =>
-                s.tabs[i].browser.on(move m, mut c)
+                s.wins[w].tabs[i].browser.on(move m, mut c)
             }
             s.answer(id, move asks, mut cmds)
         }
         .Heard(news) => s.hear(news, mut cmds)
         .Looked(news) => for l in news {
-            for id in [t.id for t in s.tabs] { s.handle(.In(id, .Looked(l)), mut cmds) }
+            for id in s.tab_ids() { s.handle(.In(id, .Looked(l)), mut cmds) }
         }
         .Lent(ends) => for d in ends {
-            for id in [t.id for t in s.tabs] { s.handle(.In(id, .Lent(d)), mut cmds) }
+            for id in s.tab_ids() { s.handle(.In(id, .Lent(d)), mut cmds) }
         }
-        .Run(command) => s.run(command, mut cmds)
-        .Key(m) => {
-            let .Some(i) = s.at(s.shown) else { return }
-            let places = s.tabs[i].browser.keyboard()
-            let run = s.strokes.on(m, s.map, places, mut cmds) { move m => .Key(m) }
-            if run is .Some(r) { s.run(r.command, mut cmds) }
-        }
-        .Strip(m) => {
-            let .Some(e) = s.strip.on(mut s.carry, move m, mut cmds) else { return }
-            match move e {
-                .Select(id) => s.show(s.number(id))
-                .Close(id) => s.close([s.number(id)], mut cmds)
-                .Menu(id) => {
-                    let menu = ui.Menu.new<Msg>()
-                    let n = s.number(id)
-                    menu.item("New Tab", .Run(Act.NewTab.command().id))
-                    menu.line()
-                    menu.item("Close Tab", .Strip(.Close { id: move id, next: ui.NO_KEY }))
-                    menu.item("Close Other Tabs", .CloseOthers(n))
-                    cmds.context_menu(move menu)
-                }
-                .Place { id, to } => {
-                    let .Some(i) = s.at(s.number(id)) else { return }
-                    let .Some(t) = s.tabs.try_remove(i) else { return }
-                    kit.reorder.put_item(mut s.tabs, std.num.min(to, s.tabs.len()), move t)
-                }
-            }
-        }
-        .Carry(m) => s.carry.on(move m, mut cmds)
-        .TabDrop(m) => s.on_tab_drop(move m, mut cmds)
-        .CloseOthers(id) => s.close([t.id for t in s.tabs if t.id != id], mut cmds)
+        .Run(command) => s.run(s.lead, command, mut cmds)
+        .At(id, m) => s.on_win(id, move m, mut cmds)
         .Close(ids) => s.drop(ids, mut cmds)
+        .Detach(tab) => s.detach(tab)
         .Look(look) => s.look = look
         .ToggleHud => s.tools.toggle_hud()
         .Front(id) => {
             s.front = id
+            if id is .Main(w) && s.win(w) is .Some(_) { s.lead = w }
             let .Info(n) = id else { return }
             // Another program may have changed the file. What was just asked for is on its way.
             for i in 0..s.infos.len() {
@@ -109,7 +75,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             s.grant(move wish)
             s.infos[i].info.close()
             let _ = s.infos.try_remove(i)
-            if s.front == .Info(id) { s.front = .Main }
+            s.step_back(.Info(id))
         }
         .Summary(id, m) => for i in 0..s.summaries.len() {
             if s.summaries[i].id == id { s.summaries[i].summary.on(m) }
@@ -118,17 +84,73 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             let .Some(i) = s.summaries.find_index({ i => i.id == id }) else { return }
             s.summaries[i].summary.close()
             let _ = s.summaries.try_remove(i)
-            if s.front == .Summary(id) { s.front = .Main }
+            s.step_back(.Summary(id))
         }
         .CloseOptions => {
             s.options = false
-            if s.front is .Options { s.front = .Main }
+            s.step_back(.Options)
         }
         .End(m) => s.on_end(m, mut cmds)
         // Until the app quits, views go on in memory when they can't be saved, and nobody has to act on it.
         .Viewed(news) => {
-            if news.contains(.Loaded) { for i in 0..s.tabs.len() { s.tabs[i].browser.views_came(cmds.now()) } }
+            if news.contains(.Loaded) {
+                for w in mut s.wins { for t in mut w.tabs { t.browser.views_came(cmds.now()) } }
+            }
             s.end_after(mut cmds)
+        }
+    }
+}
+priv fn State.on_win(mut s: State, id: u64, move m: WinMsg, mut cmds: ui.Cmds<Msg>)
+    needs {
+        file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Opener,
+        file_explorer.outside.QuickLook
+        file_explorer.outside.Clipboard, file_explorer.pictures.Service, file_explorer.views.Service
+    } {
+    let .Some(w) = s.win(id) else { return }
+    match move m {
+        .Run(command) => s.run(id, command, mut cmds)
+        .Key(m) => {
+            let .Some(i) = s.wins[w].at(s.wins[w].shown) else { return }
+            let places = s.wins[w].tabs[i].browser.keyboard()
+            let run = s.strokes.on(m, s.map, places, mut cmds) { move m => .At(id, .Key(m)) }
+            if run is .Some(r) { s.run(id, r.command, mut cmds) }
+        }
+        .Strip(m) => {
+            let e = cmds.scope(|move m: WinMsg| -> Msg { .At(id, move m) }) { mut c =>
+                s.wins[w].strip.on(mut s.wins[w].carry, move m, mut c)
+            }
+            if move e is .Some(e) { s.on_strip(w, move e, mut cmds) }
+        }
+        .Carry(m) => cmds.scope(|move m: WinMsg| -> Msg { .At(id, move m) }) { mut c =>
+            s.wins[w].carry.on(move m, mut c)
+        }
+        .Drop(m) => s.wins[w].on_drop(move m, mut cmds)
+        .CloseOthers(tab) => s.close([t.id for t in s.wins[w].tabs if t.id != tab], mut cmds)
+    }
+}
+priv fn State.on_strip(mut s: State, w: u64, move e: kit.strip.Event, mut cmds: ui.Cmds<Msg>)
+    needs {
+        file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.QuickLook
+        file_explorer.views.Service
+    } {
+    let win = s.wins[w].id
+    match move e {
+        .Select(id) => s.wins[w].show(s.wins[w].number(id))
+        .Close(id) => s.close([s.wins[w].number(id)], mut cmds)
+        .Menu(id) => {
+            let menu = ui.Menu.new<Msg>()
+            let n = s.wins[w].number(id)
+            menu.item("New Tab", .At(win, .Run(Act.NewTab.command().id)))
+            menu.line()
+            menu.item("Close Tab", .At(win, .Strip(.Close { id: move id, next: ui.NO_KEY })))
+            menu.item("Close Other Tabs", .At(win, .CloseOthers(n)))
+            menu.item("Move Tab to New Window", .Detach(n))
+            cmds.context_menu(move menu)
+        }
+        .Place { id, to } => {
+            let .Some(i) = s.wins[w].at(s.wins[w].number(id)) else { return }
+            let .Some(t) = s.wins[w].tabs.try_remove(i) else { return }
+            kit.reorder.put_item(mut s.wins[w].tabs, std.num.min(to, s.wins[w].tabs.len()), move t)
         }
     }
 }
@@ -136,15 +158,14 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
 priv fn State.grant(
     mut s: State, move wish: Option<file_explorer.browser.screens.InfoWish>
 ) needs { file_explorer.browser.Jobs } {
-    if move wish is .Some(w) && s.at(s.shown) is .Some(i) { s.tabs[i].browser.grant(move w) }
+    if move wish is .Some(wish) && s.front_tab() is .Some((w, i)) { s.wins[w].tabs[i].browser.grant(move wish) }
 }
 /// Get Info in one window for all of them, which the browser with this number shows.
 priv fn State.sum_up(mut s: State, id: u64, paths: Vec<str>) needs { file_explorer.browser.Folders } {
-    let .Some(i) = s.at(id) else { return }
-    let summary = s.tabs[i].browser.summary(paths)
+    let .Some((w, i)) = s.at(id) else { return }
+    let summary = s.wins[w].tabs[i].browser.summary(paths)
     summary.start()
-    s.summaries.push(SummaryWindow { id: s.next, summary: move summary })
-    s.next += 1
+    s.summaries.push(SummaryWindow { id: s.number(), summary: move summary })
 }
 /// Get Info in a window for each. One that is open already comes to the front.
 priv fn State.inform(mut s: State, paths: Vec<str>) needs {
@@ -157,83 +178,156 @@ priv fn State.inform(mut s: State, paths: Vec<str>) needs {
         }
         let info = file_explorer.browser.screens.Info.new(path, s.clock)
         info.start()
-        s.infos.push(InfoWindow { id: s.next, info: move info })
-        s.next += 1
+        s.infos.push(InfoWindow { id: s.number(), info: move info })
     }
 }
 
-/// Another tab after the one that shows. A program has to say `front` to come before the person.
-priv fn State.add(mut s: State, move at: file_explorer.browser.Spot, front: bool)
+priv fn State.start_spot(s: State) -> file_explorer.browser.Spot {
+    if s.first.is_empty() { .Recents } else { .Folder(s.first.clone()) }
+}
+/// Another tab after the one that shows in the window `win`. A program has to say `front` to come before the person.
+priv fn State.add(mut s: State, win: u64, move at: file_explorer.browser.Spot, front: bool)
     needs { file_explorer.browser.Folders, file_explorer.pictures.Service, file_explorer.views.Service } {
-    let id = s.next
-    s.next += 1
-    let b = if s.at(s.shown) is .Some(i) { s.tabs[i].browser.like(at) } else {
-        file_explorer.browser.screens.State.new(at, s.clock)
+    let .Some(w) = s.win(win) else { return }
+    // A new window looks like the one in front.
+    let b = if s.at(s.wins[w].shown) is .Some((_, i)) { s.wins[w].tabs[i].browser.like(at) } else {
+        if s.front_tab() is .Some((l, i)) { s.wins[l].tabs[i].browser.like(at) } else {
+            file_explorer.browser.screens.State.new(at, s.clock)
+        }
     }
     b.start()
-    let after = match s.at(s.shown) { .Some(i) => i + 1, .None => s.tabs.len() }
-    kit.reorder.put_item(mut s.tabs, after, Tab { id, browser: move b })
-    if front { s.show(id) }
+    s.put(w, Tab { id: s.number(), browser: move b }, front)
 }
-fn State.show(mut s: State, id: u64) {
-    let .Some(i) = s.at(id) else { return }
-    s.shown = id
-    s.tabs[i].browser.take_keyboard()
+/// After the tab that shows.
+priv fn State.put(mut s: State, w: u64, move tab: Tab, front: bool) {
+    let id = tab.id
+    let after = match s.wins[w].at(s.wins[w].shown) { .Some(i) => i + 1, .None => s.wins[w].tabs.len() }
+    kit.reorder.put_item(mut s.wins[w].tabs, after, move tab)
+    if front { s.wins[w].show(id) }
 }
-/// The tab that the strip calls `id`. No tab has the number 0.
-priv fn State.number(s: State, id: str) -> u64 {
-    for t in s.tabs { if "${t.id}" == id { return t.id } }
-    0
+/// A window without tabs, in front of the others.
+priv fn State.open_window(mut s: State) -> u64 {
+    let id = s.number()
+    s.wins.push(Win { id })
+    s.lead = id
+    s.front = .Main(id)
+    id
 }
-/// Asks first if something is unfinished in one of them.
+/// The tab goes on in a window of its own.
+priv fn State.detach(mut s: State, tab: u64) {
+    let .Some((w, i)) = s.at(tab) else { return }
+    if s.wins[w].tabs.len() < 2 { return }
+    let .Some(t) = s.wins[w].tabs.try_remove(i) else { return }
+    s.wins[w].keep_shown(i)
+    let _ = s.open_window()
+    s.put(s.wins.len() - 1, move t, true)
+}
+/// All tabs go to the window `win`, in the order of their windows.
+priv fn State.merge(mut s: State, win: u64) {
+    let all: Vec<Win> = std.mem.take(mut s.wins)
+    let kept: Vec<Win> = []
+    let more: Vec<Tab> = []
+    for w in move all {
+        if w.id == win { kept.push(move w) } else {
+            let Win { tabs, .. } = move w
+            for t in move tabs { more.push(move t) }
+        }
+    }
+    s.wins = move kept
+    s.lead = win
+    let .Some(w) = s.win(win) else { return }
+    for t in move more { s.wins[w].tabs.push(move t) }
+}
+/// The tab at `gone` was taken out. If it was the one that showed, the next one does.
+priv fn Win.keep_shown(mut w: Win, gone: u64) {
+    if w.at(w.shown) is .None && !w.tabs.is_empty() { w.show(w.tabs[std.num.min(gone, w.tabs.len() - 1)].id) }
+}
+
+/// Asks first if something is unfinished in one of them that can't go on in another tab.
 priv fn State.close(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
     needs {
         file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.QuickLook
         file_explorer.views.Service
     } {
-    for t in s.tabs {
-        if !ids.contains(t.id) { continue }
-        if t.browser.leave() is .Asks { title, text, go, stay } {
-            let ask = ui.Alert.new<Msg>(title, text)
-            ask.button(go, .Destructive, .Close(ids.clone()))
-            ask.cancel(stay)
-            cmds.alert(move ask)
-            return
+    let others = s.tab_ids().any({ id => !ids.contains(id) })
+    for w in s.wins {
+        for t in w.tabs {
+            if !ids.contains(t.id) || others && t.browser.hands_over() { continue }
+            if t.browser.leave() is .Asks { title, text, go, stay } {
+                let ask = ui.Alert.new<Msg>(title, text)
+                ask.button(go, .Destructive, .Close(ids.clone()))
+                ask.cancel(stay)
+                cmds.alert(move ask)
+                return
+            }
         }
     }
     s.drop(ids, mut cmds)
 }
-/// Without a tab there is no window, and nothing left to do.
+/// Without a tab there is no window, and without a window nothing left to do. Jobs go on in another tab.
 fn State.drop(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
     needs {
         file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.outside.QuickLook
         file_explorer.views.Service
     } {
-    if s.tabs.all({ t => ids.contains(t.id) }) && !s.may_end(ids, mut cmds) { return }
-    let at = s.at(s.shown) ?? 0
+    if s.tab_ids().all({ id => ids.contains(id) }) && !s.may_end(ids, mut cmds) { return }
     for id in ids {
-        let .Some(i) = s.at(id) else { continue }
-        s.tabs[i].browser.close()
-        let _ = s.tabs.try_remove(i)
+        let .Some((w, i)) = s.at(id) else { continue }
+        let .Some(t) = s.wins[w].tabs.try_remove(i) else { continue }
+        s.wins[w].keep_shown(i)
+        // One of the same window if there is one, or of the window in front.
+        let heir: Option<(u64, u64)> = if s.heir(w, ids) is .Some(at) { .Some(at) } else { s.any_heir(ids) }
+        let gone = move t
+        if heir is .Some((hw, hi)) { gone.browser.hand_over(mut s.wins[hw].tabs[hi].browser) }
+        gone.browser.close()
     }
-    if s.tabs.is_empty() { return cmds.quit() }
-    if s.at(s.shown) is .None { s.show(s.tabs[std.num.min(at, s.tabs.len() - 1)].id) }
+    s.wins.retain({ w => !w.tabs.is_empty() })
+    if s.wins.is_empty() { return cmds.quit() }
+    if s.win(s.lead) is .None {
+        let was = s.lead
+        s.lead = s.wins[s.wins.len() - 1].id
+        s.step_back(.Main(was))
+    }
+}
+/// A tab of the window at `w` that stays, best the one that shows.
+priv fn State.heir(s: State, w: u64, ids: Vec<u64>) -> Option<(u64, u64)> {
+    let win: view Win = s.wins[w]
+    if win.at(win.shown) is .Some(i) && !ids.contains(win.shown) { return .Some((w, i)) }
+    for i in 0..win.tabs.len() { if !ids.contains(win.tabs[i].id) { return .Some((w, i)) } }
+    .None
+}
+priv fn State.any_heir(s: State, ids: Vec<u64>) -> Option<(u64, u64)> {
+    if s.win(s.lead) is .Some(w) && s.heir(w, ids) is .Some(at) { return .Some(at) }
+    for w in 0..s.wins.len() { if s.heir(w, ids) is .Some(at) { return .Some(at) } }
+    .None
 }
 
-priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
+priv fn State.run(mut s: State, win: u64, command: str, mut cmds: ui.Cmds<Msg>)
     needs {
         file_explorer.browser.Folders, file_explorer.browser.Jobs, file_explorer.browser.Opener,
         file_explorer.outside.QuickLook
         file_explorer.outside.Clipboard, file_explorer.pictures.Service, file_explorer.views.Service
     } {
-    let .Some(i) = s.at(s.shown) else { return }
+    let .Some(w) = s.win(win) else { return }
+    let shown = s.wins[w].shown
+    let .Some(i) = s.wins[w].at(shown) else { return }
     if act_called(command) is .Some(a) {
-        let n = s.tabs.len()
+        let n = s.wins[w].tabs.len()
         match a {
-            .NewTab => s.add(s.tabs[i].browser.spot(), true)
-            .CloseTab => s.close([s.shown], mut cmds)
-            .NextTab => s.show(s.tabs[(i + 1) % n].id)
-            .PreviousTab => s.show(s.tabs[(i + n - 1) % n].id)
+            .NewWindow => {
+                let at = s.start_spot()
+                let look = s.wins[w].tabs[i].browser.like(at)
+                look.start()
+                let _ = s.open_window()
+                s.put(s.wins.len() - 1, Tab { id: s.number(), browser: move look }, true)
+            }
+            .NewTab => s.add(win, s.wins[w].tabs[i].browser.spot(), true)
+            .CloseTab => s.close([shown], mut cmds)
+            .NextTab => s.wins[w].show(s.wins[w].tabs[(i + 1) % n].id)
+            .PreviousTab => s.wins[w].show(s.wins[w].tabs[(i + n - 1) % n].id)
+            .Detach => s.detach(shown)
+            .Merge => s.merge(win)
+            .CloseWindow if s.wins.len() > 1 => s.close([t.id for t in s.wins[w].tabs], mut cmds)
             .CloseWindow | .Quit => {
                 let writes = false
                 for k in 0..s.infos.len() {
@@ -243,15 +337,15 @@ priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
                     }
                 }
                 // Once that is done, or it is said to be unfinished.
-                if writes { return cmds.send(.Run(command.clone())) }
-                s.close([t.id for t in s.tabs], mut cmds)
+                if writes { return cmds.send(.At(win, .Run(command.clone()))) }
+                s.close(s.tab_ids(), mut cmds)
             }
         }
         return
     }
-    let id = s.shown
+    let id = shown
     let asks = cmds.scope(|move m: file_explorer.browser.screens.Msg| -> Msg { .In(id, move m) }) { mut c =>
-        s.tabs[i].browser.run(command, mut c)
+        s.wins[w].tabs[i].browser.run(command, mut c)
     }
     s.answer(id, move asks, mut cmds)
 }
@@ -272,10 +366,10 @@ priv fn State.hear(mut s: State, news: Vec<file_explorer.browser.Heard>, mut cmd
         }
         for i in 0..s.infos.len() { s.infos[i].info.hear(h) }
         for i in 0..s.summaries.len() { s.summaries[i].summary.hear(h) }
-        for id in [t.id for t in s.tabs] {
-            let .Some(i) = s.at(id) else { continue }
+        for id in s.tab_ids() {
+            let .Some((w, i)) = s.at(id) else { continue }
             let asks = cmds.scope(|move m: file_explorer.browser.screens.Msg| -> Msg { .In(id, move m) }) { mut c =>
-                s.tabs[i].browser.hear(h, mut c)
+                s.wins[w].tabs[i].browser.hear(h, mut c)
             }
             s.answer(id, move asks, mut cmds)
         }
@@ -288,20 +382,22 @@ priv fn State.answer(mut s: State, id: u64, move asks: Vec<block.Ask>, mut cmds:
         file_explorer.outside.QuickLook
         file_explorer.pictures.Service, file_explorer.views.Service
     } {
+    let .Some((w, i)) = s.at(id) else { return }
+    let win = s.wins[w].id
     for a in move asks {
         match move a {
             .Open(paths) => {
                 let ticket = file_explorer.browser.Opener.open(paths, .None)
-                if s.tabs.find_index({ t => t.id == id }) is .Some(at) { s.tabs[at].browser.expect(ticket) }
+                s.wins[w].tabs[i].browser.expect(ticket)
             }
-            .Another { at, front } => s.add(.Folder(move at), front)
-            .Reveal(path) => s.add(.Folder(file_explorer.browser.folder_of(path)), true)
+            .Another { at, front } => s.add(win, .Folder(move at), front)
+            .Reveal(path) => s.add(win, .Folder(file_explorer.browser.folder_of(path)), true)
             .Info(paths) => if paths.len() > file_explorer.browser.screens.INFO_MOST { s.sum_up(id, paths) } else {
                 s.inform(paths)
             }
             .Options => {
                 s.options = !s.options
-                if s.front is .Options { s.front = .Main }
+                s.step_back(.Options)
             }
             .Close => s.close([id], mut cmds)
         }

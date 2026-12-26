@@ -113,7 +113,7 @@ pub fn main() -> u8 {
                                 let goes_on = true
                                 while goes_on {
                                     // The window is there after the first turn, and drags need it.
-                                    let host = r.host(.Main)
+                                    let host = r.host(.Main(s.lead))
                                     provide { file_explorer.drags.Mac(host) } {
                                         goes_on = r.next(
                                             mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (
@@ -204,23 +204,26 @@ priv fn turn(mut s: State, id: WinId, mut sh: ui.Window, mut w: ui.Scene<Msg>, t
         ui.dispatch_with(mut w, mut s, .Viewed(move views), |s, mut v| draw_window(id, s, mut v), on)
         return (false, 0)
     }
-    if !(id is .Main) {
+    // Scripts know the oldest window with tabs as the main one.
+    let main = if s.wins.is_empty() { 0 } else { s.wins[0].id }
+    if id != .Main(main) {
         s.tools.beside(sh, mut w)
         return (false, 1000)
     }
     let looks = file_explorer.outside.QuickLook.take()
     if !looks.is_empty() {
-        ui.dispatch_with(mut w, mut s, .Looked(move looks), framed, on)
+        ui.dispatch_with(mut w, mut s, .Looked(move looks), |s, mut v| draw_window(id, s, mut v), on)
         return (false, 0)
     }
     let ends = file_explorer.outside.Drags.take()
     if !ends.is_empty() {
-        ui.dispatch_with(mut w, mut s, .Lent(move ends), framed, on)
+        ui.dispatch_with(mut w, mut s, .Lent(move ends), |s, mut v| draw_window(id, s, mut v), on)
         return (false, 0)
     }
     // How sharing ends is nobody's business here.
     let _ = file_explorer.outside.Sharing.take()
-    let waits = s.tabs.any({ t => t.browser.is_waiting() }) || s.infos.any({ i => i.info.is_waiting() })
+    let loads = s.wins.any({ w => w.tabs.any({ t => t.browser.is_waiting() }) })
+    let waits = loads || s.infos.any({ i => i.info.is_waiting() })
         || s.summaries.any({ i => i.summary.is_waiting() })
     s.tools.awaits = s.is_busy || waits
     let did = replay.tools.turn(mut s.tools, mut sh, mut w, t)

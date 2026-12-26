@@ -1,21 +1,25 @@
-/// The window: a browser in each tab, and the commands of the one that shows.
+/// The windows: a browser in each tab, and the commands of the one that shows.
 namespace file_explorer
 
-/// The browser, Get Info of one file and of many together, and the view options of the tab that shows.
-@derive(Copy, Eq) enum WinId { Main, Info(u64), Summary(u64), Options }
+/// A window with browsers, Get Info of one file and of many together, and the view options of the tab in front.
+@derive(Copy, Eq) enum WinId { Main(u64), Info(u64), Summary(u64), Options }
 
-/// What the window does itself. The rest is up to the browser that shows.
-@derive(Copy, Eq, std.Variants) enum Act { NewTab, CloseTab, NextTab, PreviousTab, CloseWindow, Quit }
+/// What a window does itself. The rest is up to the browser that shows.
+@derive(Copy, Eq, std.Variants) enum Act {
+    NewWindow, NewTab, CloseTab, NextTab, PreviousTab, Detach, Merge, CloseWindow, Quit
+}
 fn Act.command(a: Act) -> kit.commands.Command {
     let (id, title, keys) = match a {
+        .NewWindow => ("window-new", "New Window", "cmd+n")
         .NewTab => ("window-new-tab", "New Tab", "cmd+t"), .CloseTab => ("window-close-tab", "Close Tab", "cmd+w")
         .NextTab => ("window-next-tab", "Show Next Tab", "ctrl+tab, shift+cmd+]")
         .PreviousTab => ("window-previous-tab", "Show Previous Tab", "ctrl+shift+tab, shift+cmd+[")
+        .Detach => ("window-detach", "Move Tab to New Window", ""), .Merge => ("window-merge", "Merge All Windows", "")
         .CloseWindow => ("window-close", "Close Window", "shift+cmd+w")
         .Quit => ("window-quit", "Quit File Explorer", "cmd+q")
     }
     let c = kit.commands.Command.new(id, title)
-    for one in keys.split(", ") { c = c.keys(one) }
+    if !keys.is_empty() { for one in keys.split(", ") { c = c.keys(one) } }
     c
 }
 fn act_called(id: str) -> Option<Act> {
@@ -31,13 +35,14 @@ pub enum Msg {
     Heard(Vec<file_explorer.browser.Heard>)
     Looked(Vec<file_explorer.outside.Looked>)
     Lent(Vec<file_explorer.outside.Dropped>)
-    /// A command of the window or of the browser that shows.
-    Run(str), Key(kit.commands.StrokeMsg)
-    Strip(kit.strip.TabMsg), Carry(kit.reorder.CarryMsg)
-    TabDrop(TabDrop)
-    CloseOthers(u64)
+    /// A command of the window in front, or of the browser that shows there.
+    Run(str)
+    /// For the window with this number.
+    At(u64, WinMsg)
     /// The answer to whether these tabs may close although something is unfinished.
     Close(Vec<u64>)
+    /// This tab gets a window of its own.
+    Detach(u64)
     Look(ui.Appearance), ToggleHud
     /// This window has the keyboard now.
     Front(WinId)
@@ -50,7 +55,38 @@ pub enum Msg {
     Viewed(Vec<file_explorer.views.News>)
 }
 
+/// What happens in one window.
+pub enum WinMsg {
+    Run(str), Key(kit.commands.StrokeMsg)
+    Strip(kit.strip.TabMsg), Carry(kit.reorder.CarryMsg), Drop(TabDrop)
+    /// All tabs but this one go.
+    CloseOthers(u64)
+}
+
 pub struct Tab { id: u64, browser: file_explorer.browser.screens.State }
+
+/// A window with tabs. Tabs have numbers that no other tab of any window has.
+pub struct Win {
+    id: u64
+    tabs: Vec<Tab> = []
+    shown: u64 = 0
+    strip: kit.strip.Strip = kit.strip.Strip.new()
+    carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    over_tab: TabAim = TabAim {}
+    /// How often it was asked to the front.
+    asked: u64 = 0
+}
+fn Win.at(w: Win, tab: u64) -> Option<u64> { w.tabs.find_index({ t => t.id == tab }) }
+fn Win.show(mut w: Win, tab: u64) {
+    let .Some(i) = w.at(tab) else { return }
+    w.shown = tab
+    w.tabs[i].browser.take_keyboard()
+}
+/// The tab that the strip calls `id`. No tab has the number 0.
+fn Win.number(w: Win, id: str) -> u64 {
+    for t in w.tabs { if "${t.id}" == id { return t.id } }
+    0
+}
 
 /// `asked` counts how often it was asked for, and each time it comes to the front.
 struct InfoWindow { id: u64, info: file_explorer.browser.screens.Info, asked: u64 = 0 }
@@ -65,17 +101,16 @@ pub struct State {
     /// The folder of the command line.
     first: str = ""
     clock: file_explorer.browser.Clock
-    tabs: Vec<Tab> = []
-    shown: u64 = 0
+    /// The first one opens without tabs, and `Start` gives it one.
+    wins: Vec<Win> = [Win { id: 1 }]
+    /// The window with tabs that was in front last. Commands are for it, also while Get Info is in front.
+    lead: u64 = 1
     infos: Vec<InfoWindow> = []
     summaries: Vec<SummaryWindow> = []
     options: bool = false
-    front: WinId = .Main
+    front: WinId = .Main(1)
     /// The number that the next tab or window gets.
-    next: u64 = 1
-    strip: kit.strip.Strip = kit.strip.Strip.new()
-    carry: kit.reorder.Carry = kit.reorder.Carry.new()
-    over_tab: TabAim = TabAim {}
+    next: u64 = 2
     map: kit.commands.Keymap
     strokes: kit.commands.Strokes = kit.commands.Strokes.new()
     /// Quitting goes on once the views are saved, or anyway.
@@ -95,7 +130,28 @@ fn State.new(clock: file_explorer.browser.Clock) -> State {
     for c in file_explorer.browser.screens.State.new(.Recents, clock).offer().commands { all.push(c.clone()) }
     State { clock, map: kit.commands.Keymap.new(all) }
 }
-fn State.at(s: State, id: u64) -> Option<u64> { s.tabs.find_index({ t => t.id == id }) }
+fn State.win(s: State, id: u64) -> Option<u64> { s.wins.find_index({ w => w.id == id }) }
+/// The places of the window and of the tab in it.
+fn State.at(s: State, tab: u64) -> Option<(u64, u64)> {
+    for w in 0..s.wins.len() { if s.wins[w].at(tab) is .Some(i) { return .Some((w, i)) } }
+    .None
+}
+/// The tab that shows in the window in front.
+fn State.front_tab(s: State) -> Option<(u64, u64)> {
+    let w = s.win(s.lead)?
+    .Some((w, s.wins[w].at(s.wins[w].shown)?))
+}
+fn State.tab_ids(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for w in s.wins { for t in w.tabs { out.push(t.id) } }
+    out
+}
+fn State.number(mut s: State) -> u64 {
+    s.next += 1
+    s.next - 1
+}
+/// A window beside those with tabs is gone, so the last of these is in front.
+fn State.step_back(mut s: State, gone: WinId) { if s.front == gone { s.front = .Main(s.lead) } }
 /// How large the Finder opens its windows.
 const WIDE: f32 = 912.0
 const HIGH: f32 = 600.0
@@ -103,5 +159,5 @@ const HIGH: f32 = 600.0
 fn State.set_clock(mut s: State, clock: file_explorer.browser.Clock) {
     if clock.ahead == s.clock.ahead && clock.now.seconds / 60 == s.clock.now.seconds / 60 { return }
     s.clock = clock
-    for i in 0..s.tabs.len() { s.tabs[i].browser.tick(clock) }
+    for w in mut s.wins { for t in mut w.tabs { t.browser.tick(clock) } }
 }

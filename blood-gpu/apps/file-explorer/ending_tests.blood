@@ -16,8 +16,8 @@ priv fn hear(mut d: kit.testing.Desk<Page, Msg>, saving: file_explorer.views.Sav
     d.frames(4)
 }
 /// Without a tab the app quits.
-priv fn is_over(d: kit.testing.Desk<Page, Msg>) -> bool { d.page.inner.tabs.is_empty() }
-priv fn alerts(d: kit.testing.Desk<Page, Msg>) -> u64 { d.scene.menus.dialogs.len() }
+priv fn is_over(d: kit.testing.Desk<Page, Msg>) -> bool { d.page.inner.wins.is_empty() }
+fn alerts(d: kit.testing.Desk<Page, Msg>) -> u64 { d.scene.menus.dialogs.len() }
 
 test "quitting asks nothing when all views are saved" {
     let d = quitting(.Done)
@@ -34,9 +34,9 @@ test "closing the last tab waits for the views too, and another tab doesn't" {
     press(mut d, .Char { ch: 't' }, COMMAND)
     d.page.views.saving = .Waits
     press(mut d, .Char { ch: 'w' }, COMMAND)
-    assert d.page.inner.tabs.len() == 1 && d.page.inner.ending is .None
+    assert d.page.inner.wins[0].tabs.len() == 1 && d.page.inner.ending is .None
     press(mut d, .Char { ch: 'w' }, COMMAND)
-    assert d.page.inner.tabs.len() == 1 && d.page.inner.ending is .Some(_)
+    assert d.page.inner.wins[0].tabs.len() == 1 && d.page.inner.ending is .Some(_)
 }
 test "quitting tries a failed save again, and asks when it fails once more" {
     let d = quitting(.Failed)
@@ -69,7 +69,7 @@ test "a tab that is opened while quitting waits stays" {
     let d = quitting(.Waits)
     press(mut d, .Char { ch: 't' }, COMMAND)
     hear(mut d, .Done, .Saved)
-    assert d.page.inner.tabs.len() == 1 && d.page.inner.ending is .None
+    assert d.page.inner.wins[0].tabs.len() == 1 && d.page.inner.ending is .None
 }
 test "quitting starts over when the alert closed without an answer" {
     let d = quitting(.Waits)

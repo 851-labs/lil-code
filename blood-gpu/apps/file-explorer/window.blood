@@ -6,24 +6,28 @@ priv const BUTTONS: f32 = 88.0
 priv const SHELF: f32 = kit.strip.HEIGHT + 6.0
 
 /// The window with the frame HUD over it.
-fn framed(s: State, mut v: ui.View<Msg>) {
-    s.tools.frame(Msg.ToggleHud, mut v) { mut v => s.draw(s.tools.palette(v.look()), mut v) }
+fn framed(id: u64, s: State, mut v: ui.View<Msg>) {
+    s.tools.frame(Msg.ToggleHud, mut v) { mut v => s.draw(id, s.tools.palette(v.look()), mut v) }
 }
 fn draw_window(id: WinId, s: State, mut v: ui.View<Msg>) {
     match id {
-        .Main => framed(s, mut v), .Info(n) => s.draw_info(n, mut v), .Summary(n) => s.draw_summary(n, mut v)
+        .Main(n) => framed(n, s, mut v), .Info(n) => s.draw_info(n, mut v), .Summary(n) => s.draw_summary(n, mut v)
         .Options => s.draw_options(mut v)
     }
 }
 fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
-    let title = if s.at(s.shown) is .Some(i) { s.tabs[i].browser.about().title } else { "File Explorer" }
-    let spec = replay.window.spec("File Explorer", s.tools.unseen.size ?? ui.Size { w: WIDE, h: HIGH }, s.look)
-    spec.least = ui.Size { w: 480.0, h: 260.0 }
-    spec.faces = kit.theme_faces()
-    sh.window(.Main, title, move spec, .Run(Act.CloseWindow.command().id))
-    sh.on_open(.Start)
-    sh.on_quit(.Run(Act.Quit.command().id), s.is_unsaved || s.tabs.any({ t => !(t.browser.leave() is .Free) }))
-    sh.on_key(.Front(.Main))
+    let deciding = s.is_unsaved || s.wins.any({ w => w.tabs.any({ t => !(t.browser.leave() is .Free) }) })
+    for w in s.wins {
+        let title = if w.at(w.shown) is .Some(i) { w.tabs[i].browser.about().title } else { "File Explorer" }
+        let spec = replay.window.spec("File Explorer", s.tools.unseen.size ?? ui.Size { w: WIDE, h: HIGH }, s.look)
+        spec.least = ui.Size { w: 480.0, h: 260.0 }
+        spec.faces = kit.theme_faces()
+        sh.window(.Main(w.id), title, move spec, .At(w.id, .Run(Act.CloseWindow.command().id)))
+        sh.on_open(.Start)
+        sh.on_key(.Front(.Main(w.id)))
+        sh.raised(w.asked)
+    }
+    sh.on_quit(.Run(Act.Quit.command().id), deciding)
     for i in s.infos {
         let small = s.small("Get Info", file_explorer.browser.screens.INFO_SIZE)
         sh.window(.Info(i.id), i.info.title(), move small, .CloseInfo(i.id))
@@ -51,12 +55,12 @@ priv fn State.small(s: State, kind: str, size: ui.Size) -> ui.app.WindowSpec {
     small
 }
 priv fn State.draw_options(s: State, mut v: ui.View<Msg>) {
-    let .Some(i) = s.at(s.shown) else { return }
+    let .Some((w, i)) = s.front_tab() else { return }
     v.key(CLOSE_KEY, CLOSE_MODS, .CloseOptions)
-    let id = s.tabs[i].id
+    let id = s.wins[w].tabs[i].id
     let f = block.Frame { w: v.vw, h: v.vh, buttons: BUTTONS }
     v.scope("options $id", |move m: file_explorer.browser.screens.Msg| -> Msg { .In(id, move m) }) { mut v =>
-        s.tabs[i].browser.draw_options(f, s.tools.palette(v.look()), mut v)
+        s.wins[w].tabs[i].browser.draw_options(f, s.tools.palette(v.look()), mut v)
     }
 }
 priv const CLOSE_KEY: ui.KeyIn = .Char { ch: 'w' }
@@ -80,27 +84,35 @@ priv fn State.draw_summary(s: State, id: u64, mut v: ui.View<Msg>) {
     }
 }
 
-fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+fn State.draw(s: State, id: u64, p: kit.Palette, mut v: ui.View<Msg>) {
+    let .Some(n) = s.win(id) else { return }
+    let win: view Win = s.wins[n]
     let (w, h) = (v.vw, v.vh)
     v.stack("explorer", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        let .Some(i) = s.at(s.shown) else { return }
-        let b: view file_explorer.browser.screens.State = s.tabs[i].browser
-        s.strokes.bind(mut v, s.map, b.keyboard()) { m => .Key(m) }
-        let several = s.tabs.len() > 1
+        let .Some(i) = win.at(win.shown) else { return }
+        let b: view file_explorer.browser.screens.State = win.tabs[i].browser
+        s.strokes.bind(mut v, s.map, b.keyboard()) { m => .At(id, .Key(m)) }
+        let several = win.tabs.len() > 1
         let buttons = if v.look().full_screen { 0.0 } else { BUTTONS }
         let f = block.Frame { w, h, buttons, shelf: if several { SHELF } else { 0.0 } }
-        let id = s.tabs[i].id
-        v.scope("tab $id", |move m: file_explorer.browser.screens.Msg| -> Msg { .In(id, move m) }) { mut v =>
+        let tab = win.tabs[i].id
+        v.scope("tab $tab", |move m: file_explorer.browser.screens.Msg| -> Msg { .In(tab, move m) }) { mut v =>
             b.draw(f, p, mut v)
             b.draw_over(p, mut v)
         }
-        if several { kit.place(mut v, "tabs", b.shelf(f)) { mut v => s.draw_tabs(b.shelf(f), p, mut v) } }
+        if several {
+            v.scope("strip", |move m: WinMsg| -> Msg { .At(id, move m) }) { mut v =>
+                kit.place(mut v, "tabs", b.shelf(f)) { mut v => win.draw_tabs(b.shelf(f), p, mut v) }
+            }
+        }
     }
-    let tabs = s.names()
-    s.strip.draw_carried(mut v, s.carry, tabs, p)
-    s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
+    v.scope("carried", |move m: WinMsg| -> Msg { .At(id, move m) }) { mut v =>
+        let tabs = win.names()
+        win.strip.draw_carried(mut v, win.carry, tabs, p)
+        win.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
+    }
 }
-priv fn State.names(s: State) -> Vec<kit.strip.Tab> {
+priv fn Win.names(s: Win) -> Vec<kit.strip.Tab> {
     let out: Vec<kit.strip.Tab> = []
     for t in s.tabs {
         let about = t.browser.about()
@@ -108,13 +120,13 @@ priv fn State.names(s: State) -> Vec<kit.strip.Tab> {
     }
     out
 }
-priv fn State.draw_tabs(s: State, r: ui.Rect, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn Win.draw_tabs(s: Win, r: ui.Rect, p: kit.Palette, mut v: ui.View<WinMsg>) {
     let (tabs, shown) = (s.names(), "${s.shown}")
     let aimed = if s.over_tab.id is .Some(id) { "$id" } else { "" }
     let w = std.num.max(1.0, r.w - 14.0)
     kit.place(mut v, "strip", ui.Rect.new(7.0, 0.0, w, kit.strip.HEIGHT)) { mut v =>
         let bar = kit.strip.Bar { label: "Tabs", tabs, selected: shown, w, under: .Some(p.content), aimed }
         kit.strip.draw(mut v, "strip", s.strip, s.carry, bar, p) { move m => .Strip(move m) }
-        s.take_tab_drops(v.scope_id().child("strip"), mut v)
+        s.take_drops(v.scope_id().child("strip"), mut v)
     }
 }

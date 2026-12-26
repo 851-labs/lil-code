@@ -3,15 +3,16 @@ namespace file_explorer
 
 /// Gives macOS the menu bar when something in it has changed.
 fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    let .Some(i) = s.at(s.shown) else { return }
-    let o = s.tabs[i].browser.offer()
+    let .Some((w, i)) = s.front_tab() else { return }
+    let o = s.wins[w].tabs[i].browser.offer()
     if s.front is .Info(_) | .Summary(_) {
         // They would be about files in the window behind. Undo says what it takes back, and a text has its own.
         for c in mut o.commands { if c.id != "undo" && c.id != "redo" { c.available = false } }
         let writes = s.infos.any({ i => s.front == .Info(i.id) && i.info.is_writing() })
         o.places = if writes { [] } else { [file_explorer.browser.screens.IN_FILES] }
     }
-    let now = "${std.text.join(o.places, " ")} ${s.tabs.len()} ${s.look == .System} ${s.look == .Dark}"
+    let look = "${s.look == .System} ${s.look == .Dark}"
+    let now = "${std.text.join(o.places, " ")} ${s.wins[w].tabs.len()} ${s.wins.len()} $look"
     for c in o.commands { now.push("\n${c.title} ${c.available} ${c.checked}") }
     if now == s.bar { return }
     cmds.menu_bar(s.menus(o))
@@ -19,7 +20,9 @@ fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
 }
 priv fn State.item(s: State, mut m: ui.Menu<Msg>, a: Act) {
     let c = a.command()
-    if a is .NextTab | .PreviousTab { c.available = s.tabs.len() > 1 }
+    let tabs: u64 = if s.win(s.lead) is .Some(w) { s.wins[w].tabs.len() } else { 0 }
+    if a is .NextTab | .PreviousTab | .Detach { c.available = tabs > 1 }
+    if a is .Merge { c.available = s.wins.len() > 1 }
     let id = c.id.clone()
     c.item(mut m, s.map, .Run(move id))
 }
@@ -42,6 +45,7 @@ priv fn State.menus(s: State, o: block.Offer) -> ui.Menu<Msg> {
         a.app_wide()
     }
     m.menu("File") { mut f =>
+        s.item(mut f, .NewWindow)
         s.item(mut f, .NewTab)
         s.fill(o, "File", mut f)
         f.line()
@@ -71,6 +75,8 @@ priv fn State.menus(s: State, o: block.Offer) -> ui.Menu<Msg> {
         w.line()
         s.item(mut w, .PreviousTab)
         s.item(mut w, .NextTab)
+        s.item(mut w, .Detach)
+        s.item(mut w, .Merge)
         w.line()
         w.standard(.BringAllToFront)
     }

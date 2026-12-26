@@ -15,13 +15,13 @@ struct TabAim { id: Option<u64> = .None, turn: u64 = 0 }
 /// As long as a folder waits.
 priv const SPRINGS_MS: i64 = 700
 
-fn State.on_tab_drop(
-    mut s: State, move m: TabDrop, mut cmds: ui.Cmds<Msg>
+fn Win.on_drop(
+    mut s: Win, move m: TabDrop, mut cmds: ui.Cmds<Msg>
 ) needs { file_explorer.browser.Jobs, file_explorer.browser.Opener } {
     match move m {
         .Over(id) => {
             s.over_tab = TabAim { id, turn: s.over_tab.turn + 1 }
-            if id is .Some(_) { cmds.after(std.time.millis(SPRINGS_MS), .TabDrop(.Stays(s.over_tab.turn))) }
+            if id is .Some(_) { cmds.after(std.time.millis(SPRINGS_MS), .At(s.id, .Drop(.Stays(s.over_tab.turn)))) }
         }
         .Stays(turn) => if turn == s.over_tab.turn && s.over_tab.id is .Some(id) { s.show(id) }
         .Land { id, files } => {
@@ -32,7 +32,7 @@ fn State.on_tab_drop(
 }
 
 /// The strip takes files, on the node just closed. `strip` is its id.
-fn State.take_tab_drops(s: State, strip: ui.Id, mut v: ui.View<Msg>) {
+fn Win.take_drops(s: Win, strip: ui.Id, mut v: ui.View<WinMsg>) {
     let boxes: Vec<(u64, ui.Rect)> = []
     for t in s.tabs {
         if v.place_of(kit.strip.tab_box(strip, "${t.id}")) is .Some(at) { boxes.push((t.id, at.rect)) }
@@ -49,12 +49,12 @@ fn State.take_tab_drops(s: State, strip: ui.Id, mut v: ui.View<Msg>) {
         // It stays with us also where nothing would happen, as the next tab may take it.
         let how: ui.DropHow = way ?? if e.may_move { .Move } else { .Copy }
         match e.phase {
-            .Enter | .Move => if under == s.over_tab.id { (how, .Take) } else { (how, .Send(.TabDrop(.Over(under)))) }
+            .Enter | .Move => if under == s.over_tab.id { (how, .Take) } else { (how, .Send(.Drop(.Over(under)))) }
             .Land => match under {
-                .Some(id) => (how, .Send(.TabDrop(.Land { id, files: move files })))
-                .None => (how, .Send(.TabDrop(.Over(.None))))
+                .Some(id) => (how, .Send(.Drop(.Land { id, files: move files })))
+                .None => (how, .Send(.Drop(.Over(.None))))
             }
-            .Leave => (how, .Send(.TabDrop(.Over(.None))))
+            .Leave => (how, .Send(.Drop(.Over(.None))))
         }
     }
 }

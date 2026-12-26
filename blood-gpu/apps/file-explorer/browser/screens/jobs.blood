@@ -225,6 +225,16 @@ fn say(text: str, mut cmds: ui.Cmds<Msg>) {
     cmds.alert(move a)
 }
 
+/// Whether its jobs can go on in another browser. One that waits for an answer stays, and so does an Undo, which is
+/// about what was done here.
+pub fn State.hands_over(s: State) -> bool { s.questions.waiting.is_empty() && !s.past.is_going() }
+/// Its jobs go on in `to`, which gets their Undo. Call it before `close`.
+pub fn State.hand_over(mut s: State, mut to: State) {
+    if !s.hands_over() { return }
+    // Nobody there waits to see the new files chosen.
+    for j in std.mem.take(mut s.jobs) { to.jobs.push(Job { then: .Nothing, ..move j }) }
+}
+
 /// The host asked for something that this browser wanted. When it fails, the browser says why.
 pub fn State.expect(mut s: State, ticket: core.Ticket) { s.asked.push(ticket) }
 /// An answer or news of the service. The host gives each one to all its browsers.

@@ -7,7 +7,7 @@ struct Page {
     views: file_explorer.views.samples.ViewsWorld = file_explorer.views.samples.ViewsWorld.new()
 }
 impl ui.App<Msg> for Page {
-    fn draw(s: Page, mut v: ui.View<Msg>) { framed(s.inner, mut v) }
+    fn draw(s: Page, mut v: ui.View<Msg>) { framed(1, s.inner, mut v) }
     fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         let held = std.sync.Mutex.new(std.mem.replace(mut s.world, file_explorer.browser.samples.BrowserWorld.new("/")))
         let views = std.sync.Mutex.new(std.mem.replace(mut s.views, file_explorer.views.samples.ViewsWorld.new()))
@@ -52,15 +52,15 @@ fn press(mut d: kit.testing.Desk<Page, Msg>, key: ui.KeyIn, mods: ui.Mods = ui.M
 test "each tab has its own folder and its own way back" {
     let d = opened()
     press(mut d, .Char { ch: 't' })
-    assert d.page.inner.tabs.len() == 2 && d.shows("Close Documents")
+    assert d.page.inner.wins[0].tabs.len() == 2 && d.shows("Close Documents")
     d.click("Pictures")
     d.frames(6)
-    assert d.page.inner.tabs[1].browser.spot() == .Folder("$HOME/Pictures")
-    assert d.page.inner.tabs[0].browser.spot() == .Folder("$HOME/Documents")
+    assert d.page.inner.wins[0].tabs[1].browser.spot() == .Folder("$HOME/Pictures")
+    assert d.page.inner.wins[0].tabs[0].browser.spot() == .Folder("$HOME/Documents")
     press(mut d, .Tab, ui.Mods { ctrl: true })
-    assert d.page.inner.shown == d.page.inner.tabs[0].id && d.shows("Lease.pdf") && !d.shows("Beach.jpg")
+    assert d.page.inner.wins[0].shown == d.page.inner.wins[0].tabs[0].id && d.shows("Lease.pdf") && !d.shows("Beach.jpg")
     press(mut d, .Char { ch: 'w' })
-    assert d.page.inner.tabs.len() == 1 && d.shows("Beach.jpg")
+    assert d.page.inner.wins[0].tabs.len() == 1 && d.shows("Beach.jpg")
 }
 test "the keys of the Finder make, trash and bring back" {
     let d = opened()
@@ -83,10 +83,10 @@ test "a folder that opens in a tab stays behind, and files go to their apps" {
     let d = opened()
     d.click("Travel")
     press(mut d, .Char { ch: 'o' }, ui.Mods { cmd: true, ctrl: true })
-    assert d.page.inner.tabs.len() == 2 && d.page.inner.shown == d.page.inner.tabs[0].id
+    assert d.page.inner.wins[0].tabs.len() == 2 && d.page.inner.wins[0].shown == d.page.inner.wins[0].tabs[0].id
     d.click("Lease.pdf")
     press(mut d, .Char { ch: 'o' })
-    assert d.page.world.opened.len() == 1 && d.page.inner.tabs.len() == 2
+    assert d.page.world.opened.len() == 1 && d.page.inner.wins[0].tabs.len() == 2
 }
 test "a file that can't be opened says why" {
     let d = opened()
@@ -103,7 +103,7 @@ test "a link that leads nowhere says so" {
     let d = opened(move world)
     d.click("Way out")
     press(mut d, .Char { ch: 'o' })
-    assert d.page.world.opened.is_empty() && d.scene.menus.dialogs.len() == 1 && d.page.inner.tabs.len() == 1
+    assert d.page.world.opened.is_empty() && d.scene.menus.dialogs.len() == 1 && d.page.inner.wins[0].tabs.len() == 1
 }
 test "Get Info opens a window for each file, once, and it follows the file" {
     let d = opened()
@@ -116,14 +116,14 @@ test "Get Info opens a window for each file, once, and it follows the file" {
     // Nothing in the menu bar is about the files behind it while it has the keyboard.
     d.say(.Front(.Info(id)))
     assert d.page.inner.bar.contains("Move to Trash false") && !d.page.inner.bar.contains("Move to Trash true")
-    d.say(.Front(.Main))
+    d.say(.Front(.Main(1)))
     assert d.page.inner.bar.contains("Move to Trash true")
     press(mut d, .Enter, ui.Mods {})
     d.kind("Flat")
     press(mut d, .Enter, ui.Mods {})
     assert d.page.inner.infos[0].info.path() == "$HOME/Documents/Flat.pdf"
     d.say(.CloseInfo(id))
-    assert d.page.inner.infos.is_empty() && d.page.inner.tabs.len() == 1
+    assert d.page.inner.infos.is_empty() && d.page.inner.wins[0].tabs.len() == 1
 }
 test "Get Info without a chosen file is about the folder" {
     let d = opened()
@@ -163,7 +163,7 @@ test "the view options are about the tab that shows, and leave the menu bar to i
     d.say(.Front(.Options))
     assert d.page.inner.bar.contains("Get Info true")
     press(mut d, .Char { ch: 'j' })
-    assert !d.page.inner.options && d.page.inner.front is .Main
+    assert !d.page.inner.options && d.page.inner.front == .Main(1)
 }
 test "what Get Info changes is taken back by the browser, and a comment is kept when its window closes" {
     let d = opened()
@@ -183,7 +183,7 @@ test "what Get Info changes is taken back by the browser, and a comment is kept 
     d.say(.Info(id, .Writes(true)))
     assert !d.page.inner.bar.starts_with("files")
     d.say(.Info(id, .Writes(false)))
-    d.say(.Front(.Main))
+    d.say(.Front(.Main(1)))
     d.say(.Info(id, .Comment(ui.AreaMsg { act: .Insert { text: "signed" } })))
     d.frames(4)
     assert !d.page.inner.bar.contains("Undo Comment")
@@ -203,7 +203,7 @@ test "Get Info for many files is one window about all of them" {
     d.say(.Front(.Summary(id)))
     assert d.page.inner.bar.contains("Move to Trash") && !d.page.inner.bar.contains("items) true")
     d.say(.CloseSummary(id))
-    assert d.page.inner.summaries.is_empty() && d.page.inner.front == .Main
+    assert d.page.inner.summaries.is_empty() && d.page.inner.front == .Main(1)
 }
 test "trouble with a file of the app itself is told once, however many tabs there are" {
     let d = opened()
@@ -234,21 +234,75 @@ test "a tab takes the files that are dropped on it, and comes to the front when 
     d.click("Pictures")
     d.frames(6)
     press(mut d, .Tab, ui.Mods { ctrl: true })
-    let (first, second) = (d.page.inner.tabs[0].id, d.page.inner.tabs[1].id)
+    let (first, second) = (d.page.inner.wins[0].tabs[0].id, d.page.inner.wins[0].tabs[1].id)
     // Only the tab that shows has a button, and the other one is after it.
     let r = d.place("Close Documents")
     let tab = (r.x + r.w + 40.0, r.y + r.h / 2.0)
-    assert d.page.inner.shown == first
+    assert d.page.inner.wins[0].shown == first
     carry(mut d, lease, ui.engine.DROP_OVER, tab)
-    assert d.page.inner.over_tab.id == .Some(second) && d.page.inner.shown == first
+    assert d.page.inner.wins[0].over_tab.id == .Some(second) && d.page.inner.wins[0].shown == first
     carry(mut d, lease, ui.engine.DROP_LAND, tab)
     assert d.page.world.has("$HOME/Pictures/Lease.pdf") && !d.page.world.has(lease)
     // It doesn't come to the front later.
     d.wait(1000)
-    assert d.page.inner.shown == first && d.page.inner.over_tab.id is .None
+    assert d.page.inner.wins[0].shown == first && d.page.inner.wins[0].over_tab.id is .None
     carry(mut d, "$HOME/Documents/Taxes", ui.engine.DROP_OVER, tab)
     d.wait(1000)
-    assert d.page.inner.shown == second
+    assert d.page.inner.wins[0].shown == second
     carry(mut d, "$HOME/Documents/Taxes", ui.engine.DROP_LEAVE, tab)
-    assert d.page.inner.over_tab.id is .None && d.page.world.has("$HOME/Documents/Taxes")
+    assert d.page.inner.wins[0].over_tab.id is .None && d.page.world.has("$HOME/Documents/Taxes")
+}
+
+/// The browser that shows in the window at `w`.
+priv fn front_of(d: kit.testing.Desk<Page, Msg>, w: u64) -> view file_explorer.browser.screens.State {
+    let win: view Win = d.page.inner.wins[w]
+    win.tabs[win.at(win.shown) ?? 0].browser
+}
+test "each window has its own tabs, and commands are for the one in front" {
+    let d = opened()
+    d.say(.Run("as-list"))
+    press(mut d, .Char { ch: 'n' })
+    let (first, second) = (d.page.inner.wins[0].id, d.page.inner.wins[1].id)
+    assert d.page.inner.wins.len() == 2 && d.page.inner.front == .Main(second)
+    d.say(.Run("pictures"))
+    d.say(.Run("window-new-tab"))
+    assert d.page.inner.wins[0].tabs.len() == 1 && d.page.inner.wins[1].tabs.len() == 2
+    // The new window looks like the one before it.
+    d.say(.Run("as-icons"))
+    assert front_of(d, 0).offer().command("as-list") is .Some(c) && c.checked
+    assert front_of(d, 1).offer().command("as-icons") is .Some(c) && c.checked
+    d.say(.Front(.Main(first)))
+    d.say(.Run("window-close"))
+    assert d.page.inner.wins.len() == 1 && d.page.inner.wins[0].id == second && d.page.inner.lead == second
+}
+test "a tab moves to a window of its own and back" {
+    let d = opened()
+    press(mut d, .Char { ch: 't' })
+    let tab = d.page.inner.wins[0].shown
+    d.say(.Run("window-detach"))
+    let s: view State = d.page.inner
+    assert s.wins.len() == 2 && s.wins[1].shown == tab && s.wins[0].tabs.len() == 1 && s.lead == s.wins[1].id
+    assert s.wins[0].at(s.wins[0].shown) is .Some(_)
+    d.say(.Run("window-merge"))
+    let s: view State = d.page.inner
+    assert s.wins.len() == 1 && s.wins[0].tabs.len() == 2 && s.wins[0].shown == tab
+}
+test "a job goes on in another window when its own closes, and only the last window asks" {
+    let d = opened()
+    press(mut d, .Char { ch: 'n' })
+    let made = "$HOME/Documents/untitled folder"
+    d.page.world.is_slow = true
+    d.say(.Run("new-folder"))
+    assert front_of(d, 1).offer().leave is .Asks { .. }
+    d.say(.Run("window-close"))
+    assert d.page.inner.wins.len() == 1 && alerts(d) == 0 && front_of(d, 0).offer().leave is .Asks { .. }
+    d.say(.Run("window-close"))
+    assert d.page.inner.wins.len() == 1 && alerts(d) == 1
+    d.page.world.go_on()
+    d.say(.Run("nothing"))
+    assert d.page.world.has(made) && front_of(d, 0).offer().leave is .Free
+    // The window that has it now can take it back.
+    d.page.world.is_slow = false
+    d.say(.Run("undo"))
+    assert !d.page.world.has(made)
 }
