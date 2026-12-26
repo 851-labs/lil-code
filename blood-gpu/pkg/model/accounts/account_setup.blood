@@ -80,13 +80,19 @@ pub struct ApiBilling {
     pub allowed: bool = false
 }
 
+/// What the last step came to. A new one takes the place of the one before.
+@derive(Eq) pub enum SetupReport {
+    Nothing
+    Done(str)
+    /// With `can_stop` the server can be stopped from here.
+    Failed { message: str, can_stop: bool }
+}
+
 pub struct AccountSetup {
     pub provider: LocalProvider = LocalProvider.Codex
     pub billing: Billing = Billing.Subscription
     pub model: str = ""
-    pub error: str = ""
-    pub notice: str = ""
-    pub can_stop: bool = false
+    pub report: SetupReport = SetupReport.Nothing
     pub work: Work = Work.Idle
     /// What was found on this Mac, and what will be used.
     priv detected: Vec<ToolPath> = []
@@ -125,6 +131,8 @@ pub fn AccountSetup.has_tool(s: AccountSetup) -> bool { !s.executable().is_empty
 pub fn AccountSetup.is_detected(s: AccountSetup) -> bool {
     s.has_tool() && s.executable() == tool_path(s.detected, s.provider)
 }
+pub fn AccountSetup.failed(s: AccountSetup) -> bool { s.report is .Failed { .. } }
+pub fn AccountSetup.can_stop(s: AccountSetup) -> bool { s.report is .Failed { can_stop, .. } && can_stop }
 pub fn AccountSetup.needs_sign_in(s: AccountSetup) -> bool { s.work is .SignIn(_) }
 pub fn AccountSetup.signing_in(s: AccountSetup) -> bool { s.work is .SignIn(.Waiting | .Cancelling) }
 pub fn AccountSetup.can_cancel_sign_in(s: AccountSetup) -> bool { s.work is .SignIn(.Waiting) }
@@ -176,7 +184,7 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
         .Loading(step) => {
             if s.work is .LoadingAccounts(_) {
                 s.work = .LoadingAccounts(step)
-                s.clear_error()
+                s.report = .Nothing
             }
             .None
         }
@@ -191,7 +199,7 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
         .SignInRequired(provider) => {
             if provider != s.provider || s.uses_api() || !s.has_tool() || s.signing_in() { return .None }
             s.work = .SignIn(.Offered)
-            s.clear_error()
+            s.report = .Nothing
             .None
         }
         .FinishedSignIn(choice) => {
@@ -238,14 +246,14 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
         .Connect => {
             let .Some(choice) = s.selection() else { return .None }
             s.work = if s.needs_sign_in() { .SignIn(.Connecting) } else { .Connecting }
-            s.clear_error()
+            s.report = .Nothing
             .Some(.Connect(choice))
         }
         .SignIn => {
             let .Some(choice) = s.selection() else { return .None }
             if !s.needs_sign_in() || !choice.is_subscription() { return .None }
             s.work = .SignIn(.Waiting)
-            s.clear_error()
+            s.report = .Nothing
             .Some(.SignIn(choice))
         }
         // The form.
@@ -281,7 +289,7 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
                 .None
             }
             s.billing = .Api(ApiBilling { accounts: api.accounts.clone(), account_id })
-            s.clear_error()
+            s.report = .Nothing
             .None
         }
         .Model(value) => {
@@ -303,18 +311,21 @@ priv fn AccountSetup.found(mut s: AccountSetup, provider: LocalProvider, path: s
     s.work = .Idle
     let title = provider.title()
     if path.is_empty() {
-        s.show_error("Couldn’t find $title. Install it or choose its native executable.")
+        let message = "Couldn’t find $title. Install it or choose its native executable."
+        s.report = .Failed { message, can_stop: false }
     } else {
         set_tool(mut s.detected, provider, path)
         set_tool(mut s.choices, provider, path)
-        s.notice = "Found $title on this Mac."
+        s.report = .Done("Found $title on this Mac.")
     }
 }
 
 priv fn AccountSetup.loaded(mut s: AccountSetup, move accounts: Vec<LocalKeyAccount>) {
     if !(s.work is .LoadingAccounts(_)) { return }
     s.work = .Idle
-    if accounts.is_empty() { s.notice = "No ${s.provider.title()} API accounts found. Choose Add Account to save a key." }
+    if accounts.is_empty() {
+        s.report = .Done("No ${s.provider.title()} API accounts found. Choose Add Account to save a key.")
+    }
     s.billing = .Api(ApiBilling { accounts: move accounts })
 }
 priv fn AccountSetup.allow(mut s: AccountSetup, allowed: bool) {
@@ -327,8 +338,7 @@ priv fn AccountSetup.fail(mut s: AccountSetup, error: SetupError) {
         s.clear_accounts()
     }
     s.allow(false)
-    s.show_error(error.message)
-    s.can_stop = error.can_stop
+    s.report = .Failed { message: error.message.clone(), can_stop: error.can_stop }
     let offers_sign_in = error.sign_in == Option.Some(s.provider) && !s.uses_api() && s.has_tool()
     s.work = if offers_sign_in { .SignIn(.Offered) } else { .Idle }
 }
@@ -336,7 +346,11 @@ priv fn AccountSetup.fail(mut s: AccountSetup, error: SetupError) {
 priv fn AccountSetup.stopped(mut s: AccountSetup) {
     s.work = .Idle
     s.clear_accounts()
-    s.notice = if s.uses_api() { "Server stopped. Load accounts again, then choose Connect." } else { "Server stopped. Choose Connect to start the bundled server." }
+    s.report = .Done(if s.uses_api() {
+        "Server stopped. Load accounts again, then choose Connect."
+    } else {
+        "Server stopped. Choose Connect to start the bundled server."
+    })
 }
 
 priv fn AccountSetup.choose(mut s: AccountSetup, next: LocalProvider, api: bool) {
@@ -348,14 +362,7 @@ priv fn AccountSetup.choose(mut s: AccountSetup, next: LocalProvider, api: bool)
 }
 priv fn AccountSetup.clear_accounts(mut s: AccountSetup) {
     if s.uses_api() { s.billing = .Api(ApiBilling {}) }
-    s.clear_error()
-}
-priv fn AccountSetup.clear_error(mut s: AccountSetup) { s.show_error("") }
-/// A new error takes the place of the notice and of the offer to stop the server.
-priv fn AccountSetup.show_error(mut s: AccountSetup, message: str) {
-    s.error = message.clone()
-    s.can_stop = false
-    s.notice = ""
+    s.report = .Nothing
 }
 
 /// The browser sign-in ended. Signing in grants nothing by itself: the same

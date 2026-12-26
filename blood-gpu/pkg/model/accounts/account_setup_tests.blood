@@ -25,7 +25,7 @@ test "a cancelled sign-in never connects, however the browser ended" {
     assert s.perform(.CancelSignIn) == Option.Some(SetupEffect.CancelSignIn)
     assert s.signing_in() && !s.can_cancel_sign_in()
     assert s.finish_sign_in(.SignedIn, choice.clone()).is_none()
-    assert s.needs_sign_in() && !s.signing_in() && s.error == "Sign-in canceled." && s.connect_title() == "Retry"
+    assert s.needs_sign_in() && !s.signing_in() && s.status_message() == "Sign-in canceled." && s.connect_title() == "Retry"
 }
 
 test "a search answers only for the provider still shown" {
@@ -38,7 +38,7 @@ test "a search answers only for the provider still shown" {
     assert !s.has_tool()
     does(mut s, .CheckAgain)
     does(mut s, .Found { provider: .Claude, path: "/Example/bin/claude" })
-    assert s.can_connect() && s.is_detected() && s.notice == "Found Claude Code on this Mac."
+    assert s.can_connect() && s.is_detected() && s.status_message() == "Found Claude Code on this Mac."
 }
 
 test "a missing tool can be chosen by hand and lost again" {
@@ -50,7 +50,7 @@ test "a missing tool can be chosen by hand and lost again" {
     does(mut s, .Executable { provider: .Codex, path: "/Example/native/codex" })
     assert s.perform(.Connect) is .Some(.Connect(choice)) && choice.is_subscription() && choice.tools.len() == 2
     does(mut s, .Error(SetupError { message: "Choose an installed Codex tool.", missing_tool: .Some(.Codex) }))
-    assert !s.can_connect() && s.error == "Choose an installed Codex tool."
+    assert !s.can_connect() && s.failed() && s.status_message() == "Choose an installed Codex tool."
     assert s.perform(.Back) == Option.Some(SetupEffect.Dismiss)
 }
 
@@ -72,7 +72,7 @@ test "API billing needs a loaded account and fresh consent" {
     does(mut s, .Allow(true))
     assert s.perform(.Connect) is .Some(.Connect(choice)) && choice.key_account_id == .Some(.new("second"))
     does(mut s, .Error(SetupError { message: "Couldn’t connect.", can_stop: true }))
-    assert s.can_stop && !allowed(s) && s.account_id() == .Some(.new("second"))
+    assert s.can_stop() && !allowed(s) && s.account_id() == .Some(.new("second"))
     does(mut s, .Stopped)
     assert s.api() is .Some(api) && api.accounts.is_empty()
 }

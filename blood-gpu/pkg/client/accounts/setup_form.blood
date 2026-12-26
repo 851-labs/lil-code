@@ -171,7 +171,7 @@ priv fn Setup.billing(s: Setup, api: model.accounts.ApiBilling, p: kit.Palette, 
         let look = kit.Popup { w: w - LOAD - ADD - kit.SPACE_S * 2.0, use: any }
         kit.popup(mut v, "accounts", state.section_title(), chosen, look, p, .OpenAccounts)
         kit.tip(mut v, "accounts", s.tips, chosen) { move m => .Tip(move m) }
-        let fresh = api.accounts.is_empty() && state.error.is_empty()
+        let fresh = api.accounts.is_empty() && !state.failed()
         let title = if fresh { "Load Accounts" } else { "Reload Accounts" }
         s.push("load", title, Push { b: kit.Button { w: LOAD, use: load } }, p, .Do(.LoadAccounts), mut v)
         let add = "Add ${state.provider.title()} API Account…"
@@ -194,7 +194,7 @@ priv const MARK: f32 = 16.0
 /// What is going on, or what to do next.
 priv fn Setup.status(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
     let words = s.state.status_message()
-    let failed = !s.state.error.is_empty()
+    let failed = s.state.failed()
     // It keeps its room, so the buttons under it stay where they are.
     let room = ui.Box { h: .Fixed(kit.Text.Callout.line() * 4.0), justify: .Center }
     v.col("status", room) { mut v =>
@@ -285,7 +285,7 @@ priv fn Setup.sign_in_status(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<Se
         spans.push(ui.RichSpan { end: from + login.len.to_u32(), font: kit.Text.Large.weight(kit.FACE_CODE_SEMIBOLD) })
     }
     spans.push(ui.RichSpan { end, font: STATUS })
-    let color = if s.state.error.is_empty() { p.secondary } else { p.label }
+    let color = if s.state.failed() { p.label } else { p.secondary }
     let line_h = kit.Text.Title3.line()
     v.stack("status", ui.Box { w: .Fixed(w), h: .Fixed(line_h * 3.0 + 3.0), pad: ui.Insets { top: 3.0 } }) { mut v =>
         v.describe_role(.Label)
@@ -317,7 +317,7 @@ priv fn Setup.foot(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
     v.row("foot", ui.Box { h: .Hug, gap: kit.SPACE_M, align: .Center }) { mut v =>
         let back = Push { b: kit.Button { size: .Large, w: 90.0, use } }
         s.push("back", if state.needs_sign_in() { "Back" } else { "Done" }, back, p, .Do(.Back), mut v)
-        if state.can_stop {
+        if state.can_stop() {
             let stop = Push { b: kit.Button { role: .Destructive, w: 164.0, use } }
             s.push("stop", "Stop Local Server…", stop, p, .Stop, mut v)
         }

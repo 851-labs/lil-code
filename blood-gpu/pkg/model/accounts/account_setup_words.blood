@@ -24,12 +24,12 @@ pub fn AccountSetup.subscription_name(s: AccountSetup) -> str {
     if s.provider == LocalProvider.Codex { "ChatGPT" } else { "Claude" }
 }
 pub fn AccountSetup.login_command(s: AccountSetup) -> str { if s.provider == LocalProvider.Codex { "codex login" } else { "claude auth login --claudeai" } }
-pub fn AccountSetup.offers_installation_guide(s: AccountSetup) -> bool { !s.has_tool() && !s.can_stop }
+pub fn AccountSetup.offers_installation_guide(s: AccountSetup) -> bool { !s.has_tool() && !s.can_stop() }
 priv fn AccountSetup.shows_login_hint(s: AccountSetup) -> bool {
-    s.work is .SignIn(.Offered) && s.error.is_empty()
+    s.work is .SignIn(.Offered) && !s.failed()
 }
 pub fn AccountSetup.connect_title(s: AccountSetup) -> str {
-    let failed = !s.error.is_empty() && (!s.uses_api() || s.account_id() is .Some(_))
+    let failed = s.failed() && (!s.uses_api() || s.account_id() is .Some(_))
     if s.needs_sign_in() || failed { "Retry" } else { "Connect" }
 }
 
@@ -72,8 +72,9 @@ pub fn AccountSetup.progress(s: AccountSetup) -> Option<str> {
 
 pub fn AccountSetup.status_message(s: AccountSetup) -> str {
     if s.progress() is .Some(message) { return message }
-    for message in [s.error.clone(), s.notice.clone()] {
-        if !message.is_empty() { return message.clone() }
+    match s.report {
+        .Done(message) | .Failed { message, .. } => return message.clone()
+        .Nothing => ()
     }
     if s.shows_login_hint() { return "Or run ${s.login_command()} in Terminal, then choose Retry." }
     if !s.has_tool() { return "After installing ${s.provider.title()}, choose Check Again or select the native executable." }
