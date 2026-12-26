@@ -1,4 +1,4 @@
-# Plan and rules
+# How it is drawn, and the rules of its design
 
 ## Layers
 
@@ -29,4 +29,4 @@ Everything is drawn in one Metal layer, glass and materials too. What a view dec
 
 `./b pictures [NAME ...]` compares what the galleries draw with the approved pictures in `pictures/` and shows each difference in `build/pictures`. After looking at them, `./b pictures [NAME ...] --approve` keeps the new ones.
 
-`./b check`, `./b test PACKAGE`. To see a page as the screen shows it, run `build/miso_ui SECTION` and then `scripts/shot.sh PID out.png`. Set `MISO_BACKGROUND=1` first and the window opens behind everything without taking the keyboard.
+[TOOLS.md](TOOLS.md) has the rest. To see a page as the screen shows it, run `build/miso_ui SECTION` and then `scripts/shot.sh PID out.png`. Set `MISO_BACKGROUND=1` first and the window opens behind everything without taking the keyboard.

@@ -128,7 +128,7 @@ Tests sit beside the code as `*_tests.blood`. A few short ones stand at the end 
 
 ## The packages
 
-A package uses only those below it, and a folder in a package only those after it. `files` are those beside `package.blood`, and those in a folder that has no namespace of its own and no place in the table. The kit has a row for each folder, from top to bottom. `./b style` compares both tables with the code, so change them together.
+A package uses only those below it, and a folder in a package only those after it. `files` are those beside `package.blood`, and those in a folder that has no namespace of its own and no place in the table. `./b style` compares both tables with the code, so change them together. The packages inside the folder of an app need no row in the first: their folder says whether they are a model, `screens` or `live`, and with it what they may use, and their `package.blood` lists it.
 
 | Package | What it is | Uses |
 |---|---|---|
@@ -138,28 +138,17 @@ A package uses only those below it, and a folder in a package only those after i
 | `apps/code` | Miso Code, an editor for the files of one folder | `replay`, `kit`, `code.project.live`, `code.definitions.live`, `settings.files`, `code.project`, `code.definitions`, `settings`, `disk`, `worker`, `text`, `core`, `ui`, `tree_icons`, `interface_icons` |
 | `apps/git` | Miso Git, a window on a git repository with Lazygit's panels and keys | `git.repository.screens`, `block`, `replay`, `kit`, `git.repository`, `ui` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `tree_icons`, `file_icons`, `text`, `ui` |
-| `apps/chat/samples` | Windows on sample data, for the galleries and for tests | `kit`, `chat.window.screens`, `chat.window`, `chat.conversation`, `chat.ids`, `chat.accounts`, `chat.decisions`, `chat.drafts`, `chat.sending`, `chat.places`, `chat.sidebar`, `wording`, `ui` |
-| `apps/chat/window/screens` | The window of the app and its parts | `kit`, `brand`, `chat.window`, `chat.conversation`, `chat.ids`, `chat.drafts`, `chat.accounts`, `chat.chrome`, `chat.changes.screens`, `chat.conversation.screens`, `chat.settings`, `chat.settings.screens`, `chat.sidebar.screens`, `chat.sending.screens`, `chat.shortcuts`, `ui`, and `chat.samples` and `chat.server.screens` in tests |
-| `apps/chat/shortcuts` | Every shortcut of the app, and the lists that show them | `kit`, `ui` |
-| `apps/chat/chrome` | What the screens draw alike, and the symbols for what the model names | `kit`, `brand`, `chat.conversation`, `chat.accounts`, `chat.sidebar`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
 | `pkg/tree_icons` | An icon in one or two colors for each kind of file, from Pierre's set, for trees and tabs | `kit` |
 | `pkg/file_icons` | An icon in many colors for each kind of file and folder, from Material Icon Theme | `kit` |
 | `pkg/interface_icons` | Pierre's icons in place of SF Symbols, for an app that asks for them, and a few symbols of our own | `kit` and `ui` in tests |
-| `apps/file-explorer/pictures` | The icon and the thumbnail of a file, from macOS or as samples | `ui` |
-| `apps/file-explorer/drags` | Drags of files out of a window of the Mac | `core`, `file_explorer.outside`, `ui` |
 | `pkg/block` | What a tool that fills a pane says to the app around it: its name, commands, toolbar and wishes | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
-| `apps/chat/desk` | All windows on one server: what each shows, where each goes, and the services that follow the connection. No app uses it yet | `chat.decisions`, `chat.conversation`, `chat.changes`, `chat.connection`, `chat.accounts.live`, `chat.drafts.live`, `chat.places.live`, `chat.protocol`, `chat.window`, `core`, `chat.ids`, `chat.drafts`, `chat.places`, `chat.sidebar`, `wording`, `chat.accounts`, `chat.sending`, and `worker` and `private_files` in tests |
-| `apps/chat/connection` | The connection to the server | `worker`, `private_files`, `chat.protocol`, `chat.window`, `core`, `chat.ids`, `chat.decisions`, `chat.drafts`, `chat.sidebar`, `wording`, `chat.accounts` |
-| `apps/chat/protocol` | The server's records, its stream of changes, and the transcript they make | `chat.conversation`, `chat.ids`, `chat.decisions`, `chat.drafts`, `wording`, `chat.accounts` |
-| `apps/chat/window` | The state behind one window, its rules, and what it still wants done, without drawing | `chat.settings`, `chat.ids`, `chat.conversation`, `chat.changes`, `chat.decisions`, `chat.drafts`, `chat.sending`, `chat.places`, `chat.sidebar`, `wording`, `chat.accounts` |
 | `pkg/settings/files` | The files with settings on this Mac's disk | `worker`, `private_files`, `core`, `disk`, `settings` |
 | `pkg/settings` | The settings of an app: what can be set, what holds, and the service that keeps the files | `core` |
 | `pkg/disk` | Moving files without taking the place of others, and the Trash | nothing |
 | `pkg/wording` | Small text rules that several models share | nothing |
-| `apps/chat/ids` | The server's IDs | nothing |
 | `pkg/worker` | A queue to a worker in the background, and what comes back from it | nothing |
 | `pkg/trial` | Which folders an app may use while someone tries it out: throwaway ones, and never a real home | nothing |
 | `pkg/private_files` | Files of an app that only this user can read or change | nothing |
@@ -182,41 +171,7 @@ A package uses only those below it, and a folder in a package only those after i
 | `apps/chat/window/screens` | files, `setup` |
 | `pkg/settings` | `samples`, files |
 | `pkg/text` | `markdown`, files, `code` |
-| `pkg/kit` | `testing` |
-| `pkg/kit` | `composer` |
-| `pkg/kit` | `dock` |
-| `pkg/kit` | `panes` |
-| `pkg/kit` | `transcript` |
-| `pkg/kit` | `diff` |
-| `pkg/kit` | `markdown` |
-| `pkg/kit` | `vim` |
-| `pkg/kit` | `editor` |
-| `pkg/kit` | `terminal` |
-| `pkg/kit` | `navigation` |
-| `pkg/kit` | `strip` |
-| `pkg/kit` | `bars` |
-| `pkg/kit` | `panels` |
-| `pkg/kit` | `pages` |
-| `pkg/kit` | `toolbar` |
-| `pkg/kit` | `pickers` |
-| `pkg/kit` | `commands` |
-| `pkg/kit` | `overlays` |
-| `pkg/kit` | `viewer` |
-| `pkg/kit` | `images` |
-| `pkg/kit` | `gallery` |
-| `pkg/kit` | `columns` |
-| `pkg/kit` | `grid` |
-| `pkg/kit` | `tree` |
-| `pkg/kit` | `table` |
-| `pkg/kit` | `list` |
-| `pkg/kit` | `charts` |
-| `pkg/kit` | `display` |
-| `pkg/kit` | `controls` |
-| `pkg/kit` | `symbols` |
-| `pkg/kit` | `scroll` |
-| `pkg/kit` | `reorder` |
-| `pkg/kit` | `cells` |
-| `pkg/kit` | files |
+| `pkg/kit` | `testing`, `composer`, `dock`, `panes`, `transcript`, `diff`, `markdown`, `vim`, `editor`, `terminal`, `navigation`, `strip`, `bars`, `panels`, `pages`, `toolbar`, `pickers`, `commands`, `overlays`, `viewer`, `images`, `gallery`, `columns`, `grid`, `tree`, `table`, `list`, `charts`, `display`, `controls`, `symbols`, `scroll`, `reorder`, `cells`, files |
 | `apps/chat/desk` | files, `changes`, `conversation`, `decisions`, `sending`, `sidebar` |
 | `apps/chat/connection` | `view`, `link`, `sync`, `service`, files |
 | `apps/chat/window` | `samples`, files, `workspace` |
