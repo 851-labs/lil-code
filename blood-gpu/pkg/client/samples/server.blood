@@ -10,7 +10,9 @@ priv const DELAY_MS: i64 = 250
 priv const DELAY_NS: u64 = 250_000_000
 
 /// A request that is on its way back, for a server that looked like `seen`.
-priv struct Asked { due: u64, ticket: u64, request: model.server.AccessRequest, seen: model.server.ServerReport }
+priv struct Asked {
+    due: u64, ticket: model.server.AccessTicket, request: model.server.AccessRequest, seen: model.server.ServerReport
+}
 
 pub struct Server {
     sample: model.samples.AccessSample

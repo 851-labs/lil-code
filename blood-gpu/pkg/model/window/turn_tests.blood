@@ -109,7 +109,9 @@ test "a decision doesn't send the draft or repeat old consent" {
     let next = model.conversation.Approval { id: "two", ..old.clone() }
     let _ = hear(mut app, declined, .Request(next.clone()))
     assert app.perform(.Respond { thread: id.clone(), approval: old.clone(), allow: true }).is_empty()
-    assert started(app.perform(.Respond { thread: id.clone(), approval: next, allow: true })).run > declined.run
+    assert started(app.perform(.Respond {
+        thread: id.clone(), approval: next, allow: true
+    })).run.number > declined.run.number
     assert app.draft().text == "private next draft" && app.draft().access == model.conversation.Access.ReadOnly
 }
 

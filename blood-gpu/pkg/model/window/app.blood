@@ -61,10 +61,15 @@ priv struct SampleState {
     /// The messages for new conversations in the projects not shown.
     inactive: Map<str, model.conversation.Draft> = Map.new()
     /// The run that may still change each conversation.
-    runs: Map<model.ThreadId, u64> = Map.new()
+    runs: Map<model.ThreadId, model.conversation.RunId> = Map.new()
 }
 /// A project of a window without a workspace.
 pub struct ProjectBranches { pub project: str, pub branches: Vec<str> }
+
+/// Brings the answer to a `Confirm` or a `Request` back to what asked for it.
+@derive(Copy, Eq) pub struct Ticket { pub number: u64 }
+/// Which edit of the drafts this is.
+@derive(Copy, Eq) pub struct Revision { pub number: u64 = 0 }
 
 /// What a person or the window asks for. Buttons, shortcuts and the
 /// simulation all come through the same checks.
@@ -89,13 +94,13 @@ pub enum Action {
     RetrySave
 
     /// Answers `Run`, once for each event.
-    Receive { thread: model.ThreadId, run: u64, event: model.conversation.Event }
+    Receive { thread: model.ThreadId, run: model.conversation.RunId, event: model.conversation.Event }
     /// Answers `Confirm`.
-    Confirmed { ticket: u64, accepted: bool }
+    Confirmed { ticket: Ticket, accepted: bool }
     /// Answers `Request`.
-    Reply { ticket: u64, result: Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure> }
+    Reply { ticket: Ticket, result: Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure> }
     /// Answers `SaveSoon`.
-    SaveDue { revision: u64 }
+    SaveDue { revision: Revision }
     /// Answers `Save`.
     Saved { ok: bool }
 }
@@ -131,11 +136,11 @@ pub enum Effect {
     /// Ask the workspace for another snapshot.
     Send(model.workspace.WindowIntent)
     /// Show the review sheet, then report `Confirmed`.
-    Confirm { ticket: u64, approval: model.conversation.Approval, allow: bool }
+    Confirm { ticket: Ticket, approval: model.conversation.Approval, allow: bool }
     /// Send this to the server, then report `Reply`.
-    Request { ticket: u64, request: model.workspace.ConversationRequest }
+    Request { ticket: Ticket, request: model.workspace.ConversationRequest }
     /// Wait 250 ms, then report `SaveDue`.
-    SaveSoon { revision: u64 }
+    SaveSoon { revision: Revision }
     /// Write the drafts, and with `flush` wait for the disk. Then report `Saved`.
     Save { window: model.workspace.SavedWindow, flush: bool }
 }
@@ -243,7 +248,7 @@ fn App.can_answer(app: App) -> bool {
     app.connected && !app.browsing() && !app.busy() && app.phase() is .Asking(_) && app.state.can_decide()
 }
 /// Whether events of this run still count.
-pub fn App.is_running(app: App, thread: model.ThreadId, run: u64) -> bool {
+pub fn App.is_running(app: App, thread: model.ThreadId, run: model.conversation.RunId) -> bool {
     app.sample.runs.get_view(thread) is .Some(latest) && latest == run
 }
 

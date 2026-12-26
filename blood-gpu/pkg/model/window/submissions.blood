@@ -3,7 +3,7 @@
 namespace model.window
 
 struct Pending {
-    ticket: u64
+    ticket: Ticket
     stage: PendingStage
     request: model.workspace.ConversationRequest
     /// What a receipt may clear. Only messages have one.
@@ -41,7 +41,7 @@ fn App.submit(mut app: App, move intent: TurnIntent, input: model.conversation.D
             Asked { action: .Submit(draft.clone()), draft: .Some(move draft) }
         }
     }
-    let ticket = app.next()
+    let ticket = Ticket { number: app.next() }
     app.notice = .None
     let reviews = app.reviews_decisions && asked.approval is .Some(_)
     let stage: PendingStage = if reviews {
@@ -89,7 +89,7 @@ priv fn App.send_pending(mut app: App) -> Vec<Effect> {
 }
 
 /// The review sheet closed. The answer counts only for the request it showed.
-fn App.confirmed(mut app: App, ticket: u64, accepted: bool) -> Vec<Effect> {
+fn App.confirmed(mut app: App, ticket: Ticket, accepted: bool) -> Vec<Effect> {
     let .Some(p) = app.pending.clone() else { return [] }
     if p.ticket != ticket || p.stage != PendingStage.Reviewing { return [] }
     let same = app.selected == p.request.thread && app.state.editor_scope() == p.scope
@@ -126,7 +126,7 @@ fn App.saved(mut app: App, ok: bool) -> Vec<Effect> {
 
 /// The server answered. A retired request has no ticket any more.
 fn App.reply(
-    mut app: App, ticket: u64, move result: Result<model.workspace.ConversationReceipt
+    mut app: App, ticket: Ticket, move result: Result<model.workspace.ConversationReceipt
     model.workspace.ConversationFailure>
 ) -> Vec<Effect> {
     let .Some(p) = app.pending.clone() else { return [] }

@@ -9,11 +9,11 @@ fn page(text: str) -> model.workspace.ConnectedState {
 fn typed(text: str) -> model.workspace.SavedWindow {
     model.workspace.SavedWindow { fresh: model.workspace.SavedDraft { text: text.clone() } }
 }
-priv fn sent(effects: Vec<Effect>) -> (u64, model.workspace.SavedDraft) {
+priv fn sent(effects: Vec<Effect>) -> (Ticket, model.workspace.SavedDraft) {
     for effect in effects {
         if effect is .Request { ticket, request } && request.action is .Submit(draft) { return (ticket, draft.clone()) }
     }
-    (0, model.workspace.SavedDraft {})
+    (Ticket { number: 0 }, model.workspace.SavedDraft {})
 }
 priv fn selections(effects: Vec<Effect>) -> Vec<str> {
     let ids: Vec<str> = []
@@ -22,9 +22,9 @@ priv fn selections(effects: Vec<Effect>) -> Vec<str> {
     }
     ids
 }
-priv fn confirmation(effects: Vec<Effect>) -> u64 {
+priv fn confirmation(effects: Vec<Effect>) -> Ticket {
     for effect in effects { if effect is .Confirm { ticket, .. } { return ticket } }
-    0
+    Ticket { number: 0 }
 }
 priv fn writes(effects: Vec<Effect>) -> str {
     let all: Vec<str> = []
@@ -75,7 +75,7 @@ test "a decision is confirmed once, for exactly the request shown" {
     let .Waiting(original) = app.phase() else { fail NotFound {} }
     let original = original.clone()
     let previous = confirmation(app.perform(.Respond { thread: .new("one"), approval: original.clone(), allow: true }))
-    assert previous > 0 && app.busy()
+    assert previous.number > 0 && app.busy()
     // Canonically equivalent Unicode can describe different command bytes.
     let _ = app.apply(model.workspace.ConnectedState { threads: [waiting_row("echo cafe\u{301}")], ..state.clone() })
     assert writes(app.perform(.Confirmed { ticket: previous, accepted: true })) == ""

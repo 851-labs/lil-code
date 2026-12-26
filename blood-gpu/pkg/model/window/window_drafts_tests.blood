@@ -7,7 +7,7 @@ priv fn editor(move value: model.workspace.SavedWindow) -> WindowDrafts {
 priv fn saving(effects: Vec<Effect>) -> str {
     if effects.len() != 1 { return "${effects.len()} effects" }
     match effects[0] {
-        .SaveSoon { revision } => "wait $revision"
+        .SaveSoon { revision } => "wait ${revision.number}"
         .Save { window, flush } => if flush { "flush ${window.fresh.text}" } else { "save ${window.fresh.text}" }
         _ => "another effect"
     }
@@ -75,7 +75,7 @@ test "a flush waits for the save before it" {
     let d = editor(model.workspace.SavedWindow {})
     d.write("first", .None)
     assert saving(d.save_soon()) == "wait 1"
-    assert saving(d.save_due(1)) == "save first"
+    assert saving(d.save_due(Revision { number: 1 })) == "save first"
     d.write("last", .None)
     assert d.flush().is_empty()
     assert saving(d.saved(true)) == "flush last"
@@ -86,11 +86,11 @@ test "a flush waits for the save before it" {
 test "everything asked for during a save becomes one more save, which flushes if any of it did" {
     let d = editor(model.workspace.SavedWindow {})
     d.write("first", .None)
-    assert saving(d.save_due(1)) == "save first"
+    assert saving(d.save_due(Revision { number: 1 })) == "save first"
     d.write("second", .None)
     assert d.flush().is_empty()
     d.write("third", .None)
-    assert d.save_due(3).is_empty() && d.save_due(3).is_empty()
+    assert d.save_due(Revision { number: 3 }).is_empty() && d.save_due(Revision { number: 3 }).is_empty()
     assert saving(d.saved(true)) == "flush third"
     assert d.saved(true).is_empty() && !d.busy()
 }
@@ -99,8 +99,8 @@ test "an outdated wait saves nothing and samples never save" {
     let d = editor(model.workspace.SavedWindow {})
     d.write("a", .None)
     d.write("ab", .None)
-    assert d.save_due(1).is_empty()
-    assert saving(d.save_due(2)) == "save ab"
+    assert d.save_due(Revision { number: 1 }).is_empty()
+    assert saving(d.save_due(Revision { number: 2 })) == "save ab"
     let sample = WindowDrafts {}
     sample.write("a", .None)
     assert sample.save_soon().is_empty() && sample.flush().is_empty()
@@ -109,11 +109,11 @@ test "an outdated wait saves nothing and samples never save" {
 test "the next save recovers from a failed one" {
     let d = editor(model.workspace.SavedWindow {})
     d.write("first", .None)
-    let _ = d.save_due(1)
+    let _ = d.save_due(Revision { number: 1 })
     let _ = d.saved(false)
     assert d.problem
     d.write("second", .None)
-    let _ = d.save_due(2)
+    let _ = d.save_due(Revision { number: 2 })
     let _ = d.saved(true)
     assert !d.problem
 }
@@ -171,7 +171,7 @@ test "any order of edits, sends and answers loses no text and reuses no request"
                 if known && answer != 3 { assert d.input(to).text == draft.text && d.input(to).request.is_none() }
             }
         }
-        if kept(d.value) != before { assert d.revision > revision }
+        if kept(d.value) != before { assert d.revision.number > revision.number }
         if turn != 1 && d.value.selected != id && d.input(id) != old {
             assert d.input(id).text == old.text || d.input(id).text.is_empty()
         }

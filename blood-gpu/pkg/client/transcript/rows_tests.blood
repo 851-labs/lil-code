@@ -24,7 +24,7 @@ fn play(
     c.phase = .Streaming
     let out: Vec<model.conversation.Conversation> = [c.clone()]
     let turn = model.conversation.Turn {
-        thread: .new("played"), run: 1, project: "miso"
+        thread: .new("played"), run: model.conversation.RunId { number: 1 }, project: "miso"
         input: model.conversation.Draft { text: "Add a test", identity: c.draft.identity.clone(), access }
     }
     for step in model.samples.MockClient.run(turn) {

@@ -32,7 +32,7 @@ priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: mode
     match c.begin(move intent, input, app.now) {
         .Stopped => { let _ = app.sample.runs.remove(id) }
         .Running(decision) => {
-            let run = app.next()
+            let run = model.conversation.RunId { number: app.next() }
             app.sample.runs.insert(id.clone(), run)
             effects.push(.Run(model.conversation.Turn {
                 run, thread: id.clone(), project: app.project.clone(), input: move input, decision
@@ -95,7 +95,9 @@ priv fn model.conversation.Conversation.begin(
 }
 
 /// An event from a run. One that was stopped or replaced has nothing more to say.
-fn App.hear(mut app: App, thread: model.ThreadId, run: u64, move event: model.conversation.Event) -> Vec<Effect> {
+fn App.hear(
+    mut app: App, thread: model.ThreadId, run: model.conversation.RunId, move event: model.conversation.Event
+) -> Vec<Effect> {
     if !app.is_running(thread, run) { return [] }
     let .Some(i) = app.index(thread) else { return [] }
     let finished = event is .Finished

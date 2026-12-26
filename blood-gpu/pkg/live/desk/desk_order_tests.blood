@@ -17,7 +17,7 @@ struct Floor {
     /// Answers that wait to be heard, in any order.
     news: Vec<live.link.Update> = []
     /// Edits that wait for their time to be saved.
-    edits: Vec<(live.WindowId, u64)> = []
+    edits: Vec<(live.WindowId, model.window.Revision)> = []
     /// What the server took, by request.
     taken: Map<str, str> = Map.new()
     /// The conversations that came from it, which the next snapshot lists.

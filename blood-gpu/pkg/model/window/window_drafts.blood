@@ -7,7 +7,7 @@ pub struct WindowDrafts {
     /// Samples stay in memory. A verified workspace saves.
     pub persistent: bool = false
     /// Counts edits, so that a slow save can't pass for a newer one.
-    pub revision: u64 = 0
+    pub revision: Revision = Revision {}
     /// The last save failed.
     pub problem: bool = false
     /// Starts every request ID. A server remembers those across launches, so a
@@ -22,8 +22,8 @@ pub struct WindowDrafts {
     /// A save that was asked for while another one ran.
     priv next: Option<Saving> = .None
 }
-@derive(Copy) struct Saving { revision: u64, flush: bool, has_request: bool = false }
-priv struct RequestSave { window: model.workspace.SavedWindow, revision: u64 }
+@derive(Copy) struct Saving { revision: Revision, flush: bool, has_request: bool = false }
+priv struct RequestSave { window: model.workspace.SavedWindow, revision: Revision }
 
 /// Drafts that stay in memory unless a verified workspace saves them. That
 /// one also sets `session`.
@@ -41,7 +41,7 @@ pub fn WindowDrafts.select(mut d: WindowDrafts, id: Option<model.ThreadId>) {
     if d.value.selected == id { return }
     d.value = d.value.for_recovery()
     d.value.selected = id.clone()
-    d.revision += 1
+    d.revision.number += 1
 }
 
 /// The draft for a conversation, or the one for a new conversation.
@@ -130,7 +130,7 @@ priv fn WindowDrafts.replace(mut d: WindowDrafts, move draft: model.workspace.Sa
             let _ = d.value.threads.remove(thread.text)
         }
     }
-    d.revision += 1
+    d.revision.number += 1
 }
 
 /// Call after an edit.
@@ -138,7 +138,7 @@ pub fn WindowDrafts.save_soon(d: WindowDrafts) -> Vec<Effect> {
     if d.persistent { [.SaveSoon { revision: d.revision }] } else { [] }
 }
 /// The wait is over. A newer edit has its own wait.
-fn WindowDrafts.save_due(mut d: WindowDrafts, revision: u64) -> Vec<Effect> {
+fn WindowDrafts.save_due(mut d: WindowDrafts, revision: Revision) -> Vec<Effect> {
     if revision == d.revision { d.save(false) } else { [] }
 }
 /// Saves now. `saved` reports when everything up to here is on the disk.

@@ -91,7 +91,7 @@ priv fn Script.reply(mut s: Script, turn: model.conversation.Turn) {
         } else {
             "~/Worktrees/${turn.project}-demo"
         }
-        s.send(.Request(model.conversation.Approval { id: "example-test-${turn.run}", action: "Add a test to Tests/ExampleTests.swift", folder }))
+        s.send(.Request(model.conversation.Approval { id: "example-test-${turn.run.number}", action: "Add a test to Tests/ExampleTests.swift", folder }))
     } else {
         s.say(" Read-only mode is on, so I’ll leave the test as a suggestion.")
         s.send(.Finished)

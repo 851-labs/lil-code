@@ -11,7 +11,7 @@
 namespace client.workspace
 
 /// An approval that a person has to confirm in a sheet first.
-pub struct Review { pub ticket: u64, pub approval: model.conversation.Approval, pub allow: bool }
+pub struct Review { pub ticket: model.window.Ticket, pub approval: model.conversation.Approval, pub allow: bool }
 
 /// What a person chose in Settings, for every view of the workspace.
 @derive(Copy, Eq, Show) pub struct Preferences {

@@ -42,11 +42,15 @@ test "a decision is exclusive, and a late answer can't undo a replacement" {
     assert s.perform(.Request(asked.clone())) is .Some(.Run { ticket: first, request, .. }) && request == asked
     assert s.perform(.Request(asked.clone())).is_none() && s.perform(.Request(.Check)).is_none()
     let _ = s.perform(.Replace(model.samples.AccessSample.Denied.report()))
-    let _ = s.perform(.Result { ticket: 1, report: model.samples.AccessSample.Current.report() })
+    let _ = s.perform(.Result {
+        ticket: AccessTicket { number: 1 }, report: model.samples.AccessSample.Current.report()
+    })
     assert s.report.connection == ServerConnection.Denied && s.pending.is_none() && s.receipt == ""
     let _ = s.perform(.Request(.Check))
     let _ = s.perform(.Cancel)
-    let _ = s.perform(.Result { ticket: 3, report: model.samples.AccessSample.Current.report() })
+    let _ = s.perform(.Result {
+        ticket: AccessTicket { number: 3 }, report: model.samples.AccessSample.Current.report()
+    })
     assert s.report.connection == ServerConnection.Denied && s.pending.is_none()
 }
 /// Sends a request and lets the helper answer it.

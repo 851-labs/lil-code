@@ -80,7 +80,8 @@ priv fn check_usable(report: model.server.ServerReport) fails { HelperFailure } 
 
 /// Answers a request from someone who last saw `current`. Pass the result back with its ticket.
 pub fn MockHelper.run(
-    mut h: MockHelper, ticket: u64, request: model.server.AccessRequest, current: model.server.ServerReport
+    mut h: MockHelper, ticket: model.server.AccessTicket, request: model.server.AccessRequest
+    current: model.server.ServerReport
 ) -> model.server.AccessAction {
     let answer: Result<model.server.ServerReport, HelperFailure> = match request {
         .Check => .Ok(h.look(current))

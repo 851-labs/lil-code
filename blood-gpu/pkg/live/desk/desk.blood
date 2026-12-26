@@ -66,7 +66,7 @@ pub fn Desk.new() -> Desk { Desk {} }
 /// The accounts panel's errands belong to no window.
 @derive(Copy) struct Waiting { ticket: live.Ticket, window: Option<live.WindowId>, purpose: Purpose }
 /// A request carries the number that the window's model gave it.
-@derive(Copy, Eq) enum Purpose { Request(u64), Save, Load, Project, Account, SignIn, Panel }
+@derive(Copy, Eq) enum Purpose { Request(model.window.Ticket), Save, Load, Project, Account, SignIn, Panel }
 
 priv fn Desk.next(mut d: Desk) -> u64 {
     d.made += 1
@@ -218,7 +218,7 @@ pub struct Handled {
     pub rest: Option<model.window.Effect> = .None
 }
 priv fn Desk.refuse(
-    mut d: Desk, own: live.Ticket, ticket: u64, failure: model.workspace.ConversationFailure
+    mut d: Desk, own: live.Ticket, ticket: model.window.Ticket, failure: model.workspace.ConversationFailure
 ) -> Handled {
     let .Some(Waiting { window: .Some(window), .. }) = d.answered(own) else { return Handled {} }
     Handled { deliveries: [.Act { window, action: .Reply { ticket, result: .Err(failure) } }] }

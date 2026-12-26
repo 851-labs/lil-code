@@ -129,10 +129,12 @@ pub fn entries(move blocks: Vec<Block>) -> Vec<Entry> {
     list
 }
 
+/// Tells one run of a conversation from another.
+@derive(Copy, Eq) pub struct RunId { pub number: u64 = 0 }
+
 /// Everything a client needs to run a turn.
 pub struct Turn {
-    /// Tells this run from an earlier one of the same conversation.
-    pub run: u64 = 0
+    pub run: RunId = RunId {}
     pub thread: model.ThreadId
     pub project: str
     pub input: Draft
