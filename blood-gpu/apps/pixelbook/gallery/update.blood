@@ -126,7 +126,9 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
                 s.choose(all[((i + by + n) % n).to_u64()], 0, mut cmds)
             }
         }
-        .ResetExample => if !s.palette.is_open() && s.seen.reset is .Some(i) { s.section(s.page.id, i, .Reset, mut cmds) }
+        .ResetExample => if !s.palette.is_open() && s.seen.reset is .Some(i) {
+            s.section(s.page.id, i, .Reset, mut cmds)
+        }
         .Seen(seen) => {
             if seen.current != s.seen.current {
                 let id = "${seen.current}"

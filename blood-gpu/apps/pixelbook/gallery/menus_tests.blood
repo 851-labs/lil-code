@@ -34,7 +34,7 @@ test "behind a sheet the menu bar only brings the main window forward" {
     d.wait(60)
     d.choose("Next Component")
     d.choose("Command Palette…")
-    assert d.id() == "approval" && !d.s.palette.open
+    assert d.id() == "approval" && !d.s.palette.is_open()
     let asked = d.s.asked
     d.choose("Pixelbook")
     assert d.s.asked == asked + 1
@@ -47,7 +47,7 @@ test "behind a sheet the menu bar only brings the main window forward" {
 test "the palette is no sheet: its own command closes it again" {
     let d = Desk.make("buttons")
     d.choose("Command Palette…")
-    assert d.s.palette.open
+    assert d.s.palette.is_open()
     d.choose("Command Palette…")
-    assert !d.s.palette.open
+    assert !d.s.palette.is_open()
 }
