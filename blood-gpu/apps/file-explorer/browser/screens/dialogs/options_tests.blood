@@ -137,3 +137,45 @@ test "a service that knows nothing is asked once for each place" {
     let _ = std.sync.Mutex.into_inner(move held)
     assert std.sync.Mutex.into_inner(move notes).calls == [.Of(DOCUMENTS), .Usual, .Keep(DOCUMENTS)]
 }
+/// The files of browser 1 under their headings, as the model has them.
+priv fn under_heads(d: kit.testing.Desk<Page, Told>) -> Vec<(str, Vec<file_explorer.browser.Item>)> {
+    let out: Vec<(str, Vec<file_explorer.browser.Item>)> = []
+    let .Some(l) = d.page.disks[0].blocks[1].listing else { return out }
+    for i in 0..l.rows.groups.len() {
+        let end = if i + 1 < l.rows.groups.len() { l.rows.groups[i + 1].from } else { l.rows.order.len() }
+        out.push((
+            l.rows.groups[i].title.clone(), [l.items[l.rows.order[at]].clone() for at in l.rows.groups[i].from..end]
+        ))
+    }
+    out
+}
+test "sorting orders the files inside their groups and leaves the groups alone" {
+    for look in [file_explorer.views.Look.Icons, .List, .Gallery] {
+        let d = opened(look)
+        run(mut d, 1, "group-kind")
+        run(mut d, 1, "sort-size")
+        let first = under_heads(d)
+        let titles = [title.clone() for (title, _) in first]
+        assert titles.len() > 1
+        for (_, items) in first {
+            for i in 1..items.len() { assert (items[i - 1].size ?? 0) >= (items[i].size ?? 0) }
+        }
+        let ids = names(d, 1)
+        // Once more turns the files around, and the groups stay where they were.
+        run(mut d, 1, "sort-size")
+        let then = under_heads(d)
+        assert [title.clone() for (title, _) in then] == titles && names(d, 1) != ids
+        assert d.page.disks[0].blocks[1].order.group is .Some(.Kind)
+        run(mut d, 1, "group-none")
+        assert d.page.disks[0].blocks[1].order.by is .Size && d.page.disks[0].blocks[1].order.reversed
+    }
+}
+test "a click on a heading of a column sorts inside the groups" {
+    let d = opened(.List)
+    run(mut d, 1, "group-kind")
+    let titles = [title.clone() for (title, _) in under_heads(d)]
+    d.say(Told { at: 1, msg: .List(.Sort(5)) })
+    d.frames(4)
+    let o = d.page.disks[0].blocks[1].order
+    assert o.by is .Size && o.group is .Some(.Kind) && [title.clone() for (title, _) in under_heads(d)] == titles
+}

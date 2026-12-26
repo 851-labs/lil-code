@@ -32,6 +32,8 @@ pub enum Msg {
     ShareFrom(file_explorer.outside.Frame)
     /// The menu with this number has waited long enough for the names of the apps.
     MenuNow(u64)
+    /// The choice with this number has stayed for a while.
+    ChoiceStays(u64)
     Go(file_explorer.browser.Spot)
     Group(Option<file_explorer.browser.By>)
     Sort(file_explorer.browser.By)
@@ -141,6 +143,9 @@ pub struct State {
     priv look_open: Option<OpenLook> = .None
     priv shares: bool = false
     priv apps: Apps = .Unasked
+    /// What is chosen, as far as Open With in the menu bar goes, and how often that changed.
+    priv lit: Vec<str> = []
+    priv lit_turn: u64 = 0
     /// How many menus were opened, which numbers them.
     priv menus: u64 = 0
     priv next: Next = .Nothing

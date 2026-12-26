@@ -360,6 +360,31 @@ test "sharing offers what is chosen, and Open With has the apps for it" {
     d.say(Told { at: 1, msg: .OpenWith(app.clone()) })
     assert d.page.disks[0].world.opened == [("$HOME/Documents/Lease.pdf", .Some(app))]
 }
+priv fn apps(d: kit.testing.Desk<Page, Told>) -> Vec<str> { d.page.disks[0].blocks[1].app_entries() }
+test "the menu bar has the apps for what is chosen, once that stays" {
+    let d = opened(.Icons)
+    let lease = "$HOME/Documents/Lease.pdf"
+    choose(mut d, 1, lease)
+    // Anything makes the browser see the choice.
+    run(mut d, 1, "nothing")
+    assert apps(d).is_empty()
+    d.wait(400)
+    let shown = apps(d)
+    assert !shown.is_empty() && shown[0] == "open-with-0"
+    let o = d.page.disks[0].blocks[1].offer()
+    assert o.menus[0].entries.any({ e => e is .Sub { title, commands } && title == "Open With" && commands == shown })
+    assert o.command("open-with-0") is .Some(c) && c.symbol is .Custom { name, .. } && name.starts_with("/")
+    run(mut d, 1, "open-with-0")
+    let s: view State = d.page.disks[0].blocks[1]
+    let .Known { all, .. } = s.apps else { assert false }
+    assert d.page.disks[0].world.opened == [(lease.clone(), .Some(all[0].path.clone()))]
+    // They are not for a folder, and gone before anything could open it.
+    choose(mut d, 1, "$HOME/Documents/Travel")
+    run(mut d, 1, "nothing")
+    assert apps(d).is_empty()
+    d.wait(400)
+    assert apps(d).is_empty()
+}
 test "only Backspace with exactly its keys deletes from the list" {
     let lease = "$HOME/Documents/Lease.pdf"
     for (mods, goes) in [

@@ -23,6 +23,7 @@ priv fn shown(paths: Vec<str>) -> Vec<file_explorer.outside.Shown> {
 }
 /// Something else may be chosen now. An open Quick Look shows that, and keeps what it has if there is nothing.
 fn State.follow_choice(mut s: State) needs { file_explorer.outside.QuickLook } {
+    if s.look_open is .None { return }
     let paths = s.lookable()
     let ticket = if s.look_open is .Some(l) && !paths.is_empty() && paths != l.paths { l.ticket } else { return }
     file_explorer.outside.QuickLook.turn(ticket, shown(paths), 0)
@@ -91,7 +92,7 @@ fn State.show_menu(mut s: State, number: u64, mut cmds: ui.Cmds<Msg>) {
     cmds.context_menu(s.file_menu())
 }
 /// Asks which apps open the chosen files, if they are all of one kind. Says whether that is known already.
-priv fn State.ask_apps(mut s: State) -> bool needs { file_explorer.browser.Folders } {
+fn State.ask_apps(mut s: State) -> bool needs { file_explorer.browser.Folders } {
     let paths = s.chosen()
     let first = if paths.is_empty() { "" } else { paths[0].clone() }
     let alike = if s.item(first) is .Some(one) {
@@ -110,6 +111,54 @@ priv fn State.ask_apps(mut s: State) -> bool needs { file_explorer.browser.Folde
     s.apps = .Asked { of: move first, ticket, menu: .None }
     false
 }
+/// How long a choice has to stay until its apps are looked up. The arrow keys pass many files in that time.
+priv const STAYS_MS: i64 = 200
+/// The menu bar has no apps for a choice of more files than this. It would compare all of them at each message.
+priv const MOST_LIT: u64 = 100
+/// Something else may be chosen now, and Open With in the menu bar is about that.
+fn State.follow_apps(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let n = s.count_chosen()
+    if n == 0 && s.lit.is_empty() { return }
+    let now: Vec<str> = if n > MOST_LIT { [] } else { s.chosen() }
+    if now == s.lit { return }
+    s.lit = move now
+    s.lit_turn += 1
+    let first = if s.lit.is_empty() { "" } else { s.lit[0].clone() }
+    let about = match s.apps { .Unasked => true, .Asked { of, .. } | .Known { of, .. } => of == first }
+    // A menu that waits for its apps has asked for them already.
+    if !about && !(s.apps is .Asked { menu: .Some(_), .. }) { s.apps = .Unasked }
+    if !s.lit.is_empty() { cmds.after(std.time.millis(STAYS_MS), .ChoiceStays(s.lit_turn)) }
+}
+/// Open With as commands, for the menu bar.
+fn State.app_commands(s: State) -> Vec<kit.commands.Command> {
+    let .Known { all, .. } = s.apps else { return [] }
+    let out: Vec<kit.commands.Command> = []
+    for i in 0..all.len() {
+        let c = kit.commands.Command.new("open-with-$i", app_title(all[i]))
+        // A menu shows the icon of the app for its path.
+        c.symbol = .Custom { name: all[i].path.clone(), width: 16.0 }
+        out.push(move c)
+    }
+    out
+}
+fn State.app_called(s: State, command: str) -> Option<str> {
+    let .Known { all, .. } = s.apps else { return .None }
+    for i in 0..all.len() { if command == "open-with-$i" { return .Some(all[i].path.clone()) } }
+    .None
+}
+/// The names of these commands, with a line after the usual app.
+fn State.app_entries(s: State) -> Vec<str> {
+    let .Known { all, .. } = s.apps else { return [] }
+    let out: Vec<str> = []
+    for i in 0..all.len() {
+        out.push("open-with-$i")
+        if all[i].usual && all.len() > 1 { out.push("") }
+    }
+    out
+}
+priv fn app_title(a: file_explorer.browser.App) -> str {
+    if a.usual { "${a.title} (default)" } else { a.title.clone() }
+}
 /// Whether it was the answer to that.
 fn State.hear_apps(mut s: State, h: file_explorer.browser.Heard, mut cmds: ui.Cmds<Msg>) -> bool {
     let (of, waits) = if s.apps is .Asked { of, ticket, menu } && h.ticket == .Some(ticket) {
@@ -126,7 +175,7 @@ fn State.with_apps(s: State, mut m: ui.Menu<Msg>) {
     if all.is_empty() { return }
     m.menu("Open With") { mut m =>
         for a in all {
-            m.item(if a.usual { "${a.title} (default)" } else { a.title.clone() }, .OpenWith(a.path.clone()))
+            m.item(app_title(a), .OpenWith(a.path.clone()))
             m.icon_of(a.path)
             if a.usual && all.len() > 1 { m.line() }
         }

@@ -81,6 +81,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
     s.prune()
     s.settle_view(cmds.now())
     s.follow_choice()
+    s.follow_apps(mut cmds)
     asks
 }
 priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
@@ -161,6 +162,7 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec
         .Aim(m) => s.on_aim(m, mut cmds)
         .Lent(d) => s.hear_lent(d)
         .MenuNow(n) => s.show_menu(n, mut cmds)
+        .ChoiceStays(turn) => if turn == s.lit_turn { let _ = s.ask_apps() }
         .Path(m) => match kit.bars.answer(move m, mut cmds) {
             .Some(.Item(path)) => if !path.is_empty() && !(s.item(path) is .Some(i) && !i.kind.opens()) {
                 s.go(.Folder(move path), mut cmds)
@@ -386,6 +388,7 @@ pub fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
     s.prune()
     s.settle_view(cmds.now())
     s.follow_choice()
+    s.follow_apps(mut cmds)
     asks
 }
 priv fn State.perform(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
@@ -407,6 +410,10 @@ priv fn State.perform(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec
     if command.starts_with("group-") {
         s.order.group = by_called(command[6..command.len()])
         s.arrange()
+        return []
+    }
+    if s.app_called(command) is .Some(app) {
+        s.asked.push(file_explorer.browser.Opener.open(s.chosen(), .Some(app)))
         return []
     }
     if command.starts_with("recent-") {
