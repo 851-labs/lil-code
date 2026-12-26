@@ -16,11 +16,16 @@ test "every story says what its controls are" {
     assert faults.is_empty()
 }
 
-test "whatever Tab reaches in a story has a focus ring" {
+/// The sections of the catalog, each with a test below. They run side by side.
+priv const PARTS: [str; 5] = ["Conversation", "Performance", "Navigation", "Primitives", "Foundations"]
+/// Whether Tab makes `least` stops or more in the stories of a section, all with a ring or a caret.
+priv fn has_rings(section: str, least: u64) -> bool {
     let d = Desk.make("transcript")
     let faults: Vec<str> = []
-    let stops = 0
-    for s in leaves(d.s.all) {
+    let stops: u64 = 0
+    let all: Vec<Story> = []
+    for item in catalog() { if item.title == section { all.append_move(item.leaves()) } }
+    for s in all {
         d.say(.Open(s.id.clone()))
         d.wait(3)
         // Also backward: Tab in a large text field writes a tab.
@@ -41,8 +46,17 @@ test "whatever Tab reaches in a story has a focus ring" {
         }
     }
     for f in faults { dbg("$f") }
-    assert stops > 500 && faults.is_empty()
+    stops >= least && faults.is_empty()
 }
+test "whatever Tab reaches in Conversation has a focus ring" { assert has_rings("Conversation", 300) }
+test "whatever Tab reaches in Performance has a focus ring" { assert has_rings("Performance", 20) }
+test "whatever Tab reaches in Navigation has a focus ring" { assert has_rings("Navigation", 150) }
+test "whatever Tab reaches in Primitives has a focus ring" { assert has_rings("Primitives", 280) }
+test "whatever Tab reaches in Foundations has a focus ring" { assert has_rings("Foundations", 80) }
+test "every story belongs to a section whose focus rings are tested" {
+    for item in catalog() { assert PARTS.any({ t => t == item.title }) }
+}
+
 /// More than any story has.
 priv const TAB_STOPS: u64 = 80
 /// The search at the top of a menu or of the palette needs no ring: it has no box of its own, and its caret
