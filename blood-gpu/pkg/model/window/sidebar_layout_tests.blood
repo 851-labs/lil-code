@@ -54,15 +54,18 @@ test "pinned and archived conversations keep their place in a section" {
         mut app
         .Create { section: model.workspace.ThreadSection { id: .new("a"), name: "Roadmap" }, moving: .Some(ids[0].clone()) }
     )
-    assert organize(mut app, .Move { thread: ids[1].clone(), section: .Some(.new("a")), before: "" })
+    assert organize(mut app, .Move { thread: ids[1].clone(), destination: .Section { id: .new("a"), spot: .End } })
     assert section_order(l, app) == [ids[0].clone(), ids[1].clone()]
     assert organize(mut app, .Pin { thread: ids[0].clone(), pinned: true })
-    assert organize(mut app, .Move { thread: ids[2].clone(), section: .Some(.new("a")), before: "" })
+    assert organize(mut app, .Move { thread: ids[2].clone(), destination: .Section { id: .new("a"), spot: .End } })
     assert section_order(l, app) == [ids[1].clone(), ids[2].clone()]
     assert organize(mut app, .Pin { thread: ids[0].clone(), pinned: false })
     assert section_order(l, app) == ids
     assert organize(mut app, .Archive { thread: ids[1].clone(), archived: true })
-    assert organize(mut app, .Move { thread: ids[2].clone(), section: .Some(.new("a")), before: ids[0].clone() })
+    assert organize(
+        mut app
+        .Move { thread: ids[2].clone(), destination: .Section { id: .new("a"), spot: .Before(ids[0].clone()) } }
+    )
     assert organize(mut app, .Archive { thread: ids[1].clone(), archived: false })
     assert section_order(l, app) == [ids[2].clone(), ids[0].clone(), ids[1].clone()]
 }

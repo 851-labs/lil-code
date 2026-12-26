@@ -93,14 +93,15 @@ priv fn Sidebar.thread_items(s: Sidebar, app: model.window.App, id: str, mut m: 
     kit.menu_symbol(mut m, if t.pinned { .PinSlash } else { .Pin })
     kit.submenu(mut m, "Move to Section", .Folder) { mut g =>
         g.item(
-            "None", .Organize { change: .Move { thread: id.clone(), section: .None, before: "" }, reveal: id.clone() },
+            "None", .Organize { change: .Move { thread: id.clone(), destination: .Ungrouped }, reveal: id.clone() },
         )
         g.checked(!t.pinned && t.section_id is .None)
         for one in app.sections {
             g.item(
                 one.name,
                 .Organize {
-                    change: .Move { thread: id.clone(), section: .Some(one.id.clone()), before: "" }, reveal: id.clone()
+                    change: .Move { thread: id.clone(), destination: .Section { id: one.id.clone(), spot: .End } }
+                    reveal: id.clone()
                 },
             )
             g.checked(!t.pinned && t.section_id == Option.Some(one.id.clone()))
@@ -129,19 +130,18 @@ priv fn Sidebar.order_items(s: Sidebar, t: model.conversation.Conversation, mut 
     if n < 2 { return }
     for down in [false, true] {
         let can = if down { i + 1 < n } else { i > 0 }
-        let before = if down {
-            if i + 2 < n { order[i + 2].clone() } else { "" }
-        } else if i > 0 {
-            order[i - 1].clone()
+        // Past the next one, or in front of the one before.
+        let next = if down { i + 2 } else { std.num.max<u64>(i, 1) - 1 }
+        let spot: model.workspace.Spot = if next < n { .Before(order[next].clone()) } else { .End }
+        let destination: model.workspace.Destination = if !t.pinned && t.section_id is .Some(id) {
+            .Section { id: id.clone(), spot }
         } else {
-            ""
+            .Pinned(spot)
         }
-        let change: model.window.ThreadOrganization = if t.pinned {
-            .InsertPinned { thread: t.id.clone(), before }
-        } else {
-            .Move { thread: t.id.clone(), section: t.section_id.clone(), before }
-        }
-        m.item(if down { "Move Down" } else { "Move Up" }, .Organize { change, reveal: t.id.clone() })
+        m.item(
+            if down { "Move Down" } else { "Move Up" },
+            .Organize { change: .Move { thread: t.id.clone(), destination }, reveal: t.id.clone() },
+        )
         kit.menu_symbol(mut m, if down { .ArrowDown } else { .ArrowUp })
         m.enabled(can)
     }

@@ -170,6 +170,8 @@ fn Api.respond(
     )?
 }
 
+priv fn before(spot: model.workspace.Spot) -> str { if spot is .Before(next) { next.clone() } else { "" } }
+
 /// One change to the sidebar. `thread.update` takes a placement only on its own.
 fn Api.arrange(
     a: Api, id: model.RequestId, edit: model.workspace.SidebarEdit
@@ -213,12 +215,12 @@ fn Api.arrange(
             body.archived = .Some(archived)
             "thread.update"
         }
-        .Place { thread, destination, before } => {
+        .Place { thread, destination } => {
             body.thread_id = thread.clone()
             body.placement = .Some(match destination {
-                .Pinned => PlacementBody { kind: "pinned", before_thread_id: before.clone() }
-                .Section(section) => PlacementBody {
-                    kind: "section", section_id: .Some(section.clone()), before_thread_id: before.clone()
+                .Pinned(spot) => PlacementBody { kind: "pinned", before_thread_id: before(spot) }
+                .Section { id: section, spot } => PlacementBody {
+                    kind: "section", section_id: .Some(section.clone()), before_thread_id: before(spot)
                 }
                 .Ungrouped => PlacementBody { kind: "default" }
             })

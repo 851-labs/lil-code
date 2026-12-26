@@ -1,7 +1,6 @@
 /// Arranging the sidebar: sections, pins, titles and the archive.
 namespace model.window
 
-/// Nothing to move, or no section, is `.None`. An empty `before` means the end.
 @derive(Eq) pub enum ThreadOrganization {
     Create { section: model.workspace.ThreadSection, moving: Option<str> }
     Rename { section: model.SectionId, name: str }
@@ -9,8 +8,7 @@ namespace model.window
     Reorder { section: model.SectionId, down: bool }
     Remove(model.SectionId)
     Title { thread: str, title: str }
-    Move { thread: str, section: Option<model.SectionId>, before: str }
-    InsertPinned { thread: str, before: str }
+    Move { thread: str, destination: model.workspace.Destination }
     Pin { thread: str, pinned: bool }
     Archive { thread: str, archived: bool }
 }
@@ -65,24 +63,24 @@ fn App.organize(mut app: App, change: ThreadOrganization) -> bool {
             app.threads[i].title = move title
             true
         }
-        .Move { thread, section, before } => {
+        .Move { thread, destination } => {
             let .Some(i) = app.active(thread) else { return false }
-            if section is .Some(id) {
-                if app.section_index(id).is_none() || !app.place(i, before, .Section(id.clone())) { return false }
-            } else {
-                if !before.is_empty() { return false }
-                app.threads[i].section_position = .None
-                app.threads[i].pinned_position = .None
-                app.threads[i].pinned = false
+            match destination {
+                .Ungrouped => {
+                    app.threads[i].section_id = .None
+                    app.threads[i].section_position = .None
+                    app.threads[i].pinned_position = .None
+                    app.threads[i].pinned = false
+                    true
+                }
+                .Pinned(spot) => app.place(i, .None, spot)
+                .Section { id, spot } => app.section_index(id) is .Some(_) && app.place(i, .Some(id.clone()), spot)
             }
-            app.threads[i].section_id = section.clone()
-            true
         }
-        .InsertPinned { thread, before } => app.active(thread) is .Some(i) && app.place(i, before, .Pinned)
         .Pin { thread, pinned } => {
             let .Some(i) = app.active(thread) else { return false }
             if app.threads[i].pinned == pinned { return false }
-            if pinned { return app.place(i, "", .Pinned) }
+            if pinned { return app.place(i, .None, .End) }
             app.threads[i].pinned = false
             app.threads[i].pinned_position = .None
             true
@@ -101,11 +99,12 @@ pub fn App.section_index(app: App, id: model.SectionId) -> Option<u64> { app.sec
 /// A conversation that can still move.
 priv fn App.active(app: App, id: str) -> Option<u64> { app.threads.find_index { t => t.id == id && !t.archived } }
 
-/// Puts a conversation among the pinned ones or a section's. Archived members
+/// Puts a conversation in a section, or without one among the pinned. Archived members
 /// keep their place in the order but are never a drop target.
-priv fn App.place(mut app: App, source: u64, before: str, destination: model.workspace.Destination) -> bool {
-    let pinned = destination is .Pinned
-    let section: Option<model.SectionId> = if destination is .Section(id) { .Some(id.clone()) } else { .None }
+priv fn App.place(
+    mut app: App, source: u64, section: Option<model.SectionId>, spot: model.workspace.Spot
+) -> bool {
+    let pinned = section is .None
     let order: Vec<u64> = []
     for i in 0..app.threads.len() {
         if i == source { continue }
@@ -114,8 +113,8 @@ priv fn App.place(mut app: App, source: u64, before: str, destination: model.wor
     }
     order.sort_by { a, b => app.rank(a, pinned).cmp(app.rank(b, pinned)) }
     let at = order.len()
-    if !before.is_empty() {
-        let .Some(target) = order.find_index { i => app.threads[i].id == before } else { return false }
+    if spot is .Before(next) {
+        let .Some(target) = order.find_index { i => app.threads[i].id == next } else { return false }
         let anchor = app.threads[order[target]].clone()
         if anchor.archived || anchor.pinned != pinned { return false }
         at = target
@@ -123,7 +122,10 @@ priv fn App.place(mut app: App, source: u64, before: str, destination: model.wor
     // `at` is at most the length.
     order.insert(at, source) ?? ()
     app.threads[source].pinned = pinned
-    if !pinned { app.threads[source].pinned_position = .None }
+    if !pinned {
+        app.threads[source].pinned_position = .None
+        app.threads[source].section_id = section.clone()
+    }
     for position in 0..order.len() {
         let i = order[position]
         if pinned {
@@ -155,7 +157,9 @@ priv fn App.edits(app: App, change: ThreadOrganization) -> Vec<model.workspace.S
             let .Some(name) = model.workspace.valid_section_name(section.name, app.sections, .None) else { return [] }
             let edits: Vec<model.workspace.SidebarEdit> = [.Create { id: section.id.clone(), name }]
             if moving is .Some(thread) {
-                edits.push(.Place { thread: thread.clone(), destination: .Section(section.id.clone()), before: "" })
+                edits.push(.Place {
+                    thread: thread.clone(), destination: .Section { id: section.id.clone(), spot: .End }
+                })
             }
             edits
         }
@@ -179,17 +183,7 @@ priv fn App.edits(app: App, change: ThreadOrganization) -> Vec<model.workspace.S
             let .Some(title) = model.words.cleaned(title, 200) else { return [] }
             [.Title { thread: thread.clone(), title }]
         }
-        .Move { thread, section, before } => {
-            let destination: model.workspace.Destination = if section is .Some(id) {
-                .Section(id.clone())
-            } else {
-                .Ungrouped
-            }
-            [.Place { thread: thread.clone(), destination, before: before.clone() }]
-        }
-        .InsertPinned { thread, before } => [.Place {
-            thread: thread.clone(), destination: .Pinned, before: before.clone()
-        }]
+        .Move { thread, destination } => [.Place { thread: thread.clone(), destination: destination.clone() }]
         .Pin { thread, pinned } => [.Pin { thread: thread.clone(), pinned }]
         .Archive { thread, archived } => [.Archive { thread: thread.clone(), archived }]
     }

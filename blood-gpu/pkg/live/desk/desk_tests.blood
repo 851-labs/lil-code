@@ -186,14 +186,15 @@ test "sidebar edits show at once, go one by one, and follow a new section’s re
     let (d, window, p) = seated([])?
     let first = d.handle(window, mut p.app, .Send(.Organize(.Create { id: .new("temporary"), name: "Work" })), 0)
     let second = d.handle(
-        window, mut p.app, .Send(.Organize(.Place { thread: "t", destination: .Section(.new("temporary")), before: "" })), 0
+        window, mut p.app
+        .Send(.Organize(.Place { thread: "t", destination: .Section { id: .new("temporary"), spot: .End } })), 0
     )
     d.play(window, mut p, [])
     let ticket = ticket_of(first.errands)
     assert first.errands.len() == 1 && ticket != 0 && second.errands.is_empty()
     assert p.app.state.directory is .Some(shown) && shown.sections.len() == 1 && shown.sections[0].members == ["t"]
     let (_, next) = d.hear(.Answer(.Sidebar { ticket, section: .Some(.new("real")) }))
-    assert next[0] is .Send(.Arrange { edit: .Place { destination: .Section(to), .. }, .. }) && to.text == "real"
+    assert next[0] is .Send(.Arrange { edit: .Place { destination: .Section { id: to, .. }, .. }, .. }) && to.text == "real"
     let _ = d.hear(.Answer(.Sidebar { ticket: ticket_of(next), failure: .Some(.Offline) }))
     d.play(window, mut p, [])
     assert p.app.state.directory is .Some(left) && left.sections[0].members.is_empty()

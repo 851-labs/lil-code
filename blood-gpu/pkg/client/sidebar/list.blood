@@ -93,11 +93,15 @@ fn Sidebar.on_list(mut s: Sidebar, move m: kit.navigation.Msg, app: model.window
 priv fn Sidebar.drop(mut s: Sidebar, id: str, group: str, before: str, app: model.window.App) -> Out {
     let .Some(.Thread(thread)) = model.window.SidebarItem.from_key(id) else { return .Nothing }
     let .Some(.Group(group)) = model.window.SidebarItem.from_key(group) else { return .Nothing }
-    let next = if model.window.SidebarItem.from_key(before) is .Some(.Thread(next)) { next.clone() } else { "" }
-    let change: model.window.ThreadOrganization = match group {
-        .Pinned => .InsertPinned { thread: thread.clone(), before: next }
-        .Custom(section) => .Move { thread: thread.clone(), section: .Some(section.clone()), before: next }
-        _ => .Move { thread: thread.clone(), section: .None, before: "" }
+    let spot: model.workspace.Spot = if model.window.SidebarItem.from_key(before) is .Some(.Thread(next)) {
+        .Before(next.clone())
+    } else {
+        .End
     }
-    s.organize(change, thread, app)
+    let destination: model.workspace.Destination = match group {
+        .Pinned => .Pinned(spot)
+        .Custom(id) => .Section { id: id.clone(), spot }
+        .Main | .Archived | .Project(_) | .Host(_) => .Ungrouped
+    }
+    s.organize(.Move { thread: thread.clone(), destination }, thread, app)
 }

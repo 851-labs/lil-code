@@ -32,7 +32,7 @@ test "commands carry only what they mean" {
             model.RequestId.new("r"), .Reorder { id: .new("s"), before: .None }
         )?.body == r#"{"requestId":"r","sectionId":"s"}"#
         let place = a.arrange(
-            model.RequestId.new("r"), .Place { thread: "t", destination: .Section(.new("s")), before: "b" }
+            model.RequestId.new("r"), .Place { thread: "t", destination: .Section { id: .new("s"), spot: .Before("b") } }
         )?
         assert place.body == r#"{"requestId":"r","threadId":"t","placement":{"kind":"section","sectionId":"s","beforeThreadId":"b"}}"#
         assert place.authority == .Reader
@@ -123,7 +123,7 @@ test "real server: the sidebar takes each kind of edit" {
                 .Group(.Project)
                 .Rename { id: work.clone(), name: "Later" }
                 .Reorder { id: home.clone(), before: .Some(work) }
-                .Place { thread: thread.text.clone(), destination: .Section(home.clone()), before: "" }
+                .Place { thread: thread.text.clone(), destination: .Section { id: home.clone(), spot: .End } }
                 .Title { thread: thread.text.clone(), title: "Greeting" }
             ]
             for edit in edits { let _ = a.send(a.arrange(fresh_request()?, edit)?)? }
