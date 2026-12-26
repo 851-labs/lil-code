@@ -2,7 +2,7 @@
 namespace live.sync
 
 const HERE: DraftScope = DraftScope {
-    device: "d", client: "c", project: model.ProjectId.new("p"), account: model.AccountId.new("a")
+    device: "d", client: "c", project: .Some(.new("p")), account: .Some(.new("a"))
 }
 
 /// What a window saves right before it sends "hello".
@@ -36,7 +36,7 @@ test "an unconfirmed message comes back after a restart with its first request I
         assert after.value.fresh == before.value.fresh
         assert after.begin_submission(.None, "another model", .None) == .Some(before.value.fresh.clone())
         assert load_drafts(
-            folder.path(), DraftScope { account: model.AccountId.new("b"), ..HERE.clone() }
+            folder.path(), DraftScope { account: .Some(.new("b")), ..HERE.clone() }
         )?.windows.is_empty()
     }
 }

@@ -14,7 +14,7 @@ priv fn in_state(status: str) -> live.link.Snapshot fails { std.json.Bad } {
     w.transcripts.insert(model.ThreadId.new("t"), move p)
     w
 }
-priv fn open() -> WindowScope { WindowScope { selected: model.ThreadId.new("t") } }
+priv fn open() -> WindowScope { WindowScope { selected: .Some(.new("t")) } }
 
 test "a finished conversation can be continued, a running one stopped" {
     let done = in_state("completed")?.show(open(), 65_000)
@@ -45,7 +45,7 @@ test "nothing can be sent on what is out of date" {
 }
 
 test "a draft of a missing conversation never becomes a new prompt" {
-    let s = in_state("completed")?.show(WindowScope { selected: model.ThreadId.new("gone") }, 0)
+    let s = in_state("completed")?.show(WindowScope { selected: .Some(.new("gone")) }, 0)
     assert s.threads[0].id.text == "gone" && !s.can_send() && s.recovery == .Some(.Refresh)
 }
 
@@ -61,7 +61,7 @@ test "a new conversation needs an account" {
         account_id: model.AccountId.new("a"), name: "Work", agent: "codex", provider: "openai", auth: "subscription"
         credential_status: "localLogin"
     }]
-    let s = w.show(WindowScope { account: model.AccountId.new("a") }, 0)
+    let s = w.show(WindowScope { account: .Some(.new("a")) }, 0)
     assert s.can_send() && s.provider == .Tool(.Codex) && s.subscription && !s.accounts[0].needs_connection
     // Another account's conversation is only a title until the window moves there.
     assert s.threads[0].owner is .Some(_) && s.threads[0].messages.is_empty() && s.directory is .Some(d)
@@ -100,6 +100,6 @@ test "a new conversation starts with the branches of its project and the model o
     let w = in_state("completed")?
     w.branches.insert(model.ProjectId.new("p"), ["main"])
     w.known.accounts = [live.service.SavedAccount { id: model.AccountId.new("a"), provider: "opencode", key: true, model: "openai/example" }]
-    let s = w.show(WindowScope { project: model.ProjectId.new("p"), account: model.AccountId.new("a") }, 0)
+    let s = w.show(WindowScope { project: .Some(.new("p")), account: .Some(.new("a")) }, 0)
     assert s.branches == ["HEAD", "main"] && s.initial_model == "openai/example" && w.show(WindowScope {}, 0).branches.is_empty()
 }

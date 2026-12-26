@@ -144,8 +144,8 @@ fn Desk.index(d: Desk, window: live.WindowId) -> Option<u64> { d.windows.find_in
 fn Desk.reopened(mut d: Desk) -> Vec<Errand> {
     let open = live.link.Shown {}
     for s in d.windows {
-        if !s.selected.is_empty() && !open.threads.contains(s.selected) { open.threads.push(s.selected.clone()) }
-        if !s.project.is_empty() && !open.projects.contains(s.project) { open.projects.push(s.project.clone()) }
+        if s.selected is .Some(id) && !open.threads.contains(id) { open.threads.push(id.clone()) }
+        if s.project is .Some(id) && !open.projects.contains(id) { open.projects.push(id.clone()) }
     }
     if open == d.opened { return [] }
     d.opened = open.clone()
@@ -250,23 +250,20 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.window.App, intent: mode
             return Handled { deliveries: [.Everyone], errands: [.Connect] }
         }
         .Select(thread) => {
-            let id = thread.clone() ?? model.ThreadId {}
-            let (project, account) = d.home(d.windows[i], id)
+            let (project, account) = d.home(d.windows[i], thread)
             let same = d.windows[i].goes_to(project, account)
             if same {
                 app.drafts.select(thread)
                 return Handled { deliveries: [.Everyone], effects: app.drafts.save_soon() }
             }
-            d.windows[i].leave(app, project, account, id)
+            d.windows[i].leave(app, project, account, thread)
         }
         .ChooseProject(project) => {
-            d.windows[i].leave(
-                app, project.clone() ?? model.ProjectId {}, d.windows[i].account.clone(), model.ThreadId {}
-            )
+            d.windows[i].leave(app, project, d.windows[i].account.clone(), .None)
         }
         .ChooseAccount(account) => {
             d.windows[i].trouble = .None
-            d.windows[i].leave(app, d.windows[i].project.clone(), account.clone(), model.ThreadId {})
+            d.windows[i].leave(app, d.windows[i].project.clone(), .Some(account.clone()), .None)
         }
         other => return Handled { rest: .Some(.Send(other.clone())) }
     }
@@ -274,9 +271,11 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.window.App, intent: mode
 }
 
 /// Where a conversation belongs. A new one, or one that isn't in the list yet, stays here.
-priv fn Desk.home(d: Desk, seat: Seat, thread: model.ThreadId) -> (model.ProjectId, model.AccountId) {
-    if d.view.thread(thread) is .Some(t) {
-        (t.project_id.clone() ?? model.ProjectId {}, t.account_id.clone() ?? model.AccountId {})
+priv fn Desk.home(
+    d: Desk, seat: Seat, thread: Option<model.ThreadId>
+) -> (Option<model.ProjectId>, Option<model.AccountId>) {
+    if thread is .Some(id) && d.view.thread(id) is .Some(t) {
+        (t.project_id.clone(), t.account_id.clone())
     } else {
         (seat.project.clone(), seat.account.clone())
     }

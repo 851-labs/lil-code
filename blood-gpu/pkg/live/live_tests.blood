@@ -11,7 +11,7 @@ test "an ID is a plain string in JSON, so files and requests stay as they were" 
     let sent = std.json.decode<Sent>(text)?
     assert sent.thread == model.ThreadId.new("t") && sent.project is .None && sent.pinned.len() == 2
     assert std.json.encode(sent) == text
-    assert std.json.encode(live.service.Place {}) == r#"{"project":"","account":""}"#
+    assert std.json.encode(live.service.Place {}) == r#"{"project":null,"account":null}"#
 }
 
 test "a folder that isn’t registered yet is sent without a project" {

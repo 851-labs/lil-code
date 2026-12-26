@@ -8,8 +8,8 @@ namespace live.sync
 pub struct DraftScope {
     pub device: str
     pub client: str
-    pub project: model.ProjectId = model.ProjectId {}
-    pub account: model.AccountId = model.AccountId {}
+    pub project: Option<model.ProjectId> = .None
+    pub account: Option<model.AccountId> = .None
     pub binding: str = ""
 }
 

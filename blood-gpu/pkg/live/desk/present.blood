@@ -4,30 +4,30 @@ namespace live.desk
 /// What a window is looking at.
 @derive(Eq)
 pub struct WindowScope {
-    /// The project and account of a new conversation. Empty means none.
-    pub project: model.ProjectId = model.ProjectId {}
-    pub account: model.AccountId = model.AccountId {}
+    /// The project and account of a new conversation.
+    pub project: Option<model.ProjectId> = .None
+    pub account: Option<model.AccountId> = .None
     /// The open conversation, which brings its own project and account.
-    pub selected: model.ThreadId = model.ThreadId {}
+    pub selected: Option<model.ThreadId> = .None
     /// The open draft was sent and never confirmed.
     pub unconfirmed: bool = false
 }
 
 /// `now` is in Unix milliseconds.
 pub fn live.link.Snapshot.show(w: live.link.Snapshot, scope: WindowScope, now: u64) -> model.workspace.ConnectedState {
-    let open = w.thread(scope.selected)
-    let project = if open is .Some(t) { t.project_id.clone() ?? model.ProjectId {} } else { scope.project.clone() }
-    let account = if open is .Some(t) { t.account_id.clone() ?? model.AccountId {} } else { scope.account.clone() }
-    let record = w.account(account)
+    let open: Option<view live.sync.ThreadRecord> = if scope.selected is .Some(id) { w.thread(id) } else { .None }
+    let project = if open is .Some(t) { t.project_id.clone() } else { scope.project.clone() }
+    let account = if open is .Some(t) { t.account_id.clone() } else { scope.account.clone() }
+    let record: Option<view live.sync.AccountRecord> = if account is .Some(id) { w.account(id) } else { .None }
     let subscription = record is .Some(a) && a.billing() is .Subscription
     let agent = if open is .Some(t) { t.agent.clone() } else if record is .Some(a) { a.agent.clone() } else { "" }
     let folders = [
         model.workspace.Project { id: p.project_id.clone(), name: p.name.clone(), path: p.path.clone() ?? "" }
         for p in w.projects if w.can_use(p)
     ]
-    let saved = w.known.accounts.find_index { a => a.id == account }
+    let saved = w.known.accounts.find_index { a => account == .Some(a.id.clone()) }
     let s = model.workspace.ConnectedState {
-        project: w.project_name(project), project_id: project.known(), account_id: account.known()
+        project: w.project_name(project), project_id: project.clone(), account_id: account.clone()
         subscription
         provider: if record is .Some(a) {
             model.accounts.Provider.from_agent(a.agent)
@@ -37,27 +37,27 @@ pub fn live.link.Snapshot.show(w: live.link.Snapshot, scope: WindowScope, now: u
         account_name: if record is .Some(a) { a.name.clone() } else { "" }
         projects: folders
         accounts: [w.connected(a) for a in w.accounts], harnesses: w.harnesses(), directory: .Some(w.directory())
-        selected: scope.selected.known(), branches: w.branch_choices(project)
+        selected: scope.selected.clone(), branches: w.branch_choices(project)
         initial_model: if saved is .Some(i) { w.known.accounts[i].model.clone() } else { "" }
-        can_request_approval: !project.is_empty() && w.offers(live.sync.APPROVE), authorization_id: w.client_id.clone()
+        can_request_approval: project is .Some(_) && w.offers(live.sync.APPROVE), authorization_id: w.client_id.clone()
     }
-    if w.project(project) is .Some(p) {
+    if project is .Some(id) && w.project(id) is .Some(p) {
         s.project_path = p.path.clone() ?? ""
         s.project_available = w.phase is .Ready && w.can_use(p)
         s.project_binding = w.binding(project)
-    } else { s.project_available = project.is_empty() }
+    } else { s.project_available = project is .None }
     for t in w.threads {
-        let hidden = t.archived && t.thread_id != scope.selected
-        let here = t.owner_id == w.device_id && (t.project_id ?? model.ProjectId {}) == project
-        let ours = (t.account_id ?? model.AccountId {}) == account && t.agent == agent
+        let hidden = t.archived && scope.selected != .Some(t.thread_id.clone())
+        let here = t.owner_id == w.device_id && t.project_id == project
+        let ours = t.account_id == account && t.agent == agent
         if !hidden && here && ours { s.threads.push(w.row(t, scope.selected, subscription, now)) }
     }
     w.add_elsewhere(mut s, now)
     // Never turn the draft of a missing conversation into a new prompt.
-    if !scope.selected.is_empty() && s.threads.find_index({ r => r.id == scope.selected }) is .None {
+    if scope.selected is .Some(open) && s.threads.find_index({ r => r.id == open }) is .None {
         // The front is always there.
         s.threads.insert(
-            0, model.workspace.ConversationRow { id: scope.selected.clone(), title: "Saved conversation", model: "Default" }
+            0, model.workspace.ConversationRow { id: open.clone(), title: "Saved conversation", model: "Default" }
         ) ?? ()
     }
     w.permit(mut s, scope, now)
@@ -65,10 +65,10 @@ pub fn live.link.Snapshot.show(w: live.link.Snapshot, scope: WindowScope, now: u
 }
 
 /// `HEAD` is whatever the project's folder has checked out.
-priv fn live.link.Snapshot.branch_choices(w: live.link.Snapshot, project: model.ProjectId) -> Vec<str> {
-    if project.is_empty() { return [] }
+priv fn live.link.Snapshot.branch_choices(w: live.link.Snapshot, project: Option<model.ProjectId>) -> Vec<str> {
+    let .Some(id) = project else { return [] }
     let out: Vec<str> = ["HEAD"]
-    if w.branches.get_view(project) is .Some(names) { out.append_move(names.to_owned()) }
+    if w.branches.get_view(id) is .Some(names) { out.append_move(names.to_owned()) }
     out
 }
 
@@ -78,10 +78,10 @@ priv fn live.link.Snapshot.add_elsewhere(w: live.link.Snapshot, mut s: model.wor
     let here = s.threads.len()
     for t in w.threads {
         if s.threads.find_index({ r => r.id == t.thread_id }) is .Some(_) { continue }
-        let account = t.account_id.clone() ?? model.AccountId {}
-        let owner = if w.account(account) is .Some(a) { w.connected(a) } else {
+        let owner = if t.account_id is .Some(id) && w.account(id) is .Some(a) { w.connected(a) } else {
             model.workspace.ConnectedAccount {
-                id: account.clone(), name: "Unavailable account", provider: model.accounts.Provider.from_agent(t.agent)
+                id: t.account_id.clone() ?? model.AccountId {}, name: "Unavailable account"
+                provider: model.accounts.Provider.from_agent(t.agent)
             }
         }
         s.threads.push(model.workspace.ConversationRow {
@@ -98,8 +98,8 @@ priv fn live.link.Snapshot.add_elsewhere(w: live.link.Snapshot, mut s: model.wor
     }
 }
 
-fn live.link.Snapshot.project_name(w: live.link.Snapshot, id: model.ProjectId) -> str {
-    if id.is_empty() { return "No project" }
+fn live.link.Snapshot.project_name(w: live.link.Snapshot, project: Option<model.ProjectId>) -> str {
+    let .Some(id) = project else { return "No project" }
     if w.project(id) is .Some(p) { p.name.clone() } else { "Unavailable Project" }
 }
 
@@ -136,7 +136,7 @@ fn live.link.Snapshot.connected(w: live.link.Snapshot, a: live.sync.AccountRecor
 priv fn live.link.Snapshot.row(
     w: live.link.Snapshot
     t: live.sync.ThreadRecord
-    selected: model.ThreadId
+    selected: Option<model.ThreadId>
     subscription: bool
     now: u64
 ) -> model.workspace.ConversationRow {
@@ -164,7 +164,7 @@ priv fn live.link.Snapshot.row(
         .Completed | .Failed | .Cancelled | .Interrupted | .Unknown => ()
     }
     if t.state() is .Waiting && w.questions.get_view(t.thread_id) is .Some(q) { row.status = .Question(q.shown()) }
-    if selected == t.thread_id && page is .Some(p) { row.messages = p.messages() }
+    if selected == .Some(t.thread_id.clone()) && page is .Some(p) { row.messages = p.messages() }
     row.show_changes(w.changes.get_view(t.thread_id))
     row
 }
@@ -209,14 +209,14 @@ priv fn live.link.Snapshot.permit(
         .Failed { failure } => (failure.message(), .Some(.Reconnect))
         .Ready => {
             if !s.project_available { ("Project unavailable · Review setup", .Some(.Setup)) }
-            else if scope.selected.is_empty() {
+            else if scope.selected is .Some(id) { w.permit_open(mut s, id, now) } else {
                 if s.account_id is .Some(_) && w.offers("thread.start") { s.mode = .Open(.Send) }
                 if s.account_id is .None {
                     ("Add an account to start a conversation", .Some(.Setup))
                 } else {
                     ("", .None)
                 }
-            } else { w.permit_open(mut s, scope.selected, now) }
+            }
         }
     }
     s.notice = text.clone()

@@ -53,7 +53,7 @@ priv fn Floor.draw(mut f: Floor) {
         }
         let .Some(i) = f.at(a.id) else { continue }
         let s = f.windows[i].app.state.clone()
-        let own = a.bound is .Some(scope) && scope.account.known() == s.account_id
+        let own = a.bound is .Some(scope) && scope.account == s.account_id
         f.check(s.locked() || s.selected is .Some(_) || own, "a window shows drafts of another account")
     }
 }
@@ -158,7 +158,7 @@ priv fn Floor.turn_server(mut f: Floor) fails { std.json.Bad } {
     let thread = if job is .Reply { thread: open, .. } { open.clone() } else { model.ThreadId.new("n-$id") }
     if job is .Start { start, .. } && known is .None {
         f.threads.push(live.sync.ThreadRecord {
-            thread_id: thread.clone(), account_id: .Some(start.account.clone()), ..snapshot()?.threads[0]
+            thread_id: thread.clone(), account_id: start.account.clone(), ..snapshot()?.threads[0]
         })
     }
     if luck == 2 {

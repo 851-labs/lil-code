@@ -14,7 +14,7 @@ pub enum Job {
     Reply {
         ticket: live.Ticket
         id: model.RequestId
-        project: model.ProjectId
+        project: Option<model.ProjectId>
         thread: model.ThreadId
         head: model.TurnId
         access: model.conversation.Access
@@ -84,11 +84,11 @@ priv fn answer(ticket: live.Ticket, result: Result<live.sync.Receipt, live.servi
 priv fn live.sync.Api.deliver(
     a: live.sync.Api
     id: model.RequestId
-    project: model.ProjectId
+    project: Option<model.ProjectId>
     fresh: Result<live.sync.Prepared, live.service.Failure>
 ) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
     let saved = a.outbox.find(id)
-    if saved is .None { a.files.verify_project(a.endpoint.device_id, project)? }
+    if saved is .None && project is .Some(p) { a.files.verify_project(a.endpoint.device_id, p)? }
     let p = if saved is .Some(s) { s.clone() } else { fresh.clone()? }
     a.command<live.sync.Receipt>(p)?
 }

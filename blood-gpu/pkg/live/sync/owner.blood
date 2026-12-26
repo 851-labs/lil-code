@@ -27,12 +27,12 @@ fn Owner.check(o: Owner) needs { Host } fails { live.service.Failure } {
     if !hello.capabilities.contains("conversationAccess") { fail live.service.setup(.OldServer) }
 }
 
-/// The server's ID for the folder at `path`, or an empty one.
-fn Owner.project(o: Owner, path: str) -> model.ProjectId needs { Host } fails { live.service.Failure } {
+/// The server's ID for the folder at `path`, if it knows that.
+fn Owner.project(o: Owner, path: str) -> Option<model.ProjectId> needs { Host } fails { live.service.Failure } {
     let list = o.call<Projects>("project.list", "{}")?.projects
     let found = [p.clone() for p in list if p.path == .Some(path.clone())]
     if found.len() > 1 { fail live.service.setup(.TrustRequired) }
-    if found.is_empty() { model.ProjectId {} } else { found[0].project_id.clone() }
+    if found.is_empty() { .None } else { .Some(found[0].project_id.clone()) }
 }
 
 /// Registers the folder, or trusts the one the server knows already. It gives no agent access to
@@ -40,13 +40,12 @@ fn Owner.project(o: Owner, path: str) -> model.ProjectId needs { Host } fails { 
 fn Owner.trust(
     o: Owner
     path: str
-    known: model.ProjectId
+    known: Option<model.ProjectId>
 ) -> model.ProjectId needs { Host } fails { live.service.Failure } {
-    let bound: Option<model.ProjectId> = if known.is_empty() { .None } else { .Some(known.clone()) }
-    let body = Trust { request_id: fresh_request()?, project_id: bound, path: path.clone(), trusted: true }
+    let body = Trust { request_id: fresh_request()?, project_id: known.clone(), path: path.clone(), trusted: true }
     let made = o.call<ProjectReceipt>(
-        if known.is_empty() { "project.register" } else { "project.bind" }, std.json.encode(body)
+        if known is .None { "project.register" } else { "project.bind" }, std.json.encode(body)
     )?
-    if made.project_id.is_empty() || !known.is_empty() && made.project_id != known { fail .Unreadable }
+    if made.project_id.is_empty() || known is .Some(id) && made.project_id != id { fail .Unreadable }
     made.project_id
 }

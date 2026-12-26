@@ -9,22 +9,23 @@ pub fn live.link.Snapshot.job(
     scope: WindowScope
     now: u64
 ) -> live.link.Job fails { model.workspace.ConversationFailure } {
-    let thread = request.thread.clone() ?? model.ThreadId {}
-    if thread != scope.selected || !(w.phase is .Ready) { fail .Changed }
+    if request.thread != scope.selected || !(w.phase is .Ready) { fail .Changed }
     let shown = w.show(scope, now)
     if shown.browsing() { fail .Changed }
     match request.action {
         .Submit(draft) => {
             let retries = scope.unconfirmed && shown.recovery == .Some(.Retry)
             if !shown.can_send() && !retries { fail .Denied }
-            w.submission(ticket, thread, draft, scope)?
+            w.submission(ticket, draft, scope)?
         }
         .Stop => {
+            let .Some(thread) = request.thread else { fail .Changed }
             let .Some(t) = w.thread(thread) else { fail .Changed }
             if !shown.can_stop() { fail .Denied }
             .Stop { ticket, turn: live.sync.Receipt { thread_id: t.thread_id.clone(), turn_id: t.turn_id.clone() } }
         }
         .Decide { approval, details, allow } => {
+            let .Some(thread) = request.thread else { fail .Changed }
             let .Some(page) = w.transcripts.get_view(thread) else { fail .Changed }
             if !shown.can_decide() { fail .Denied }
             let review = page.review(shown.subscription, now)
@@ -32,16 +33,17 @@ pub fn live.link.Snapshot.job(
                 fail .Changed
             }
             .Decide {
-                ticket, thread, details: details.clone(), allow
+                ticket, thread: thread.clone(), details: details.clone(), allow
                 subscription: shown.subscription
             }
         }
         .Answer { question, answers } => {
+            let .Some(thread) = request.thread else { fail .Changed }
             if !shown.can_decide() { fail .Denied }
             if !(w.questions.get_view(thread) is .Some(q) && q.question_id == question && q.expires_at > now) {
                 fail .Changed
             }
-            .Answer { ticket, thread, question: question.clone(), answers: answers.clone() }
+            .Answer { ticket, thread: thread.clone(), question: question.clone(), answers: answers.clone() }
         }
     }
 }
@@ -50,24 +52,23 @@ pub fn live.link.Snapshot.job(
 priv fn live.link.Snapshot.submission(
     w: live.link.Snapshot
     ticket: live.Ticket
-    thread: model.ThreadId
     draft: model.workspace.SavedDraft
     scope: WindowScope
 ) -> live.link.Job fails { model.workspace.ConversationFailure } {
     let .Some(request) = draft.request else { fail .Invalid }
     if !model.words.has_message(draft.text) { fail .Invalid }
     let (id, access, prompt) = (request.id.clone(), draft.access, draft.text.clone())
-    if !thread.is_empty() {
+    if scope.selected is .Some(thread) {
         let .Some(head) = request.head_turn_id.clone() else { fail .Changed }
-        let known = w.thread(thread)
-        let project = if known is .Some(t) { t.project_id.clone() ?? model.ProjectId {} } else { model.ProjectId {} }
+        let project: Option<model.ProjectId> = if w.thread(thread) is .Some(t) { t.project_id.clone() } else { .None }
         return .Reply {
             ticket, id, project, thread: thread.clone(), head, access, prompt
         }
     }
-    let .Some(account) = w.account(scope.account) else { fail .Denied }
-    if scope.project.is_empty() && access != .None { fail .Invalid }
-    let worktree = if draft.worktree { draft.base.clone() } else { "" }
+    let .Some(chosen) = scope.account else { fail .Denied }
+    let .Some(account) = w.account(chosen) else { fail .Denied }
+    if scope.project is .None && access != .None { fail .Invalid }
+    let worktree: Option<str> = if draft.worktree { .Some(draft.base.clone()) } else { .None }
     let start = live.sync.ThreadStart {
         project: scope.project.clone(), agent: account.agent.clone(), account: scope.account.clone()
         model: request.model.clone(), worktree

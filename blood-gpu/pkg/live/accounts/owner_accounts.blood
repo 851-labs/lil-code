@@ -72,7 +72,7 @@ fn live.sync.Owner.save_key(
 fn live.sync.Owner.connect(
     o: live.sync.Owner
     choice: model.accounts.AccountChoice
-    known: model.AccountId
+    known: Option<model.AccountId>
 ) -> model.AccountId needs { live.sync.Host } fails { live.service.Failure } {
     let .Some(key) = choice.key_account_id.clone() else { return o.subscription(choice.provider, known)? }
     if !o.key_accounts(choice.provider)?.any({ a => a.id == key }) { fail live.service.setup(.KeyAccount) }
@@ -83,7 +83,7 @@ fn live.sync.Owner.connect(
 priv fn live.sync.Owner.subscription(
     o: live.sync.Owner
     provider: model.accounts.LocalProvider
-    known: model.AccountId
+    known: Option<model.AccountId>
 ) -> model.AccountId needs { live.sync.Host } fails { live.service.Failure } {
     if !provider.supports_subscription() { fail live.service.setup(.KeyAccount) }
     let all = o.accounts(provider)?
@@ -96,7 +96,7 @@ priv fn live.sync.Owner.subscription(
         return bound[0].account_id.clone()
     }
     // A saved account is found by its ID, even if it was renamed.
-    let name = if all.find({ a => a.account_id == known }) is .Some(a) {
+    let name = if all.find({ a => known == .Some(a.account_id.clone()) }) is .Some(a) {
         a.name.clone()
     } else {
         "${provider.title()} on this Mac"

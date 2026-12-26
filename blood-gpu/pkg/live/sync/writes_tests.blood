@@ -20,11 +20,11 @@ test "commands carry only what they mean" {
     provide { std.sys.Host, live.service.Secrets.Memory } {
         let a = offering()?
         assert a.start_thread(
-            model.RequestId.new("r"), ThreadStart { agent: "codex", account: model.AccountId.new("a") }, .None, "hi"
+            model.RequestId.new("r"), ThreadStart { agent: "codex", account: .Some(.new("a")) }, .None, "hi"
         )?.body
             == r#"{"requestId":"r","location":{"kind":"local"},"agent":"codex","accountId":"a","access":"none","prompt":"hi"}"#
         assert a.start_thread(
-            model.RequestId.new("r"), ThreadStart { project: model.ProjectId.new("p"), worktree: "main" }, .Ask, "hi"
+            model.RequestId.new("r"), ThreadStart { project: .Some(.new("p")), worktree: .Some("main") }, .Ask, "hi"
         )?.body
             == r#"{"requestId":"r","projectId":"p","location":{"kind":"newWorktree","base":"main"},"access":"edit","prompt":"hi"}"#
         let reply = a.reply(model.RequestId.new("r"), model.ThreadId.new("t"), model.TurnId.new("u"), .ReadOnly, "more")?

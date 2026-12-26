@@ -137,9 +137,12 @@ fn Desk.arrive(mut d: Desk, i: u64, app: model.window.App) -> Vec<Errand> {
     d.windows[i].arriving = .None
     d.windows[i].choosing = false
     d.windows[i].connecting = .None
-    let (project, account) = match arrival { .Project(id) => (id, seat.account), .Account(id) => (seat.project, id) }
+    let (project, account) = match arrival {
+        .Project(id) => (Option.Some(id), seat.account)
+        .Account(id) => (seat.project, Option.Some(id))
+    }
     if !listed || d.windows[i].goes_to(project, account) { return [] }
-    d.windows[i].leave(app, project, account, model.ThreadId {})
+    d.windows[i].leave(app, project, account, .None)
     d.save_before_leaving(seat.id, app)
 }
 

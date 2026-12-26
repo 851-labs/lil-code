@@ -66,7 +66,7 @@ priv fn replace_a_folder(
     assert replaced.show(WindowScope {}, 0).projects.is_empty()
     l.send(.Start {
         ticket: .new(4), id: model.RequestId.new("blood-1")
-        start: live.sync.ThreadStart { agent: "fake", project: id.clone() }, access: .None, prompt: "hello"
+        start: live.sync.ThreadStart { agent: "fake", project: .Some(id.clone()) }, access: .None, prompt: "hello"
     })
     assert l.answer()? is .Conversation { result: .Err(.TrustRequired), .. }
 
@@ -112,7 +112,7 @@ priv fn add_a_key(l: live.link.Link, home: str) needs { std.sys.Fs, live.link.Be
     assert keys.len() == 1 && keys[0].name == "Codex API 1"
     l.refresh()
     let shown = l.until() { w => w.accounts.len() > started.accounts.len() }?
-    let state = shown.show(WindowScope { account: keys[0].id.clone() }, 0)
+    let state = shown.show(WindowScope { account: .Some(keys[0].id.clone()) }, 0)
     assert state.harnesses.find({ h => h.tool is .Codex }) is .Some(h) && h.setup is .Subscription
     assert state.accounts.find({ a => a.id == keys[0].id }) is .Some(a) && !a.subscription && !a.needs_connection
         && state.can_send()
@@ -147,11 +147,11 @@ priv fn change_a_file(l: live.link.Link, home: str) needs {
     let .Project(id) = l.arranged()? else { fail .Unreadable }
     l.open(live.link.Shown { projects: [id.clone()] })
     let there = l.until() { w => w.branches.get_cloned(id) is .Some(b) && !b.is_empty() }?
-    assert there.show(WindowScope { project: id.clone() }, 0).branches == ["HEAD", "main", "topic"]
+    assert there.show(WindowScope { project: .Some(id.clone()) }, 0).branches == ["HEAD", "main", "topic"]
 
     l.send(.Start {
         ticket: .new(2), id: model.RequestId.new("blood-1")
-        start: live.sync.ThreadStart { agent: "fake", project: id.clone() }, access: .ReadOnly, prompt: "wait"
+        start: live.sync.ThreadStart { agent: "fake", project: .Some(id.clone()) }, access: .ReadOnly, prompt: "wait"
     })
     let .Conversation { result: .Ok(receipt), .. } = l.answer()? else { fail .Unreadable }
     let thread = receipt.thread.clone()
@@ -162,7 +162,9 @@ priv fn change_a_file(l: live.link.Link, home: str) needs {
     l.send(.Stop { ticket: .new(3), turn: live.sync.Receipt { thread_id: thread.clone(), turn_id: turn } })
     assert l.answer()? is .Conversation { result: .Ok(_), .. }
     let done = l.until() { w => w.changes.contains(thread) }?
-    let row = done.show(WindowScope { project: id.clone(), selected: thread.clone() }, 0).threads[0].clone()
+    let row = done.show(
+        WindowScope { project: .Some(id.clone()), selected: .Some(thread.clone()) }, 0
+    ).threads[0].clone()
     assert row.files.len() == 1 && row.files[0].path == "notes" && row.files[0].patch.contains("+two")
         && row.review_notice.is_empty()
 }

@@ -190,8 +190,8 @@ priv fn Desk.use_in_panel_window(mut d: Desk, window: live.WindowId, account: mo
     let .Some(i) = d.index(window) else { return }
     d.windows[i].trouble = .None
     let current = d.windows[i].account.clone()
-    let idle = d.windows[i].selected.is_empty() && !d.windows[i].is_waiting()
-    if idle && (current.is_empty() || d.needs_repair(current)) {
+    let idle = d.windows[i].selected is .None && !d.windows[i].is_waiting()
+    if idle && (current is .None || current is .Some(id) && d.needs_repair(id)) {
         d.windows[i].arriving = .Some(.Account(account.clone()))
     }
 }

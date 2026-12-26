@@ -14,10 +14,10 @@ struct LocalSettings {
     /// Where a window went last. The first window opens there next time.
     last: Place = Place {}
 }
-/// A project and an account by their IDs. Empty means none.
+/// Where a window is.
 @derive(std.Json, Eq) pub struct Place {
-    pub project: model.ProjectId = model.ProjectId {}
-    pub account: model.AccountId = model.AccountId {}
+    pub project: Option<model.ProjectId> = .None
+    pub account: Option<model.AccountId> = .None
 }
 @derive(std.Json, Eq) struct SavedProject { id: model.ProjectId, folder: ProjectFolder }
 

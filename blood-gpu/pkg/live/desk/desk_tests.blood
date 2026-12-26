@@ -25,7 +25,7 @@ fn snapshot() -> live.link.Snapshot fails { std.json.Bad } {
     w
 }
 priv fn at(account: str) -> live.sync.DraftScope {
-    live.sync.DraftScope { device: "d", client: "c", account: model.AccountId.new(account) }
+    live.sync.DraftScope { device: "d", client: "c", account: .Some(.new(account)) }
 }
 
 struct Played { app: model.window.App, errands: Vec<Errand> = [] }
@@ -323,13 +323,13 @@ test "a replaced folder can’t be worked in" {
         }]
         known: live.service.Known { folders }, ..snapshot()?
     }
-    let shown = w.show(WindowScope { project: model.ProjectId.new("p"), account: model.AccountId.new("work") }, 0)
+    let shown = w.show(WindowScope { project: .Some(.new("p")), account: .Some(.new("work")) }, 0)
     assert !shown.project_available && shown.projects.is_empty()
 }
 
 test "the first window opens where a window went last, and later moves are remembered" {
     let known = live.service.Known {
-        last: live.service.Place { project: model.ProjectId.new("p"), account: model.AccountId.new("home") }
+        last: live.service.Place { project: .Some(.new("p")), account: .Some(.new("home")) }
         folders: [live.service.KnownFolder { project: model.ProjectId.new("p"), binding: "1:2", is_current: true }]
     }
     let d = Desk {}
@@ -349,7 +349,7 @@ test "the first window opens where a window went last, and later moves are remem
     d.play(window, mut p, [])
     assert p.errands.view_of().any({ e =>
         e is .Arrange { job: .Remember { place, .. }, .. }
-            && place == live.service.Place { account: model.AccountId.new("home") }
+            && place == live.service.Place { account: .Some(.new("home")) }
     })
 }
 
@@ -413,7 +413,7 @@ test "an answer goes to the server only for the exact request that was shown" {
     }
     w.transcripts.insert(model.ThreadId.new("t"), page.clone())
     let scope = WindowScope {
-        project: model.ProjectId.new("p"), account: model.AccountId.new("work"), selected: model.ThreadId.new("t")
+        project: .Some(.new("p")), account: .Some(.new("work")), selected: .Some(.new("t"))
     }
     let details = page.review(true, 1000).details
     let request = model.workspace.ConversationRequest {

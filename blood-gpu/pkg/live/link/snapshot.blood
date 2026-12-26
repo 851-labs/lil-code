@@ -64,8 +64,8 @@ fn Snapshot.folder(w: Snapshot, project: model.ProjectId) -> Option<view live.se
     }
 }
 /// Which folder a project was when it was added. Empty for one that this app didn't add.
-fn Snapshot.binding(w: Snapshot, project: model.ProjectId) -> str {
-    if w.folder(project) is .Some(f) { f.binding.clone() } else { "" }
+fn Snapshot.binding(w: Snapshot, project: Option<model.ProjectId>) -> str {
+    if project is .Some(id) && w.folder(id) is .Some(f) { f.binding.clone() } else { "" }
 }
 
 pub fn Snapshot.offers(w: Snapshot, command: str) -> bool { w.commands.contains(command) }

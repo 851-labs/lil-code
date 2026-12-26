@@ -133,7 +133,7 @@ priv fn live.sync.LinkConfig.add_project(
     let known = o.project(folder.path)?
     folder.verify(s.files.home)?
     let id = o.trust(folder.path, known)?
-    if o.project(folder.path)? != id { fail live.service.setup(.TrustRequired) }
+    if o.project(folder.path)? != Option.Some(id.clone()) { fail live.service.setup(.TrustRequired) }
     folder.verify(s.files.home)?
     let settings = s.files.settings_for(o.endpoint.device_id)?
     settings.remember_project(live.service.SavedProject { id: id.clone(), folder: folder.clone() })
@@ -162,7 +162,7 @@ fn live.sync.LinkConfig.connect(
     let o = s.owner_with(choice.provider, choice.tools, door)?
     let device = o.endpoint.device_id.clone()
     let known = s.files.settings_for(device)?.accounts.find({ a => a.provider == choice.provider.id() && !a.key })
-    let account = o.connect(choice, if known is .Some(a) { a.id } else { model.AccountId {} })?
+    let account = o.connect(choice, if known is .Some(a) { .Some(a.id) } else { .None })?
     o.inspect(choice.provider, account, !choice.is_subscription())?
     let settings = s.files.settings_for(device)?
     settings.remember_account(account, choice)?

@@ -9,14 +9,15 @@ pub struct Receipt { pub thread_id: model.ThreadId, pub turn_id: model.TurnId }
 @std.Json(rename_all: "camelCase")
 struct NewSection { section_id: model.SectionId }
 
-/// What a new conversation runs with. An empty ID or name means none.
+/// What a new conversation runs with. Without a name the server picks the agent or the model.
 pub struct ThreadStart {
-    pub project: model.ProjectId = model.ProjectId {}
+    pub project: Option<model.ProjectId> = .None
     pub agent: str = ""
-    pub account: model.AccountId = model.AccountId {}
+    pub account: Option<model.AccountId> = .None
     pub model: str = ""
-    /// The commit or branch a new worktree starts from. Empty to work in the project's own folder.
-    pub worktree: str = ""
+    /// The commit or branch a new worktree starts from. Without one it works in the
+    /// project's own folder.
+    pub worktree: Option<str> = .None
 }
 
 // One struct for each command. The server refuses fields it doesn't expect, so what can be missing is
@@ -106,14 +107,14 @@ fn Api.start_thread(
     access: model.conversation.Access
     prompt: str
 ) -> Prepared fails { live.service.Failure } {
-    let location = if start.worktree.is_empty() {
-        ThreadLocation.project()
+    let location = if start.worktree is .Some(base) {
+        ThreadLocation.new_worktree(base)
     } else {
-        ThreadLocation.new_worktree(start.worktree)
+        ThreadLocation.project()
     }
     let body = StartBody {
-        request_id: id.clone(), project_id: start.project.known(), location, agent: start.agent.clone()
-        account_id: start.account.known(), model: start.model.clone(), access: access_name(access)
+        request_id: id.clone(), project_id: start.project.clone(), location, agent: start.agent.clone()
+        account_id: start.account.clone(), model: start.model.clone(), access: access_name(access)
         prompt: prompt.clone()
     }
     a.prepare(run_turns("thread.start"), id, std.json.encode(body), "Start conversation")?
