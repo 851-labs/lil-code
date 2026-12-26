@@ -1,0 +1,276 @@
+/// Up to three windows at a desk whose disk and server answer when they like. Whatever the order, no
+/// text is lost, no message goes twice and no window waits for ever.
+namespace live.desk
+
+/// Everything around the desk: the windows, the disk, the server and what is under way between them.
+struct Floor {
+    desk: Desk = Desk {}
+    rng: std.rand.Rng
+    windows: Vec<OpenWindow> = []
+    /// What the disk was asked, in its order. It answers in this order too.
+    disk_queue: Vec<Errand> = []
+    disk: Vec<(live.sync.DraftScope, model.workspace.SavedWindow)> = []
+    /// The messages that were on the disk at some time, by request. The person may type on after that.
+    kept: Map<str, str> = Map.new()
+    /// What the server was asked. It answers in any order.
+    jobs: Vec<live.link.Job> = []
+    /// Answers that wait to be heard, in any order.
+    news: Vec<live.link.Update> = []
+    /// Edits that wait for their time to be saved.
+    edits: Vec<(u64, u64)> = []
+    /// What the server took, by request.
+    taken: Map<str, str> = Map.new()
+    /// The conversations that came from it, which the next snapshot lists.
+    threads: Vec<live.sync.ThreadRecord> = []
+    /// Every text that nobody deleted.
+    texts: Vec<str> = []
+    made: u64 = 0
+    /// What went wrong first.
+    wrong: str = ""
+}
+struct OpenWindow { id: u64, app: model.window.App }
+
+priv fn Floor.check(mut f: Floor, holds: bool, what: str) {
+    if !holds && f.wrong.is_empty() { f.wrong = what.clone() }
+}
+priv fn Floor.next(mut f: Floor) -> u64 {
+    f.made += 1
+    f.made
+}
+priv fn Floor.at(f: Floor, window: u64) -> Option<u64> { f.windows.find_index({ w => w.id == window }) }
+
+/// The app draws every window again, which is also when the desk asks for drafts.
+priv fn Floor.draw(mut f: Floor) {
+    for i in 0..f.windows.len() {
+        let (state, errands) = f.desk.show(f.windows[i].id, f.windows[i].app, 0)
+        let _ = f.windows[i].app.apply(move state)
+        f.run(move errands)
+    }
+    for a in f.desk.windows {
+        for b in f.desk.windows {
+            let same = a.id != b.id && !a.saved.is_empty() && a.saved == b.saved
+            f.check(!same, "two windows write to one place on the disk")
+        }
+        let .Some(i) = f.at(a.id) else { continue }
+        let s = f.windows[i].app.state.clone()
+        let own = a.bound is .Some(scope) && scope.account.text == s.account_id
+        f.check(s.locked || !s.selected.is_empty() || own, "a window shows drafts of another account")
+    }
+}
+priv fn Floor.run(mut f: Floor, move errands: Vec<Errand>) {
+    for errand in move errands {
+        match errand {
+            .Send(job) => {
+                if job is .Start { id, prompt, .. } {
+                    // Whoever types over a message on its way gave it up.
+                    let kept = f.kept.get_cloned(id.text) == .Some(prompt.clone()) || !f.texts.contains(prompt)
+                    f.check(kept, "a message went before the disk had it")
+                }
+                f.jobs.push(job.clone())
+            }
+            .Load { .. } | .Save { .. } => f.disk_queue.push(errand.clone())
+            _ => {}
+        }
+    }
+}
+priv fn Floor.deliver(mut f: Floor, move deliveries: Vec<Delivery>) {
+    for delivery in move deliveries {
+        match delivery {
+            .Act { window, action } => {
+                f.check(f.at(window) is .Some(_), "an answer went to a window that is gone")
+                f.act(window, action.clone())
+            }
+            .Drafts { window, drafts } => {
+                let .Some(i) = f.at(window) else { continue }
+                let errands = f.desk.bind(window, mut f.windows[i].app, drafts)
+                f.run(move errands)
+            }
+            _ => {}
+        }
+    }
+}
+/// Does something in a window and carries out all that follows from it at once.
+priv fn Floor.act(mut f: Floor, window: u64, move action: model.window.Action) {
+    let .Some(i) = f.at(window) else { return }
+    let todo = f.windows[i].app.perform(move action)
+    while !todo.is_empty() {
+        let .Some(effect) = todo.try_remove(0) else { break }
+        if effect is .SaveSoon { revision } {
+            f.edits.push((window, revision))
+            continue
+        }
+        let handled = f.desk.handle(window, mut f.windows[i].app, effect, 0)
+        todo.append_move(std.mem.take(mut handled.effects))
+        f.run(std.mem.take(mut handled.errands))
+        for delivery in handled.deliveries {
+            if delivery is .Act { action: next, .. } {
+                todo.append_move(f.windows[i].app.perform(next.clone()))
+            }
+        }
+    }
+}
+
+/// The disk does the oldest thing it was asked. The desk hears of it later.
+priv fn Floor.turn_disk(mut f: Floor) {
+    let .Some(errand) = f.disk_queue.try_remove(0) else { return }
+    match errand {
+        .Save { ticket, scope, window } => {
+            f.disk.retain { d => d.0 != scope || d.1.id != window.id }
+            if window.fresh.request is .Some(r) { f.kept.insert(r.id.clone(), window.fresh.text.clone()) }
+            f.disk.push((scope.clone(), window.for_recovery()))
+            f.news.push(.Saved { ticket, ok: true })
+        }
+        .Load { ticket, scope } => {
+            let windows = [d.1.for_recovery() for d in f.disk if d.0 == scope]
+            let session = "s${f.next()}-"
+            f.news.push(.Drafts { ticket, drafts: live.sync.LoadedDrafts { scope: scope.clone(), windows, session } })
+        }
+        _ => {}
+    }
+}
+/// The server takes one of the messages, refuses it, or its answer is lost.
+priv fn Floor.turn_server(mut f: Floor) fails { std.json.Bad } {
+    if f.jobs.is_empty() { return }
+    let .Some(job) = f.jobs.try_remove(f.rng.below(f.jobs.len())) else { return }
+    let (ticket, id, prompt) = match job {
+        .Start { ticket, id, prompt, .. } | .Reply { ticket, id, prompt, .. } => {
+            (ticket, id.text.clone(), prompt.clone())
+        }
+        _ => return
+    }
+    let luck = f.rng.below(6)
+    let known = f.taken.get_cloned(id)
+    if known is .None && luck == 0 {
+        let refused: model.workspace.ConversationFailure = if f.rng.below(2) == 0 { .Invalid } else { .StaleTurn }
+        f.news.push(.Answer(.Conversation { ticket, result: .Err(refused) }))
+        return
+    }
+    if known is .None && luck == 1 {
+        f.news.push(.Answer(.Conversation { ticket, result: .Err(.Unconfirmed) }))
+        return
+    }
+    if known is .Some(text) { f.check(text == prompt, "two messages share a request") }
+    if known is .None {
+        f.check(!f.taken.values().contains(prompt), "a message arrived twice")
+        f.taken.insert(id.clone(), prompt.clone())
+    }
+    let thread = if job is .Reply { thread: open, .. } { open.text.clone() } else { "n-$id" }
+    if job is .Start { start, .. } && known is .None {
+        f.threads.push(live.sync.ThreadRecord {
+            thread_id: model.ThreadId.new(thread), account_id: .Some(start.account.clone()), ..snapshot()?.threads[0]
+        })
+    }
+    if luck == 2 {
+        f.news.push(.Answer(.Conversation { ticket, result: .Err(.Unconfirmed) }))
+    } else {
+        f.news.push(.Answer(.Conversation { ticket, result: .Ok(model.workspace.ConversationReceipt { thread }) }))
+    }
+}
+/// The desk hears one of the answers.
+priv fn Floor.hear(mut f: Floor) {
+    if f.news.is_empty() { return }
+    let .Some(update) = f.news.try_remove(f.rng.below(f.news.len())) else { return }
+    let (deliveries, errands) = f.desk.hear(move update)
+    f.run(move errands)
+    f.deliver(move deliveries)
+}
+priv fn Floor.save_edit(mut f: Floor) {
+    if f.edits.is_empty() { return }
+    let .Some((window, revision)) = f.edits.try_remove(f.rng.below(f.edits.len())) else { return }
+    f.act(window, .SaveDue { revision })
+}
+priv fn Floor.read_again(mut f: Floor) fails { std.json.Bad } {
+    let w = snapshot()?
+    for t in f.threads { w.threads.push(t.clone()) }
+    w.generation = f.next() + 1
+    let _ = f.desk.hear(.Snapshot(move w))
+}
+
+/// Something a person does.
+priv fn Floor.person(mut f: Floor) {
+    if f.windows.is_empty() { return f.open() }
+    let i = f.rng.below(f.windows.len())
+    let window = f.windows[i].id
+    match f.rng.below(9) {
+        0 | 1 | 2 => f.write(i)
+        3 | 4 => f.act(window, .Send)
+        5 => f.act(window, .RetryPending)
+        6 => f.act(window, .Account(if f.rng.below(2) == 0 { "work" } else { "home" }))
+        7 => {
+            let rows = f.windows[i].app.state.threads.len()
+            if f.rng.below(2) == 0 || rows == 0 {
+                f.act(window, .NewThread)
+            } else {
+                let row = f.windows[i].app.state.threads[f.rng.below(rows)].id.clone()
+                f.act(window, .Select(row))
+            }
+        }
+        _ => if f.windows.len() < 3 && f.rng.below(3) > 0 { f.open() } else { f.close(i) }
+    }
+}
+/// Types a new text over the one that is there.
+priv fn Floor.write(mut f: Floor, i: u64) {
+    let text = "text ${f.next()}"
+    let selected = f.windows[i].app.drafts.value.selected.clone()
+    let old = f.windows[i].app.drafts.input(selected).text
+    f.act(f.windows[i].id, .Write(text.clone()))
+    if f.windows[i].app.drafts.input(selected).text == text {
+        f.texts.retain { t => t != old }
+        f.texts.push(text)
+    }
+}
+priv fn Floor.open(mut f: Floor) {
+    let beside = if f.windows.is_empty() { 0 } else { f.windows[0].id }
+    let id = f.desk.reopen(beside) ?? f.desk.open(beside)
+    f.windows.push(OpenWindow { id, app: new_app() })
+}
+priv fn Floor.close(mut f: Floor, i: u64) {
+    let id = f.windows[i].id
+    let errands = f.desk.save_before_leaving(id, f.windows[i].app)
+    errands.append_move(f.desk.close(id, f.windows[i].app))
+    f.run(move errands)
+    f.windows.retain { w => w.id != id }
+}
+
+priv fn Floor.is_quiet(f: Floor) -> bool {
+    f.disk_queue.is_empty() && f.jobs.is_empty() && f.news.is_empty() && f.edits.is_empty()
+}
+priv fn Floor.keeps(f: Floor, text: str) -> bool {
+    f.taken.values().contains(text) || f.disk.view_of().any({ d => holds(d.1, text) })
+        || f.windows.view_of().any({ w => holds(w.app.drafts.value, text) })
+}
+priv fn holds(w: model.workspace.SavedWindow, text: str) -> bool {
+    w.fresh.text == text || w.threads.values().view_of().any({ d => d.text == text })
+}
+
+test "whatever order the answers come in, no text is lost, sent twice or left waiting" (seed: u64) {
+    let f = Floor { rng: std.rand.seeded(seed) }
+    f.open()
+    f.read_again()?
+    f.draw()
+    for _ in 0..1000 {
+        match f.rng.below(10) {
+            0 | 1 | 2 => f.person()
+            3 | 4 => f.turn_disk()
+            5 => f.turn_server()?
+            6 | 7 => f.hear()
+            8 => f.save_edit()
+            _ => f.read_again()?
+        }
+        f.draw()
+        assert f.wrong == ""
+        for text in f.texts { assert f.keeps(text) || !f.disk_queue.is_empty() }
+    }
+    // The person stops, and everything still under way comes to its end.
+    for _ in 0..500 {
+        if f.is_quiet() { break }
+        f.turn_disk()
+        f.turn_server()?
+        f.hear()
+        f.save_edit()
+        f.draw()
+    }
+    assert f.wrong == "" && f.is_quiet() && f.desk.waiting.is_empty()
+    for text in f.texts { assert f.keeps(text) }
+    for w in f.windows { assert !w.app.busy() && !w.app.state.locked && !w.app.drafts.busy() }
+}
