@@ -28,6 +28,8 @@ To see one whole path, read these in order: `accounts/model/service.blood` (the 
 
 Each layer borrows its data from whoever provides it, inside a `Mutex`. So every example in Pixelbook has a world of its own, and Reset starts it again. A mock whose answers take time leaves the clock to its owner: `ServerWorld.at` tells it the time, `take` gives what is due, and `wait` says when to come back with `cmds.after`.
 
+A layer can also own its data: it takes it by value, `pub layer Own(move start: Notes): Pad`, and its first line puts it in a lock of its own, `let held: Mutex<Notes> = std.sync.Mutex.new(move start)`. One such layer can give several services over the same data. That fits an app that never needs the data back. Whoever takes it back or starts again, as galleries and tests do, lends it. No layer of ours does it yet, because the apps still ask the links themselves whether something is on its way and wait for the last saves.
+
 Live and Mock run the same contract, such as `accounts/model/samples/contract.blood`. A gallery can't show a flow that the live layer doesn't have.
 
 ## The services
@@ -104,5 +106,4 @@ Older messages come from `model.conversation.Service.older`. No screen asks for 
 
 - A trait method can't have `needs`. So `ui.App` can't carry a service: a window uses `Runner.next` or the `_with` forms, whose closures can, or its `on` provides a layer itself, as the tests of the form do.
 - A stored closure can't use a service. So a command can't hold work to do later, and answers come back as messages.
-- A function can't provide a layer to a closure it is given. So the lines that lend the data and take it back stand at each place that provides one.
-- A layer can't take its own state by value and put it in a `Mutex` itself. It has to borrow one.
+- A function can't provide a layer to a closure it is given. So where a layer borrows, the lines that lend the data and take it back stand at each place that provides one.
