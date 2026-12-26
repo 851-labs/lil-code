@@ -29,7 +29,8 @@ test "the live layer of definitions keeps the contract" {
 /// Where `b` is in a call of `a.b`, by asking until it is `wanted`, as news of the disk take a moment.
 priv fn until(wanted: str) -> str needs { code.definitions.Service, worker.Bell, std.sys.Clock } {
     let last = "nothing"
-    for _ in 0..200 {
+    // On a busy Mac news of the disk have taken 8 s.
+    for _ in 0..1500 {
         let ticket = code.definitions.Service.find(code.definitions.Spot { path: "main.blood", at: 23 })
         let answer: Option<code.definitions.Event> = .None
         while answer is .None {
@@ -141,7 +142,7 @@ test "nobody holds the names while a file is read, and a change that comes meanw
             r.files.insert(path.clone(), newer)
             r.shelf.put(code.definitions.read(path, "namespace m\nfn newer() {}"))
         }
-        .Some((Look { inode: 1, size: 1, modified: 1 }, "namespace m\nfn older() {}"))
+        .Text(Look { inode: 1, size: 1, modified: 1 }, "namespace m\nfn older() {}")
     }
     let find = Asked { ticket: .new(2), job: .Find(code.definitions.Spot { path: "a.blood", at: 2 }) }
     let known = answer(room, find, 1, { _, _ => .Some("m.newer()") })
@@ -206,4 +207,74 @@ test "whenever it is closed, all tasks end and say nothing more" {
         }
         assert said == 66 && late == 0
     }
+}
+
+/// How many files have names, whether the reading was whole, and what the uses of `one` say.
+priv fn look_again(room: std.sync.Mutex<Room>) -> (Vec<str>, bool, str) needs { std.sys.Fs, std.sys.Process } {
+    let is_whole = read_all(room, Task { turn: 1 })
+    let home = code.definitions.Place {
+        path: "b.rs", span: code.definitions.Span { line: 0, start: 3, end: 6 }, kind: .Function, text: ""
+    }
+    let asked = Asked { ticket: .new(1), job: .Uses { word: "one", home } }
+    room.with { mut r => r.uses = asked.ticket }
+    let said = match uses_of(room, asked) {
+        .Some(.Uses { places, missing }) => {
+            let rest = match missing { .Nothing => "all", .More => "more", .Unread => "unread" }
+            "${std.text.join([p.path.clone() for p in places], " ")} $rest"
+        }
+        _ => "other"
+    }
+    (room.with({ r => r.shelf.paths() }), is_whole, said)
+}
+test "what can't be read keeps its names, and the uses say so until it can be" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-names")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        put("$top/b.rs", "fn one() {}\nfn four() { one() }")
+        put("$top/sub/a.rs", "fn two() { one() }")
+        put("$top/sub/c.rs", "fn three() {}")
+        let room = std.sync.Mutex.new(Room.new(top, 1))
+        let all: Vec<str> = ["b.rs", "sub/a.rs", "sub/c.rs"]
+        let before = look_again(room)
+        set_mode("$top/sub", "000")
+        let shut = look_again(room)
+        set_mode("$top/sub", "700")
+        // One file alone. Another program has written it since, so it was to be read again.
+        put("$top/sub/a.rs", "fn two() { one(); one() }")
+        set_mode("$top/sub/a.rs", "000")
+        let alone = look_again(room)
+        // An editor lets go of it meanwhile.
+        room.with { mut r => r.shelf.keep("sub/a.rs", 1, "fn mine() { one() }") }
+        let kept = look_again(room)
+        let_go(room, "sub/a.rs") { root, path => file_at(root, path) }
+        let is_planned = room.with { mut r => std.mem.replace(mut r.due, .None) is .Some(_) }
+        let left = look_again(room)
+        set_mode("$top/sub/a.rs", "600")
+        let open = look_again(room)
+        let _ = try std.sys.Fs.remove("$top/sub/a.rs")
+        let gone = look_again(room)
+        let _ = std.sync.Mutex.into_inner(move room)
+        assert before == (all.clone(), true, "b.rs sub/a.rs all")
+        assert shut == (all.clone(), false, "b.rs unread")
+        assert alone == (all.clone(), false, "b.rs unread")
+        assert kept.0 == all && kept.2.starts_with("b.rs sub/a.rs")
+        assert is_planned && left == (all.clone(), false, "b.rs unread")
+        assert open == (all.clone(), true, "b.rs sub/a.rs sub/a.rs all")
+        assert gone == (["b.rs", "sub/c.rs"], true, "b.rs all")
+    }
+}
+test "what couldn't be read is tried again after a while, but not forever" {
+    assert wait_before(0) is .None && wait_before(1) == .Some(1_000_000_000) && wait_before(3) == .Some(4_000_000_000)
+    assert wait_before(TRIES) is .Some(_) && wait_before(TRIES + 1) is .None
+    let room = std.sync.Mutex.new(Room.new("/p", 1))
+    let tasks = std.sync.Channel.new<()>(1)
+    // Nothing is said, so it is the time that makes the task.
+    let is_again = next_task(room, tasks, 1)
+    let is_planned = room.with { r => r.due is .Some(_) }
+    std.sync.Channel.close(tasks)
+    let is_open = next_task(room, tasks, 1)
+    std.sync.Channel.release(move tasks)
+    let _ = std.sync.Mutex.into_inner(move room)
+    assert is_again && is_planned && !is_open
 }

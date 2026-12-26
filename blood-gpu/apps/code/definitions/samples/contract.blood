@@ -38,7 +38,10 @@ priv fn said(event: Option<code.definitions.Event>) -> str {
             let sure = if a.is_home { "home" } else if a.is_sure { "sure" } else { "maybe" }
             "$sure ${std.text.join([line(p) for p in a.places], ", ")}"
         }
-        .Some(.Uses { places, more }) => "uses ${std.text.join([line(p) for p in places], ", ")}${if more { " more" } else { "" }}"
+        .Some(.Uses { places, missing }) => {
+            let rest = match missing { .Nothing => "", .More => " more", .Unread => " unread" }
+            "uses ${std.text.join([line(p) for p in places], ", ")}$rest"
+        }
     }
 }
 priv fn line(p: code.definitions.Place) -> str { "${p.path}:${p.span.line}:${p.span.start} ${p.text}" }

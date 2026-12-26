@@ -10,6 +10,7 @@ struct Room {
     shelf: code.definitions.Shelf
     is_reading: bool = false
     files: Map<str, Look>
+    gaps: Gaps = .Nothing
     /// The folders of the files, by their paths in the project.
     folders: std.Set<str>
     /// Folders that git leaves out, such as those of a build. News of them mean nothing.
@@ -21,6 +22,14 @@ struct Room {
     /// The last question for uses, and the question itself until somebody begins with it.
     uses: core.Ticket = core.Ticket.new(0)
     search: Option<Asked> = .None
+}
+/// What the last reading of the project left out.
+@derive(Copy, Eq) enum Gaps {
+    Nothing
+    /// There are more files than anyone lists.
+    Rest
+    /// Files or folders that couldn't be read.
+    Shut
 }
 /// What there is to read: the whole project, or what changed in these folders.
 struct Task { turn: u64, news: Option<disk.Moved> = .None }
@@ -35,20 +44,45 @@ fn Room.new(root: str, turn: u64) -> Room {
         folders: std.Set.new<str>(), skipped: std.Set.new<str>()
     }
 }
-fn look_at(path: str) -> Option<Look> needs { std.sys.Fs } {
-    let s = std.sys.Fs.stat(path) ?? return .None
-    if s.kind is .File { .Some(Look { inode: s.inode, size: s.len, modified: s.modified.ns }) } else { .None }
+/// What is at a path. `Shut` says nothing about what is there, so whatever is known of it stays.
+enum Seen { There(Look), Gone, Shut }
+fn look_at(path: str) -> Seen needs { std.sys.Fs } {
+    match move (try std.sys.Fs.stat(path)) {
+        .Ok(s) => if s.kind is .File {
+            .There(Look { inode: s.inode, size: s.len, modified: s.modified.ns })
+        } else { .Gone }
+        .Err(e) => if e.kind is .NotFound | .NotDir { .Gone } else { .Shut }
+    }
 }
-/// The text of a file of the project. A path that leads out of it has none.
-fn text_at(root: str, path: str) -> Option<str> needs { std.sys.Fs } { .Some(file_at(root, path)?.1.clone()) }
-/// The same, with what it looked like just before.
-fn file_at(root: str, path: str) -> Option<(Look, str)> needs { std.sys.Fs } {
-    if root.is_empty() || !code.project.is_inside(path) { return .None }
+/// A file of the project, with what it looked like just before it was read.
+enum File {
+    Text(Look, str)
+    Large(Look)
+    /// It has other bytes than text.
+    Strange(Look)
+    /// Also what a path that leads out of the project names.
+    Gone
+    /// It may be readable the next time.
+    Shut
+}
+/// The text of a file of the project, if it can be had.
+fn text_at(root: str, path: str) -> Option<str> needs { std.sys.Fs } {
+    if file_at(root, path) is .Text(_, words) { .Some(words.clone()) } else { .None }
+}
+fn file_at(root: str, path: str) -> File needs { std.sys.Fs } {
+    if root.is_empty() || !code.project.is_inside(path) { return .Gone }
     let at = "$root/$path"
-    let look = look_at(at)?
-    if look.size > code.definitions.LARGEST { return .None }
-    let words = std.sys.Fs.read_text(at) ?? return .None
-    .Some((look, move words))
+    let look = match look_at(at) {
+        .There(look) => look
+        .Gone => return .Gone
+        .Shut => return .Shut
+    }
+    if look.size > code.definitions.LARGEST { return .Large(look) }
+    let words = try { std.sys.Fs.read_text(at)? } catch {
+        std.sys.IoError { kind, .. } => return if kind is .NotFound | .NotDir { .Gone } else { .Shut }
+        std.Malformed { .. } => return .Strange(look)
+    }
+    .Text(look, move words)
 }
 
 /// Adds news to those that wait. Without any, the whole project is to be read.
@@ -95,8 +129,9 @@ priv fn Room.look_up(
     }
     .Some((move event, move texts))
 }
-/// An editor has the same text as the disk again. `read` gives what is there now.
-fn let_go(room: std.sync.Mutex<Room>, path: str, read: |str, str| -> Option<(Look, str)> from { read }) {
+/// An editor has the same text as the disk again. `read` gives what is there now. If that can't be read, the names stay
+/// until somebody tries again.
+fn let_go(room: std.sync.Mutex<Room>, path: str, read: |str, str| -> File from { read }) {
     let of: Option<str> = room.with { mut r =>
         if !r.shelf.let_go(path) { return .None }
         // Until the text is back, `read_all` takes the file for one it doesn't know.
@@ -104,15 +139,19 @@ fn let_go(room: std.sync.Mutex<Room>, path: str, read: |str, str| -> Option<(Loo
         Option.Some(r.root.clone())
     }
     let root = of ?? return
-    let found: Option<(Look, str)> = if code.definitions.is_code(path) { read(root, path) } else { .None }
+    let found: File = if code.definitions.is_code(path) { read(root, path) } else { .Gone }
     let sheet: Option<code.definitions.Sheet> = .None
-    if found is .Some((_, words)) { sheet = .Some(code.definitions.read(path, words.clone())) }
+    if found is .Text(_, words) { sheet = .Some(code.definitions.read(path, words.clone())) }
     room.with { mut r =>
         // It was faster, and hears of whatever changes after it looked.
         if r.files.contains(path) { return }
+        if found is .Shut {
+            if !r.root.is_empty() { r.plan(.None) }
+            return
+        }
         if move sheet is .Some(s) {
             r.shelf.put(move s)
-            if found is .Some((look, _)) { r.files.insert(path.clone(), look) }
+            if found is .Text(look, _) { r.files.insert(path.clone(), look) }
         } else { r.shelf.drop(path) }
     }
 }

@@ -10,16 +10,21 @@ pub const GIT: [str; 3] = [
 priv const PATIENCE: u64 = 3_000_000_000
 
 /// The files that git knows or would add, or every file where git has no answer. True when there are more, also
-/// where nobody can look.
-pub fn names(root: str, programs: [str]) -> (Vec<str>, bool) needs { std.sys.Fs, std.sys.Process } {
-    let (files, more) = from_git(root, programs) ?? from_folders(root)
+/// where nobody can look. It stops with what it has once `goes_on` says no, which it asks before each folder and file.
+pub fn names(
+    root: str, programs: [str], goes_on: || -> bool from { goes_on }
+) -> (Vec<str>, bool) needs { std.sys.Fs, std.sys.Process } {
+    if !goes_on() { return ([], true) }
+    let (files, more) = from_git(root, programs, { => goes_on() }) ?? from_folders(root, { => goes_on() })
     files.sort()
     (files, more)
 }
-priv fn from_git(root: str, programs: [str]) -> Option<(Vec<str>, bool)> needs { std.sys.Fs, std.sys.Process } {
+priv fn from_git(
+    root: str, programs: [str], goes_on: || -> bool from { goes_on }
+) -> Option<(Vec<str>, bool)> needs { std.sys.Fs, std.sys.Process } {
     let listed = git(root, programs, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?
     // A project in a folder that git ignores has nothing to say either.
-    if listed.is_empty() { .None } else { .Some(only_files(root, listed)) }
+    if listed.is_empty() { .None } else { .Some(only_files(root, listed, goes_on)) }
 }
 /// Those of these folders of the project that git leaves out. One with a quote or a line break in its name isn't told.
 pub fn ignored(root: str, programs: [str], folders: [str]) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
@@ -43,12 +48,15 @@ priv fn git(root: str, programs: [str], words: [str]) -> Option<str> needs { std
     .None
 }
 /// Git also names files that were deleted, links and other repositories, and one with a conflict three times.
-priv fn only_files(root: str, listed: str) -> (Vec<str>, bool) needs { std.sys.Fs } {
+priv fn only_files(
+    root: str, listed: str, goes_on: || -> bool from { goes_on }
+) -> (Vec<str>, bool) needs { std.sys.Fs } {
     let files: Vec<str> = []
     let last = ""
     let is_whole = true
     for path in listed.split("\0") {
         if path.is_empty() || path == last || code.project.is_left_out(code.project.name_of(path)) { continue }
+        if !goes_on() { return (files, true) }
         last = path.clone()
         let found = match move (try std.sys.Fs.stat(std.path.join(root, path))) {
             .Ok(found) => move found
@@ -64,12 +72,15 @@ priv fn only_files(root: str, listed: str) -> (Vec<str>, bool) needs { std.sys.F
     (files, !is_whole)
 }
 /// The folders that are near come first, so that those are there when it is too many.
-priv fn from_folders(root: str) -> (Vec<str>, bool) needs { std.sys.Fs } {
+priv fn from_folders(
+    root: str, goes_on: || -> bool from { goes_on }
+) -> (Vec<str>, bool) needs { std.sys.Fs } {
     let files: Vec<str> = []
     let folders: Vec<str> = [""]
     let next: u64 = 0
     let is_whole = true
     while next < folders.len() {
+        if !goes_on() { return (files, true) }
         let folder = folders[next].clone()
         next += 1
         let found = match move (try std.sys.Fs.list_lossless(std.path.join(root, folder))) {

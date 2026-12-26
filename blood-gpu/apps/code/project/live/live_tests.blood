@@ -214,7 +214,7 @@ test "names leave out what git ignores, and run nothing that the repository name
         }
         std.sys.Fs.write("$root/.gitignore", b"build\n".to_vec())?
         std.sys.Fs.symlink("a.txt", "$root/link")?
-        let all = names(root, []).0
+        let all = names(root, [], { => true }).0
         assert all == [".gitignore", "a.txt", "build/out.o", "gone.txt", "src/b.txt"]
         let programs = [p.clone() for p in GIT if std.sys.Fs.exists(p)?]
         assert !programs.is_empty()
@@ -229,12 +229,32 @@ test "names leave out what git ignores, and run nothing that the repository name
         }
         std.sys.Fs.remove("$root/gone.txt")?
         std.sys.Fs.write("$root/new.txt", [])?
-        assert names(root, GIT) == ([".gitignore", "a.txt", "new.txt", "src/b.txt"], false)
+        assert names(root, GIT, { => true }) == ([".gitignore", "a.txt", "new.txt", "src/b.txt"], false)
         std.sys.Fs.write("$root/.gitignore", std.bytes.of_str("${std.sys.Fs.read_text("$root/.gitignore")?}\nleft/\n"))?
         std.sys.Fs.make_dir_all("$root/left/in")?
         assert ignored(root, GIT, ["left/in", "src", "left", "none"]) == ["left/in", "left"]
         assert ignored(root, GIT, ["src"]).is_empty() && ignored(root, [], ["left"]).is_empty()
         assert !std.sys.Fs.exists("$root/ran")?
+    }
+}
+
+test "the walk for names stops at the next folder once nobody wants them" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(dir.path())?
+        for i in 0..20 {
+            std.sys.Fs.make_dir_all("$root/f$i")?
+            std.sys.Fs.write("$root/f$i/a.txt", [])?
+        }
+        let asked: u64 = 0
+        let (files, more) = names(root, []) { =>
+            asked += 1
+            asked < 5
+        }
+        // Before it begins, for the project's folder and for two in it.
+        assert files.len() == 2 && more && asked == 5
+        assert names(root, GIT, { => false }) == ([], true)
     }
 }
 
@@ -441,7 +461,7 @@ test "what can't be read just now isn't taken for gone" {
         chmod("$own/$NAME", "000")?
         let told = o.news(.Anything)
         let link = o.list("")?.find({ e => e.name == "link" })
-        let (files, more) = names(root, [])
+        let (files, more) = names(root, [], { => true })
         remember(own, "$root/other")
         chmod(shut, "700")?
         chmod("$own/$NAME", "600")?

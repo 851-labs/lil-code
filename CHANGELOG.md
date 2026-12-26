@@ -63,7 +63,7 @@
 - Ask before Miso Code quits when its last settings couldn’t be saved or take too long.
 - Fill the corners of rounded boxes up to their border, so no dark sliver shows beside a blurred bar, in the Metal prototype.
 - Customize Miso Code in `settings.json`, for every project or in a project’s own `.miso/settings.json`: its look, the editor, Auto Save and what a save tidies. Other keys go into `keys.json`. Changes to the files show at once, in the Metal prototype.
-- Go to where a name is defined in Miso Code with a Command-click or F12, and back and forward with Control-minus and Control-Shift-minus, in the Metal prototype. On the definition itself it lists the uses.
+- Go to where a name is defined in Miso Code with a Command-click or F12, and back and forward with Control-minus and Control-Shift-minus, in the Metal prototype. On the definition itself it lists the uses. It says when some files couldn’t be read.
 - Keep the first lines of the functions, types and blocks around the top in sight while scrolling in Miso Code, in the Metal prototype.
 - Open the settings of Miso Code in a window with Command-comma: search them, choose for yourself or for the project, give commands other keys, and open the files behind them, in the Metal prototype.
 - Start Miso Git, a window on a repository with the panels and keys of Lazygit: files, branches, commits with their graph, stashes and changes. For now the repository is made up and no git runs, in the Metal prototype.

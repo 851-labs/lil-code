@@ -10,6 +10,8 @@ pub struct NamesWorld {
     priv coming: Vec<code.definitions.Heard> = []
     /// Answers wait until this is off again, as while a large project is read.
     pub is_busy: bool = false
+    /// Some files can't be read.
+    pub is_shut: bool = false
 }
 /// Paths and texts.
 pub fn NamesWorld.new(move files: Vec<(str, str)>) -> NamesWorld {
@@ -67,9 +69,10 @@ pub layer NamesMock(held: view Mutex<NamesWorld>): code.definitions.Service {
             for path in w.shelf.paths() {
                 places.append_move(w.shelf.uses_in(path, word, home, w.words(path) ?? ""))
             }
-            let more = places.len() > code.definitions.USES
+            let missing: code.definitions.Missing =
+                if places.len() > code.definitions.USES { .More } else if w.is_shut { .Unread } else { .Nothing }
             places.truncate(code.definitions.USES)
-            w.answer(.Uses { places: move places, more })
+            w.answer(.Uses { places: move places, missing })
         }
     }
     fn take() -> Vec<code.definitions.Heard> {

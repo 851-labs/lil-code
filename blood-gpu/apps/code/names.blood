@@ -292,9 +292,16 @@ priv fn State.hear_name(
                 s.jump(stop_at(a.places[0]), mut cmds)
             } else { s.list_places(counted(a.places.len(), "definition", q.word), a.places, mut cmds) }
         }
-        .Uses { places, more } => if places.is_empty() { s.close_names(mut cmds) } else {
+        .Uses { places, missing } => {
             let n = places.len()
-            s.list_places(if more { "The first $n uses of “${q.word}”" } else { counted(n, "use", q.word) }, places, mut cmds)
+            let title = match missing {
+                .Nothing => counted(n, "use", q.word)
+                .More => "The first $n uses of “${q.word}”"
+                .Unread => "${counted(n, "use", q.word)}. Some files couldn’t be read."
+            }
+            if n > 0 { s.list_places(title, places, mut cmds) }
+            else if missing == .Unread { s.say_names(title, .Some(HUSH_MS), mut cmds) }
+            else { s.close_names(mut cmds) }
         }
     }
 }

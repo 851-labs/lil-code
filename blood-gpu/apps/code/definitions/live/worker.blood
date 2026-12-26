@@ -40,7 +40,11 @@ pub fn serve(
                     let _ = tasks.try_send(())
                 }
                 .Keep { path, version, words } => room.with { mut r => r.shelf.keep(path, version, words) }
-                .LetGo(path) => let_go(room, path) { root, name => file_at(root, name) }
+                .LetGo(path) => {
+                    let_go(room, path) { root, name => file_at(root, name) }
+                    // It asks for another try if the file can't be read.
+                    let _ = tasks.try_send(())
+                }
                 .Find(_) => {
                     let turn = room.with { r => r.turn }
                     let event = answer(room, asked, turn, { root, path => text_at(root, path) }) ?? continue
@@ -82,14 +86,37 @@ priv fn tell_changes(
         if is_news { let _ = tasks.try_send(()) }
     }
 }
+/// What couldn't be read is tried again after a second, and then after twice as long each time. After so many times
+/// only news of the project help: a folder can be closed to this person for good.
+priv const TRIES: u64 = 7
+priv fn wait_before(tries: u64) -> Option<u64> {
+    if tries == 0 || tries > TRIES { .None } else { .Some(1_000_000_000u64 << (tries - 1)) }
+}
+/// Whether there can be something to read. False once nothing comes any more.
+priv fn next_task(room: std.sync.Mutex<Room>, tasks: std.sync.Channel<()>, tries: u64) -> bool {
+    let .Some(wait) = wait_before(tries) else { return (try tasks.recv()) is .Ok(_) }
+    match tasks.recv_timeout(wait) {
+        .Ok(_) => true
+        .Err(.Closed) => false
+        .Err(.Timeout) => {
+            room.with { mut r => if !r.root.is_empty() { r.plan(.None) } }
+            true
+        }
+    }
+}
 priv fn read_files(
     room: std.sync.Mutex<Room>, tasks: std.sync.Channel<()>
     voices: std.sync.Channel<worker.Voice<code.definitions.Heard>>
 ) needs { std.sys.Fs, std.sys.Process, worker.Wake } {
     let voice = voices.recv() ?? return
-    while (try tasks.recv()) is .Ok(_) {
+    // How often something couldn't be read, one time after the other.
+    let tries: u64 = 0
+    let turn: u64 = 0
+    while next_task(room, tasks, tries) {
         let task = room.with({ mut r => std.mem.replace(mut r.due, .None) }) ?? continue
-        read_all(room, task)
+        if task.turn != turn { tries = 0 }
+        turn = task.turn
+        tries = if read_all(room, task) { 0 } else { tries + 1 }
         for asked in room.with({ mut r => r.catch_up(task.turn) }) {
             let event = answer(room, asked, task.turn, { root, path => text_at(root, path) }) ?? continue
             voice.post(code.definitions.Heard { ticket: asked.ticket, event: move event })
@@ -103,15 +130,20 @@ priv fn Room.catch_up(mut r: Room, turn: u64) -> Vec<Asked> {
     r.is_reading = false
     std.mem.replace(mut r.waiting, [])
 }
-/// Reads the files that aren't as they were. The names of the rest stay.
-priv fn read_all(room: std.sync.Mutex<Room>, task: Task) needs { std.sys.Fs, std.sys.Process } {
+/// Reads the files that aren't as they were. The names of the rest stay, also of those that can't be read. False when
+/// there were such and it is worth another try.
+priv fn read_all(room: std.sync.Mutex<Room>, task: Task) -> bool needs { std.sys.Fs, std.sys.Process } {
     let root = room.with({ r => if r.turn == task.turn { r.root.clone() } else { "" } })
-    if root.is_empty() { return }
+    if root.is_empty() { return true }
     // A build writes thousands of files that are nobody's code. Each of its folders costs one question to git.
     let strange = room.with({ r => r.strangers(task) })
     let ignored = if strange.is_empty() { [] } else { code.project.live.ignored(root, code.project.live.GIT, strange) }
-    if !room.with({ mut r => r.skip(task, ignored) }) { return }
-    let (files, _) = code.project.live.names(root, code.project.live.GIT)
+    if !room.with({ mut r => r.skip(task, ignored) }) { return room.with({ r => r.gaps != .Shut }) }
+    let (files, more) = code.project.live.names(root, code.project.live.GIT) { =>
+        !std.tasks.scope_cancelled() && room.with({ r => r.turn == task.turn })
+    }
+    // With too many files there are always more, and another try finds the same.
+    let is_whole = !more || files.len() >= code.project.NAMES
     let folders = std.Set.new<str>()
     folders.insert("")
     let there = std.Set.new<str>()
@@ -121,39 +153,65 @@ priv fn read_all(room: std.sync.Mutex<Room>, task: Task) needs { std.sys.Fs, std
         while !folder.is_empty() && folders.insert(folder.clone()) { folder = code.project.folder_of(folder) }
         if code.definitions.is_code(path) { there.insert(path.clone()) }
     }
-    let gone = room.with { mut r => r.look_over(task, folders, there) }
+    let missed = room.with { mut r => r.look_over(task, folders, there) }
     for path in files {
         if !there.contains(path) { continue }
-        let look = look_at("$root/$path") ?? continue
+        let look = match look_at("$root/$path") {
+            .There(look) => look
+            .Gone => continue
+            .Shut => {
+                is_whole = false
+                continue
+            }
+        }
         let is_same = room.with { r => r.files.lookup(path) == .Some(look) }
         if is_same { continue }
         // Reading a file takes longer than anything else, so nobody waits for it.
-        let words = text_at(root, path)
-        // A file that couldn't be read may be readable the next time without looking any different. One that is too
-        // large stays so until it does.
-        let is_read = words is .Some(_) || look.size > code.definitions.LARGEST
-        let sheet = code.definitions.read(path, words ?? "")
+        let sheet: Option<(Look, code.definitions.Sheet)> = match file_at(root, path) {
+            .Text(now, words) => .Some((now, code.definitions.read(path, words.clone())))
+            // It stays so until it looks different.
+            .Large(now) | .Strange(now) => .Some((now, code.definitions.read(path, "")))
+            .Gone => continue
+            .Shut => .None
+        }
+        if sheet is .None { is_whole = false }
         let is_ours = room.with { mut r =>
             if r.turn != task.turn { return false }
-            if is_read { r.files.insert(path.clone(), look) } else { let _ = r.files.remove(path) }
-            r.shelf.put(move sheet)
+            if move sheet is .Some((now, words)) {
+                r.files.insert(path.clone(), now)
+                r.shelf.put(move words)
+            } else {
+                // It may be readable the next time without looking any different.
+                let _ = r.files.remove(path)
+            }
             true
         }
-        if !is_ours { return }
+        if !is_ours { return true }
+    }
+    let gone: Vec<str> = []
+    for path in missed {
+        match look_at("$root/$path") {
+            .Gone => gone.push(path.clone())
+            // Git leaves it out by now, unless the list just doesn't reach so far.
+            .There(_) => if !more { gone.push(path.clone()) }
+            .Shut => is_whole = false
+        }
     }
     room.with { mut r =>
         if r.turn != task.turn { return }
+        r.gaps = if !is_whole { .Shut } else if more { .Rest } else { .Nothing }
         for path in gone {
             let _ = r.files.remove(path)
             r.shelf.drop(path)
         }
     }
+    is_whole
 }
-/// Notes where the project has files, and gives those that are gone.
+/// Notes where the project has files, and gives those that it knows and that aren't among them.
 priv fn Room.look_over(mut r: Room, task: Task, folders: std.Set<str>, there: std.Set<str>) -> Vec<str> {
     if r.turn != task.turn { return [] }
     r.folders = folders.clone()
-    [path.clone() for path in r.files.keys_view() if !there.contains(path)]
+    [path.clone() for path in r.shelf.paths() if !there.contains(path)]
 }
 /// Folders with news in which the project had no files.
 fn Room.strangers(r: Room, task: Task) -> Vec<str> {
@@ -189,23 +247,33 @@ priv fn uses_of(
     room: std.sync.Mutex<Room>, asked: Asked
 ) -> Option<code.definitions.Event> needs { std.sys.Fs } {
     let .Uses { home, .. } = asked.job else { return .None }
-    let (root, paths) = room.with { r => (r.root.clone(), r.shelf.paths()) }
+    let (root, paths, gaps) = room.with { r => (r.root.clone(), r.shelf.paths(), r.gaps) }
     // Those of the file itself come first.
-    let rest = if home.kind == .Local { [] } else { [p.clone() for p in paths if p != home.path] }
+    let is_local = home.kind == .Local
+    let rest = if is_local { [] } else { [p.clone() for p in paths if p != home.path] }
     paths = [home.path.clone()]
     paths.append_move(move rest)
+    let missing: code.definitions.Missing = if gaps != .Nothing && !is_local { .Unread } else { .Nothing }
     let places: Vec<code.definitions.Place> = []
     for path in paths {
-        let words = text_at(root, path) ?? ""
+        let kept = room.with { r => r.shelf.words(path) }
+        let words = kept ?? match file_at(root, path) {
+            .Text(_, words) => words.clone()
+            .Large(_) | .Gone => ""
+            .Strange(_) | .Shut => {
+                missing = .Unread
+                ""
+            }
+        }
         // Another question came meanwhile.
         let found = room.with({ r => r.uses_in(asked, path, words) })?
         places.append_move(move found)
         if places.len() > code.definitions.USES {
             places.truncate(code.definitions.USES)
-            return .Some(.Uses { places: move places, more: true })
+            return .Some(.Uses { places: move places, missing: .More })
         }
     }
-    .Some(.Uses { places: move places, more: false })
+    .Some(.Uses { places: move places, missing })
 }
 priv fn Room.uses_in(r: Room, asked: Asked, path: str, words: str) -> Option<Vec<code.definitions.Place>> {
     let .Uses { word, home } = asked.job else { return .None }

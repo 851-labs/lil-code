@@ -195,3 +195,11 @@ test "back finds a place again after edits above it, and after the file was clos
     pause(mut d)
     assert at_caret(d) == "src/desk.rs: elper();"
 }
+test "the list of uses says when some files couldn’t be read" {
+    let d = coded()
+    d.page.names.is_shut = true
+    ask(mut d, "helper")
+    ask(mut d, "helper() {}")
+    pause(mut d)
+    assert d.page.inner.names.title == "1 use of “helper”. Some files couldn’t be read." && d.shows("Places")
+}

@@ -27,12 +27,20 @@ pub service Service {
 @derive(Eq) pub struct Heard { pub ticket: core.Ticket, pub event: Event }
 @derive(Eq) pub enum Event {
     Found(Answer)
-    /// Of what is defined at `home`, by file and line. `more` when there are others.
-    Uses { places: Vec<Place>, more: bool }
+    /// Of what is defined at `home`, by file and line.
+    Uses { places: Vec<Place>, missing: Missing }
     /// The text has another version, or the file is gone.
     Outdated
     /// So much was asked before this that nobody looked.
     Busy
+}
+/// What a list of uses leaves out.
+@derive(Copy, Eq) pub enum Missing {
+    Nothing
+    /// Those after the first `USES`.
+    More
+    /// Those in files that couldn't be read. A file that is too large doesn't count.
+    Unread
 }
 /// How many places `Uses` gives.
 pub const USES: u64 = 500

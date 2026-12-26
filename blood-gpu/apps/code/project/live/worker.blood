@@ -41,7 +41,7 @@ fn serve_with(
     let questions = std.sync.Channel.new<Question>(MOST_SEARCHES)
     scope {
         let watching = fork { tell_changes(watch, project, voices) }
-        let naming = fork { find_names(questions, voices) }
+        let naming = fork { find_names(questions, project, voices) }
         while far.next() is .Some(asked) {
             if asked.job is .Names && project.with({ mut p => p.open.clone() }) is .Some(root) {
                 // This task saves too, so it can't wait for room.
@@ -94,11 +94,16 @@ fn join_news(old: code.project.Heard, mut new: code.project.Heard) -> bool {
 /// Where to look for names.
 priv struct Question { ticket: core.Ticket, root: str }
 priv fn find_names(
-    questions: std.sync.Channel<Question>, voices: std.sync.Channel<worker.Voice<code.project.Heard>>
+    questions: std.sync.Channel<Question>
+    project: std.sync.Mutex<Known>
+    voices: std.sync.Channel<worker.Voice<code.project.Heard>>
 ) needs { std.sys.Fs, std.sys.Process, worker.Wake } {
     let voice = voices.recv() ?? return
     while (try questions.recv()) is .Ok(q) {
-        let (files, more) = names(q.root, GIT)
+        let (files, more) = names(q.root, GIT) { =>
+            // Nobody wants those of a project that was closed, and the next one waits.
+            !std.tasks.scope_cancelled() && project.with({ mut p => p.open == .Some(q.root.clone()) })
+        }
         voice.post(code.project.Heard { ticket: .Some(q.ticket), event: .Names { files, more } })
     }
     worker.Voice.end<code.project.Heard>(move voice)
