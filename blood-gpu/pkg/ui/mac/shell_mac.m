@@ -3165,6 +3165,13 @@ static uint64_t blood_ui_poll_impl(
                                 .t_ns = ts,
                             });
                         }
+                    } else if (t == NSEventTypeMagnify && dst->metal_view
+                               && !(has_sibling && hosted_sibling_for_view(dst, shell_hit_view(dst, e.locationInWindow)))) {
+                        // Like a wheel, it goes to what is under the pointer.
+                        dst->pointer_on_sibling = false;
+                        NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
+                        inbox_push(dst, (HostEvent){ .kind = 3u, .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
+                        inbox_push(dst, (HostEvent){ .kind = 23u, .mods = translate_mods(e.modifierFlags), .a = (int32_t)lround(e.magnification * 65536.0), .t_ns = ts });
                     } else if (t == NSEventTypeRightMouseDown || t == NSEventTypeRightMouseUp || t == NSEventTypeRightMouseDragged) {
                         end_shell_borrow(dst);
                         dst = NULL;

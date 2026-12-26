@@ -376,7 +376,7 @@ fn catalog() -> Vec<Section> {
         }
         Section {
             group: "Content", id: "viewer", title: "Zoom and Pan", symbol: .PlusMagnifyingglass
-            note: "Drag to move, Command-scroll to zoom, and double-click for the actual size and back."
+            note: "Drag to move, pinch or Command-scroll to zoom, and double-click for the actual size and back."
             words: "image viewer picture canvas map pinch"
             draw: { l, w, p, mut v =>
                 v.scope("viewer", LiveMsg.Viewer) { mut v => viewer.draw(l.viewer, w, p, mut v) }

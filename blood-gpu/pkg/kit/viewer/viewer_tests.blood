@@ -36,6 +36,10 @@ priv fn wheel(mut d: kit.testing.Desk<Page, PageMsg>, dx: f32, dy: f32, mods: ui
         a: (0.0 - dx * 16.0).to_i32(), b: (0.0 - dy * 16.0).to_i32()
     })
 }
+priv fn step(dy: f32, phase: ui.ScrollPhase) -> ui.InputEvent {
+    let kind = ui.InputKind.Wheel { dx: 0.0, dy, precise: false, phase, momentum: .None }
+    ui.InputEvent { kind, x: 9.0, y: 9.0, rect: ui.Rect.zero(), mods: ui.Mods {}, time_ns: 0 }
+}
 /// The point of the content under a point of the room.
 priv fn under(d: kit.testing.Desk<Page, PageMsg>, x: f32, y: f32) -> (f32, f32) {
     let (left, top, scale) = d.page.z.corner(d.scene.now_ns)
@@ -69,9 +73,23 @@ test "the wheel with Command zooms where the pointer is, and alone it pans" {
     wheel(mut d, 0.0, 40.0, ui.Mods {})
     let to = under(d, 0.0, 0.0)
     assert to.1 > from.1 && (to.0 - from.0).abs() < 0.5
-    // It ends at the edge of the content.
+    // It ends at the edge of the content, and the page around it gets the next step.
     for _ in 0..60 { wheel(mut d, 0.0, 90.0, ui.Mods {}) }
     assert (under(d, 0.0, H).1 - 1200.0).abs() < 0.5
+    assert d.page.z.reply(step(9.0, .None)) is .Pass && d.page.z.reply(step(-9.0, .None)) is .Send(_)
+    assert d.page.z.reply(step(9.0, .Changed)) is .Send(_)
+}
+
+test "a pinch zooms where the pointer is" {
+    let d = desk(1600.0, 1200.0)
+    let t_ns = d.scene.now_ns
+    d.host(ui.engine.HostEvent { kind: ui.engine.EV_MOVE, t_ns, mods: 0, a: 300 * 16, b: 100 * 16 })
+    let before = under(d, 300.0, 100.0)
+    for by in [65536i32, 32768] { d.host(ui.engine.HostEvent { kind: ui.engine.EV_PINCH, t_ns, mods: 0, a: by, b: 0 }) }
+    assert (d.page.z.scale() - 0.75).abs() < 0.001 && close(under(d, 300.0, 100.0), before)
+    // It gets no smaller than all of it.
+    for _ in 0..4 { d.host(ui.engine.HostEvent { kind: ui.engine.EV_PINCH, t_ns, mods: 0, a: -40000, b: 0 }) }
+    assert d.page.z.is_fit()
 }
 
 test "a drag moves it with the hand, and a double-click goes to its size and back" {

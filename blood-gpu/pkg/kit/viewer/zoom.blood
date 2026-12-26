@@ -242,14 +242,18 @@ fn Zoom.reply(z: Zoom, e: ui.InputEvent) -> ui.Reply<ZoomMsg> {
         }
         .Move => if z.grab is .Some(_) { .Send(.Drag { x: e.x, y: e.y }) } else { .Pass }
         .Up { .. } | .Cancel => if z.grab is .Some(_) { .Send(.Up) } else { .Pass }
-        .Wheel { dx, dy, .. } => {
+        .Wheel { dx, dy, phase, momentum, .. } => {
             if e.mods.cmd || e.mods.ctrl {
                 // A notch of a mouse wheel is a step, not a jump.
                 let factor = std.f32.exp(0.0 - std.num.clamp(dy, -30.0, 30.0) / 100.0)
                 return .Send(.By { factor, x: e.x, y: e.y })
             }
-            if z.pans() { .Send(.Pan { x: dx, y: dy }) } else { .Pass }
+            // At the edge a mouse wheel goes on to what is around the box. A swipe stays with the box.
+            let steps = phase is .None && momentum is .None
+            let there = z.kept(Place { x: z.to.x - dx, y: z.to.y - dy, ..z.to })
+            if !z.pans() || steps && there == z.to { .Pass } else { .Send(.Pan { x: dx, y: dy }) }
         }
+        .Pinch { by } => .Send(.By { factor: std.num.max(1.0 + by, 0.1), x: e.x, y: e.y })
         .Key { key, .. } => z.key(key, e.mods)
         .Text { text } => match text {
             "+" | "=" => .Send(.In)

@@ -110,6 +110,8 @@ pub enum Input {
     }
     /// A trackpad scroll: precise, rubber-banded past the ends, springing back.
     Pan { x: f32, y: f32, dy: f32 }
+    /// Two fingers move apart or together: what is under the pointer gets larger by the part `by`, or smaller below 0.
+    Pinch { x: f32, y: f32, by: f32 }
     Key { key: ui.KeyIn, mods: ui.Mods = ui.Mods {} }
     /// Active IME preedit updated in the focused field; an empty `text` clears composition.
     Preedit { text: str, cursor_start: u32 = 0u32, cursor_end: u32 = 0u32 }
@@ -2112,6 +2114,7 @@ priv fn clone_input(ev: ui.Input) -> ui.Input {
         ui.Input.Up { x, y } => ui.Input.Up { x, y }
         ui.Input.Wheel { x, y, dy, dx, phase, momentum_phase, precise } => ui.Input.Wheel { x, y, dy, dx, phase, momentum_phase, precise }
         ui.Input.Pan { x, y, dy } => ui.Input.Pan { x, y, dy }
+        ui.Input.Pinch { x, y, by } => ui.Input.Pinch { x, y, by }
         ui.Input.Key { key, mods } => ui.Input.Key { key, mods }
         ui.Input.Preedit { text, cursor_start, cursor_end } => ui.Input.Preedit { text: text.clone(), cursor_start, cursor_end }
         ui.Input.Commit { text, composed } => ui.Input.Commit { text: text.clone(), composed }
@@ -3096,6 +3099,13 @@ fn InputDriver.start_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, s
             let plan = ui.input_begin(mut w, ev, serial)
             let p = apply_input_plan(mut d, mut w, move plan)
             return (move d, move p)
+        }
+        ui.Input.Pinch { x, y, by } => {
+            // Only a node with `on_input` does something with it.
+            let .Some((p, rect)) = w.pick_wheel(x, y) else { return (move d, .Done) }
+            w.input_stashed = .Some(clone_input(ev))
+            let pr = start_probe(mut d, mut w, p.target.owner.key, .Wheel { x, y }, make_pos_ev(.Pinch { by }, x, y, rect, meta.mods, meta.time_ns))
+            return (move d, move pr)
         }
         ui.Input.Key { key, .. } => {
             if !(key is ui.KeyIn.Hotkey { .. }) {
@@ -4464,6 +4474,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             (ui.engine.on_wheel(mut w, x, y, dx, dy, phase, momentum_phase, precise), .Done)
         }
         ui.Input.Pan { x, y, dy } => (ui.engine.on_pan(mut w, x, y, dy), .Done)
+        ui.Input.Pinch { .. } => (ui.engine.FrameKind.Idle, .Done)
         ui.Input.Key { key, mods } => {
             let is_escape = w.escape_keeps_pointer_focus && key is ui.KeyIn.Escape
             let reveal = !is_escape && w.eph.pointer_focus

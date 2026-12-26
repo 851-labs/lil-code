@@ -29,6 +29,8 @@ pub const EV_A11Y_ACTION: u32 = 17u32
 pub const EV_KEY_UP: u32 = 18u32
 /// Selects `a..b`, in UTF-16 units, in the text area that has the keyboard.
 pub const EV_SELECT: u32 = 21u32
+/// Two fingers pinch on a trackpad: `a` = how much larger, in 65536ths.
+pub const EV_PINCH: u32 = 23u32
 /// `EV_COMMIT` `mods` bit set when active marked/preedit text preceded the commit.
 pub const COMMIT_COMPOSED: u32 = 1u32
 /// Auto-repeat flag on `EV_KEY`, `EV_TEXT`, and uncomposed `EV_COMMIT` (`UI_MOD_REPEAT` in `ui_host_abi.h`).
@@ -74,7 +76,7 @@ priv fn input_meta_from_host(ev: HostEvent, now_ns: u64) -> InputMeta {
     let time_ns = if ev.t_ns != 0u64 { ev.t_ns } else { now_ns }
     if ev.kind == EV_DOWN || ev.kind == EV_UP {
         InputMeta { button: button_from_mods(ev.mods), mods: mac_mods(ev.mods), time_ns }
-    } else if ev.kind == EV_MOVE || ev.kind == EV_SCROLL {
+    } else if ev.kind == EV_MOVE || ev.kind == EV_SCROLL || ev.kind == EV_PINCH {
         InputMeta { mods: mac_mods(ev.mods), time_ns }
     } else if ev.kind == EV_KEY {
         InputMeta { mods: mac_mods(ev.mods), time_ns, repeat: (ev.mods & MOD_REPEAT) != 0u32 }
@@ -514,6 +516,8 @@ pub fn HostEvent.input(ev: ui.engine.HostEvent, pointer_x: f32, pointer_y: f32) 
                 precise: ui.engine.wheel_precise(ev.mods)
             }
         }
+    } else if ev.kind == ui.engine.EV_PINCH {
+        Option<ui.Input>.Some { value: ui.Input.Pinch { x: pointer_x, y: pointer_y, by: ev.a.to_f32() / 65536.0 } }
     } else if ev.kind == ui.engine.EV_KEY && ev.a > 0 {
         Option<ui.Input>.Some { value: ui.Input.Key { key: ui.engine.mac_key(ev.a), mods: ui.engine.mac_mods(ev.mods) } }
     } else if ev.kind == ui.engine.EV_TEXT && ev.b > 0 {
