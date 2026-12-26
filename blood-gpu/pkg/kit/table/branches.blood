@@ -1,0 +1,79 @@
+/// Rows that hold other rows, such as the folders in a list of files. The owner puts what is in an open row right after
+/// it, and says with `State.set_branches` how deep each row is. The table draws the triangles and hears their keys.
+namespace kit.table
+
+/// One row, in the order of `State.show`. `open` is nothing for a row that can't hold others.
+@derive(Copy, Eq) pub struct Branch { pub depth: u64 = 0, pub open: Option<bool> = .None }
+
+priv const TRIANGLE: f32 = 12.0
+/// Before the triangle, and from one depth to the next.
+priv const BEFORE: f32 = 4.0
+priv const DEEPER: f32 = 18.0
+
+/// Says how the rows lie in each other. Call it after `show`. Without any there are no triangles, and no room for them.
+pub fn State.set_branches(mut s: State, move all: Vec<Branch>) { s.branches = move all }
+/// How far in the words of a row begin, in the first column that `new` got.
+fn State.inset(s: State, row: u64, column: u64) -> f32 {
+    if column != 0 || row >= s.branches.len() { return 0.0 }
+    BEFORE + TRIANGLE - 2.0 + s.branches[row].depth.to_f32() * DEEPER
+}
+/// The row that this one is in.
+priv fn State.parent(s: State, row: u64) -> Option<u64> {
+    let i = row
+    while i > 0 {
+        i -= 1
+        if s.branches[i].depth < s.branches[row].depth { return .Some(i) }
+    }
+    .None
+}
+/// What the right and the left arrow do with the rows that are chosen. A single one that is closed already leaves the
+/// keyboard to the row that it is in.
+fn State.fold_chosen(mut s: State, open: bool, all: bool, now: u64) -> Option<Out> {
+    let rows: Vec<str> = []
+    for i in s.rows.picks.rows() {
+        if i >= s.branches.len() { break }
+        if s.branches[i].open is .Some(is) && (is != open || all) { rows.push(s.ids[i].clone()) }
+    }
+    if !rows.is_empty() { return .Some(.Folded { rows: move rows, open, all }) }
+    if open || s.count() != 1 { return .None }
+    let row = s.rows.picks.at()?
+    if row >= s.branches.len() { return .None }
+    let to = s.parent(row)?
+    s.rows.picks.only(to)
+    s.rows.reveal(to, now)
+    .Some(.Chose)
+}
+fn State.fold(s: State, row: u64, all: bool) -> Option<Out> {
+    if row >= s.branches.len() || row >= s.ids.len() { return .None }
+    let is = s.branches[row].open?
+    .Some(.Folded { rows: [s.ids[row].clone()], open: !is, all })
+}
+/// The triangle of a row, in the cell that is open.
+fn State.draw_triangle<M>(
+    s: State, mut v: ui.View<M>, p: kit.Palette, r: kit.list.Shown, name: str, send: |move Msg| -> M from {},
+) {
+    if r.row >= s.branches.len() { return }
+    let b = s.branches[r.row]
+    let .Some(open) = b.open else { return }
+    let hold = kit.open_at(mut v, "triangle", BEFORE + b.depth.to_f32() * DEEPER, 0.0)
+    let box = v.open_stack("press", ui.Box { w: .Fixed(TRIANGLE), h: .Fixed(r.h) })
+    let turn = v.spring("turn", if open { 1.0 } else { 0.0 }, p.motion().token())
+    let mid = kit.open_at(mut v, "mid", 0.0, (r.h - TRIANGLE) / 2.0)
+    kit.chevron(mut v, turn, TRIANGLE, r.ink(p, p.secondary))
+    v.end(move mid)
+    v.end(move box)
+    v.describe_name(if open { "Close $name" } else { "Open $name" })
+    v.describe_role(.Disclosure)
+    v.on_click(send(.Fold { row: r.row, all: false }))
+    v.on_input { move e =>
+        match e.kind {
+            .Down { button: .Left, .. } => if e.mods.ctrl { .Pass } else {
+                .Send(send(.Fold { row: r.row, all: e.mods.opt }))
+            }
+            _ => .Pass
+        }
+    }
+    v.skip_tab()
+    v.keep_focus()
+    v.end(move hold)
+}

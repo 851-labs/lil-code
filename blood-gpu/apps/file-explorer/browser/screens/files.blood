@@ -30,11 +30,9 @@ fn new_list() -> kit.table.State {
 
 /// The words of a cell. The table may ask for a row that isn't there any more.
 fn cell_words(
-    l: Option<file_explorer.browser.Listing>, clock: file_explorer.browser.Clock, row: u64, column: u64
+    file: Option<view file_explorer.browser.Item>, clock: file_explorer.browser.Clock, column: u64
 ) -> str {
-    let .Some(l) = l else { return "" }
-    if row >= l.rows.order.len() || l.rows.order[row] >= l.items.len() { return "" }
-    let i: view file_explorer.browser.Item = l.items[l.rows.order[row]]
+    let .Some(i) = file else { return "" }
     match column {
         NAME => i.title.clone(), MODIFIED => date_words(i.times.modified, clock)
         CREATED => date_words(i.times.created, clock), OPENED => date_words(i.times.opened, clock)
@@ -56,6 +54,7 @@ fn marks_of(i: file_explorer.browser.Item, p: kit.Palette) -> kit.Marks {
 
 /// The file that is shown at this place, from the top.
 fn State.at(s: State, row: u64) -> Option<file_explorer.browser.Item> {
+    if s.look is .List { return if s.line(row) is .Some(i) { .Some(i.to_owned()) } else { .None } }
     let l: view file_explorer.browser.Listing = s.listing?
     item_at(l, row)
 }
@@ -126,13 +125,13 @@ fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg
         return
     }
     s.list.draw(s.carry, p, mut v, size, { move m => .List(move m) }, { r, c =>
-        cell_words(s.listing, s.clock, r, c)
+        cell_words(s.line(r), s.clock, c)
     }) { mut v, move c =>
         if c.column == NAME { return s.draw_name(mut v, c, p) }
         if c.chosen { false } else {
             // Only names are in full ink.
             let align: kit.table.Align = if c.column == SIZE { .End } else { .Start }
-            c.words(mut v, "words", cell_words(s.listing, s.clock, c.row, c.column), align, c.quiet)
+            c.words(mut v, "words", cell_words(s.line(c.row), s.clock, c.column), align, c.quiet)
             true
         }
     }
@@ -140,7 +139,7 @@ fn State.draw_files(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg
 /// The icon, and the name if its tags take some of its room. Otherwise the table writes it.
 priv fn State.draw_name(s: State, mut v: ui.View<Msg>, c: kit.table.Cell, p: kit.Palette) -> bool {
     let .Some(i) = s.at(c.row) else { return false }
-    kit.place(mut v, "picture", ui.Rect.new(8.0, (c.h - LIST_ICON) / 2.0, LIST_ICON, LIST_ICON)) { mut v =>
+    kit.place(mut v, "picture", ui.Rect.new(8.0 + c.inset, (c.h - LIST_ICON) / 2.0, LIST_ICON, LIST_ICON)) { mut v =>
         s.draw_picture(mut v, i, LIST_ICON, .Icon)
     }
     let marks = marks_of(i, p)

@@ -28,6 +28,8 @@ priv const NUDGE: f32 = 10.0
     pub under: ui.Color
     /// A field with its words lies over it, so only what is before them is drawn.
     pub edited: bool = false
+    /// What the owner draws before the words goes so much further in, past the triangle.
+    pub inset: f32 = 0.0
     /// How the theme writes a cell.
     priv font: ui.Font
     priv line: f32
@@ -174,7 +176,8 @@ priv fn State.draw_row<M>(
             under: if r.chosen && !cells { p.selection(r.front).fill } else { p.content }
             ink: if cells { p.label } else { r.ink(p, p.label) }
             quiet: if cells { p.secondary } else { r.ink(p, p.secondary) }
-            font: p.font(.Body), line: p.line(.Body), lead: s.columns.all[q.at].lead
+            font: p.font(.Body), line: p.line(.Body), lead: s.columns.all[q.at].lead + s.inset(r.row, q.at)
+            inset: s.inset(r.row, q.at)
         }
         // What starts left of the table keeps its end where it is.
         let hold = kit.open_at(mut v, s.columns.all[q.at].id, left, 0.0)
@@ -197,6 +200,7 @@ priv fn State.draw_row<M>(
             if !own { one.words(mut v, "words", text(r.row, q.at), s.columns.all[q.at].align, one.ink) }
             if cells && r.chosen && s.cell == q.at { draw_edge(mut v, p, q.w, r.h, f.front) }
         }
+        if q.at == 0 { s.draw_triangle(mut v, p, r, name, send) }
         v.end(move whole)
         v.end(move g)
         v.end(move hold)
@@ -286,7 +290,7 @@ priv fn State.measure<M>(
     let first = s.rows.under(0.0, now) ?? 0
     let end = std.num.min(first + ((h - HEAD) / (s.o.row + s.rows.more())).to_u64() + 2, s.ids.len())
     let font = p.font(.Body)
-    for row in first..end { most = std.num.max(most, v.measure_text(text(row, at), font)) }
+    for row in first..end { most = std.num.max(most, v.measure_text(text(row, at), font) + s.inset(row, at)) }
     v.tell(send(.SetWidth { at, w: std.f32.ceil(most) + s.columns.all[at].lead + PAD * 2.0 + 2.0 }))
 }
 

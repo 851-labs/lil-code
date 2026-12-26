@@ -1,0 +1,77 @@
+/// Folders that open inside the list.
+namespace file_explorer.browser.screens
+
+
+priv fn listed(d: kit.testing.Desk<Page, Told>) -> Vec<str> { names(d, 1) }
+priv fn fold(mut d: kit.testing.Desk<Page, Told>, path: str, k: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+    choose(mut d, 1, path)
+    d.click("Budget 2026.numbers")
+    choose(mut d, 1, path)
+    key(mut d, k, mods)
+}
+priv const CLOSED: [str; 6] = [
+    "Budget 2026.numbers", "Lease.pdf", "Letter to Ana.pages", "Recipes", "Taxes", "Travel"
+]
+
+test "a folder opens in the list below its row, and what is in it is like any other file" {
+    let d = opened(.List)
+    fold(mut d, "$DOCS/Recipes", .Right)
+    assert listed(d) == [
+        "Budget 2026.numbers", "Lease.pdf", "Letter to Ana.pages", "Recipes", "Bread.md", "Pho.md", "Tomato soup.md"
+        "Taxes", "Travel"
+    ]
+    assert mine_of(d).spot == .Folder(DOCS) && mine_of(d).chosen() == ["$DOCS/Recipes"]
+    choose(mut d, 1, "$DOCS/Recipes/Pho.md")
+    run(mut d, 1, "duplicate")
+    assert has(d, "$DOCS/Recipes/Pho copy.md") && listed(d).contains("Pho copy.md")
+    assert mine_of(d).chosen() == ["$DOCS/Recipes/Pho copy.md"]
+    run(mut d, 1, "trash")
+    assert !listed(d).contains("Pho copy.md") && listed(d).len() == 9
+    // The left arrow goes to the folder first, and then closes it.
+    choose(mut d, 1, "$DOCS/Recipes/Bread.md")
+    key(mut d, .Left)
+    assert mine_of(d).chosen() == ["$DOCS/Recipes"] && listed(d).len() == 9
+    key(mut d, .Left)
+    assert listed(d) == CLOSED
+}
+test "a triangle opens its folder, and with Option all that is in it" {
+    let d = opened(.List)
+    d.page.disks[0].world.make_folder("$DOCS/Travel/Old")
+    d.page.disks[0].world.write("$DOCS/Travel/Old/Porto.md", "x")
+    d.click("Open Travel")
+    d.frames(6)
+    assert listed(d).contains("Old") && !listed(d).contains("Porto.md") && mine_of(d).spot == .Folder(DOCS)
+    d.click("Close Travel")
+    d.frames(6)
+    assert !listed(d).contains("Old")
+    fold(mut d, "$DOCS/Travel", .Right, ui.Mods { opt: true })
+    assert listed(d).contains("Porto.md")
+    // Another place starts with everything closed.
+    run(mut d, 1, "enclosing")
+    run(mut d, 1, "back")
+    assert listed(d) == CLOSED && mine_of(d).deep.is_empty()
+}
+test "open folders follow a new name and an order, and close when they go or the view changes" {
+    let d = opened(.List)
+    fold(mut d, "$DOCS/Recipes", .Right)
+    run(mut d, 1, "rename")
+    d.frames(10)
+    d.kind("Dishes")
+    key(mut d, .Enter)
+    let all = listed(d)
+    assert all.contains("Dishes") && all.contains("Pho.md") && all.len() == 9
+    run(mut d, 1, "sort-name")
+    assert listed(d)[0] == "Travel" && listed(d).contains("Pho.md")
+    let i = listed(d).find_index({ n => n == "Dishes" }) ?? 0
+    assert listed(d)[i + 1] == "Tomato soup.md"
+    choose(mut d, 1, "$DOCS/Dishes")
+    run(mut d, 1, "trash")
+    assert listed(d).len() == 5
+    // Its own look goes on until the next message.
+    run(mut d, 1, "nothing")
+    assert listed(d).len() == 5 && mine_of(d).deep.is_empty()
+    run(mut d, 1, "as-icons")
+    run(mut d, 1, "as-list")
+    assert listed(d).len() == 5
+}
+priv fn mine_of(d: kit.testing.Desk<Page, Told>) -> view State { d.page.disks[0].blocks[1] }

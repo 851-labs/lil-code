@@ -2,7 +2,12 @@
 namespace file_explorer.browser.screens
 
 /// The folder of a column behind the first.
-struct Deep { path: str, listing: file_explorer.browser.Listing }
+struct Deep {
+    path: str
+    listing: file_explorer.browser.Listing
+    /// In the list: the folders in it open too, as soon as they are known.
+    all: bool = false
+}
 
 /// The first column is of the place that is shown, which needn't be a folder.
 fn State.root(s: State) -> str { if s.spot is .Folder(path) { path.clone() } else { "place" } }
@@ -57,6 +62,7 @@ fn State.show_columns(mut s: State, now: u64) {
 fn State.drop_deep(mut s: State) needs { file_explorer.browser.Folders } {
     for d in s.deep { file_explorer.browser.Folders.leave(d.listing.ticket) }
     s.deep = []
+    s.lines = []
 }
 /// After something was chosen: the folders that no column shows any more are let go of, and one that is chosen
 /// alone gets the next column.
@@ -75,10 +81,15 @@ priv fn State.open_column(mut s: State, path: str, now: u64) needs { file_explor
     let ticket = file_explorer.browser.Folders.look(.Folder(path.clone()), s.order)
     s.deep.push(Deep { path: path.clone(), listing: file_explorer.browser.Listing.new(ticket) })
 }
-/// Whether it was for one of the columns behind the first.
-fn State.hear_deep(mut s: State, h: file_explorer.browser.Heard, now: u64) -> bool {
+/// Whether it was for one of the columns behind the first, or for a folder that is open in the list.
+fn State.hear_deep(mut s: State, h: file_explorer.browser.Heard, mut cmds: ui.Cmds<Msg>) -> bool {
+    let now = cmds.now()
     for i in 0..s.deep.len() {
         if !s.deep[i].listing.hear(h) { continue }
+        if s.look is .List {
+            s.hear_branch(i, h, mut cmds)
+            return true
+        }
         if h.event is .Went(to) {
             // The row that it was opened from has another name now, and brings the column back when it is chosen.
             s.columns.choose(to, now)

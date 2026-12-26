@@ -37,14 +37,14 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
         // The next draw knows where the button is.
         .Share => s.shares = true
         .NewFolder | .NewFolderWith => {
-            let into = s.folder() ?? return []
+            let into = if a is .NewFolderWith { beside(chosen) } else { s.folder() ?? return [] }
             let holding: Vec<str> = if a is .NewFolder { [] } else { move chosen }
             s.begin(.NewFolder { into: move into, name: "", holding: move holding }, "New Folder", .Rename)
         }
         .Rename => if chosen.len() == 1 { s.begin_rename(chosen[0], mut cmds) } else { s.rename_many(chosen) }
         .Tags => s.edit_tags(chosen, mut cmds)
         .Duplicate => s.begin(.Duplicate(chosen.clone()), "Duplicate of ${named(chosen)}", .Choose)
-        .Alias => s.begin(.Alias { items: chosen.clone(), into: s.folder_for(chosen) }, "Alias of ${named(chosen)}", .Rename)
+        .Alias => s.begin(.Alias { items: chosen.clone(), into: beside(chosen) }, "Alias of ${named(chosen)}", .Rename)
         .Compress => s.begin(.Compress(chosen.clone()), "Compress ${named(chosen)}", .Choose)
         .Trash => s.trash(chosen)
         .PutBack => s.begin(.PutBack(chosen.clone()), "Put Back of ${named(chosen)}", .Nothing)
@@ -129,8 +129,9 @@ fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
     []
 }
 priv fn first(all: Vec<str>, n: u64) -> Vec<str> { [all[i].clone() for i in 0..std.num.min(n, all.len())] }
-/// Where something about these files goes: beside the first of them, also in a search.
-priv fn State.folder_for(s: State, paths: Vec<str>) -> str { s.folder() ?? file_explorer.browser.folder_of(paths[0]) }
+/// Where something about these files goes: beside the first of them, also in a search or in a folder that is open in
+/// the list.
+priv fn beside(paths: Vec<str>) -> str { file_explorer.browser.folder_of(paths[0]) }
 
 /// One folder opens here, more of them in tabs, and files in their apps.
 fn State.open(mut s: State, move paths: Vec<str>, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
@@ -244,7 +245,7 @@ pub fn State.hear(mut s: State, h: file_explorer.browser.Heard, mut cmds: ui.Cmd
         s.listing = .Some(move mine)
     }
     if !heard {
-        if s.hear_deep(h, cmds.now()) { s.choose_coming(mut cmds) }
+        if s.hear_deep(h, mut cmds) { s.choose_coming(mut cmds) }
         return []
     }
     if h.event is .Room(_) { return [] }
@@ -260,13 +261,10 @@ pub fn State.hear(mut s: State, h: file_explorer.browser.Heard, mut cmds: ui.Cmd
 /// Gives the view the files in their order. What is chosen stays chosen.
 fn State.show_files(mut s: State, now: u64) {
     if s.look is .Columns { return s.show_columns(now) }
+    if s.look is .List { return s.show_lines() }
     let .Some(l) = s.listing else { return }
     let ids = [l.items[i].path.clone() for i in l.rows.order]
     if s.look is .Gallery { return s.gallery.show(move ids) }
-    if !(s.look is .Icons) {
-        s.list.show(move ids)
-        return s.list.set_targets([l.items[i].kind.opens() for i in l.rows.order])
-    }
     let groups: Vec<kit.grid.Group> = []
     for i in 0..l.rows.groups.len() {
         let end = if i + 1 < l.rows.groups.len() { l.rows.groups[i + 1].from } else { ids.len() }

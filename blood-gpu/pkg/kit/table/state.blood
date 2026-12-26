@@ -44,6 +44,8 @@ pub struct State {
     priv edit: Option<Edit> = .None
     /// Which rows something can be dropped on, in their order.
     priv targets: Vec<bool> = []
+    /// See `set_branches`.
+    priv branches: Vec<Branch> = []
     /// What was dragged from here last.
     priv hand: Hand = Hand {}
     priv aim: Option<Aim> = .None
@@ -65,6 +67,8 @@ struct Edit {
 pub enum Msg {
     Rows(kit.list.Act)
     Slide(kit.scroll.HeldMsg)
+    /// The triangle of a row, for `all` that is in it too.
+    Fold { row: u64, all: bool }
     /// Draw saw another width for the table or its columns.
     Sized { w: f32, all: f32 }
     Sort(u64)
@@ -95,7 +99,7 @@ pub enum Msg {
 @derive(Eq) pub struct Change { pub row: str, pub column: str, pub text: str }
 
 /// What the owner should do or know. Rows are named by their ids.
-pub enum Out {
+@derive(Eq) pub enum Out {
     /// Other rows are chosen, or another cell. See `State.chosen` and `State.cell`.
     Chose
     /// A double click, Return or Space.
@@ -117,6 +121,8 @@ pub enum Out {
     Dropped(Option<str>)
     /// Something is held over this row: open it.
     Sprung(str)
+    /// Open or close these rows, and with `all` everything in them: `show` other rows, and call `set_branches`.
+    Folded { rows: Vec<str>, open: bool, all: bool }
     /// See `Options.asks_keys`.
     Key { key: RowKey, mods: ui.Mods }
 }
@@ -149,6 +155,7 @@ pub fn State.show(mut s: State, move ids: Vec<str>) {
     if old != s.ids {
         s.corner = .None
         s.targets = []
+        s.branches = []
         s.aim = .None
     }
     s.rows.lay(.Same { h: s.o.row, count: s.ids.len() }, { i => places.lookup(old[i]) })
@@ -231,6 +238,7 @@ pub fn State.on<M>(
             s.on_cells(move act, mut cmds, text)
         } else { s.on_rows(move act, mut cmds, text) }
         .Slide(m) => s.slide.on(m, now)
+        .Fold { row, all } => return s.fold(row, all)
         .Sized { w, all } => {
             s.w = w
             s.slide.on(.Sized { view: w, all }, now)
@@ -334,6 +342,8 @@ fn State.on_rows<M>(
         .Side(m) => s.slide.on(m, cmds.now())
         .Key { key, mods } => if s.asked_key(key, mods, cmds.now()) is .Some(asked) {
             return .Some(.Key { key: asked, mods })
+        } else if !cells && !s.branches.is_empty() && key is .Left | .Right && !mods.cmd && !mods.ctrl {
+            return s.fold_chosen(key is .Right, mods.opt, cmds.now())
         } else if !cells && key is .Left | .Right {
             s.slide.glide(s.slide.target() + if key is .Right { STEP } else { -STEP }, cmds.now())
             return .None

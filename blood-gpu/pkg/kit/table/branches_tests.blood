@@ -1,0 +1,32 @@
+/// Rows that hold other rows, with the keys and the pointer.
+namespace kit.table
+
+/// Three rows: an open one with one row in it, and a closed one.
+priv fn tree() -> State {
+    let s = State.new("Tree", columns())
+    s.show(["a", "b", "c"])
+    s.set_branches([Branch { open: .Some(true) }, Branch { depth: 1 }, Branch { open: .Some(false) }])
+    s
+}
+test "arrows open and close what is chosen, and go from a row to the one it is in" {
+    let s = tree()
+    s.choose("b", 0)
+    assert s.fold_chosen(true, false, 0) is .None
+    assert s.fold_chosen(false, false, 0) == .Some(.Chose) && s.chosen() == ["a"]
+    assert s.fold_chosen(false, false, 0) == .Some(.Folded { rows: ["a"], open: false, all: false })
+    assert s.fold_chosen(true, false, 0) is .None
+    // With everything in it an open row opens once more.
+    assert s.fold_chosen(true, true, 0) == .Some(.Folded { rows: ["a"], open: true, all: true })
+    s.choose_all(["a", "b", "c"], 0)
+    assert s.fold_chosen(true, false, 0) == .Some(.Folded { rows: ["c"], open: true, all: false })
+    assert s.fold_chosen(false, false, 0) == .Some(.Folded { rows: ["a"], open: false, all: false })
+}
+test "only the first column goes in, by the depth of its row, and rows without a triangle have none" {
+    let s = tree()
+    assert s.inset(1, 0) > s.inset(0, 0) && s.inset(0, 0) > 0.0 && s.inset(1, 1) == 0.0
+    assert s.fold(1, false) is .None && s.fold(9, false) is .None
+    assert s.fold(2, true) == .Some(.Folded { rows: ["c"], open: true, all: true })
+    // Other rows have to say again how they lie.
+    s.show(["a", "c"])
+    assert s.inset(0, 0) == 0.0
+}

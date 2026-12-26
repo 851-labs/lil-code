@@ -1,0 +1,123 @@
+/// Folders that are open inside the list, with what is in them below them.
+namespace file_explorer.browser.screens
+
+/// A row of the list while a folder is open in it: the file at `item` of the folder at `deep`, or of the place itself.
+@derive(Copy) struct Line { deep: Option<u64>, item: u64, depth: u64 }
+/// So many folders open at once with everything in them. The next ones stay closed.
+priv const MOST_OPEN: u64 = 300
+
+/// An app is one file here, and a link could lead back to where it is.
+priv fn unfolds(i: file_explorer.browser.Item) -> bool { i.kind is .Folder | .Volume }
+
+fn State.is_open(s: State, path: str) -> bool { s.look is .List && s.deep.any({ d => d.path == path }) }
+
+/// Puts the rows together, each open folder before what is in it. Without one the listing's own order is enough.
+priv fn State.lay_lines(mut s: State) {
+    s.lines = []
+    if s.deep.is_empty() { return }
+    let .Some(root) = s.listing else { return }
+    let places = std.Map.new<str, u64>()
+    for i in 0..s.deep.len() { places.insert(s.deep[i].path.clone(), i) }
+    // The folders that are being gone through, and the next row of each.
+    let way: Vec<(Option<u64>, u64)> = [(.None, 0)]
+    while !way.is_empty() {
+        let depth = way.len() - 1
+        let (deep, row) = way[depth]
+        let l: view file_explorer.browser.Listing = if deep is .Some(d) { s.deep[d].listing } else { root }
+        if row >= l.rows.order.len() {
+            let _ = way.try_pop()
+            continue
+        }
+        way[depth] = (deep, row + 1)
+        let item = l.rows.order[row]
+        if item >= l.items.len() { continue }
+        s.lines.push(Line { deep, item, depth })
+        if unfolds(l.items[item]) && places.lookup(l.items[item].path) is .Some(d) { way.push((.Some(d), 0)) }
+    }
+}
+/// The file in this row of the list.
+fn line_item(
+    listing: Option<file_explorer.browser.Listing>, deep: Vec<Deep>, lines: Vec<Line>, row: u64
+) -> Option<view file_explorer.browser.Item> {
+    let .Some(l) = listing else { return .None }
+    if lines.is_empty() {
+        if row >= l.rows.order.len() || l.rows.order[row] >= l.items.len() { return .None }
+        return .Some(l.items[l.rows.order[row]])
+    }
+    if row >= lines.len() { return .None }
+    let at = lines[row]
+    if at.deep is .Some(d) {
+        if d >= deep.len() || at.item >= deep[d].listing.items.len() { return .None }
+        return .Some(deep[d].listing.items[at.item])
+    }
+    if at.item < l.items.len() { .Some(l.items[at.item]) } else { .None }
+}
+fn State.line(s: State, row: u64) -> Option<view file_explorer.browser.Item> {
+    line_item(s.listing, s.deep, s.lines, row)
+}
+fn State.count_lines(s: State) -> u64 {
+    if !s.lines.is_empty() { return s.lines.len() }
+    if s.listing is .Some(l) { l.rows.order.len() } else { 0 }
+}
+/// Gives the list its rows. What is chosen stays chosen.
+fn State.show_lines(mut s: State) {
+    s.lay_lines()
+    let (ids, targets, branches): (Vec<str>, Vec<bool>, Vec<kit.table.Branch>) = ([], [], [])
+    let open: Set<str> = Set.new()
+    for d in s.deep { let _ = open.insert(d.path.clone()) }
+    // What was found lies in many folders, so none of them opens there.
+    let folds = s.spot is .Folder(_) | .Computer
+    for row in 0..s.count_lines() {
+        let .Some(i) = s.line(row) else { continue }
+        ids.push(i.path.clone())
+        targets.push(i.kind.opens())
+        if !folds { continue }
+        let is: Option<bool> = if unfolds(i) { .Some(open.contains(i.path)) } else { .None }
+        branches.push(kit.table.Branch { depth: if row < s.lines.len() { s.lines[row].depth } else { 0 }, open: is })
+    }
+    s.list.show(move ids)
+    s.list.set_targets(move targets)
+    s.list.set_branches(move branches)
+}
+/// Opens folders in the list, or closes them with everything in them.
+fn State.fold(mut s: State, rows: Vec<str>, open: bool, all: bool) needs { file_explorer.browser.Folders } {
+    if !(s.look is .List) { return }
+    for path in rows { if open { s.unfold(path, all) } else { s.close_in(path) } }
+    s.show_lines()
+}
+priv fn State.unfold(mut s: State, path: str, all: bool) needs { file_explorer.browser.Folders } {
+    if !(s.item(path) is .Some(i) && unfolds(i)) || all && s.deep.len() >= MOST_OPEN { return }
+    if s.deep.find_index({ d => d.path == path }) is .Some(at) {
+        if !all { return }
+        s.deep[at].all = true
+        return for one in folders_of(s.deep[at].listing) { s.unfold(one, true) }
+    }
+    let ticket = file_explorer.browser.Folders.look(.Folder(path.clone()), s.order)
+    s.deep.push(Deep { path: path.clone(), listing: file_explorer.browser.Listing.new(ticket), all })
+}
+priv fn folders_of(l: file_explorer.browser.Listing) -> Vec<str> { [i.path.clone() for i in l.items if unfolds(i)] }
+priv fn State.close_in(mut s: State, path: str) needs { file_explorer.browser.Folders } {
+    for d in s.deep {
+        if file_explorer.browser.is_in(d.path, path) { file_explorer.browser.Folders.leave(d.listing.ticket) }
+    }
+    s.deep.retain({ d => !file_explorer.browser.is_in(d.path, path) })
+}
+/// Something in an open folder is different. What it still has to open is up to a message, because this can't ask.
+fn State.hear_branch(mut s: State, at: u64, h: file_explorer.browser.Heard, mut cmds: ui.Cmds<Msg>) {
+    if h.event is .Went(to) { s.deep[at].path = to.clone() }
+    if s.deep[at].all && h.event is .Listed { whole: true, .. } {
+        let more = folders_of(s.deep[at].listing)
+        if !more.is_empty() { cmds.send(.Unfold(move more)) }
+    }
+    s.show_lines()
+}
+/// Lets go of open folders that aren't in the list any more.
+fn State.prune(mut s: State) needs { file_explorer.browser.Folders } {
+    if !(s.look is .List) || s.deep.is_empty() { return }
+    let gone: Option<str> = .None
+    for d in s.deep { if !(s.item(d.path) is .Some(i) && unfolds(i)) { gone = .Some(d.path.clone()) } }
+    let .Some(path) = gone else { return }
+    s.close_in(path)
+    s.show_lines()
+    s.prune()
+}
