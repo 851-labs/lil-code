@@ -31,6 +31,8 @@ test "every setting has a row with its control, and a click changes the open fil
     assert written(d, .Person) == "{\n    \"editor.wordWrap\": true\n}\n"
     d.click("Reset Wrap Lines")
     assert hand(d).wrap == .Off && !d.shows("Reset Wrap Lines") && written(d, .Person) == "{\n}\n"
+    d.frames(2)
+    assert d.focus().starts_with("Wrap Lines")
     d.key(.Escape)
     assert d.page.inner.desk.query.is_empty() && d.page.inner.desk.open
     d.say(.Do(.Find))
@@ -113,13 +115,15 @@ test "a broken file says where, and nothing changes it" {
 test "a command gets other keys, says whose they are, and gets its own back" {
     let d = customizing(.Shortcuts)
     d.kind("sidebar")
-    assert d.shows("Toggle Sidebar") && !d.shows("Save")
+    assert d.shows("Toggle Sidebar") && !d.shows("Save") && d.shows("Appearance")
     d.click("Keys for Toggle Sidebar")
     d.key(.Char { ch: 's' }, ui.Mods { cmd: true })
     d.frames(4)
     assert written(d, .Keys) == "{\n    \"sidebar\": [\"cmd+s\"]\n}\n"
     assert d.page.inner.map.label("sidebar") == "⌘S" && d.page.inner.clash("sidebar") == "“Save” has ⌘S too."
     d.click("Reset Keys for Toggle Sidebar")
+    d.frames(2)
+    assert d.focus().starts_with("Keys for Toggle Sidebar")
     assert d.page.inner.map.label("sidebar") == "⌘B" && d.page.inner.clash("sidebar").is_empty()
     d.click("Keys for Toggle Sidebar")
     d.key(.Backspace)

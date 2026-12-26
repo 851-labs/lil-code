@@ -1,11 +1,15 @@
 /// `--pictures`: the window as it looks with a small project, compared with the approved pictures. See `replay.album`.
 namespace code
 
-@derive(Copy, Eq, std.Variants) enum Pose { Chooser, Project, Conflict, Search, Rename, WrongName }
+@derive(Copy, Eq, std.Variants) enum Pose {
+    Chooser, Project, Conflict, Search, Rename, WrongName, Settings, SettingsSearch, Shortcuts, BrokenSettings
+}
 fn Pose.name(p: Pose) -> view str {
     match p {
         .Chooser => "chooser", .Project => "project", .Conflict => "conflict", .Search => "quick-search"
         .Rename => "rename", .WrongName => "wrong-name"
+        .Settings => "settings", .SettingsSearch => "settings-search", .Shortcuts => "shortcuts"
+        .BrokenSettings => "broken-settings"
     }
 }
 fn pose_called(name: str) -> Option<Pose> {
@@ -18,48 +22,68 @@ fn State.pose(mut s: State, names: Vec<str>, approve: bool) {
     }
     s.tools.album = replay.album.Album.of("code", names.is_empty(), approve)
 }
+priv fn posed(s: State, mut v: ui.View<Msg>) { draw_window(.Main, s, mut v) }
 /// Goes on to the next picture when the last one is there, and quits after the last.
 fn State.next_picture(
     mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>
 ) needs { ui.WindowHost, ui.ProbeHost, model.project.Service, model.settings.Service } {
     if !s.tools.photographed() { return }
     // Without what the last picture edited, so that nothing asks to be saved.
-    ui.dispatch_with(mut w, mut s, .Do(.CloseFolder), framed, on)
-    ui.dispatch_with(mut w, mut s, .Answer(.Drop), framed, on)
+    ui.dispatch_with(mut w, mut s, .Desk(.Close), posed, on)
+    ui.dispatch_with(mut w, mut s, .Settings([told(.Person, ""), told(.Keys, "")]), posed, on)
+    ui.dispatch_with(mut w, mut s, .Do(.CloseFolder), posed, on)
+    ui.dispatch_with(mut w, mut s, .Answer(.Drop), posed, on)
     if s.poses.is_empty() {
         let _ = sh.post_event(ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
         return
     }
     let (pose, look) = s.poses.remove(0) catch { std.NotFound {} => return }
     s.look = look
+    s.fixed.look = .Some(look)
     let steps: Vec<Msg> = match pose {
         .Chooser => []
+        .Settings => [
+            .OpenFolder(SAMPLE.clone()), .Do(.Settings), .Settings([told(.Person, "{ \"editor.fontSize\": 15 }")])
+        ]
+        .SettingsSearch => [.OpenFolder(SAMPLE.clone()), .Do(.Settings), .Desk(.Search("line"))]
+        .Shortcuts => [
+            .Do(.Shortcuts), .Settings([told(.Keys, "{ \"sidebar\": [\"cmd+s\"] }")]), .Desk(.Search("⌘S"))
+        ]
+        .BrokenSettings => [
+            .Do(.Settings), .Settings([told(.Person, "{\n    \"editor.fontSize\" 15\n}\n")])
+        ]
         .Project | .Conflict | .Search | .Rename | .WrongName => [
             .OpenFolder(SAMPLE.clone()), .Show("README.md"), .Show("src/main.rs"), .Show("src/shade/mod.rs")
             .Show("src/lamp/mod.rs"), .Tree(.Rows(.Beside))
         ]
     }
-    for m in move steps { ui.dispatch_with(mut w, mut s, move m, framed, on) }
-    if pose is .Search { ui.dispatch_with(mut w, mut s, .Do(.Search), framed, on) }
+    for m in move steps { ui.dispatch_with(mut w, mut s, move m, posed, on) }
+    if pose is .Search { ui.dispatch_with(mut w, mut s, .Do(.Search), posed, on) }
     if pose is .Rename | .WrongName {
-        ui.dispatch_with(mut w, mut s, .On(.Rename, "src/main.rs"), framed, on)
+        ui.dispatch_with(mut w, mut s, .On(.Rename, "src/main.rs"), posed, on)
         if pose is .WrongName {
             // As a paste of a name that the row above has.
             let all = ui.FieldSelection { anchor: 0, caret: "main.rs".len() }
             let change = ui.FieldChange { operation: .Paste, selection: all, text: "lamp" }
-            ui.dispatch_with(mut w, mut s, .Tree(.Name(.Edit(move change))), framed, on)
-            ui.dispatch_with(mut w, mut s, .Tree(.Name(.Enter)), framed, on)
+            ui.dispatch_with(mut w, mut s, .Tree(.Name(.Edit(move change))), posed, on)
+            ui.dispatch_with(mut w, mut s, .Tree(.Name(.Enter)), posed, on)
         }
     }
     if pose is .Conflict {
-        ui.dispatch_with(mut w, mut s, .Edit("src/lamp/mod.rs", .Text("// ")), framed, on)
+        ui.dispatch_with(mut w, mut s, .Edit("src/lamp/mod.rs", .Text("// ")), posed, on)
         if s.project.at("src/lamp/mod.rs") is .Some(i) {
             let theirs = model.project.Contents { text: "// Not here any more.\n" }
             s.project.files[i].read(move theirs, model.project.Stamp.new(1, 0, 0))
         }
-        ui.dispatch_with(mut w, mut s, .Heard([]), framed, on)
+        ui.dispatch_with(mut w, mut s, .Heard([]), posed, on)
     }
-    s.tools.photograph("${pose.name()}-${if look is .Dark { "dark" } else { "light" }}", ui.key("window"))
+    let part = if s.desk.open { ui.key("window").child("settings") } else { ui.key("window") }
+    s.tools.photograph("${pose.name()}-${if look is .Dark { "dark" } else { "light" }}", part)
+}
+
+/// What another program wrote to a file with settings.
+priv fn told(place: model.settings.Place, text: str) -> model.settings.Heard {
+    model.settings.Heard { place: place.clone(), event: .Text(text.clone()) }
 }
 
 const SAMPLE: str = "/Projects/lamp"

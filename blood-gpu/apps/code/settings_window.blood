@@ -20,6 +20,8 @@ enum DeskMsg {
     Saw(kit.scroll.Sync)
     /// For the setting with this id.
     Switch(str, bool), Number(str, kit.NumberMsg), Ask(str), Pick(str, str), Reset(str)
+    /// The control with this id is there, whose Reset had the keyboard.
+    Back(ui.Id)
     /// For the command with this id.
     Record(str, kit.RecorderMsg), ResetKeys(str)
     OpenFile
@@ -37,17 +39,19 @@ struct Desk {
     sync: kit.scroll.Sync = kit.scroll.Sync {}
     numbers: Vec<(str, kit.Number)> = []
     recorder: kit.Recorder = kit.Recorder {}
+    /// The setting or command that was reset. Its control gets the keyboard, as the button is gone.
+    back: str = ""
     /// Gets the keyboard once it is on screen.
     wants: Option<ui.Id> = .None
 }
 
 priv const KEYS_ROW: str = "keyboard shortcuts"
-priv const SIZE: ui.Size = ui.Size { w: 860.0, h: 640.0 }
+const SETTINGS_SIZE: ui.Size = ui.Size { w: 860.0, h: 640.0 }
 priv const LEAST: ui.Size = ui.Size { w: 660.0, h: 420.0 }
 
 fn State.settings_spec(s: State) -> ui.app.WindowSpec {
     ui.app.WindowSpec {
-        size: SIZE, least: LEAST, look: s.look, kind: "Settings", auxiliary: true, faces: kit.theme_faces()
+        size: SETTINGS_SIZE, least: LEAST, look: s.look, kind: "Settings", auxiliary: true, faces: kit.theme_faces()
     }
 }
 /// Opens it, or brings it to the front.
@@ -90,7 +94,9 @@ fn State.found_commands(s: State) -> Vec<kit.commands.Command> {
 /// The rows of the list, and the numbers as they are now.
 fn State.fill_desk(mut s: State, now: u64) {
     if s.desk.scope == .Project && !s.settings.has_project() { s.desk.scope = .Person }
-    let rows = [kit.navigation.Item.new(g, g, symbol_of(g)) for g in s.found_groups()]
+    // A search for keys says nothing about the settings.
+    let groups = if s.desk.sheet is .Keys { model.settings.groups(s.settings.entries) } else { s.found_groups() }
+    let rows = [kit.navigation.Item.new(g, g, symbol_of(g)) for g in groups]
     let count = rows.len()
     rows.push(kit.navigation.Item.new(KEYS_ROW, "Keyboard Shortcuts", .Keyboard))
     let chosen: Option<str> = match s.desk.sheet {
@@ -147,7 +153,14 @@ fn State.on_desk(
         .Saw(sync) => s.desk.sync = sync
         .Switch(id, on) => s.choose(scope, id, .Some(.On(on)))
         .Pick(id, word) => s.choose(scope, id, .Some(.Word(move word)))
-        .Reset(id) => s.choose(scope, id, .None)
+        .Reset(id) => {
+            s.choose(scope, id, .None)
+            s.desk.back = move id
+        }
+        .Back(id) => {
+            s.desk.back = ""
+            cmds.focus(id)
+        }
         .Number(id, m) => s.count(id, move m, mut cmds)
         .Ask(id) => if s.settings.entry(id) is .Some(e) && e.kind is .Choice(picks) {
             let now = s.settings.at(scope, id)
@@ -163,7 +176,10 @@ fn State.on_desk(
             .Clear => s.choose_keys(id, .Some([]))
             .Nothing => {}
         }
-        .ResetKeys(id) => s.choose_keys(id, .None)
+        .ResetKeys(id) => {
+            s.choose_keys(id, .None)
+            s.desk.back = move id
+        }
         .OpenFile => s.open_file(match s.desk.sheet {
             .Keys => .Keys
             .Settings => s.settings.file(scope).place.clone()

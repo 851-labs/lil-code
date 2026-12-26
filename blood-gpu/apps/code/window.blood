@@ -30,8 +30,8 @@ fn framed(s: State, mut v: ui.View<Msg>) {
 }
 fn draw_window(id: WinId, s: State, mut v: ui.View<Msg>) {
     match id {
-        .Main => framed(s, mut v)
-        .Settings => v.stack("window", ui.Box { h: .Fill }) { mut v => s.draw_settings(s.tools.palette(v.look()), mut v) }
+        .Main => if s.tools.album.on && s.desk.open { s.draw_settings(SETTINGS_SIZE, mut v) } else { framed(s, mut v) }
+        .Settings => s.draw_settings(ui.Size { w: v.vw, h: v.vh }, mut v)
     }
 }
 fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
@@ -46,7 +46,8 @@ fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
     sh.on_key(.InFront(.Main))
     sh.raised(s.raised)
     sh.on_quit(.Do(.Quit), s.leaving is .Some(l) && l.what is .App)
-    if s.desk.open {
+    // The pictures are all of one window, which shows the settings by themselves then.
+    if s.desk.open && !s.tools.album.on {
         sh.window(.Settings, "Settings", s.settings_spec(), .Desk(.Close))
         sh.on_open(.Desk(.Opened))
         sh.on_key(.InFront(.Settings))

@@ -12,13 +12,17 @@ fn page_view() -> ui.Id { kit.scroll.content(page_stage().child("page")) }
 fn section_id(group: str) -> ui.Id { page_view().child("column").child("section $group") }
 fn search_id() -> ui.Id { page_stage().child("bar").child("find").child("field") }
 
-fn State.draw_settings(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    let (w, h) = (v.vw, v.vh)
+fn State.draw_settings(s: State, size: ui.Size, mut v: ui.View<Msg>) {
+    let p = s.tools.palette(v.look())
+    v.stack("window", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v => s.draw_desk(size, p, mut v) }
+}
+priv fn State.draw_desk(s: State, size: ui.Size, p: kit.Palette, mut v: ui.View<Msg>) {
+    let ui.Size { w, h } = size
     let d: view Desk = s.desk
     s.strokes.bind(mut v, s.map, []) { m => .Key(m) }
     v.key(.Escape, ui.Mods {}, .Desk(.Escape))
     if d.wants is .Some(id) && v.place_of(id) is .Some(_) { v.tell(.Desk(.Take)) }
-    v.row("settings", ui.Box { h: .Fill }) { mut v =>
+    v.row("settings", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         v.stack("side", ui.Box { w: .Fixed(SIDE), h: .Fill }) { mut v =>
             v.material("material", .Sidebar, ui.CornerRadii {})
             let room = std.num.max(1.0, h - kit.TOOLBAR_HEIGHT)
@@ -165,6 +169,10 @@ priv fn State.draw_entry(
                         kit.popup(mut v, "control", e.title, e.shown(value), look, p, .Desk(.Ask(id.clone())))
                     }
                 }
+                if s.desk.back == id {
+                    let at = v.scope_id().child("control")
+                    v.tell(.Desk(.Back(if e.kind is .Number(_) { kit.field_id(at) } else { kit.touch_id(at) })))
+                }
             }
         }
         mark(changed, p, mut v)
@@ -206,6 +214,7 @@ priv fn State.draw_commands(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg
                         kit.shortcut_recorder(
                             mut v, "keys", "Keys for ${c.title}", s.map.first(id), s.desk.recorder, look, p
                         ) { m => .Desk(.Record(id.clone(), m)) }
+                        if s.desk.back == id { v.tell(.Desk(.Back(kit.touch_id(v.scope_id().child("keys"))))) }
                     }
                 }
                 mark(changed, p, mut v)
