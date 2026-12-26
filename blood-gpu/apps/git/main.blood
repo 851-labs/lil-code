@@ -1,0 +1,79 @@
+/// Miso Git, a window on a git repository. ./b git
+/// See docs/TOOLS.md for --light, --dark, --shot and --script.
+namespace git
+
+const USAGE: str = """
+Usage: git
+
+Shows a git repository and does with it what git does, by the keys of Lazygit. For now the repository is made up and on
+no disk, and no git runs.
+--light, --dark, --theme, --hud, --shot and --script are explained in docs/TOOLS.md.
+"""
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, ui.PrivateBoard, replay.drive.Socket, std.os.Libc } {
+        let args = std.os.args()
+        if args.contains("--help") || args.contains("-h") {
+            replay.tools.print(USAGE)
+            return 0
+        }
+        let world = model.git.samples.harbor()
+        let s = State.new(world.repo.root, world.now)
+        let problem = configure(mut s, args)
+        if problem.len > 0 {
+            std.sys.Stdio.eprintln("git: $problem")
+            return 1
+        }
+        if s.tools.open_unseen(std.sys.Env.var("TMPDIR") ?? "/tmp") is .Some(why) {
+            std.sys.Stdio.eprintln("git: $why")
+            return 1
+        }
+        defer replay.tools.close_unseen()
+        let r = if s.tools.unseen.on {
+            ui.app.Runner.headless<WinId, Msg>(s.tools.unseen.scale)
+        } else { ui.app.Runner.new<WinId, Msg>() }
+        // What the block runs on is decided here and nowhere else.
+        let held = std.sync.Mutex.new(move world)
+        provide {
+            model.git.samples.MockLook(held), model.git.samples.MockStage(held), model.git.samples.MockRecord(held)
+            model.git.samples.MockNames(held), model.git.samples.MockShelf(held), model.git.samples.MockLose(held)
+            model.git.samples.MockNews(held)
+        } {
+            while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (bool, u64) {
+                turn(mut s, mut sh, mut w, t)
+            }) {}
+            r.close()
+        }
+        let _ = std.sync.Mutex.into_inner(move held)
+        0
+    }
+}
+priv fn turn(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
+    needs {
+        model.git.Look, model.git.Stage, model.git.Record, model.git.Names, model.git.Shelf, model.git.Lose
+        model.git.News, ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock
+        std.sys.Fs, std.sys.Stdio
+    } {
+    let news = model.git.News.take()
+    if !news.is_empty() {
+        ui.dispatch_with(mut w, mut s, .Heard(move news), framed, on)
+        return (false, 0)
+    }
+    s.tools.awaits = s.block.is_waiting()
+    replay.tools.turn(mut s.tools, mut sh, mut w, t)
+}
+/// Reads the command line into the state. Gives what is wrong with it, or an empty text.
+priv fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
+    let read = try replay.options.read(mut s.tools, args) { _option, _value => .Unknown }
+    let o = match move read {
+        .Ok(o) => o
+        .Err(problem) => return problem.line()
+    }
+    s.look = o.look
+    if o.pictures { return "it has no approved pictures" }
+    if !o.names.is_empty() { return "it shows only a made-up repository for now" }
+    match try o.start(mut s.tools, "git", "") {
+        .Ok(_) => ""
+        .Err(problem) => problem.line()
+    }
+}

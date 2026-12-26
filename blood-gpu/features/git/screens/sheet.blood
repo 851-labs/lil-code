@@ -1,0 +1,135 @@
+/// The sheets: one for a commit, and one for a name.
+namespace client.git
+
+pub enum SheetMsg { Title(str), Body(ui.AreaMsg), Dialog(kit.DialogMsg) }
+
+/// What a sheet is for.
+@derive(Eq) enum Task {
+    Commit { amends: bool }
+    Branch(model.git.Tip), Rename(str), Tag(model.git.Oid)
+    /// The title of a stash, which can be empty.
+    Stash
+}
+/// The words of a commit stay when the sheet is closed without one.
+struct Sheet {
+    priv modal: kit.Modal = kit.Modal.new()
+    priv task: Task = .Commit { amends: false }
+    priv title: str = ""
+    priv body: ui.TextArea = ui.TextArea.of("")
+    /// The words of a commit that isn't made yet, while the sheet is for something else.
+    priv kept_title: str = ""
+    priv kept_body: str = ""
+}
+fn Sheet.new() -> Sheet { Sheet {} }
+fn Sheet.is_open(s: Sheet) -> bool { s.modal.is_open() }
+fn Sheet.open_name(mut s: Sheet, task: Task, name: str) {
+    s.task = task.clone()
+    s.title = name.clone()
+    s.modal.open()
+}
+/// An amended commit begins with the words that it has.
+fn State.open_commit(mut s: State, amends: bool) {
+    let (title, body) = if amends && !s.commits.is_empty() {
+        (s.commits[0].subject.clone(), s.commits[0].body.clone())
+    } else { (s.sheet.kept_title.clone(), s.sheet.kept_body.clone()) }
+    s.sheet.task = .Commit { amends }
+    s.sheet.title = title
+    s.sheet.body.reset(body)
+    s.sheet.modal.open()
+}
+fn State.on_sheet(mut s: State, move msg: SheetMsg, mut cmds: ui.Cmds<Msg>)
+    needs { model.git.Record, model.git.Names, model.git.Shelf } {
+    match move msg {
+        .Title(words) => s.sheet.title = move words
+        .Body(m) => {
+            let _ = cmds.scope(|move m: ui.AreaMsg| -> Msg { .Sheet(.Body(move m)) }) { mut c =>
+                kit.area_on(mut s.sheet.body, move m, mut c)
+            }
+        }
+        .Dialog(m) => {
+            let .Some(answer) = s.sheet.modal.on(m, mut cmds) else { return }
+            let yes = answer is .Confirm && s.sheet.is_ready()
+            if s.sheet.task is .Commit { amends: false } {
+                s.sheet.kept_title = if yes { "" } else { s.sheet.title.clone() }
+                s.sheet.kept_body = if yes { "" } else { s.sheet.body.text.clone() }
+            }
+            if yes { s.finish_sheet() }
+        }
+    }
+}
+priv fn State.finish_sheet(mut s: State) needs { model.git.Record, model.git.Names, model.git.Shelf } {
+    let .Some(r) = s.repo else { return }
+    let name = "${s.sheet.title.trim()}"
+    let (ticket, did) = match s.sheet.task {
+        .Commit { amends } => {
+            let message = model.git.Message { title: name.clone(), body: s.sheet.body.text.clone() }
+            let how = model.git.CommitHow { amends }
+            (model.git.Record.commit(r, message, how), if amends { "Amended" } else { "Committed" })
+        }
+        .Branch(from) => (model.git.Names.branch(r, name, from), "Made the branch $name")
+        .Rename(old) => (model.git.Names.rename(r, old, name), "Renamed the branch to $name")
+        .Tag(at) => (model.git.Names.tag(r, name, at), "Made the tag $name")
+        .Stash => (model.git.Shelf.put(r, name), "Stashed all changes")
+    }
+    s.ask(ticket, .Did(did))
+}
+/// What is wrong with the name, once something is typed.
+priv fn Sheet.problem(s: Sheet) -> str {
+    let named = s.task is .Branch(_) | .Rename(_) | .Tag(_)
+    if named && !s.title.trim().is_empty() && !model.git.is_ref_name(s.title.trim()) {
+        "Git doesn’t take this name. It can’t have spaces, “..”, or any of ~ ^ : ? * [ \\."
+    } else { "" }
+}
+priv fn Sheet.is_ready(s: Sheet) -> bool {
+    s.task is .Stash || !s.title.trim().is_empty() && s.problem().is_empty()
+}
+priv fn tip_words(t: model.git.Tip) -> str {
+    match t {
+        .Head => "where you are", .All => "", .Branch(name) | .Remote(name) | .Tag(name) => "“$name”", .At(id) => id.short()
+    }
+}
+
+/// So long can a title be and still show whole in most lists.
+priv const TITLE_MOST: u64 = 72
+fn State.draw_sheet(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let sheet: view Sheet = s.sheet
+    let staged = s.status.staged()
+    let files = if staged == 1 { "1 file" } else { "$staged files" }
+    let (title, text, confirm, label) = match sheet.task {
+        .Commit { amends } => if amends {
+            let more = if staged == 0 { "Only its message changes." } else { "$files will be added to it." }
+            ("Amend the Last Commit", "$more The commit before that stays in the reflog.", "Amend", "Title")
+        } else { ("Commit to ${s.status.head.title()}", "$files will be committed.", "Commit", "Title") }
+        .Branch(from) => ("New Branch", "It begins at ${tip_words(from)}, and is checked out.", "Create", "Name")
+        .Rename(old) => ("Rename “$old”", "Only here. A branch on a remote keeps its name.", "Rename", "Name")
+        .Tag(at) => ("New Tag", "For the commit ${at.short()}.", "Create", "Name")
+        .Stash => ("Stash All Changes", "New files too. The folder will be as in the last commit.", "Stash", "Title")
+    }
+    let commits = sheet.task is .Commit { .. }
+    let o = kit.Dialog {
+        title, text, confirm, ready: sheet.is_ready(), place: .Top, w: if commits { 520.0 } else { 420.0 }
+        focus: ["title", "field"]
+    }
+    kit.dialog(mut v, "sheet", sheet.modal, o, p, |m: kit.DialogMsg| -> Msg { .Sheet(.Dialog(m)) }) { mut v, w =>
+        let problem = sheet.problem()
+        let prompt = if sheet.task is .Stash { "Work in progress" } else { label.clone() }
+        kit.text_field(mut v, "title", label, sheet.title, kit.Field { w, problem: problem.clone(), prompt }, p) { move t =>
+            .Sheet(.Title(move t))
+        }
+        let small = v.style(ui.Style { font: p.font(.Subheadline), color: .Some(p.secondary) })
+        if !problem.is_empty() {
+            v.spacer("gap", .Fill, .Fixed(kit.SPACE_S))
+            v.text_box("why", problem, .Fill, .Hug, v.style(ui.Style { font: p.font(.Subheadline), color: .Some(p.red) }))
+        }
+        if !commits { return }
+        v.spacer("body gap", .Fill, .Fixed(kit.SPACE_S))
+        v.scope("body", |move m: ui.AreaMsg| -> Msg { .Sheet(.Body(move m)) }) { mut v =>
+            kit.text_area(mut v, "text", "Description", sheet.body, kit.Area { w, h: 96.0, most: 240.0, prompt: "Description" }, p)
+        }
+        v.spacer("count gap", .Fill, .Fixed(kit.SPACE_XS))
+        let long = sheet.title.len()
+        let words = if long > TITLE_MOST { "$long letters. Lists cut a title after $TITLE_MOST." } else { "⌘↩ commits." }
+        v.text_box("count", words, .Fill, .Hug, small)
+        if sheet.is_ready() { v.key(.Enter, ui.Mods { cmd: true }, .Sheet(.Dialog(.Answer(.Confirm)))) }
+    }
+}

@@ -81,6 +81,12 @@ priv fn GitWorld.said(w: GitWorld, id: model.git.Oid) -> (i64, str) {
     match w.find(id) { .Some(i) => (w.commits[i].commit.when, w.commits[i].commit.subject.clone()), .None => (0, "") }
 }
 
+/// How many commits only this branch leads to.
+fn GitWorld.only_on(w: GitWorld, branch: model.git.Branch) -> u64 {
+    let others = [b.at.clone() for b in w.branches if b.name != branch.name]
+    for all in [w.remotes.view_of(), w.tags.view_of()] { for n in all { others.push(n.at.clone()) } }
+    w.alone(branch.at, others)
+}
 fn GitWorld.tip(w: GitWorld, of: model.git.Tip) -> Vec<model.git.Oid> {
     let one: Option<model.git.Oid> = match of {
         .Head => w.head_at()

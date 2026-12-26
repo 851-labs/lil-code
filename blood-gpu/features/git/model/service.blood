@@ -19,6 +19,8 @@ pub service Look {
     /// Where HEAD was. The answer is `Steps`.
     fn steps(at: Repo) -> core.Ticket
     fn stashes(at: Repo) -> core.Ticket
+    /// How many commits of a branch no other branch, remote or tag leads to. The answer is `Alone`.
+    fn alone(at: Repo, branch: Branch) -> core.Ticket
     /// The answer is `Patch`.
     fn patch(at: Repo, of: Sight, how: PatchHow) -> core.Ticket
 }
@@ -89,6 +91,7 @@ pub const PAGE: u64 = 300
     Log { commits: Vec<Commit>, whole: bool }
     Steps(Vec<Step>)
     Stashes(Vec<Stash>)
+    Alone { branch: Branch, count: u64 }
     /// As `git diff` writes it. `cut` when it was too long to read to the end.
     Patch { text: str, cut: bool }
     Done { kept: Option<Kept> }

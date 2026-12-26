@@ -1,0 +1,36 @@
+/// What the window draws: the block, and the palette over it.
+namespace git
+
+/// The window's three buttons.
+priv const BUTTONS: f32 = 78.0
+const WIDE: f32 = 1180.0
+const HIGH: f32 = 760.0
+
+/// The window with the frame HUD over it.
+fn framed(s: State, mut v: ui.View<Msg>) {
+    s.tools.frame(Msg.ToggleHud, mut v) { mut v => s.draw(s.tools.palette(v.look()), mut v) }
+}
+fn draw_window(_id: WinId, s: State, mut v: ui.View<Msg>) { framed(s, mut v) }
+fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
+    let spec = replay.window.spec("Miso Git", s.tools.unseen.size ?? ui.Size { w: WIDE, h: HIGH }, s.look)
+    spec.least = ui.Size { w: 640.0, h: 400.0 }
+    spec.faces = kit.theme_faces()
+    sh.window(.Main, s.block.offer().about.title, move spec, .Run(Act.Close.command().id))
+    sh.on_open(.Start)
+    sh.on_quit(.Run(Act.Quit.command().id), false)
+}
+priv fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (w, h) = (v.vw, v.vh)
+    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        s.strokes.bind(mut v, s.map, s.places()) { m => .Key(m) }
+        let f = block.Frame { w, h, buttons: if v.look().full_screen { 0.0 } else { BUTTONS } }
+        v.scope("block", |move m: client.git.Msg| -> Msg { .In(move m) }) { mut v =>
+            s.block.draw(f, p, mut v)
+            s.block.draw_over(p, mut v)
+        }
+        let look = if s.only_keys {
+            kit.PaletteLook { prompt: "Keys that work here", label: "Keys", empty: "No key does that here" }
+        } else { kit.PaletteLook { prompt: "Search commands" } }
+        kit.command_palette(mut v, "quick", s.quick, s.actions, look, ui.Size { w, h }, p) { move m => .Quick(move m) }
+    }
+}

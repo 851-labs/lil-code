@@ -194,6 +194,8 @@ priv fn losing(
     t.see("both parts", t.files(rest) == ["MM a.txt", "?? new.txt"])
     let branches = t.refs(rest).branches
     let at = branches.find_index({ b => b.name == "other" }) ?? 0
+    let alone = t.answer(model.git.Look.alone(r, branches[at]), rest)
+    t.see("a commit that only it has", alone is .Alone { count: 1, .. })
     let doomed = model.git.Doomed.of(.Branch { branch: branches[at].clone(), alone: 1 })
     let gone = t.does("delete a branch", model.git.Lose.lose(r, doomed), rest)
     t.see("deleted", t.refs(rest).branches.len() == 1)

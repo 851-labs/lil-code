@@ -1,0 +1,79 @@
+/// What the window does with each message.
+namespace git
+
+/// A mock has its answers at once. A live service rings for them, and `turn` brings them.
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
+    needs {
+        model.git.Look, model.git.Stage, model.git.Record, model.git.Names, model.git.Shelf, model.git.Lose
+        model.git.News
+    } {
+    s.handle(move msg, mut cmds)
+    loop {
+        let news = model.git.News.take()
+        if news.is_empty() { break }
+        s.hear(news, mut cmds)
+    }
+    s.show_bar(mut cmds)
+    move cmds
+}
+priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
+    needs {
+        model.git.Look, model.git.Stage, model.git.Record, model.git.Names, model.git.Shelf, model.git.Lose
+    } {
+    match move msg {
+        .Start => s.block.start()
+        .In(m) => {
+            let asks = cmds.scope(|move m: client.git.Msg| -> Msg { .In(move m) }) { mut c =>
+                s.block.on(move m, mut c)
+            }
+            answer(asks, mut cmds)
+        }
+        .Heard(news) => s.hear(news, mut cmds)
+        .Run(command) => s.run(command, mut cmds)
+        .Key(m) => {
+            let run = s.strokes.on(m, s.map, s.places(), mut cmds) { move m => .Key(m) }
+            if run is .Some(r) { s.run(r.command, mut cmds) }
+        }
+        .Quick(m) => {
+            let ran = s.quick.on(move m, s.actions, mut cmds) { move m => .Quick(move m) }
+            if ran is .Some(id) { s.run(id, mut cmds) }
+        }
+        .Look(look) => s.look = look
+        .ToggleHud => s.tools.toggle_hud()
+    }
+}
+priv fn State.hear(mut s: State, news: Vec<model.git.Heard>, mut cmds: ui.Cmds<Msg>) needs { model.git.Look } {
+    for h in news {
+        cmds.scope(|move m: client.git.Msg| -> Msg { .In(move m) }) { mut c => s.block.hear(h, mut c) }
+    }
+}
+priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
+    needs {
+        model.git.Look, model.git.Stage, model.git.Record, model.git.Names, model.git.Shelf, model.git.Lose
+    } {
+    if act_called(command) is .Some(a) {
+        return match a {
+            .Commands => s.open_quick(false, mut cmds), .Keys => s.open_quick(true, mut cmds)
+            .Close | .Quit => {
+                s.block.close()
+                cmds.quit()
+            }
+        }
+    }
+    let asks = cmds.scope(|move m: client.git.Msg| -> Msg { .In(move m) }) { mut c => s.block.run(command, mut c) }
+    answer(asks, mut cmds)
+}
+/// The same key closes it again.
+priv fn State.open_quick(mut s: State, only_keys: bool, mut cmds: ui.Cmds<Msg>) {
+    if s.quick.is_open() { return s.quick.dismiss(mut cmds) }
+    let all = s.block.offer().commands
+    if only_keys {
+        let here = s.block.with_keys()
+        all = [all[i].clone() for id in here if all.find_index({ c => c.id == id }) is .Some(i)]
+    }
+    s.only_keys = only_keys
+    s.actions = kit.commands.palette_actions(all, s.map)
+    let _ = s.quick.on(.Open { query: "" }, s.actions, mut cmds) { move m => .Quick(move m) }
+}
+/// The block asks for nothing yet that only a window with several could give.
+priv fn answer(asks: Vec<block.Ask>, mut cmds: ui.Cmds<Msg>) { if asks.any({ a => a is .Close }) { cmds.quit() } }

@@ -1,0 +1,271 @@
+/// What the block does with each message and command.
+namespace client.git
+
+pub enum Msg {
+    /// It is drawn in another scope.
+    Placed(ui.Id)
+    /// The panel that `wants` waits for is on screen.
+    Take
+    List(Tab, kit.list.Act)
+    Diff(kit.diff.Msg)
+    /// A press on the head of a panel or on one of its tabs.
+    Go(Panel), Show(Tab)
+    /// The words of the filter, and whether they stay when it closes.
+    Words(str), CloseFilter(bool)
+    Grip(kit.panes.DividerMsg)
+    Bar(block.Press)
+    Run(str)
+    Sheet(SheetMsg)
+    /// The person agreed, in an alert that named all of it.
+    Lose(model.git.Doomed)
+    /// Brings back what was given up last.
+    BringBack
+    /// Stage everything, and then write the commit.
+    StageThenCommit
+    Toast(kit.ToastMsg)
+}
+
+pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
+    needs {
+        model.git.Look, model.git.Stage, model.git.Record, model.git.Names, model.git.Shelf, model.git.Lose
+    } {
+    let asks: Vec<block.Ask> = []
+    match move msg {
+        .Placed(box) => s.box = box
+        .Take => if s.wants is .Some(p) {
+            s.wants = .None
+            cmds.focus(s.focus_of(p))
+        }
+        .List(t, act) => return s.on_list(t, move act, mut cmds)
+        .Diff(m) => {
+            if m is .Focus(true) | .Press { .. } | .Pick { .. } { s.front = .Main }
+            let _ = cmds.scope(|move m: kit.diff.Msg| -> Msg { .Diff(move m) }) { mut c =>
+                s.main.diff.on(move m, mut c)
+            }
+        }
+        .Go(p) => s.go(p)
+        .Show(t) => s.show(t)
+        .Words(words) => if s.filtering is .Some(t) {
+            s.lists[index(t)].filter = move words
+            s.lay(t)
+        }
+        .CloseFilter(keep) => if s.filtering is .Some(t) {
+            if !keep { s.lists[index(t)].filter = "" }
+            s.lay(t)
+            s.filtering = .None
+            s.wants = .Some(t.panel())
+            if s.at(t) is .Some(_) && s.lists[index(t)].rows.picks.at() is .Some(row) {
+                s.lists[index(t)].rows.reveal(row, cmds.now())
+            }
+        }
+        .Grip(m) => {
+            match s.grip.on(m) {
+                .Some(.To(w)) => s.side = w
+                .Some(.Reset) => s.side = SIDE
+                .None => return []
+            }
+            s.slide.put(kit.panes.Widths { left: s.side })
+        }
+        .Bar(b) => return s.run(b.command, mut cmds)
+        .Run(command) => return s.run(command, mut cmds)
+        .Sheet(m) => s.on_sheet(move m, mut cmds)
+        .Lose(doomed) => if s.repo is .Some(r) {
+            let ticket = model.git.Lose.lose(r, doomed)
+            s.ask(ticket, .Did(lost_words(doomed.named())))
+        }
+        .BringBack => if s.repo is .Some(r) && s.kept.try_pop() is .Some(lost) {
+            s.toasts.clear("lost", mut cmds) { m => .Toast(m) }
+            let ticket = model.git.Lose.restore(r, lost.kept)
+            s.ask(ticket, .Did(""))
+        }
+        .StageThenCommit => if s.repo is .Some(r) {
+            let ticket = model.git.Stage.stage(r, [f.path.clone() for f in s.status.files])
+            s.ask(ticket, .ThenCommit)
+        }
+        .Toast(m) => if s.toasts.on(m, mut cmds, |m: kit.ToastMsg| -> Msg { .Toast(m) }) is .Some(id) && id == "lost" {
+            s.ask_undo(mut cmds)
+        }
+    }
+    s.follow()
+    asks
+}
+/// The keyboard goes to this panel.
+fn State.go(mut s: State, p: Panel) {
+    s.filtering = .None
+    s.front = p
+    s.wants = .Some(p)
+}
+fn State.show(mut s: State, t: Tab) {
+    if t.panel() is .Branches { s.branch_tab = t }
+    if t.panel() is .Commits { s.commit_tab = t }
+    s.go(t.panel())
+}
+
+/// So far into the row of a file is its mark.
+const MARK: f32 = 30.0
+priv fn State.on_list(mut s: State, t: Tab, move act: kit.list.Act, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
+    needs {
+        model.git.Look, model.git.Stage, model.git.Record, model.git.Names, model.git.Shelf, model.git.Lose
+    } {
+    let marks = t is .Files && act is .Press { inside, clicks: 1, .. } && inside < MARK
+    let presses = act is .Press { .. } | .Beside | .Take(_)
+    let event = s.lists[index(t)].rows.on(move act, mut cmds, { i => kit.list.Row { key: i } }, { _, _ => false })
+    if presses {
+        s.filtering = .None
+        s.front = t.panel()
+        s.wants = .None
+    }
+    let near = s.lists[index(t)].rows.picks.at() ?? 0
+    if near + 100 > s.lists[index(t)].shown.len() { s.read_on(t) }
+    s.follow()
+    let .Some(e) = move event else { return [] }
+    if marks && e is .Picked(_) { return s.run(Act.Stage.id(), mut cmds) }
+    match move e {
+        .Opened { how, .. } => {
+            // A second click does what one does the most with it.
+            let act: Act = if how is .Pointer && t is .Local { .CheckOut } else { .Enter }
+            return s.run(act.id(), mut cmds)
+        }
+        .Menu(row) => if row is .Some(_) { cmds.context_menu(s.menu_of(t)) }
+        .Picked(_) | .Clicked { .. } | .Lifted { .. } | .Carried(_) | .Key { .. } => {}
+    }
+    []
+}
+
+/// Does the command with this name, from a menu, a key or the palette.
+pub fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
+    needs {
+        model.git.Look, model.git.Stage, model.git.Record, model.git.Names, model.git.Shelf, model.git.Lose
+    } {
+    let .Some(a) = act_called(command) else { return [] }
+    if !s.can(a) { return [] }
+    match a {
+        .ToStatus => s.go(.Status), .ToFiles => s.go(.Files), .ToBranches => s.go(.Branches)
+        .ToCommits => s.go(.Commits), .ToStash => s.go(.Stash), .ToMain => s.go(.Main), .Enter => s.enter()
+        .NextPanel => s.step_panel(1), .PreviousPanel => s.step_panel(4)
+        .NextTab => s.step_tab(true), .PreviousTab => s.step_tab(false)
+        .Down => s.step(.Down, mut cmds), .Up => s.step(.Up, mut cmds)
+        .Back => s.back()
+        .Filter => if s.tab() is .Some(t) {
+            s.filtering = .Some(t)
+            s.wants = .Some(t.panel())
+        }
+        .Refresh => s.refresh()
+        .Undo => s.ask_undo(mut cmds)
+        .Log => s.log_on = !s.log_on
+        .StashAll => s.sheet.open_name(.Stash, "")
+        .Stage => s.stage(s.files())
+        .StageAll => s.stage(s.status.files.clone())
+        .Commit => if s.status.staged() > 0 { s.open_commit(false) } else { s.ask_stage_all(mut cmds) }
+        .Amend => s.open_commit(true)
+        .Discard => s.ask_loss(s.files_to_lose(), mut cmds)
+        .CheckOut => s.check_out()
+        .NewBranch => s.sheet.open_name(.Branch(s.chosen_tip()), "")
+        .RenameBranch => if s.branch() is .Some(b) { s.sheet.open_name(.Rename(b.name.clone()), b.name) }
+        .NewTag => if s.commit_here() is .Some(id) { s.sheet.open_name(.Tag(id), "") }
+        .CopyId => if s.commit_here() is .Some(id) { cmds.copy_text(id.hex.clone()) }
+        .Delete => match s.tab() {
+            .Some(.Local) => if s.branch() is .Some(b) {
+                // The alert has to say how many commits go with it.
+                if s.repo is .Some(r) { s.ask(model.git.Look.alone(r, b), .Alone) }
+            }
+            .Some(.Tags) => if s.at(.Tags) is .Some(i) { s.ask_loss(.Tag(s.refs.tags[i].clone()), mut cmds) }
+            .Some(.Files | .Remotes | .Commits | .Reflog | .Stash | .Log | .Ran) | .None => {}
+        }
+        .Apply => if s.repo is .Some(r) && s.stash() is .Some(one) {
+            s.ask(model.git.Shelf.apply(r, one.id), .Did("Applied “${one.title}”"))
+        }
+        .Pop => if s.repo is .Some(r) && s.stash() is .Some(one) {
+            s.ask(model.git.Shelf.pop(r, one.id), .Did("Popped “${one.title}”"))
+        }
+        .Drop => if s.stash() is .Some(one) { s.ask_loss(.Stash(one.clone()), mut cmds) }
+        .OtherSide => s.sees_staged = !s.sees_staged
+        .SideBySide => {
+            s.split = !s.split
+            s.main.diff.set_layout(if s.split { .Split } else { .Unified })
+        }
+        .Wrap => {
+            s.wraps = !s.wraps
+            s.main.diff.set_wrap(if s.wraps { .On } else { .Off })
+        }
+    }
+    s.follow()
+    []
+}
+priv fn State.step_panel(mut s: State, by: u64) {
+    let all: Vec<Panel> = [.Status, .Files, .Branches, .Commits, .Stash]
+    let at = all.find_index({ p => p == s.source }) ?? 0
+    s.go(all[(at + by) % 5])
+}
+priv fn State.step_tab(mut s: State, forward: bool) {
+    let tabs = s.front.tabs()
+    let n = tabs.len()
+    if n < 2 { return }
+    let at = tabs.find_index({ t => s.tab() == .Some(t) }) ?? 0
+    s.show(tabs[if forward { (at + 1) % n } else { (at + n - 1) % n }])
+}
+/// `j` and `k` do what the arrows do.
+priv fn State.step(mut s: State, key: ui.KeyIn, mut cmds: ui.Cmds<Msg>) {
+    let .Some(t) = s.tab() else { return }
+    let _ = s.lists[index(t)].rows.on(
+        .Key { key, mods: ui.Mods {} }, mut cmds, { i => kit.list.Row { key: i } }, { _, _ => false }
+    )
+}
+/// Into the large panel, and there into a commit of the log.
+priv fn State.enter(mut s: State) {
+    if s.tab() == .Some(.Log) && s.at(.Log) is .Some(i) {
+        s.inside = .Some(Inside { commit: s.main.commits[i].clone(), log: s.main.of.clone() })
+    }
+    s.go(.Main)
+}
+/// Out of a commit, out of the large panel, or out of a filter.
+priv fn State.back(mut s: State) {
+    if s.front is .Main && s.inside is .Some(i) {
+        s.back_to = i.commit.id.hex.clone()
+        s.inside = .None
+        s.wants = .Some(.Main)
+        return
+    }
+    if s.front is .Main { return s.go(s.source) }
+    if s.tab() is .Some(t) && !s.lists[index(t)].filter.is_empty() {
+        s.lists[index(t)].filter = ""
+        s.lay(t)
+    }
+}
+
+/// Stages these. When all of them are staged already it takes them out again, as Lazygit does.
+priv fn State.stage(mut s: State, files: Vec<model.git.Change>) needs { model.git.Stage } {
+    let .Some(r) = s.repo else { return }
+    let waiting = [f.path.clone() for f in files if f.has_unstaged()]
+    if !waiting.is_empty() { return s.ask(model.git.Stage.stage(r, waiting), .Did("Staged")) }
+    let paths: Vec<str> = []
+    for f in files {
+        paths.push(f.path.clone())
+        // The old name is staged as gone, and comes back too.
+        if f.staged is .Renamed { paths.push(f.was.clone()) }
+    }
+    if !paths.is_empty() { s.ask(model.git.Stage.unstage(r, paths), .Did("Unstaged")) }
+}
+priv fn State.check_out(mut s: State) needs { model.git.Names } {
+    let .Some(r) = s.repo else { return }
+    if s.tab() is .Some(.Local) && s.branch() is .Some(b) {
+        return s.ask(model.git.Names.check_out(r, .Branch(b.name.clone())), .Did("Checked out ${b.name}"))
+    }
+    if s.commit_here() is .Some(id) {
+        s.ask(model.git.Names.check_out(r, .At(id.clone())), .Did("Checked out ${id.short()}"))
+    }
+}
+/// The commit that the row with the keyboard leads to.
+fn State.commit_here(s: State) -> Option<model.git.Oid> { s.commit_at(s.tab()?) }
+/// Where a new branch begins: at what is chosen among branches and commits, or else at HEAD.
+priv fn State.chosen_tip(s: State) -> model.git.Tip {
+    let .Some(t) = s.tab() else { return .Head }
+    let .Some(i) = s.at(t) else { return .Head }
+    match t {
+        .Local => .Branch(s.refs.branches[i].name.clone()), .Remotes => .Remote(s.remotes[i].name.clone())
+        .Tags => .Tag(s.refs.tags[i].name.clone())
+        .Files | .Commits | .Reflog | .Stash | .Log | .Ran => match s.commit_at(t) {
+            .Some(id) => .At(id), .None => .Head
+        }
+    }
+}

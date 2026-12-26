@@ -1,0 +1,10 @@
+/// Miso Git: a window on a repository, with Lazygit's panels and keys.
+Package {
+    name: "git"
+    entry: "git.main"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }, Dep { name: "block", allow_ffi: true }
+        Dep { name: "replay", allow_ffi: true }, Dep { name: "model.git" }, Dep { name: "client.git", allow_ffi: true }
+    ]
+    ffi: Ffi { symbols: [] }
+}

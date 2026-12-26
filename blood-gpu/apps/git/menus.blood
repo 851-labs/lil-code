@@ -1,0 +1,65 @@
+/// The menu bar: the window's items around those of the block.
+namespace git
+
+/// Gives macOS the menu bar when something in it has changed.
+fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let o = s.block.offer()
+    // Single letters stay out of the menu bar, where they would count in a text too. The palette shows them.
+    let texts = s.places().contains(client.git.IN_TEXT)
+    o.places = []
+    let now = "$texts ${s.look == .System} ${s.look == .Dark}"
+    for c in o.commands { now.push("\n${c.title} ${c.available} ${c.checked}") }
+    if now == s.bar { return }
+    cmds.menu_bar(s.menus(o, texts))
+    s.bar = move now
+}
+priv fn State.item(s: State, mut m: ui.Menu<Msg>, a: Act) {
+    let c = a.command()
+    let id = c.id.clone()
+    c.item(mut m, s.map, .Run(move id))
+}
+priv fn State.menus(s: State, o: block.Offer, texts: bool) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.menu("Miso Git") { mut a =>
+        a.standard(.About)
+        a.line()
+        a.standard(.Hide)
+        a.standard(.HideOthers)
+        a.standard(.ShowAll)
+        a.line()
+        s.item(mut a, .Quit)
+        a.app_wide()
+    }
+    m.menu("File") { mut f => s.item(mut f, .Close) }
+    // Edit and View are where every app has them, and the rest follows.
+    for title in ["Edit", "View", "Go", "Changes", "Branch", "Stash"] {
+        m.menu(title) { mut one =>
+            for part in o.menus {
+                if part.title == title { o.fill(part.entries, mut one, s.map, texts) { move id => .Run(move id) } }
+            }
+            if title == "View" { s.fill_view(mut one) }
+        }
+    }
+    m.menu("Window") { mut w =>
+        w.standard(.Minimize)
+        w.standard(.Zoom)
+        w.line()
+        w.standard(.BringAllToFront)
+    }
+    m
+}
+priv fn State.fill_view(s: State, mut w: ui.Menu<Msg>) {
+    w.line()
+    s.item(mut w, .Commands)
+    s.item(mut w, .Keys)
+    w.line()
+    w.menu("Appearance") { mut a =>
+        for (look, title) in [
+            (ui.Appearance.System, "Like the Mac"), (ui.Appearance.Light, "Light"), (ui.Appearance.Dark, "Dark")
+        ] {
+            a.item(title, .Look(look))
+            a.checked(look == s.look)
+        }
+    }
+    w.standard(.FullScreen)
+}

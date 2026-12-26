@@ -1,0 +1,201 @@
+/// What the block asks git, and what it does with the answers.
+namespace client.git
+
+/// Opens the repository.
+pub fn State.start(mut s: State) needs { model.git.Look } { s.ask(model.git.Look.open(s.path), .Open) }
+/// It is gone for good.
+pub fn State.close(mut s: State) needs { model.git.Look } {
+    if s.repo is .Some(r) { model.git.Look.close(r) }
+    s.asked = []
+}
+/// A newer question of the same kind takes the place of an older one, whose answer nobody needs.
+fn State.ask(mut s: State, ticket: core.Ticket, want: Want) {
+    if !(want is .Did(_)) { s.asked.retain { a => a.want != want } }
+    s.asked.push(Asked { ticket, want: want.clone() })
+}
+
+/// Asks for everything again. What shows stays until the answers come.
+fn State.refresh(mut s: State) needs { model.git.Look } {
+    let .Some(r) = s.repo else { return s.start() }
+    let repo = r.clone()
+    s.ask(model.git.Look.status(repo), .Status)
+    s.ask(model.git.Look.refs(repo), .Refs)
+    s.ask(model.git.Look.log(repo, .Head, 0), .Commits)
+    s.ask(model.git.Look.steps(repo), .Steps)
+    s.ask(model.git.Look.stashes(repo), .Stashes)
+    s.ask_main()
+}
+/// What the large panel should show for what is chosen.
+priv fn State.wanted(s: State) -> About {
+    let tab = match s.source { .Status => return .Log(.All), p => s.tab_of(p) }
+    let .Some(t) = tab else { return .Nothing }
+    let .Some(i) = s.at(t) else { return .Nothing }
+    match t {
+        .Files => {
+            let f: view model.git.Change = s.status.files[i]
+            let staged = if f.has_staged() && f.has_unstaged() { s.sees_staged } else { f.has_staged() }
+            .File { path: f.path.clone(), staged }
+        }
+        .Local => .Log(.Branch(s.refs.branches[i].name.clone())), .Remotes => .Log(.Remote(s.remotes[i].name.clone()))
+        .Tags => .Log(.Tag(s.refs.tags[i].name.clone())), .Commits => .Commit(s.commits[i].id.clone())
+        .Reflog => .Commit(s.steps[i].at.clone()), .Stash => .Stash(s.stashes[i].id.clone()), .Log | .Ran => .Nothing
+    }
+}
+/// Shows what is chosen now, if that is something else.
+fn State.follow(mut s: State) needs { model.git.Look } {
+    if !(s.front is .Main) { s.source = s.front }
+    let to = s.wanted()
+    if s.inside is .Some(i) {
+        if i.log == to { to = .Commit(i.commit.id.clone()) } else { s.inside = .None }
+    }
+    if to == s.main.of { return }
+    let headers: kit.diff.Headers = if to is .File { .. } { .Hidden } else { .Shown }
+    let options = kit.diff.Options {
+        name: "Changes", headers, layout: if s.split { .Split } else { .Unified }, wrap: if s.wraps { .On } else { .Off }
+    }
+    s.main = Main { of: move to, diff: kit.diff.State.new([], move options) }
+    s.lay(.Log)
+    s.ask_main()
+}
+priv fn State.ask_main(mut s: State) needs { model.git.Look } {
+    let .Some(r) = s.repo else { return }
+    let repo = r.clone()
+    let sight: model.git.Sight = match s.main.of {
+        .Nothing => return
+        .Log(tip) => {
+            let ticket = model.git.Look.log(repo, tip, 0)
+            s.main.waits = true
+            return s.ask(ticket, .Log)
+        }
+        .File { path, staged } => if staged { .Staged(path.clone()) } else { .Unstaged(path.clone()) }
+        .Commit(id) => .Commit(id.clone()), .Stash(id) => .Stash(id.clone())
+    }
+    s.main.waits = true
+    s.ask(model.git.Look.patch(repo, sight, model.git.PatchHow {}), .Patch)
+}
+/// The next page of a list of commits, once its end is near.
+fn State.read_on(mut s: State, t: Tab) needs { model.git.Look } {
+    let .Some(r) = s.repo else { return }
+    let repo = r.clone()
+    if t is .Commits && !s.whole && !s.asked.any({ a => a.want is .MoreCommits | .Commits }) {
+        s.ask(model.git.Look.log(repo, .Head, s.commits.len()), .MoreCommits)
+    }
+    if t is .Log && !s.main.whole && s.main.of is .Log(tip) && !s.asked.any({ a => a.want is .MoreLog | .Log }) {
+        s.ask(model.git.Look.log(repo, tip, s.main.commits.len()), .MoreLog)
+    }
+}
+
+/// Give it every answer and all news.
+pub fn State.hear(mut s: State, h: model.git.Heard, mut cmds: ui.Cmds<Msg>) needs { model.git.Look } {
+    let .Some(ticket) = h.ticket else { return s.hear_news(h.event, cmds.now()) }
+    let .Some(i) = s.asked.find_index({ a => a.ticket == ticket }) else { return }
+    let .Some(asked) = s.asked.try_remove(i) else { return }
+    match h.event {
+        .Failed(f) => return s.failed(asked.want, f, mut cmds)
+        .Opened(repo) => {
+            s.repo = .Some(repo.clone())
+            s.trouble = ""
+            s.refresh()
+        }
+        .Status(status) => {
+            s.status = status.clone()
+            s.lay(.Files)
+        }
+        .Refs(refs) => {
+            s.refs = refs.clone()
+            s.remotes = []
+            for r in refs.remotes {
+                for b in r.branches { s.remotes.push(model.git.Branch { name: "${r.name}/${b.name}", ..b.clone() }) }
+            }
+            for t in [Tab.Local, Tab.Remotes, Tab.Tags] { s.lay(t) }
+        }
+        .Log { commits, whole } => s.take_log(asked.want, commits, whole, cmds.now())
+        .Steps(steps) => {
+            s.steps = steps.clone()
+            s.lay(.Reflog)
+        }
+        .Stashes(all) => {
+            s.stashes = all.clone()
+            s.lay(.Stash)
+        }
+        .Patch { text, cut } => {
+            let files = kit.diff.read_patch(text)
+            s.main.added = 0
+            s.main.removed = 0
+            for f in files {
+                let (added, removed) = f.counts()
+                s.main.added += added
+                s.main.removed += removed
+            }
+            s.main.cut = cut
+            s.main.waits = false
+            s.main.diff.set_files(move files)
+        }
+        .Alone { branch, count } => s.ask_loss(.Branch { branch: branch.clone(), alone: count }, mut cmds)
+        .Done { kept } => s.done(asked.want, kept, mut cmds)
+        .Moved(_) | .Ran(_) => {}
+    }
+    s.follow()
+}
+priv fn State.hear_news(mut s: State, e: model.git.Event, now: u64) needs { model.git.Look } {
+    if e is .Moved(r) && s.repo == .Some(r.clone()) { s.refresh() }
+    if e is .Ran(ran) && !ran.reads {
+        s.ran.push(ran.clone())
+        if s.ran.len() > RAN_MOST { let _ = s.ran.try_remove(0) }
+        s.lay(.Ran)
+        s.lists[index(.Ran)].rows.reveal(s.ran.len() - 1, now)
+    }
+}
+priv fn State.take_log(mut s: State, want: Want, commits: Vec<model.git.Commit>, whole: bool, now: u64) {
+    match want {
+        .Commits | .MoreCommits => {
+            if want is .Commits {
+                s.commits = []
+                s.graph = model.git.Graph.new()
+            }
+            for c in commits { s.commits.push(c.clone()) }
+            s.graph.add(commits)
+            s.whole = whole
+            s.lay(.Commits)
+        }
+        .Log | .MoreLog => {
+            if want is .Log {
+                s.main.commits = []
+                s.main.graph = model.git.Graph.new()
+            }
+            for c in commits { s.main.commits.push(c.clone()) }
+            s.main.graph.add(commits)
+            s.main.whole = whole
+            s.main.waits = false
+            s.lay(.Log)
+            if s.lists[index(.Log)].ids.find_index({ id => id == s.back_to }) is .Some(row) {
+                s.lists[index(.Log)].rows.picks.only(row)
+                s.lists[index(.Log)].rows.reveal(row, now)
+            }
+            s.back_to = ""
+        }
+        .Open | .Status | .Refs | .Steps | .Stashes | .Alone | .Patch | .Did(_) | .ThenCommit => {}
+    }
+}
+priv fn State.failed(mut s: State, want: Want, f: model.git.Fault, mut cmds: ui.Cmds<Msg>) {
+    match want {
+        .Open => s.trouble = f.words()
+        .Did(_) | .ThenCommit => {
+            let toast = kit.Toast { text: "That didn’t work", detail: f.words(), news: .Failure, id: "failed" }
+            s.toasts.show(move toast, mut cmds) { m => .Toast(m) }
+        }
+        // What is chosen can be gone by the time that git looks. `Moved` follows, and then something else is.
+        .Status | .Refs | .Commits | .MoreCommits | .Steps | .Stashes | .Alone | .Patch | .Log | .MoreLog =>
+            s.main.waits = false
+    }
+}
+priv fn State.done(mut s: State, want: Want, kept: Option<model.git.Kept>, mut cmds: ui.Cmds<Msg>) {
+    if want is .ThenCommit { return s.open_commit(false) }
+    let .Did(title) = want else { return }
+    if kept is .Some(k) {
+        if s.kept.len() == LOST_MOST { let _ = s.kept.try_remove(0) }
+        s.kept.push(Lost { kept: k.clone(), title: title.clone() })
+        let toast = kit.Toast { text: title.clone(), action: "Undo", id: "lost" }
+        s.toasts.show(move toast, mut cmds) { m => .Toast(m) }
+    } else if !title.is_empty() { cmds.announce(title) }
+}

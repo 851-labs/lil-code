@@ -43,6 +43,12 @@ pub layer MockLook(held: view Mutex<GitWorld>): model.git.Look {
             w.answer(.Stashes(all))
         }
     }
+    fn alone(at: model.git.Repo, branch: model.git.Branch) -> core.Ticket {
+        held.with { mut w =>
+            let count = w.only_on(branch)
+            w.answer(.Alone { branch: branch.clone(), count })
+        }
+    }
     fn patch(at: model.git.Repo, of: model.git.Sight, how: model.git.PatchHow) -> core.Ticket {
         held.with { mut w => match w.patch(of, how) {
             .Some(text) => w.answer(.Patch { text, cut: false })

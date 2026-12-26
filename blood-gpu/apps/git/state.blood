@@ -1,0 +1,52 @@
+/// The window: one repository, the commands and the list of keys.
+namespace git
+
+@derive(Copy, Eq) enum WinId { Main }
+
+/// What the window does itself. The rest is up to the block.
+@derive(Copy, Eq, std.Variants) enum Act { Commands, Keys, Close, Quit }
+fn Act.command(a: Act) -> kit.commands.Command {
+    let in_git = client.git.IN_GIT
+    match a {
+        .Commands => kit.commands.Command.new("window-commands", "Commands…").keys("cmd+k").keys_in(in_git, ":")
+        .Keys => kit.commands.Command.new("window-keys", "Keys That Work Here…").keys_in(in_git, "?")
+        .Close => kit.commands.Command.new("window-close", "Close Window").keys("cmd+w")
+        .Quit => kit.commands.Command.new("window-quit", "Quit Miso Git").keys("cmd+q")
+    }
+}
+fn act_called(id: str) -> Option<Act> {
+    for a in Act.values() { if a.command().id == id { return .Some(a) } }
+    .None
+}
+
+pub enum Msg {
+    Start, In(client.git.Msg)
+    /// Answers and news from the services.
+    Heard(Vec<model.git.Heard>)
+    /// A command of the window or of the block.
+    Run(str), Key(kit.commands.StrokeMsg), Quick(kit.PaletteMsg)
+    Look(ui.Appearance), ToggleHud
+}
+
+pub struct State {
+    /// Follows the Mac unless told otherwise.
+    look: ui.Appearance = .System
+    tools: replay.tools.Tools = replay.tools.Tools.new()
+    block: client.git.State
+    quick: kit.CommandPalette = kit.CommandPalette.new()
+    /// What the palette lists, from when it opened: all commands, or those with a key that works here.
+    actions: Vec<kit.PaletteAction> = []
+    only_keys: bool = false
+    map: kit.commands.Keymap
+    strokes: kit.commands.Strokes = kit.commands.Strokes.new()
+    /// What the menu bar shows.
+    bar: str = ""
+}
+fn State.new(path: str, now: i64) -> State {
+    let block = client.git.State.new(path, now)
+    let all = [a.command() for a in Act.values()]
+    for c in block.offer().commands { all.push(c.clone()) }
+    State { block: move block, map: kit.commands.Keymap.new(all) }
+}
+/// Where the keyboard is, for the keys.
+fn State.places(s: State) -> Vec<str> { if s.quick.is_open() { [client.git.IN_TEXT] } else { s.block.offer().places } }

@@ -1,0 +1,199 @@
+/// The block in its rectangle: the panels at the left, the large one at the right, and the keys at the bottom.
+namespace client.git
+
+const FOOT: f32 = 26.0
+/// The head of a panel, with its name and tabs.
+const HEAD: f32 = 26.0
+/// The branch and what git is doing.
+priv const STATUS: f32 = 48.0
+/// So many rows of a panel should show before only the one with the keyboard is open.
+priv const ROWS_LEAST: f32 = 3.0
+
+pub fn State.draw(s: State, f: block.Frame, p: kit.Palette, mut v: ui.View<Msg>) {
+    let box = v.scope_id().child("git")
+    if s.box != box { v.tell(.Placed(box)) }
+    if s.wants is .Some(to) && v.place_of(s.focus_of(to)) is .Some(_) { v.tell(.Take) }
+    let left = s.slide.widths(mut v, p).left
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("git", ui.Box { w: .Fixed(f.w), h: .Fixed(f.h), style: clip }) { mut v =>
+        let h = std.num.max(1.0, f.h - FOOT)
+        kit.place(mut v, "side", ui.Rect.new(0.0, 0.0, left, f.h)) { mut v =>
+            v.material("material", .Sidebar, ui.CornerRadii {})
+        }
+        kit.place(mut v, "panels", ui.Rect.new(0.0, 0.0, left, h)) { mut v =>
+            s.draw_panels(left, h, f, p.on_pane(), mut v)
+        }
+        let w = std.num.max(1.0, f.w - left)
+        kit.place(mut v, "main", ui.Rect.new(left, 0.0, w, h)) { mut v => s.draw_main(w, h, f, left, p, mut v) }
+        kit.place(mut v, "foot", ui.Rect.new(0.0, h, f.w, FOOT)) { mut v => s.draw_foot(f.w, p, mut v) }
+        kit.place(mut v, "edge", ui.Rect.new(left - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, h)) { mut v =>
+            let most = std.num.max(SIDE_LEAST, std.num.min(SIDE_MOST, f.w - MAIN_LEAST))
+            let span = kit.panes.Span { edge: .Leading, w: left, min: SIDE_LEAST, max: most, sidebar: true }
+            kit.panes.divider(mut v, "grip", s.grip, span, p, |m| -> Msg { .Grip(m) })
+        }
+    }
+    v.describe_name("Git")
+}
+/// The sheets and the news, over everything in the window. Draw it at the end of the window's root.
+pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    s.draw_sheet(p, mut v)
+    kit.toast_layer(mut v, "toasts", s.toasts, p) { m => .Toast(m) }
+}
+/// What takes the keyboard for a panel, or the field of its filter.
+fn State.focus_of(s: State, to: Panel) -> ui.Id {
+    if s.filtering is .Some(t) && t.panel() == to {
+        // The log has no head, and its field is over it.
+        let head = if to is .Main { s.box.child("main").child("at").child("page") }
+            else { s.box.child("panels").child("at").child("head $to") }
+        return kit.field_id(head.child("at").child("filter").child("at").child("field"))
+    }
+    if s.tab_of(to) is .Some(t) { return s.lists[index(t)].rows.focus_id() }
+    if to is .Status { s.box.child("panels").child("at").child("status").child("at").child("face") } else {
+        s.box.child("main").child("at").child("page").child("at").child("changes").child("at").child("diff")
+            .child("diff")
+    }
+}
+
+/// Where each panel is, from the top: its head and its rows.
+priv struct Slot { panel: Panel, y: f32, h: f32 }
+priv fn State.slots(s: State, top: f32, h: f32) -> Vec<Slot> {
+    let panels: [Panel; 4] = [.Files, .Branches, .Commits, .Stash]
+    let row = Tab.Files.row()
+    let room = std.num.max(0.0, h - top - HEAD * 4.0)
+    // Few files and stashes leave their room to the others.
+    let files = std.num.max(s.count(.Files), 4).to_f32() * row + 6.0
+    let stash = std.num.clamp(s.count(.Stash), 1, 4).to_f32() * row + 6.0
+    let own = std.num.min(files, room * 0.36)
+    let last = std.num.min(stash, room * 0.18)
+    let rest = std.num.max(0.0, room - own - last)
+    let heights: [f32; 4] = [own, std.f32.round(rest * 0.4), rest - std.f32.round(rest * 0.4), last]
+    let low = rest * 0.4 < row * ROWS_LEAST
+    let open = if s.source is .Status | .Main { Panel.Files } else { s.source }
+    let out: Vec<Slot> = []
+    let y = top
+    for i in 0..4 {
+        let own = if low { if panels[i] == open { room } else { 0.0 } } else { heights[i] }
+        out.push(Slot { panel: panels[i], y, h: own })
+        y += HEAD + own
+    }
+    out
+}
+priv fn State.draw_panels(s: State, w: f32, h: f32, f: block.Frame, p: kit.Palette, mut v: ui.View<Msg>) {
+    let top: f32 = if f.buttons > 0.0 { block.BAR - 6.0 } else { 6.0 }
+    kit.place(mut v, "status", ui.Rect.new(0.0, top, w, STATUS)) { mut v => s.draw_status(w, p, mut v) }
+    for one in s.slots(top + STATUS, h) {
+        kit.place(mut v, "head ${one.panel}", ui.Rect.new(0.0, one.y, w, HEAD)) { mut v =>
+            s.draw_head(one.panel, w, p, mut v)
+        }
+        if one.h < 1.0 { continue }
+        let .Some(t) = s.tab_of(one.panel) else { continue }
+        kit.place(mut v, "list ${t.place()}", ui.Rect.new(0.0, one.y + HEAD, w, one.h)) { mut v =>
+            s.draw_list(t, w, one.h, p, mut v)
+        }
+    }
+}
+
+/// The branch, how far it is from its remote, and what git is in the middle of.
+priv fn State.draw_status(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let id = v.scope_id().child("face")
+    let front = s.front is .Status && v.is_focused(id) && p.key
+    let head: view model.git.Head = s.status.head
+    let words = match s.status.doing {
+        .Nothing => track_words(head), .Merging => "Merging", .Rebasing { step, of } => "Rebasing, $step of $of"
+        .Picking => "Cherry-picking", .Reverting => "Reverting", .Bisecting => "Bisecting"
+    }
+    let on = p.selection(true)
+    let bg = if front { on.fill } else { ui.Color.clear() }
+    let style = v.style(ui.Style { bg: .Some(bg), radius: p.m.radii.control })
+    kit.place(mut v, "back", ui.Rect.new(6.0, 0.0, w - 12.0, STATUS - 4.0)) { mut v =>
+        v.rect("fill", ui.Box { w: .Fill, h: .Fill, style })
+        v.decorative()
+    }
+    let (ink, quiet) = if front { (on.label, on.label.with_alpha(0.8)) } else { (p.label, p.secondary) }
+    let name = if s.repo is .Some(r) { r.name.clone() } else { "No repository" }
+    kit.place(mut v, "symbol", ui.Rect.new(12.0, 0.0, 24.0, STATUS - 4.0)) { mut v =>
+        kit.symbol_at(mut v, "image", .ArrowTriangleBranch, 12.0, 15.0, 0, if front { ink } else { p.accent })
+    }
+    let room = std.num.max(1.0, w - 58.0)
+    let bold = p.weight(.Body, ui.FACE_SEMIBOLD)
+    let first = kit.shorten(mut v, "$name – ${head.title()}", bold, room, .Middle)
+    kit.place_named_text(mut v, "branch", first, ui.Rect.new(42.0, 5.0, room, p.line(.Body)), bold, ink)
+    let small = p.font(.Subheadline)
+    let second = kit.shorten(mut v, words, small, room, .End)
+    let tone = if s.status.doing is .Nothing { quiet } else { p.orange }
+    kit.place_named_text(mut v, "track", second, ui.Rect.new(42.0, 22.0, room, p.line(.Subheadline)), small, tone)
+    v.stack("face", ui.Box { w: .Fixed(w), h: .Fixed(STATUS - 4.0) }) { mut _v => }
+    v.describe_role(.Button)
+    v.describe_name("Status: $name, ${head.title()}, $words")
+    v.on_click(.Go(.Status))
+    v.on_key(.Enter, ui.Mods {}, .Run(Act.Enter.id()))
+    v.always_tab()
+}
+priv fn track_words(h: model.git.Head) -> str {
+    let .Some(t) = h.track else { return if h.at is .None { "" } else { "Follows no branch of a remote" } }
+    if t.is_gone { return "${t.name} is gone" }
+    if t.ahead == 0 && t.behind == 0 { return "Up to date with ${t.name}" }
+    let (up, down) = ("↑${t.ahead}", "↓${t.behind}")
+    let far = if t.behind == 0 { up } else if t.ahead == 0 { down } else { "$up $down" }
+    "$far  ${t.name}"
+}
+
+/// The number of its key, its tabs, and how much is in it.
+priv fn State.draw_head(s: State, of: Panel, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let .Some(shown) = s.tab_of(of) else { return }
+    if s.filtering == .Some(shown) { return s.draw_filter(shown, w, p, mut v) }
+    let front = s.front == of
+    let small = p.weight(.Subheadline, ui.FACE_SEMIBOLD)
+    // Two more, for the tails of letters.
+    let line = p.line(.Subheadline) + 2.0
+    let y = std.f32.round((HEAD - line) / 2.0) + 1.0
+    let number = match of { .Files => "2", .Branches => "3", .Commits => "4", .Stash => "5", _ => "" }
+    let ink = if front { p.accent } else { p.tertiary }
+    kit.place_named_text(mut v, "number", number, ui.Rect.new(14.0, y, 10.0, line), small, ink)
+    let l: view List = s.lists[index(shown)]
+    let count = if !l.filter.is_empty() { "“${l.filter}”  ${l.ids.len()} of ${s.count(shown)}" }
+        else if shown is .Files { files_words(s.status) }
+        else if shown is .Commits && !s.whole { "${s.commits.len()}+" }
+        else { "${s.count(shown)}" }
+    let font = p.font(.Subheadline)
+    let wide = v.measure_text(count, font) + 1.0
+    let x: f32 = 28.0
+    for t in of.tabs() {
+        let on = t == shown
+        let title = t.title()
+        let tw = v.measure_text(title, small) + 1.0
+        if x + tw > w - 12.0 { break }
+        let ink = if !on { p.tertiary } else if front { p.accent } else { p.secondary }
+        kit.place(mut v, "tab ${t.place()}", ui.Rect.new(x - 4.0, 0.0, tw + 8.0, HEAD)) { mut v =>
+            kit.place_named_text(mut v, "title", title, ui.Rect.new(4.0, y, tw, line), small, ink)
+            v.stack("face", ui.Box { w: .Fill, h: .Fill }) { mut _v => }
+            v.describe_role(.Radio)
+            v.describe_name(title)
+            if on { v.describe(ui.SELECTED, "") }
+            v.on_click(.Show(t))
+        }
+        x += tw + 12.0
+    }
+    if x + wide < w - 12.0 {
+        kit.place_text(mut v, "count", count, ui.Rect.new(w - 14.0 - wide, y, wide, line), font, p.tertiary)
+    }
+}
+priv fn files_words(s: model.git.Status) -> str {
+    let all = s.files.len()
+    if all == 0 { return "" }
+    "${s.staged()} of $all staged"
+}
+fn State.draw_filter(s: State, t: Tab, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let h = p.height(.Small)
+    kit.place(mut v, "filter", ui.Rect.new(10.0, (HEAD - h) / 2.0, w - 20.0, h)) { mut v =>
+        let prompt = "Filter ${t.title()}"
+        let look = kit.Search { w: w - 20.0, size: .Small, prompt, escape: false }
+        kit.search(mut v, "field", s.lists[index(t)].filter, look, p) { move words => .Words(move words) }
+        v.key(.Escape, ui.Mods {}, .CloseFilter(false))
+        v.key(.Enter, ui.Mods {}, .CloseFilter(true))
+        v.key_first(.Down, ui.Mods {}, .CloseFilter(true))
+    }
+}
+fn rule(mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 1.0), fill: p.separator })
+}

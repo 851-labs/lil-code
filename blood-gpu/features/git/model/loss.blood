@@ -62,7 +62,8 @@ priv fn file_words(files: Vec<Change>, also: str, yes: str) -> LossWords {
         if fresh == 1 { text.push("1 of them is new and will be deleted. ") }
         if fresh > 1 { text.push("$fresh of them are new and will be deleted. ") }
     }
-    LossWords { title, text: "$text$BACK$also", yes: yes.clone() }
+    let does = if files.len() == 1 && fresh == 1 { "Delete File" } else { yes }
+    LossWords { title, text: "$text$BACK$also", yes: does.clone() }
 }
 
 test "an alert names what goes" {
