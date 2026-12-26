@@ -161,15 +161,21 @@ test "news that nobody has read yet become one task, however many there are" {
     assert r.due is .Some(task) && task.news is .None
 }
 
-/// Counts the rings, which stand for everything that the tasks say.
-priv layer Counting(move rung: Shared<std.sync.Atomic<u64>>): worker.Wake {
-    fn ring() { rung.with { n => let _ = n.fetch_add(1, .SeqCst) } }
+/// The rings, which stand for everything that the tasks say.
+priv shareable service Rings {
+    /// Whether one came, now or within some seconds.
+    fn wait() -> bool
+    fn is_there() -> bool
+}
+priv layer Counted: worker.Wake, Rings {
+    let rung: std.sync.Semaphore = std.sync.Semaphore.new(0)
+    fn ring() { rung.release(1) }
+    fn wait() -> bool { rung.acquire_timeout(1, std.time.seconds(5)) }
+    fn is_there() -> bool { rung.try_acquire(1) }
 }
 
 test "whenever it is closed, all tasks end and say nothing more" {
-    let rung = Shared.new(std.sync.Atomic.new<u64>(0))
-    defer Shared.release(move rung)
-    provide { std.sys.Host, std.tasks.PoolTasks, Counting(rung.share()), disk.Calls } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Counted, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-names")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let top = std.sys.Fs.resolve(dir.path())?
@@ -190,16 +196,14 @@ test "whenever it is closed, all tasks end and say nothing more" {
                     }
                     let _ = link.ask(.Uses { word: "bb$i", home })
                 }
-                // From before it begins until the project is read.
-                std.sys.Clock.sleep(std.time.millis((round * 3).to_i64()))
+                // From before it begins until most is answered.
+                for _ in 0..round { if Rings.wait() { said += 1 } }
             }
-            let ended = rung.with { n => n.load(.SeqCst) }
+            while Rings.is_there() {}
             put("$top/src/f0.blood", "namespace a\nfn after$round() {}")
-            std.sys.Clock.sleep(std.time.millis(20))
             line.close(move way)
-            said = ended
-            late += rung.with({ n => n.load(.SeqCst) }) - ended
+            if Rings.is_there() { late += 1 }
         }
-        assert said > 0 && late == 0
+        assert said == 66 && late == 0
     }
 }
