@@ -21,22 +21,25 @@ fn Settings.general(
         kit.form_group(
             mut v, "appearance", "Appearance", "Animations also follow the Reduce Motion setting in macOS.", w, p,
         ) { mut v =>
-            kit.form_row(mut v, "animations", ANIMATE, "", true, p) { mut v =>
+            kit.form_row(mut v, "animations", kit.FormRow { title: ANIMATE.clone(), first: true, w }, p) { mut v =>
                 s.toggle(ANIMATE, work.preferences.animations, p, mut v) { on => .Animations(on) }
             }
-            kit.form_row(mut v, "timestamps", STAMP, "", false, p) { mut v =>
+            kit.form_row(mut v, "timestamps", kit.FormRow { title: STAMP.clone(), w }, p) { mut v =>
                 s.toggle(STAMP, work.preferences.timestamps, p, mut v) { on => .Timestamps(on) }
             }
         }
         kit.form_group(
             mut v, "thread", if app.selected.is_empty() { "New thread" } else { "Current thread" }, "", w, p,
         ) { mut v =>
-            kit.form_value(mut v, "project", "Project", app.project, true, p)
-            kit.form_value(mut v, "host", "Host", identity.host.name(), false, p)
-            kit.form_row(mut v, "account", "Account", "", false, p) { mut v =>
+            kit.form_value(mut v, "project", kit.FormRow { title: "Project", first: true, w }, app.project, p)
+            kit.form_value(mut v, "host", kit.FormRow { title: "Host", w }, identity.host.name(), p)
+            kit.form_row(mut v, "account", kit.FormRow { title: "Account", w }, p) { mut v =>
                 kit.button(
                     mut v, "manage", "$account · ${identity.provider.title()}",
-                    kit.Button { symbol: .ChevronForward, symbol_after: true, name: "Manage $account in Accounts" },
+                    kit.Button {
+                        symbol: .ChevronForward, symbol_after: true, name: "Manage $account in Accounts"
+                        max_w: kit.form_end(w)
+                    },
                     p, .Manage,
                 )
                 kit.tip(mut v, "manage", s.tips, "Manage accounts") { move m => .Tip(move m) }
@@ -58,7 +61,10 @@ priv fn shortcut_list(p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
         for g in 0..GROUPS.len {
             let rows = shortcuts(g)
             kit.form_group(mut v, GROUPS[g], GROUPS[g], "", w, p) { mut v =>
-                for i in 0..rows.len() { kit.form_value(mut v, rows[i].0, rows[i].0, rows[i].1, i == 0, p) }
+                for i in 0..rows.len() {
+                    let row = kit.FormRow { title: rows[i].0.clone(), first: i == 0, w }
+                    kit.form_value(mut v, rows[i].0, row, rows[i].1, p)
+                }
             }
         }
     }

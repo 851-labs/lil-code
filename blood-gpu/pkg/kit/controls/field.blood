@@ -48,7 +48,9 @@ pub fn popup<Msg: std.Clone>(
         )
         pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), round, p)
         let ink = p.words(u.enabled)
-        line(mut v, value, pad + lead, w - pad - lead - 24.0, font, ink)
+        // A set width can be too small for the value. VoiceOver reads all of it.
+        let room = std.num.max<f32>(w - pad - lead - 24.0, 0.0)
+        line(mut v, shorten(mut v, value, font, room, .Middle), pad + lead, room, font, ink)
         let press_msg = msg.clone()
         touch(mut v, label, u, move msg)
         v.describe_role(.PopUp)

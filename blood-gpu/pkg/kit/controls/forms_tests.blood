@@ -78,8 +78,8 @@ impl ui.App<Msg> for Page {
                 kit.toolbar_picker(mut v, "scene", "Scene", "Mixed", kit.ToolbarPicker { id: 3, use }, p, .Menu)
             }
             kit.form_group(mut v, "form", "New thread", "", 300.0, p) { mut v =>
-                kit.form_value(mut v, "host", "Host", "This Mac", true, p)
-                kit.form_value(mut v, "project", "Project", "Notes", false, p)
+                kit.form_value(mut v, "host", kit.FormRow { title: "Host", first: true, w: 300.0 }, "This Mac", p)
+                kit.form_value(mut v, "project", kit.FormRow { title: "Project", w: 300.0 }, "Notes", p)
             }
         }
     }
@@ -295,4 +295,45 @@ test "a pressed button segment lets up when the pointer leaves it" {
     assert pressed_at(b) == -1.0
     b.send(.Up { x: 42.0, y: 94.0 })
     assert b.page.now == 0
+}
+
+const HOST: str = "build-mac-mini-in-the-server-room-on-the-second-floor.example.com"
+const TEAM: str = "An account of the whole team, whose name somebody made much too long"
+
+priv struct Long {}
+impl ui.App<Msg> for Long {
+    fn draw(_s: Long, mut v: ui.View<Msg>) {
+        let p = kit.palette(false)
+        v.col("page", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
+            kit.form_group(mut v, "form", "Thread", "", 300.0, p) { mut v =>
+                kit.form_value(mut v, "host", kit.FormRow { title: "Host", first: true, w: 300.0 }, HOST, p)
+                kit.form_row(mut v, "account", kit.FormRow { title: "Account", w: 300.0 }, p) { mut v =>
+                    let look = kit.Button { symbol: .ChevronForward, symbol_after: true, max_w: kit.form_end(300.0) }
+                    kit.button(mut v, "manage", TEAM, look, p, .Menu)
+                }
+            }
+            kit.button(mut v, "set", "$TEAM, again", kit.Button { w: 120.0 }, p, .Menu)
+            kit.popup(mut v, "popup", "Accounts", TEAM, kit.Popup { w: 120.0 }, p, .Menu)
+            kit.button(mut v, "fits", "Reload", kit.Button { w: 120.0 }, p, .Menu)
+        }
+    }
+    fn on(mut s: Long, _msg: Msg, mut cmds: ui.Cmds<Msg>) {}
+}
+
+test "what is at the end of a row leaves the title its room, and a long name is shortened but said in full" {
+    let b = kit.testing.Desk.open(400.0, 500.0, Long {}, kit.testing.QUICK_FRAME)
+    let most = kit.form_end(300.0)
+    assert most == 154.0
+    for name in [HOST, TEAM] {
+        let r = b.place(name)
+        assert r.w <= most && r.x + r.w <= 290.0 && r.x >= 135.0
+    }
+    // The titles stay on one line.
+    for title in ["Host", "Account"] { assert b.place(title).w > 100.0 && b.place(title).h <= 17.0 }
+    assert b.place("$TEAM, again").w == 120.0
+    let drawn = std.text.from_utf8_lossy(b.scene.slab.v.decl.bytes[..])
+    // The host's name, and the titles of two buttons and the popup.
+    let pieces: u64 = 0
+    for _ in drawn.split("…") { pieces += 1 }
+    assert pieces == 5 && drawn.contains("Reload")
 }

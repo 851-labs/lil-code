@@ -49,28 +49,46 @@ pub fn form_group<Msg>(
     v.end(move g)
 }
 
-/// A setting's name with its control at the trailing edge. All but the first draw a line above.
+/// A setting's name with what stands at the trailing edge.
+pub struct FormRow {
+    title: str
+    /// Smaller, under the title.
+    detail: str = ""
+    /// All but the first draw a line above.
+    first: bool = false
+    /// The width of the group.
+    w: f32
+}
+
+/// The most of a row that its end may take, as in Settings on the Mac. The title wraps in the rest.
+const FORM_END: f32 = 0.55
+
+/// The widest that something at the end of a row gets in a group `w` wide.
+pub fn form_end(w: f32) -> f32 { std.num.max<f32>(0.0, std.f32.floor((w - FORM_INSET * 2.0) * FORM_END)) }
+
+/// A row of a form with a control at its end, which gets at most `form_end` of the width.
 @inline
 pub fn form_row<Msg>(
-    mut v: ui.View<Msg>, key: str, title: str, detail: str, first: bool, p: Palette, trailing: |mut ui.View<Msg>| -> ()
+    mut v: ui.View<Msg>, key: str, r: FormRow, p: Palette, trailing: |mut ui.View<Msg>| -> ()
 ) {
     let pad = v.style(ui.Style { pad: ui.Insets { left: FORM_INSET + CELL, top: 0.0, right: FORM_INSET, bottom: 0.0 } })
     let g = v.open_stack(key, ui.Box { h: .Hug, min_h: FORM_ROW })
-    if !first { form_line(mut v, p) }
+    if !r.first { form_line(mut v, p) }
     let line = v.open_row("line", ui.Box { h: .Hug, min_h: FORM_ROW, gap: SPACE_M, align: .Center, style: pad })
     let words = v.open_col(
         "words", ui.Box { w: .Fill, h: .Hug, gap: SPACE_XXS, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 6.0) }) }
     )
-    v.text_box("title", title, .Fill, .Hug, v.style(ui.Style { font: Text.Body.font(), color: .Some(p.label) }))
-    if detail != "" {
+    v.text_box("title", r.title, .Fill, .Hug, v.style(ui.Style { font: Text.Body.font(), color: .Some(p.label) }))
+    if r.detail != "" {
         v.text_box(
-            "detail", detail, .Fill, .Hug,
+            "detail", r.detail, .Fill, .Hug,
             v.style(ui.Style { font: Text.Subheadline.font(), color: .Some(p.secondary) })
         )
     }
     v.end(move words)
     let end = v.open_col(
-        "trailing", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, SPACE_XS) }) }
+        "trailing"
+        ui.Box { w: .Hug, h: .Hug, max_w: form_end(r.w), style: v.style(ui.Style { pad: ui.Insets.xy(0.0, SPACE_XS) }) }
     )
     trailing(mut v)
     v.end(move end)
@@ -78,16 +96,19 @@ pub fn form_row<Msg>(
     v.end(move g)
 }
 
-/// A row that only says something: a project's name, a keyboard shortcut.
-pub fn form_value<Msg>(mut v: ui.View<Msg>, key: str, title: str, value: str, first: bool, p: Palette) {
-    form_row(mut v, key, title, "", first, p) { mut v =>
+/// A row that only says something: a project's name, a keyboard shortcut. A long value loses its middle,
+/// and VoiceOver reads all of it.
+pub fn form_value<Msg>(mut v: ui.View<Msg>, key: str, r: FormRow, value: str, p: Palette) {
+    let short = shorten(mut v, value, Text.Body.font(), form_end(r.w) - CELL, .Middle)
+    form_row(mut v, key, r, p) { mut v =>
         v.text_box(
-            "value", value, .Hug, .Fixed(16.0),
+            "value", short, .Hug, .Fixed(16.0),
             v.style(ui.Style {
                 font: Text.Body.font(), color: .Some(p.secondary),
                 pad: ui.Insets { left: 0.0, top: 0.0, right: CELL, bottom: 0.0 }
             })
         )
+        if short != value { v.describe_name(value) }
     }
 }
 

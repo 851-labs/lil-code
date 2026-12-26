@@ -21,6 +21,8 @@ pub struct Button {
     font: Option<ui.Font> = .None
     /// At least this wide.
     min_w: f32 = 0.0
+    /// At most this wide, if it isn't 0. A title that is too long gets an ellipsis, here and with `w`.
+    max_w: f32 = 0.0
     use: Use = Use {}
 }
 
@@ -44,7 +46,8 @@ fn Button.type_of(b: Button) -> ui.Font { b.font ?? b.size.font() }
 pub fn button_width<Msg>(mut v: ui.View<Msg>, label: str, b: Button) -> f32 {
     if b.w > 0.0 { return b.w }
     let text = v.measure_text(label, b.type_of())
-    std.num.max<f32>(b.min_w, half_up(text) + (b.size.pad() * 2.0 + b.beside()))
+    let w = std.num.max<f32>(b.min_w, half_up(text) + (b.size.pad() * 2.0 + b.beside()))
+    if b.max_w > 0.0 { std.num.min<f32>(w, b.max_w) } else { w }
 }
 /// The room for the symbol beside a title.
 fn Button.beside(b: Button) -> f32 {
@@ -68,9 +71,13 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Pale
         let lead = if b.symbol_after { 0.0 - beside } else { beside }
         let pad = b.size.pad()
         let font = b.type_of()
-        let text = v.measure_text(label, font)
+        // A set width may be a little tight: a title takes some of the room at the ends before it is shortened.
+        let room = std.num.max<f32>(w - pad * 2.0 - beside, 0.0)
+        let fits = v.measure_text(label, font) <= room + pad
+        let short = if fits { label.clone() } else { shorten(mut v, label, font, room, .Middle) }
+        let text = v.measure_text(short, font)
         // AppKit puts a centered title on the nearest pixel.
-        line(mut v, label, std.f32.round(w - text + lead) / 2.0, text + 4.0, font, ink)
+        line(mut v, short, std.f32.round(w - text + lead) / 2.0, text + 4.0, font, ink)
         let name = if b.name != "" { b.name } else { label }
         touch(mut v, name, b.use, move msg)
         if b.help != "" && b.use.enabled { v.describe_help(name, b.help) }

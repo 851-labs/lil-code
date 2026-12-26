@@ -17,23 +17,25 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     kit.form(mut v, "general", gw) { mut v =>
         kit.form_group(mut v, "look", "Appearance", "Automatic follows the Mac.", gw, p) { mut v =>
-            kit.form_row(mut v, "theme", "Theme", "", true, p) { mut v =>
+            kit.form_row(mut v, "theme", kit.FormRow { title: "Theme", first: true, w: gw }, p) { mut v =>
                 kit.popup(
                     mut v, "popup", "Theme", THEMES[s.theme],
                     kit.Popup { w: kit.popup_width(mut v, THEMES[0], kit.Popup {}) }, p, .Ask
                 )
             }
-            kit.form_row(mut v, "size", "Text size", "In replies and code", false, p) { mut v =>
+            let row = kit.FormRow { title: "Text size", detail: "In replies and code", w: gw }
+            kit.form_row(mut v, "size", row, p) { mut v =>
                 kit.slider(mut v, "slider", "Text size", s.size, kit.Slider { w: 140.0 }, p, |x| -> Msg { .Size(x) })
             }
         }
         kit.form_group(mut v, "notices", "Notifications", "", gw, p) { mut v =>
-            kit.form_row(mut v, "sound", "Play a sound", "", true, p) { mut v =>
+            kit.form_row(mut v, "sound", kit.FormRow { title: "Play a sound", first: true, w: gw }, p) { mut v =>
                 kit.switch(
                     mut v, "switch", "Play a sound", s.sound, kit.Switch { size: .Small }, p, |on| -> Msg { .Sound(on) }
                 )
             }
-            kit.form_row(mut v, "badge", "Show a badge", "Counts conversations that wait for you", false, p) { mut v =>
+            let row = kit.FormRow { title: "Show a badge", detail: "Counts conversations that wait for you", w: gw }
+            kit.form_row(mut v, "badge", row, p) { mut v =>
                 kit.switch(
                     mut v, "switch", "Show a badge", s.badge, kit.Switch { size: .Small }, p, |on| -> Msg { .Badge(on) }
                 )
@@ -42,17 +44,18 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     kit.form(mut v, "about", gw) { mut v =>
         kit.form_group(mut v, "mac", "This Mac", "The name others see when they connect.", gw, p) { mut v =>
-            kit.form_row(mut v, "name", "Name", "", true, p) { mut v =>
+            kit.form_row(mut v, "name", kit.FormRow { title: "Name", first: true, w: gw }, p) { mut v =>
                 kit.text_field(
                     mut v, "field", "Name of this Mac", s.name, kit.Field { w: 170.0 }, p,
                     |move t| -> Msg { .Name(move t) }
                 )
             }
-            kit.form_value(mut v, "system", "System", "macOS 27", false, p)
-            kit.form_value(mut v, "chip", "Chip", "Apple silicon", false, p)
+            kit.form_value(mut v, "system", kit.FormRow { title: "System", w: gw }, "macOS 27", p)
+            kit.form_value(mut v, "chip", kit.FormRow { title: "Chip", w: gw }, "Apple silicon", p)
         }
         kit.form_group(mut v, "reset", "", "", gw, p) { mut v =>
-            kit.form_row(mut v, "all", "Settings", "Goes back to how they were", true, p) { mut v =>
+            let row = kit.FormRow { title: "Settings", detail: "Goes back to how they were", first: true, w: gw }
+            kit.form_row(mut v, "all", row, p) { mut v =>
                 kit.button(mut v, "reset", "Reset", kit.Button {}, p, .Reset)
             }
         }
