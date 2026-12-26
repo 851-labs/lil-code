@@ -122,9 +122,15 @@ priv fn random(seed: u64, n: u64, steps: u64) -> Vec<Case> {
     Hollow
     /// Vim tells a text that was always empty from one that became empty: `dd` yanks a line only from the second.
     Emptied
+    /// A place in a match that would be before the first letter or after the last one. Vim goes on from another.
+    Outside
 }
 /// All the random commands that are known to differ. Any other is a mistake.
-priv const KNOWN: [(str, Why); 7] = [
+priv const KNOWN: [(str, Why); 11] = [
+    ("/\\v<(o|t)\\w+/b-1<CR>N/<CR>", .Outside)
+    ("?[^\\t ]\\+$$?e+1<CR>NN", .Outside)
+    ("3/\\a\\{-1,}/e+1<CR>n", .Outside)
+    ("?\\U?e+1<CR>N", .Outside)
     ("v[{B])p<Esc>rz3xu>2e", .Hollow)
     ("v}<BS>D<Esc>3xu", .Hollow)
     ("<C-v>Wg_aws!<Esc><Esc>", .Fails)
@@ -133,6 +139,64 @@ priv const KNOWN: [(str, Why); 7] = [
     ("12Jv2$$aW3,y<Esc>vW2feBP<Esc>rz", .Fails)
     ("V p<Esc>rzvgegE|X<Esc>)3>>", .Emptied)
 ]
+/// Patterns, most of which match something in `TEXTS`. In Vim `\n` matches after the last line too, and here it is
+/// what ends a line, so none ends with it.
+priv const PATTERNS: [str; 74] = [
+    "o", "e", "one", "two\\|five", "\\<t", "t\\>", "\\<\\w\\+\\>", "^", "$$", "^$$", "^\\s*", "\\s\\+$$", ".", "..", "e.", "e*", "ee*", "\\(e\\)\\1"
+    "[aeiou]", "[^a-z]", "[a-c]\\+", "[]x]", "[[:digit:]]\\+", "\\d\\+", "\\D\\d", "\\a\\{3}", "\\a\\{2,3}", "\\a\\{-1,}", "l\\{,2}", "l\\=o", "l\\?o"
+    "\\cO", "O\\c", "\\CT", "\\vt(w|h)", "\\v<(o|t)\\w+", "\\v(a|b)=", "\\V.", "\\M.", "\\.", "\\[", "\\*", "*", "a\\nb", "\\n\\w", "\\n\\s*f", "e\\_s\\+\\w", "\\_s\\+n"
+    "\\_[a-z]\\+\\d", "\\zsn", "o\\zsn", "\\ze.", "t\\zew", "\\(o\\)n", "\\%(o\\|t\\)w*", "\\(\\w\\+\\)\\_s\\+\\w", "\\u", "\\l\\u", "\\U", "\\x\\x", "\\k\\+", "\\K"
+    "x^", "$$x", "a\\|^\\s", "\\(a\\|b\\)*c", ".*e", ".\\{-}e", "é", "ü.", "[é-ü]", "日", "[^\\t ]\\+$$", "\\S\\s\\S"
+]
+priv const SOLID: [str; 10] = [
+    "o", "e", "one", "two\\|five", "\\<\\w\\+\\>", "[aeiou]", "\\d\\+", "\\a\\{3}", "ee*", "\\."
+]
+priv const OFFSETS: [str; 13] = ["", "", "", "", "e", "e-1", "e+1", "s+1", "b-1", "+1", "-1", "+", "s-2"]
+priv fn can_be_empty(words: str) -> bool {
+    let p = try { Pattern.read(words, true)? } catch { BadPattern { .. } => return false }
+    let work = Work {}
+    for t in TEXTS {
+        let b = text.Buffer.of(t)
+        for i in 0..b.line_count() { if p.on_line(b, i, mut work).any({ f => f.hi == f.lo }) { return true } }
+    }
+    false
+}
+/// A search, and commands that use it.
+priv fn search(mut rng: std.rand.Rng) -> str {
+    let sign = if rng.below(3) == 0 { "?" } else { "/" }
+    let p = pick(mut rng, PATTERNS)
+    if sign == "?" { p = p.replace("\\?", "\\=") }
+    let spot = pick(mut rng, OFFSETS)
+    // Vim has no clear idea of the last letter of a match that has none.
+    if can_be_empty(p) { spot = "" }
+    let look = "${count(mut rng)}$sign$p${if spot.is_empty() { "" } else { "$sign$spot" }}<CR>"
+    if rng.below(6) == 0 { look = pick(mut rng, ["*", "#", "g*", "g#", "2*", "2#"]) }
+    match rng.below(9) {
+        0 | 1 => move look
+        2 => "$look${count(mut rng)}n"
+        3 => "$look${count(mut rng)}N"
+        4 => "$look${pick(mut rng, ["nn", "nN", "NN", "n?<CR>", "N/<CR>", "?<CR>", "//e<CR>"])}"
+        5 => "${pick(mut rng, ["d", "y", "c", ">", "gU"])}$look<Esc>"
+        6 => "v$look${pick(mut rng, ["d", "y", "~"])}"
+        7 => "$look${pick(mut rng, ["dn", "dN", "yn", "cnx<Esc>", "dn.", "``"])}"
+        // `gn` of a match that is empty is nothing anybody means.
+        _ => "/${pick(mut rng, SOLID)}<CR>${pick(mut rng, ["dgn", "cgnx<Esc>", "gnd", "dgN", "gNd", "wdgn", "bbdgN"])}"
+    }
+}
+priv fn searches(seed: u64, n: u64) -> Vec<Case> {
+    let rng = std.rand.seeded(seed)
+    let out: Vec<Case> = []
+    for _ in 0..n {
+        let words = TEXTS[rng.below(TEXTS.len())].clone()
+        let at = words.floor_char_boundary(rng.below(words.len() + 1))
+        let s = State.new()
+        s.cursors = [Cursor.new(at)]
+        s.settle(text.Buffer.of(words))
+        out.push(Case { words: move words, at: s.cursors[0].at, keys: search(mut rng), strict: true })
+    }
+    move out
+}
+
 priv fn check(cases: Vec<Case>) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.test.Asserts }
     fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
     let wrong = [w.clone() for w in differ(cases)? if !KNOWN.any({ k => w.starts_with("${k.0}\n") })]
@@ -147,5 +211,10 @@ test "one command does what Vim does" (seed: u64) {
 test "commands after each other do what Vim does" (seed: u64) {
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         check(random(seed + 100, 800, 4))?
+    }
+}
+test "random searches do what Vim does" {
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        check(searches(31, 1500))?
     }
 }

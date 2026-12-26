@@ -191,21 +191,28 @@ priv fn State.paint_gutter(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: 
     }
 }
 
-priv fn State.paint_text(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Vec<Seen>, across: f32) {
-    if s.search is .Some(found) {
-        for r in rows {
-            let i = first_from(found.hits, r.start + r.run.lo)
-            // One that started on the row before can reach into this one.
-            if i > 0 && found.hits[i - 1].hi > r.start + r.run.lo { i -= 1 }
-            while i < found.hits.len() && found.hits[i].lo < r.start + r.run.hi {
-                if band(r, found.hits[i].lo, found.hits[i].hi, 0.0) is .Some(at) {
-                    let at = ui.Rect { x: at.x - across, ..at }
-                    let _ = v.paint_rect(ui.PaintRect { at, fill: p.find.scale_alpha(0.35), radius: 3.0 })
-                }
-                i += 1
+/// The matches of something that was looked for. `main` stands out.
+priv fn paint_hits(
+    mut v: ui.View<Msg>, p: kit.Palette, rows: Vec<Seen>, across: f32, hits: Vec<text.Match>, main: Option<text.Match>
+) {
+    for r in rows {
+        let i = first_from(hits, r.start + r.run.lo)
+        // One that started on the row before can reach into this one.
+        if i > 0 && hits[i - 1].hi > r.start + r.run.lo { i -= 1 }
+        while i < hits.len() && hits[i].lo < r.start + r.run.hi {
+            if band(r, hits[i].lo, hits[i].hi, 0.0) is .Some(at) {
+                let at = ui.Rect { x: at.x - across, ..at }
+                let strong = if main == .Some(hits[i]) { 0.8 } else { 0.35 }
+                let _ = v.paint_rect(ui.PaintRect { at, fill: p.find.scale_alpha(strong), radius: 3.0 })
             }
+            i += 1
         }
     }
+}
+
+priv fn State.paint_text(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: Vec<Seen>, across: f32) {
+    if s.search is .Some(found) { paint_hits(mut v, p, rows, across, found.hits, .None) }
+    paint_hits(mut v, p, rows, across, s.lights, s.light)
     let ink = if p.key { p.text_selection } else { p.text_selection_quiet }
     for r in rows {
         for q in s.points {

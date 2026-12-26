@@ -22,7 +22,7 @@ pub fn on(
     for i in 0..s.project.files.len() {
         let closes = s.closes(s.project.files[i].path)
         s.project.files[i].text.options.read_only = locked || closes
-        s.project.files[i].follow_vim()
+        s.project.files[i].follow_vim(s.vim)
     }
     s.project.explorer.tree.mark_current(s.project.shown)
     // What it has is of another folder.

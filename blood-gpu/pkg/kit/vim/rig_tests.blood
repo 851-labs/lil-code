@@ -170,7 +170,9 @@ fn Rig.shown(r: Rig) -> str {
 }
 
 /// Keys for both, from `at` in `words`.
-struct Case { words: str, at: u64, keys: str }
+///
+/// `strict` compares the caret after a command that failed too.
+struct Case { words: str, at: u64, keys: str, strict: bool = false }
 priv const VIMS: [str; 1] = ["/usr/bin/vim"]
 /// What the Mac's Vim makes of the cases: the text, the caret, the unnamed register and its kind. It runs without
 /// anybody's settings, in a folder of its own.
@@ -224,6 +226,7 @@ while s:i + 2 < len(s:in)
   let s:p = split(s:in[s:i + 1], ',')
   call setreg('"', '')
   call setreg('-', '')
+  let @/ = ''
   for s:n in range(0, 9)
     call setreg(string(s:n), '')
   endfor
@@ -264,7 +267,7 @@ fn differ(cases: Vec<Case>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std
         // Vim takes back a change that changed nothing too.
         if r.hollow && c.keys.contains("u") { continue }
         let ours = r.told()
-        if trimmed(ours) != trimmed(theirs[i]) && !(r.failed && unplaced(ours) == unplaced(theirs[i])) {
+        if trimmed(ours) != trimmed(theirs[i]) && !(r.failed && !c.strict && unplaced(ours) == unplaced(theirs[i])) {
             out.push("${c.keys}\n  from ${plain(marked(c.words, c.at))}\n  vim  ${plain(theirs[i])}\n  ours ${plain(ours)}")
         }
     }

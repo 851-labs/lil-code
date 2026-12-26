@@ -112,6 +112,8 @@ pub struct State {
     priv stand: Option<Stand> = .None
     /// What was done to the text that it hasn't heard of.
     priv news: Vec<text.LineEdit> = []
+    priv lights: Vec<text.Match> = []
+    priv light: Option<text.Match> = .None
 }
 
 /// Tells a text from any other, but for a rare accident.

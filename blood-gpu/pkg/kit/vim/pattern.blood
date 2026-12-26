@@ -1,0 +1,756 @@
+/// The patterns of Vim, for searching and `:s`.
+///
+/// A pattern becomes a small program, and running it tries one way after the other, with its own stack. A budget of
+/// steps ends patterns that would take forever.
+namespace kit.vim
+
+/// What a letter can be: in one of the ranges, or with `not` in none.
+priv struct Set {
+    ranges: Vec<(u32, u32)> = []
+    not: bool = false
+    /// The end of a line is one of them too.
+    breaks: bool = false
+    /// `[a]` has "A" too if case doesn't matter, and `\l` never does.
+    folds: bool = false
+}
+/// One step of the program. Jumps count from where they are.
+@derive(Copy, Eq) priv enum Do {
+    Letter(u32), Of(u64), Any { breaks: bool }, Break
+    Again(u64)
+    LineStart, LineEnd, WordStart, WordEnd, FileStart, FileEnd
+    /// Tries the first way, and then the second.
+    Split(i64, i64), Jump(i64)
+    /// Keeps the place in a slot.
+    Save(u64)
+    /// Goes on only if something was taken since the slot was saved, so that no loop turns forever.
+    Moved(u64)
+}
+/// Slots 0 and 1 are the whole match, and those after them the groups `\1` to `\9`.
+priv const GROUPS: u64 = 10
+priv const NOWHERE: u64 = std.u64.MAX
+/// A pattern that is longer than this repeats too much.
+priv const LONGEST: u64 = 4000
+
+pub struct Pattern {
+    priv code: Vec<Do> = []
+    priv sets: Vec<Set> = []
+    priv cased: bool = true
+    priv slots: u64 = 20
+    /// Every match has these words, on the line where it starts.
+    priv must: str = ""
+    /// The bytes that one can start with, and whether one can start at the end of a line.
+    priv starts: Vec<bool> = []
+    priv at_ends: bool = false
+    /// It can go on in the next line.
+    priv crosses: bool = false
+}
+/// A match, and what the groups took.
+struct Found { lo: u64, hi: u64, groups: Vec<Option<(u64, u64)>> }
+/// How many steps are left for one key.
+struct Work { left: u64 = 10_000_000 }
+fn Work.is_over(w: Work) -> bool { w.left == 0 }
+
+/// Which signs mean something without a backslash.
+@derive(Copy, Eq) priv enum Magic { Very, Some, Little, None }
+priv fn Magic.has(m: Magic, c: u32) -> bool {
+    match m {
+        .Very => std.text.from_scalar(c) != "" && "()|+=?{<>@&%~.*[^$$".contains(std.text.from_scalar(c))
+        .Some => c == '~' || c == '.' || c == '*' || c == '[' || c == '^' || c == '$'
+        .Little | .None => c == '^' || c == '$'
+    }
+}
+priv fn is_sign(c: u32) -> bool {
+    c < 0x80 && !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_')
+}
+/// `special` letters are commands of the pattern. 0 is its end.
+@derive(Copy, Eq) priv struct Sign { c: u32, special: bool }
+
+/// What is wrong with a pattern, for the person.
+struct BadPattern { why: str }
+
+priv struct Reader {
+    words: str
+    at: u64 = 0
+    magic: Magic = .Some
+    p: Pattern
+    groups: u64 = 0
+    depth: u64 = 0
+    /// The letters in a row that every match has, as long as nothing says otherwise.
+    run: str = ""
+    must_ends: bool = false
+}
+priv fn Reader.peek(r: Reader) -> (Sign, u64) {
+    if r.at >= r.words.len() { return (Sign { c: 0, special: true }, 0) }
+    let d = std.text.decode_char(r.words, r.at)
+    if d.c != '\\' { return (Sign { c: d.c, special: r.magic.has(d.c) }, d.len) }
+    if r.at + 1 >= r.words.len() { return (Sign { c: '\\', special: false }, 1) }
+    let e = std.text.decode_char(r.words, r.at + 1)
+    let special = if is_sign(e.c) { !r.magic.has(e.c) && is_command(e.c) } else { e.c < 0x80 }
+    (Sign { c: e.c, special }, 1 + e.len)
+}
+/// The signs that are a command in some kind of pattern.
+priv fn is_command(c: u32) -> bool { Magic.Very.has(c) }
+priv fn Reader.next(mut r: Reader) -> Sign {
+    let (s, len) = r.peek()
+    r.at += len
+    s
+}
+priv fn Reader.takes(mut r: Reader, c: u32) -> bool {
+    let (s, len) = r.peek()
+    if !s.special || s.c != c || len == 0 { return false }
+    r.at += len
+    true
+}
+
+/// Reads a pattern. `cased` says whether case matters, unless the pattern says so itself with `\c` or `\C`.
+fn Pattern.read(words: str, cased: bool) -> Pattern fails { BadPattern } {
+    let p = Pattern {}
+    p.cased = cased
+    let r = Reader { words: words.clone(), p: move p }
+    let i: u64 = 0
+    while i + 1 < words.len() {
+        if words.byte(i) != '\\' {
+            i += 1
+            continue
+        }
+        if words.byte(i + 1) == 'c' { r.p.cased = false }
+        if words.byte(i + 1) == 'C' { r.p.cased = true }
+        i += 2
+    }
+    let body = r.any_of()?
+    if r.at < r.words.len() { fail BadPattern { why: "A bracket has no beginning" } }
+    r.end_run()
+    let code: Vec<Do> = [.Save(0)]
+    for x in body { code.push(x) }
+    // `\zs` and `\ze` have set these already, and running keeps what they say.
+    code.push(.Save(1))
+    r.p.code = move code
+    r.p.find_starts()
+    let Reader { p, .. } = move r
+    move p
+}
+/// Goes through the program up to the first letter on every way.
+priv fn Pattern.find_starts(mut p: Pattern) {
+    p.starts = Vec.filled<bool>(256, false)
+    let seen = Vec.filled<bool>(p.code.len(), false)
+    let ways: Vec<u64> = [0]
+    while ways.try_pop() is .Some(pc) {
+        if pc >= p.code.len() {
+            // It can be empty, so it can be anywhere.
+            for x in mut p.starts { x = true }
+            p.at_ends = true
+            return
+        }
+        if seen[pc] { continue }
+        seen[pc] = true
+        match p.code[pc] {
+            .Letter(c) => for i in 0..256 {
+                let b = i.to_u32()
+                if b == c || !p.cased && small(b) == c || b >= 0x80 && (c >= 0x80 || !p.cased) { p.starts[i] = true }
+            }
+            .Any { breaks } => {
+                for x in mut p.starts { x = true }
+                if breaks { p.at_ends = true }
+            }
+            .Of(n) => {
+                for i in 0..256 { if i >= 0x80 || p.sets[n].has(i.to_u32(), p.cased) { p.starts[i] = true } }
+                if p.sets[n].breaks { p.at_ends = true }
+            }
+            .Break => p.at_ends = true
+            .Split(a, b) => {
+                ways.push((pc.to_i64() + a).to_u64())
+                ways.push((pc.to_i64() + b).to_u64())
+            }
+            .Jump(by) => ways.push((pc.to_i64() + by).to_u64())
+            // These take nothing. A group before it is set takes nothing either.
+            .Again(_) | .LineStart | .LineEnd | .WordStart | .WordEnd | .FileStart | .FileEnd | .Save(_) | .Moved(_) => {
+                ways.push(pc + 1)
+            }
+        }
+    }
+}
+/// The letters in a row end here.
+priv fn Reader.end_run(mut r: Reader) {
+    let run = std.mem.take(mut r.run)
+    if r.depth == 0 && !r.must_ends && run.len() > r.p.must.len() { r.p.must = move run }
+}
+
+/// Branches with `\|` between them.
+priv fn Reader.any_of(mut r: Reader) -> Vec<Do> fails { BadPattern } {
+    let out = r.branch()?
+    while r.takes('|') {
+        if r.depth == 0 {
+            r.must_ends = true
+            r.p.must = ""
+        }
+        let other = r.branch()?
+        let n = out.len().to_i64()
+        let all: Vec<Do> = [.Split(1i64, n + 2i64)]
+        for x in out { all.push(x) }
+        all.push(.Jump(other.len().to_i64() + 1i64))
+        for x in other { all.push(x) }
+        out = move all
+        if out.len() > LONGEST { fail BadPattern { why: "The pattern is too long" } }
+    }
+    move out
+}
+priv fn Reader.at_end(r: Reader) -> bool {
+    let (s, _) = r.peek()
+    s.special && (s.c == 0 || s.c == '|' || s.c == ')')
+}
+priv fn Reader.branch(mut r: Reader) -> Vec<Do> fails { BadPattern } {
+    let out: Vec<Do> = []
+    let first = true
+    while !r.at_end() {
+        let run = r.run.clone()
+        let (one, plain) = r.atom(first)?
+        // After `^` a star is only a star.
+        first = one.len() == 1 && one[0] == Do.LineStart && first
+        let (from, to, greedy) = r.times(first || one.is_empty())?
+        if one.is_empty() { continue }
+        let once = from == 1 && to == 1
+        if !once || !plain {
+            // A letter that is repeated is in every match, but nothing comes right after it.
+            if from == 0 { r.run = move run }
+            r.end_run()
+        }
+        if once { for x in one { out.push(x) } } else { r.repeat(one, from, to, greedy, mut out)? }
+        if out.len() > LONGEST { fail BadPattern { why: "The pattern is too long" } }
+    }
+    if r.depth == 0 { r.end_run() } else { r.run = "" }
+    move out
+}
+priv fn Reader.repeat(
+    mut r: Reader, one: Vec<Do>, from: u64, to: u64, greedy: bool, mut out: Vec<Do>
+) fails { BadPattern } {
+    let many = to == NOWHERE
+    let size = one.len() * (if many { from + 1 } else { std.num.max(from, to) })
+    if size > LONGEST { fail BadPattern { why: "The pattern repeats too much" } }
+    for _ in 0..from { for x in one { out.push(x) } }
+    let n = one.len().to_i64()
+    if many {
+        let slot = r.p.slots
+        r.p.slots += 1
+        out.push(split(n + 4i64, greedy))
+        out.push(.Save(slot))
+        for x in one { out.push(x) }
+        out.push(.Moved(slot))
+        out.push(.Jump(0i64 - n - 3i64))
+        return
+    }
+    let left = if to > from { to - from } else { 0 }
+    while left > 0 {
+        out.push(split((n + 1i64) * left.to_i64(), greedy))
+        for x in one { out.push(x) }
+        left -= 1
+    }
+}
+priv fn split(n: i64, greedy: bool) -> Do { if greedy { .Split(1i64, n) } else { .Split(n, 1i64) } }
+/// How often the thing before comes. `starts` says that nothing is before it, so that a star is a star.
+priv fn Reader.times(mut r: Reader, starts: bool) -> (u64, u64, bool) fails { BadPattern } {
+    if starts { return (1, 1, true) }
+    if r.takes('*') { return (0, NOWHERE, true) }
+    if r.takes('+') { return (1, NOWHERE, true) }
+    if r.takes('=') || r.takes('?') { return (0, 1, true) }
+    if r.takes('@') || r.takes('&') { fail BadPattern { why: "\\@ and \\& aren't there yet" } }
+    if !r.takes('{') { return (1, 1, true) }
+    let greedy = true
+    if r.at < r.words.len() && r.words.byte(r.at) == '-' {
+        greedy = false
+        r.at += 1
+    }
+    let from = r.number()
+    let to = from
+    if r.at < r.words.len() && r.words.byte(r.at) == ',' {
+        r.at += 1
+        to = r.number()
+        if to is .None { to = .Some(NOWHERE) }
+    }
+    if r.at < r.words.len() && r.words.byte(r.at) == '\\' { r.at += 1 }
+    if r.at >= r.words.len() || r.words.byte(r.at) != '}' { fail BadPattern { why: "A { has no end" } }
+    r.at += 1
+    let lo = from ?? 0
+    let hi = to ?? NOWHERE
+    if hi < lo { (hi, lo, greedy) } else { (lo, hi, greedy) }
+}
+priv fn Reader.number(mut r: Reader) -> Option<u64> {
+    let out: Option<u64> = .None
+    while r.at < r.words.len() && r.words.byte(r.at) >= '0' && r.words.byte(r.at) <= '9' {
+        out = .Some(std.num.min((out ?? 0) * 10 + (r.words.byte(r.at) - '0').to_u64(), LONGEST + 1))
+        r.at += 1
+    }
+    out
+}
+
+/// One thing that can be repeated, and whether it is a plain letter.
+priv fn Reader.atom(mut r: Reader, first: bool) -> (Vec<Do>, bool) fails { BadPattern } {
+    let s = r.next()
+    if !s.special || s.c == '*' && first || s.c == '~' {
+        r.run.push(std.text.from_scalar(s.c))
+        return ([.Letter(if r.p.cased { s.c } else { small(s.c) })], true)
+    }
+    match s.c {
+        '^' => {
+            if first || r.magic == .Very { return ([.LineStart], false) }
+            r.run.push("^")
+            return ([.Letter(s.c)], true)
+        }
+        '$' => {
+            let (next, _) = r.peek()
+            let ends = r.at_end() || next.special && next.c == 'n'
+            if ends || r.magic == .Very { return ([.LineEnd], false) }
+            r.run.push("$$")
+            return ([.Letter(s.c)], true)
+        }
+        '.' => return ([.Any { breaks: false }], false)
+        '<' => return ([.WordStart], false), '>' => return ([.WordEnd], false)
+        '[' => {
+            let set = r.collection(false)?
+            let plain = set[0] is .Letter(_)
+            return (move set, plain)
+        }
+        '(' => return (r.group(true)?, false)
+        '%' => {
+            if r.at < r.words.len() {
+                let c = r.words.byte(r.at)
+                r.at += 1
+                if c == '(' { return (r.group(false)?, false) }
+                if c == '^' { return ([.FileStart], false) }
+                if c == '$' { return ([.FileEnd], false) }
+            }
+            fail BadPattern { why: "\\% is only there with (, ^ and $$" }
+        }
+        'n' => {
+            r.cross()
+            return ([.Break], false)
+        }
+        't' => return ([.Letter(9)], false), 'e' => return ([.Letter(27)], false)
+        'r' => return ([.Letter(13)], false), 'b' => return ([.Letter(8)], false)
+        'c' | 'C' => return ([], true)
+        'v' | 'm' | 'M' | 'V' => {
+            r.magic = if s.c == 'v' { .Very } else if s.c == 'm' { .Some } else if s.c == 'M' { .Little } else { .None }
+            return ([], true)
+        }
+        'z' => {
+            let next = r.next()
+            if next.c == 's' { return ([.Save(0)], false) }
+            if next.c == 'e' { return ([.Save(1)], false) }
+            fail BadPattern { why: "\\z is only there with s and e" }
+        }
+        '_' => {
+            let next = r.next()
+            if next.c == '^' { return ([.LineStart], false) }
+            if next.c == '$' { return ([.LineEnd], false) }
+            r.cross()
+            if next.c == '.' { return ([.Any { breaks: true }], false) }
+            if next.c == '[' { return (r.collection(true)?, false) }
+            let .Some(set) = class_set(next.c) else { fail BadPattern { why: "\\_ has nothing it knows after it" } }
+            return (r.set(Set { breaks: true, ..set }), false)
+        }
+        _ => {}
+    }
+    if s.c >= '1' && s.c <= '9' {
+        let n = (s.c - 48u32).to_u64()
+        if n > r.groups { fail BadPattern { why: "There is no group $n" } }
+        return ([.Again(n)], false)
+    }
+    if class_set(s.c) is .Some(set) { return (r.set(move set), false) }
+    if s.c == '*' || s.c == '+' || s.c == '=' || s.c == '?' || s.c == '{' {
+        fail BadPattern { why: "${std.text.from_scalar(s.c)} has nothing to repeat" }
+    }
+    fail BadPattern { why: "\\${std.text.from_scalar(s.c)} isn't there yet" }
+}
+/// From here on a match can be on the next line, so what it must have is no help to find the line.
+priv fn Reader.cross(mut r: Reader) {
+    let depth = std.mem.replace(mut r.depth, 0)
+    if depth == 0 { r.end_run() }
+    r.depth = depth
+    r.must_ends = true
+    r.p.crosses = true
+}
+priv fn Reader.set(mut r: Reader, move s: Set) -> Vec<Do> {
+    r.p.sets.push(move s)
+    [.Of(r.p.sets.len() - 1)]
+}
+priv fn Reader.group(mut r: Reader, keeps: bool) -> Vec<Do> fails { BadPattern } {
+    if keeps { r.groups += 1 }
+    let n = r.groups
+    if keeps && n >= GROUPS { fail BadPattern { why: "There are more than 9 groups" } }
+    r.end_run()
+    r.depth += 1
+    let body = r.any_of()?
+    r.depth -= 1
+    if !r.takes(')') { fail BadPattern { why: "A ( has no end" } }
+    if !keeps { return if body.is_empty() { [.Jump(1i64)] } else { move body } }
+    let out: Vec<Do> = [.Save(n * 2)]
+    for x in body { out.push(x) }
+    out.push(.Save(n * 2 + 1))
+    move out
+}
+
+/// `[...]`, after its first bracket. One without an end is only a bracket.
+priv fn Reader.collection(mut r: Reader, breaks: bool) -> Vec<Do> fails { BadPattern } {
+    let from = r.at
+    let set = Set { breaks, folds: true }
+    let at = r.at
+    let w = r.words.clone()
+    if at < w.len() && w.byte(at) == '^' {
+        set.not = true
+        at += 1
+    }
+    let first = true
+    loop {
+        if at >= w.len() {
+            if breaks { fail BadPattern { why: "A [ has no end" } }
+            r.at = from
+            r.run.push("[")
+            return [.Letter('[')]
+        }
+        if w.byte(at) == ']' && !first { break }
+        first = false
+        if w.byte(at) == '[' && at + 1 < w.len() && w.byte(at + 1) == ':' {
+            if named(w, at) is .Some((ranges, end)) {
+                for x in ranges { set.ranges.push(x) }
+                at = end
+                continue
+            }
+        }
+        let (lo, next) = one_of(w, at)
+        at = next
+        if lo == '\n' {
+            set.breaks = true
+            r.cross()
+            continue
+        }
+        if at + 1 < w.len() && w.byte(at) == '-' && w.byte(at + 1) != ']' {
+            let (hi, next) = one_of(w, at + 1)
+            if hi < lo { fail BadPattern { why: "A range in [ ] is the wrong way round" } }
+            set.ranges.push((lo, hi))
+            at = next
+        } else { set.ranges.push((lo, lo)) }
+    }
+    r.at = at + 1
+    r.set(move set)
+}
+/// A letter in `[ ]`, and where the next one starts.
+priv fn one_of(w: str, at: u64) -> (u32, u64) {
+    let d = std.text.decode_char(w, at)
+    let own: u32 = d.c
+    if own != '\\' || at + 1 >= w.len() { return (own, at + d.len) }
+    let c = w.byte(at + 1)
+    let meant: Option<u32> = match c {
+        'e' => .Some(27), 't' => .Some(9), 'r' => .Some(13), 'b' => .Some(8), 'n' => .Some(10)
+        '\\' | ']' | '^' | '-' => .Some(c.to_u32()), _ => .None
+    }
+    if meant is .Some(m) { (m, at + 2) } else { (own, at + 1) }
+}
+/// `[:alpha:]` and the like.
+priv fn named(w: str, at: u64) -> Option<(Vec<(u32, u32)>, u64)> {
+    let end = w.find_from(":]", at + 2) ?? return .None
+    let ranges: Vec<(u32, u32)> = match w[at + 2..end].clone() {
+        "alpha" => [('a', 'z'), ('A', 'Z')]
+        "digit" => [('0', '9')]
+        "alnum" => [('a', 'z'), ('A', 'Z'), ('0', '9')]
+        "lower" => [('a', 'z')]
+        "upper" => [('A', 'Z')]
+        "punct" => [('!', '/'), (':', '@'), ('[', '`'), ('{', '~')]
+        "space" => [(9, 13), (' ', ' ')]
+        "blank" => [(9, 9), (' ', ' ')]
+        "xdigit" => [('0', '9'), ('a', 'f'), ('A', 'F')]
+        _ => return .None
+    }
+    .Some((move ranges, end + 2))
+}
+/// `\s`, `\d` and the like. The capital letter is what isn't in it.
+priv fn class_set(c: u32) -> Option<Set> {
+    let low = if c >= 'A' && c <= 'Z' { c + 32u32 } else { c }
+    let ranges: Vec<(u32, u32)> = match low {
+        's' => [(' ', ' '), (9, 9)], 'd' => [('0', '9')], 'x' => [('0', '9'), ('a', 'f'), ('A', 'F')]
+        'o' => [('0', '7')], 'w' => [('0', '9'), ('a', 'z'), ('A', 'Z'), ('_', '_')]
+        'h' => [('a', 'z'), ('A', 'Z'), ('_', '_')], 'a' => [('a', 'z'), ('A', 'Z')]
+        'l' => [('a', 'z')], 'u' => [('A', 'Z')]
+        // Letters of names. The capital of these means without digits.
+        'i' | 'k' => {
+            let out: Vec<(u32, u32)> = [
+                ('a', 'z'), ('A', 'Z'), ('_', '_'), (0xb5, 0xb5), (0xc0, 0x1fff), (0x3040, 0x10ffff)
+            ]
+            if c == low { out.push(('0', '9')) }
+            return .Some(Set { ranges: move out })
+        }
+        _ => return .None
+    }
+    .Some(Set { ranges: move ranges, not: c != low })
+}
+priv fn small(c: u32) -> u32 { if std.text.Char.check(c) is .Some(x) { std.text.lower_char(x) } else { c } }
+priv fn Set.has(s: Set, c: u32, cased: bool) -> bool {
+    let is_in = s.ranges.any({ r => c >= r.0 && c <= r.1 })
+    if !is_in && s.folds && !cased {
+        let low = small(c)
+        is_in = s.ranges.any({ r => low >= small(r.0) && low <= small(r.1) || low >= r.0 && low <= r.1 })
+    }
+    is_in != s.not
+}
+
+/// Where a letter with everything that joins it ends.
+priv fn letter_end(words: str, at: u64) -> u64 {
+    if words.byte(at) < 0x80 && (at + 1 >= words.len() || words.byte(at + 1) < 0x80) { return at + 1 }
+    after(words, at)
+}
+
+/// Another way to go on from here, or what a slot had.
+@derive(Copy) priv enum Back { Way { pc: u64, at: u64 }, Slot { slot: u64, was: u64 } }
+@derive(Copy, Eq) priv enum Ran { Yes, No, Short }
+
+/// Part of a text that starts with a line.
+@derive(Copy) priv struct Window { whole: bool, is_first: bool }
+/// Room for a match that is being tried, kept from line to line.
+priv struct Room { slots: Vec<u64>, backs: Vec<Back> = [] }
+
+/// Whether the pattern fits right at `from`. The places are in `slots` then. `Short` wants more lines.
+priv fn Pattern.fits(
+    p: Pattern, words: view str, w: Window, from: u64, mut slots: Vec<u64>, mut backs: Vec<Back>, mut work: Work
+) -> Ran {
+    let end = words.len()
+    for i in 0..slots.len() { slots[i] = NOWHERE }
+    backs.clear()
+    let pc: u64 = 0
+    let at = from
+    loop {
+        if work.left == 0 { return .No }
+        work.left -= 1
+        if pc >= p.code.len() {
+            // Not into the middle of a letter with an accent.
+            let at_edge = at == 0 || at >= end || words.byte(at) < 0x80
+            if at_edge || ui.next_utf8_cluster(words, before(words, at), end) == at {
+                return .Yes
+            }
+        }
+        let next: Option<u64> = if pc >= p.code.len() { .None } else {
+            match p.code[pc] {
+                .Letter(c) => {
+                    if at >= end { .None } else if c < 0x80 && words.byte(at) < 0x80 {
+                        let b = words.byte(at)
+                        let low = if !p.cased && b >= 'A' && b <= 'Z' { b + 32 } else { b }
+                        if low.to_u32() == c { .Some(at + 1) } else { .None }
+                    } else {
+                        let d = std.text.decode_char(words, at)
+                        if d.c == c || !p.cased && std.text.lower_char(d.c) == c { .Some(at + d.len) } else { .None }
+                    }
+                }
+                .Any { breaks } => {
+                    if at >= end {
+                        if breaks && !w.whole { return .Short }
+                        .None
+                    } else if words.byte(at) == '\n' { if breaks { .Some(at + 1) } else { .None } } else {
+                        .Some(letter_end(words, at))
+                    }
+                }
+                .Of(i) => {
+                    if at >= end {
+                        if p.sets[i].breaks && !w.whole { return .Short }
+                        .None
+                    } else if words.byte(at) == '\n' { if p.sets[i].breaks { .Some(at + 1) } else { .None } } else {
+                        let d = std.text.decode_char(words, at)
+                        if p.sets[i].has(d.c, p.cased) { .Some(letter_end(words, at)) } else { .None }
+                    }
+                }
+                .Break => {
+                    if at >= end && !w.whole { return .Short }
+                    if at < end && words.byte(at) == '\n' { .Some(at + 1) } else { .None }
+                }
+                .Again(n) => {
+                    let (lo, hi) = (slots[n * 2], slots[n * 2 + 1])
+                    // A group that took nothing is empty.
+                    if lo == NOWHERE || hi == NOWHERE { .Some(at) } else {
+                        let size = hi - lo
+                        let is_there = at + size <= end && words.is_char_boundary(at + size)
+                            && (words[at..at + size] == words[lo..hi]
+                                || !p.cased && std.text.lower(words[at..at + size]) == std.text.lower(words[lo..hi]))
+                        if is_there { .Some(at + size) } else { .None }
+                    }
+                }
+                .LineStart => if at == 0 || words.byte(at - 1) == '\n' { .Some(at) } else { .None }
+                .LineEnd => if at >= end || words.byte(at) == '\n' { .Some(at) } else { .None }
+                .FileStart => if w.is_first && at == 0 { .Some(at) } else { .None }
+                .FileEnd => {
+                    if at >= end && !w.whole { return .Short }
+                    if at >= end { .Some(at) } else { .None }
+                }
+                .WordStart => {
+                    let here = class_of(letter_at(words, at), false)
+                    if here > 1u32 && here != class_before(words, at) { .Some(at) } else { .None }
+                }
+                .WordEnd => {
+                    let last = class_before(words, at)
+                    if last > 1u32 && last != class_of(letter_at(words, at), false) { .Some(at) } else { .None }
+                }
+                .Split(a, b) => {
+                    backs.push(.Way { pc: (pc.to_i64() + b).to_u64(), at })
+                    pc = (pc.to_i64() + a).to_u64()
+                    continue
+                }
+                .Jump(by) => {
+                    pc = (pc.to_i64() + by).to_u64()
+                    continue
+                }
+                .Save(slot) => {
+                    // The end of the whole match stays where `\ze` put it.
+                    if !(slot == 1 && pc + 1 == p.code.len() && slots[1] != NOWHERE) {
+                        backs.push(.Slot { slot, was: slots[slot] })
+                        slots[slot] = at
+                    }
+                    .Some(at)
+                }
+                .Moved(slot) => if slots[slot] != at { .Some(at) } else { .None }
+            }
+        }
+        if next is .Some(to) {
+            at = to
+            pc += 1
+            continue
+        }
+        // Back to the last place with another way.
+        loop {
+            let .Some(back) = backs.try_pop() else { return .No }
+            match back {
+                .Slot { slot, was } => slots[slot] = was
+                .Way { pc: other, at: place } => {
+                    pc = other
+                    at = place
+                    break
+                }
+            }
+        }
+    }
+}
+priv fn class_before(words: str, at: u64) -> u32 {
+    if at == 0 { return 0 }
+    if words.byte(at - 1) < 0x80 { return class_of(words.byte(at - 1).to_u32(), false) }
+    class_of(letter_at(words, before(words, at)), false)
+}
+
+priv fn skip(bytes: [u8], from: u64, end: u64, starts: [bool]) -> u64 {
+    let at = from
+    while at < end && !(starts[bytes[at].to_u64()] && bytes[at] & 0xc0 != 0x80) { at += 1 }
+    at
+}
+
+/// The matches that start on a line, one after the other: each starts where the one before ended.
+fn Pattern.on_line(p: Pattern, b: text.Buffer, line: u64, mut work: Work) -> Vec<Found> {
+    let room = Room { slots: Vec.filled<u64>(p.slots, NOWHERE) }
+    let start = b.line_start(line)
+    let words = b.line(line)
+    let size = words.len()
+    let last = b.line_count() - 1
+    if !p.crosses {
+        let w = Window { whole: true, is_first: line == 0 }
+        return p.in_words(words, size, start, w, mut room, mut work).0
+    }
+    // As many lines more as it asks for.
+    let more: u64 = 0
+    loop {
+        let to = std.num.min(line + more, last)
+        let w = Window { whole: to == last, is_first: line == 0 }
+        let (out, short) = p.in_words(b.slice(start, b.line_end(to)), size, start, w, mut room, mut work)
+        if !short { return move out }
+        more = more * 4 + 1
+    }
+}
+/// The matches that start in the first `size` bytes of `words`, or right after them. True if it needs more lines.
+priv fn Pattern.in_words(
+    p: Pattern, words: view str, size: u64, start: u64, w: Window, mut room: Room, mut work: Work
+) -> (Vec<Found>, bool) {
+    let out: Vec<Found> = []
+    let at: u64 = 0
+    loop {
+        // Straight to the next place where one can start. A place in a letter is none, and none fits there.
+        at = skip(words, at, size, p.starts)
+        if at >= size && !p.at_ends { break }
+        match p.fits(words, w, at, mut room.slots, mut room.backs, mut work) {
+            .Short => return ([], true)
+            .Yes => {
+                let slots: view Vec<u64> = room.slots
+                let lo = std.num.min(slots[0], slots[1])
+                let hi = std.num.max(slots[1], lo)
+                let groups: Vec<Option<(u64, u64)>> = []
+                for i in 0..GROUPS {
+                    let (from, to) = (slots[i * 2], slots[i * 2 + 1])
+                    let is_set = from != NOWHERE && to != NOWHERE && from <= to
+                    groups.push(if is_set { .Some((start + from, start + to)) } else { .None })
+                }
+                groups[0] = .Some((start + lo, start + hi))
+                out.push(Found { lo: start + lo, hi: start + hi, groups: move groups })
+                // What goes on in the next line was the last one here.
+                if hi > size { break }
+                let next = if hi > lo { hi } else if hi < size { letter_end(words, hi) } else { size }
+                at = std.num.max(next, at + (if next > at { 0 } else { 1 }))
+                if at >= size { break }
+            }
+            .No => {
+                if at >= size || work.is_over() { break }
+                at = letter_end(words, at)
+            }
+        }
+    }
+    (move out, false)
+}
+
+/// The first match that `takes` wants, on the lines from `from` to `to`, both included.
+fn Pattern.first(
+    p: Pattern, b: text.Buffer, from: u64, to: u64, mut work: Work, takes: |Found| -> bool
+) -> Option<Found> {
+    let out: Option<Found> = .None
+    if !p.must.is_empty() {
+        // Only the lines that have these words can have a match.
+        let q = text.Query { words: p.must.clone(), cased: p.cased }
+        let at = b.line_start(from)
+        let end = b.line_end(to)
+        while at <= end {
+            let hits = b.find_in(q, at, end, 1)
+            if hits.is_empty() { return .None }
+            let line = b.line_of(hits[0].lo)
+            for f in p.on_line(b, line, mut work) { if takes(f) { return .Some(f.clone()) } }
+            if work.is_over() || line >= to { return .None }
+            at = b.line_start(line + 1)
+        }
+        return .None
+    }
+    let room = Room { slots: Vec.filled<u64>(p.slots, NOWHERE) }
+    let start = b.line_start(from)
+    b.each_line(from) { line, words =>
+        if line > to || work.is_over() { return false }
+        let size = words.len()
+        if !p.at_ends && skip(words, 0, size, p.starts) == size {
+            start += size + 1
+            return line < to
+        }
+        let found = if p.crosses {
+            p.on_line(b, line, mut work)
+        } else {
+            p.in_words(words, size, start, Window { whole: true, is_first: line == 0 }, mut room, mut work).0
+        }
+        start += size + 1
+        for f in found { if out is .None && takes(f) { out = .Some(f.clone()) } }
+        out is .None && line < to
+    }
+    move out
+}
+/// The last one, going up from line `from` to line `to`.
+fn Pattern.last(
+    p: Pattern, b: text.Buffer, from: u64, to: u64, mut work: Work, takes: |Found| -> bool
+) -> Option<Found> {
+    let hi = from
+    let part: u64 = 64
+    loop {
+        // A part of the text at a time, from its start: finding words goes only forward.
+        let lo = if hi - to >= part { hi - part + 1 } else { to }
+        let out: Option<Found> = .None
+        let _ = p.first(b, lo, hi, mut work) { f =>
+            if takes(f) { out = .Some(f.clone()) }
+            false
+        }
+        if out is .Some(_) || lo == to || work.is_over() { return move out }
+        hi = lo - 1
+        part *= 2
+    }
+}

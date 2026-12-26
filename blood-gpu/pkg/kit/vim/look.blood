@@ -1,0 +1,344 @@
+/// Searching: `/`, `?`, `n`, `N`, `*`, `#` and `gn`.
+namespace kit.vim
+
+/// Where in a match the caret goes: letters from its start or from its last letter, or lines from it.
+@derive(Copy, Eq) enum Spot { Start(i64), End(i64), Lines(i64) }
+/// What was searched last.
+struct Look { words: str, forward: bool, spot: Spot }
+
+/// The pattern of a search and what comes after its sign, as in `/word/e`.
+priv fn split_at_sign(words: str, sign: u32) -> (str, Option<str>) {
+    let words = words.clone()
+    let i: u64 = 0
+    let in_set = false
+    while i < words.len() {
+        let c = words.byte(i)
+        // Going back, `\?` is the letter and not how often something comes.
+        if sign == '?' && c == '\\' && i + 1 < words.len() && words.byte(i + 1) == '?' {
+            words = "${words[0..i]}${words[i + 1..words.len()]}"
+            i += 1
+            continue
+        }
+        if c == '\\' {
+            i += 2
+            continue
+        }
+        if c == '[' { in_set = words[i..words.len()].contains("]") } else if c == ']' { in_set = false }
+        if c.to_u32() == sign && !in_set { return (words[0..i].clone(), .Some(words[i + 1..words.len()].clone())) }
+        i += 1
+    }
+    (words.clone(), .None)
+}
+/// `e`, `s+1`, `b-2`, `+3` and the like.
+priv fn spot_of(words: str) -> Option<Spot> {
+    if words.is_empty() { return .Some(.Start(0i64)) }
+    let lead = words.byte(0)
+    let named = lead == 'e' || lead == 's' || lead == 'b'
+    let rest = words[(if named { 1 } else { 0 })..words.len()].clone()
+    let by: i64 = match rest {
+        "" => 0i64, "+" => 1i64, "-" => -1i64
+        _ => {
+            let n = try { std.num.parse_i64(rest.replace("+", ""))? } catch {
+                std.Malformed { .. } | std.Overflow { .. } => return .None
+            }
+            std.num.clamp(n, -1_000_000i64, 1_000_000i64)
+        }
+    }
+    .Some(if lead == 'e' { .End(by) } else if named { .Start(by) } else { .Lines(by) })
+}
+
+/// Reads the last pattern again, or says what is wrong with it.
+priv fn Memory.pattern(m: Memory, words: str, mut step: Step) -> Option<Pattern> {
+    try { .Some(Pattern.read(words, !m.ignores_case)?) } catch {
+        BadPattern { why } => {
+            step.failed = true
+            step.acts.push(.Say(why))
+            .None
+        }
+    }
+}
+
+priv fn place_in(b: text.Buffer, f: Found, at_end: bool) -> u64 {
+    if at_end && f.hi > f.lo { last_before(b, f.hi) } else { f.lo }
+}
+/// The match after or before `from`, going around at the ends of the text. The answer says whether it did.
+priv fn next_match(
+    p: Pattern, b: text.Buffer, from: u64, forward: bool, at_end: bool, mut work: Work
+) -> Option<(Found, bool)> {
+    let here = b.line_of(from)
+    let last = b.line_count() - 1
+    let line_end = b.line_end(here)
+    if forward {
+        let past = if from < line_end { after_in(b, from) } else { from + 1 }
+        let found = p.first(b, here, last, mut work) { f =>
+            // The end of a line counts as its last letter, which is where the caret stops.
+            if at_end { f.hi > past || f.hi > line_end } else if f.lo == line_end && line_end > b.line_start(here) {
+                f.lo > past
+            } else {
+                f.lo >= past
+            }
+        }
+        if found is .Some(f) { return .Some((f, false)) }
+        if p.first(b, 0, here, mut work, { _ => true }) is .Some(f) { return .Some((f, true)) }
+        return .None
+    }
+    let found = p.last(b, here, 0, mut work, { f => if at_end { f.hi <= from } else { f.lo < from } })
+    if found is .Some(f) { return .Some((f, false)) }
+    if p.last(b, last, here, mut work, { _ => true }) is .Some(f) { return .Some((f, true)) }
+    .None
+}
+priv fn after_in(b: text.Buffer, at: u64) -> u64 {
+    let w = Walk.of(b, at)
+    w.start + after(w.words, w.at)
+}
+/// So many letters on, or back, and whether there were as many. Ends of lines are none.
+priv fn letters_on(b: text.Buffer, at: u64, by: i64) -> (u64, bool) {
+    let w = Walk.of(b, at)
+    for _ in 0..by.abs().to_u64() {
+        if (if by > 0i64 { w.incl(b) } else { w.decl(b) }) == .Edge { return (w.place(), false) }
+    }
+    (w.place(), true)
+}
+
+/// Goes to the next match from `at` as often as `n` says, and to its place in there.
+priv fn look_from(
+    p: Pattern, b: text.Buffer, at: u64, look: Look, n: u64, mut work: Work, mut around: bool
+) -> Option<(Move, Found)> {
+    // Back from the place in the match, or it would find the one that it came from.
+    let (from, by): (u64, i64) = match look.spot {
+        .Start(by) | .End(by) => if by == 0i64 { (at, by) } else {
+            let (to, all) = letters_on(b, at, 0i64 - by)
+            (to, if all { 0i64 } else { by })
+        }
+        .Lines(_) => (at, 0i64)
+    }
+    let at_end = look.spot is .End(_)
+    let found: Option<Found> = .None
+    let left = n
+    if by != 0i64 && (by > 0i64) == look.forward {
+        // It would come from outside of the text, so the one at this very edge counts.
+        let last = b.line_count() - 1
+        found = if look.forward {
+            p.first(b, 0, last, mut work, { _ => true })
+        } else {
+            p.last(b, last, 0, mut work, { _ => true })
+        }
+        let .Some(f) = found else { return .None }
+        from = place_in(b, f, at_end)
+        left -= 1
+    }
+    for _ in 0..left {
+        let .Some((f, went)) = next_match(p, b, from, look.forward, at_end, mut work) else { return .None }
+        if went { around = true }
+        from = place_in(b, f, at_end)
+        found = .Some(move f)
+    }
+    let .Some(f) = move found else { return .None }
+    let m = Move { to: from, jumps: true, large: true }
+    let m = match look.spot {
+        .Start(by) => Move { to: letters_on(b, from, by).0, ..m }
+        .End(by) => Move { to: letters_on(b, from, by).0, kind: .Inclusive, ..m }
+        .Lines(by) => {
+            let last = (b.line_count() - 1).to_i64()
+            let line = std.num.clamp(b.line_of(f.lo).to_i64() + by, 0i64, last)
+            Move { to: b.line_start(line.to_u64()), kind: .Lines, ..m }
+        }
+    }
+    .Some((m, move f))
+}
+
+/// Goes on with the last search, or with `opposite` the other way. The main caret looks from `start` instead.
+fn State.look_on(
+    mut s: State, b: text.Buffer, see: Sight, mut m: Memory, opposite: bool, start: Option<u64>, mut step: Step
+) {
+    let .Some(last) = m.look.clone() else {
+        step.failed = true
+        return step.acts.push(.Say("Nothing was searched yet"))
+    }
+    let .Some(p) = m.pattern(last.words, mut step) else { return }
+    m.hides = false
+    let look = Look { forward: last.forward != opposite, ..last }
+    let work = Work {}
+    let around = false
+    let main = s.cursors[s.main].at
+    s.travel(b, see, mut m, mut step) { _, c, a =>
+        let from = if c.at == main { start ?? c.at } else { c.at }
+        let .Some((x, _)) = look_from(p, b, from, look, a.n(), mut work, mut around) else { return Move.none(c.at) }
+        // The end of a line is no place for the caret, and so none for an operator to go to.
+        if a.visual { x } else { Move { to: letter_before_end(b, x.to), ..x } }
+    }
+    if step.failed { return step.acts.push(.Say(missing(work, look.words))) }
+    if around { step.acts.push(.Say(if look.forward { "Went on from the top" } else { "Went on from the bottom" })) }
+}
+priv fn missing(work: Work, words: str) -> str {
+    if work.is_over() { "This pattern takes too long" } else { "Nothing matches $words" }
+}
+
+/// Enter after `/` or `?`.
+fn State.look_for(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, l: Line, mut step: Step) {
+    let (words, more) = split_at_sign(l.words, l.kind)
+    let .Some(spot) = spot_of(more ?? "") else {
+        step.failed = true
+        return step.acts.push(.Say("${more ?? ""} after a search isn't there yet"))
+    }
+    // Without words it is the last search again, and without a second sign to the same place in the match.
+    if words.is_empty() {
+        let .Some(old) = m.look else {
+            step.failed = true
+            return step.acts.push(.Say("Nothing was searched yet"))
+        }
+        words = old.words.clone()
+        if more is .None { spot = old.spot }
+    }
+    m.look = .Some(Look { words: move words, forward: l.kind == '/', spot })
+    s.look_on(b, see, mut m, false, .None, mut step)
+}
+
+/// The word at a place, or the next one on its line. Without a word it is what stands there.
+fn word_under(b: text.Buffer, at: u64) -> Option<str> {
+    let .Some((lo, hi, _)) = under(b, at) else { return .None }
+    .Some(b.slice(lo, hi))
+}
+priv fn under(b: text.Buffer, at: u64) -> Option<(u64, u64, bool)> {
+    let w = Walk.of(b, at)
+    for is_name in [true, false] {
+        let lo = w.at
+        let class = class_of(letter_at(w.words, lo), false)
+        if starts(letter_at(w.words, lo), is_name) {
+            while lo > 0 && class_of(letter_at(w.words, before(w.words, lo)), false) == class {
+                lo = before(w.words, lo)
+            }
+        } else {
+            while lo < w.words.len() && !starts(letter_at(w.words, lo), is_name) { lo = after(w.words, lo) }
+        }
+        if lo >= w.words.len() { continue }
+        let class = class_of(letter_at(w.words, lo), false)
+        let hi = lo
+        while hi < w.words.len() && same(letter_at(w.words, hi), class, is_name) { hi = after(w.words, hi) }
+        return .Some((w.start + lo, w.start + hi, is_name))
+    }
+    .None
+}
+priv fn starts(c: u32, is_name: bool) -> bool {
+    let k = class_of(c, false)
+    if is_name { k > 1u32 } else { k != 0u32 }
+}
+priv fn same(c: u32, class: u32, is_name: bool) -> bool {
+    let k = class_of(c, false)
+    if is_name { k == class } else { k != 0u32 }
+}
+/// `*` and `#`, and with `part` those after `g`, which find longer words too.
+fn State.look_under(
+    mut s: State, b: text.Buffer, see: Sight, mut m: Memory, forward: bool, part: bool, mut step: Step
+) {
+    let .Some((lo, hi, is_name)) = under(b, s.cursors[s.main].at) else {
+        step.failed = true
+        return step.acts.push(.Say("No word here"))
+    }
+    let words = b.slice(lo, hi)
+    let quoted = ""
+    for c in words.chars() {
+        if c == '\\' || c == '/' || c == '.' || c == '*' || c == '[' || c == ']' || c == '^' || c == '$' || c == '~' {
+            quoted.push("\\")
+        }
+        quoted.push(std.text.from_scalar(c))
+    }
+    if is_name && !part { quoted = "\\<$quoted\\>" }
+    m.look = .Some(Look { words: quoted.clone(), forward, spot: .Start(0i64) })
+    m.searches = [x.clone() for x in m.searches if x != quoted]
+    m.searches.push(move quoted)
+    // From the start of the word, or going back would find it first.
+    s.look_on(b, see, mut m, false, .Some(lo), mut step)
+}
+
+/// `gn` and `gN`: selects the match at the caret or the next one, or lets an operator have it.
+fn State.look_whole(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, forward: bool, mut step: Step) {
+    let .Some(look) = m.look.clone() else {
+        step.failed = true
+        return step.acts.push(.Say("Nothing was searched yet"))
+    }
+    let .Some(p) = m.pattern(look.words, mut step) else { return }
+    m.hides = false
+    let work = Work {}
+    let areas: Vec<Option<Area>> = []
+    let last = b.line_count() - 1
+    for c in s.cursors {
+        let at = c.at
+        let line = b.line_of(at)
+        let found = if forward {
+            p.first(b, line, last, mut work, { f => f.hi > at && f.hi > f.lo })
+        } else {
+            p.last(b, line, 0, mut work, { f => f.lo <= at && f.hi > f.lo })
+        }
+        if found is .None {
+            found = if forward {
+                p.first(b, 0, line, mut work, { f => f.hi > f.lo })
+            } else {
+                p.last(b, last, line, mut work, { f => f.hi > f.lo })
+            }
+        }
+        areas.push(if found is .Some(f) { .Some(Area { lo: f.lo, hi: f.hi }) } else { .None })
+    }
+    if !areas.any({ a => a is .Some(_) }) {
+        step.failed = true
+        return step.acts.push(.Say(missing(work, look.words)))
+    }
+    if s.pending.op != .None {
+        let kept: Vec<Cursor> = []
+        let all: Vec<Vec<Area>> = []
+        for i in 0..areas.len() {
+            let .Some(a) = areas[i] else { continue }
+            kept.push(s.cursors[i])
+            all.push([a])
+        }
+        s.main = std.num.min(s.main, kept.len() - 1)
+        s.cursors = move kept
+        let op = s.pending.op
+        return s.operate(b, see, mut m, op, all, false, mut step)
+    }
+    let extends = s.mode.is_visual()
+    if !extends { s.enter_visual(.Visual) }
+    for i in 0..areas.len() {
+        let .Some(a) = areas[i] else { continue }
+        let end = last_before(b, a.hi)
+        let (at, anchor) = if forward { (end, a.lo) } else { (a.lo, end) }
+        s.cursors[i] = Cursor { at, anchor: if extends { s.cursors[i].anchor } else { anchor } }
+    }
+    s.settle(b)
+    s.done(mut m, false)
+}
+
+/// The match that Enter would go to while a search is typed.
+fn State.expects(s: State, b: text.Buffer, m: Memory) -> Option<text.Match> {
+    let .Some(l) = s.line else { return .None }
+    if !l.is_search() { return .None }
+    let (words, _) = split_at_sign(l.words, l.kind)
+    if words.is_empty() { return .None }
+    // Half a pattern is often none yet.
+    let p = try { Pattern.read(words, !m.ignores_case)? } catch { BadPattern { .. } => return .None }
+    let look = Look { words: move words, forward: l.kind == '/', spot: .Start(0i64) }
+    let work = Work {}
+    let around = false
+    let at = s.cursors[s.main].at
+    let .Some((_, f)) = look_from(p, b, at, look, s.pending.n(), mut work, mut around) else { return .None }
+    .Some(text.Match { lo: f.lo, hi: f.hi })
+}
+/// The words whose matches show: those of the search that is typed, or else of the last one.
+fn State.shows(s: State, m: Memory) -> str {
+    if s.line is .Some(l) && l.is_search() { return split_at_sign(l.words, l.kind).0 }
+    if m.hides { return "" }
+    if m.look is .Some(k) { k.words.clone() } else { "" }
+}
+/// The matches on the lines from `lo` to `hi`, without those that take no room.
+fn matches_on(b: text.Buffer, m: Memory, words: str, lines: Vec<u64>) -> Vec<text.Match> {
+    if words.is_empty() { return [] }
+    let p = try { Pattern.read(words, !m.ignores_case)? } catch { BadPattern { .. } => return [] }
+    let work = Work {}
+    let out: Vec<text.Match> = []
+    for line in lines {
+        for f in p.on_line(b, line, mut work) {
+            if f.hi > f.lo { out.push(text.Match { lo: f.lo, hi: f.hi }) }
+        }
+    }
+    move out
+}

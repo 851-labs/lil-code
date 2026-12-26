@@ -27,6 +27,13 @@ pub struct Memory {
     priv typed: Vec<Key> = []
     /// What is on the Mac's clipboard, as far as it is known.
     priv clipboard: Option<Register> = .None
+    priv look: Option<Look> = .None
+    /// What was typed after `/` and `?`, and after `:`, the newest last.
+    priv searches: Vec<str> = []
+    priv commands: Vec<str> = []
+    /// The matches don't show until the next search.
+    priv hides: bool = false
+    priv ignores_case: bool = false
 }
 pub fn Memory.new() -> Memory { Memory {} }
 
@@ -45,6 +52,14 @@ fn is_register(c: u32) -> bool {
 fn Memory.get(m: Memory, name: u32) -> Option<Register> {
     let name = if name == 0 { 0x22 } else if name >= 'A' && name <= 'Z' { name + 32u32 } else { name }
     if name == '+' || name == '*' { return m.clipboard.clone() }
+    if name == '/' {
+        let .Some(k) = m.look else { return .None }
+        return .Some(Register { parts: [k.words.clone()], shape: .Letters })
+    }
+    if name == ':' {
+        if m.commands.is_empty() { return .None }
+        return .Some(Register { parts: [m.commands[m.commands.len() - 1].clone()], shape: .Letters })
+    }
     if name == '.' { return .Some(Register { parts: [words_of(m.typed)], shape: .Letters }) }
     let .Some(i) = m.registers.find_index({ r => r.0 == name }) else { return .None }
     .Some(m.registers[i].1.clone())

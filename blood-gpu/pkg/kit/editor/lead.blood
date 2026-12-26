@@ -20,6 +20,10 @@ fn State.led_by(mut s: State, lead: Option<Lead>) {
     s.lead = lead
     s.stand = .None
     s.news.clear()
+    if lead is .None {
+        s.lights.clear()
+        s.light = .None
+    }
     s.beat += 1
 }
 fn State.is_led(s: State) -> bool { s.lead is .Some(_) }
@@ -29,6 +33,17 @@ fn State.main_caret(s: State) -> u64 { s.main }
 fn State.comment_marks(s: State) -> Option<(str, str)> { marks_of(s.language) }
 /// What happened to the text since this was asked last.
 fn State.take_news(mut s: State) -> Vec<text.LineEdit> { std.mem.take(mut s.news) }
+
+/// Shows matches of what the leader looks for, in the order of the text. Those near what shows are enough.
+fn State.light(mut s: State, move hits: Vec<text.Match>) { s.lights = move hits }
+/// The match that stands out.
+fn State.light_main(mut s: State, main: Option<text.Match>) { s.light = main }
+/// How far the text is scrolled, to come back to it.
+fn State.scrolled(s: State) -> f32 { s.held.target() }
+fn State.scroll_back(mut s: State, to: f32) {
+    s.held.put(to)
+    s.read()
+}
 
 /// Selects, and draws the carets where `stand` says or else at the ends of the selections. A caret that is there
 /// already keeps what the editor knows about it.
@@ -88,6 +103,17 @@ fn State.in_sight(s: State) -> (u64, u64, u64) {
 }
 fn State.scroll_rows(mut s: State, by: i64) {
     s.held.put(s.held.target() + by.to_f32() * s.line())
+    s.read()
+}
+/// Brings the place that the view follows into sight. One that is far away comes to the middle, with its surroundings.
+fn State.reach(mut s: State, now: u64) {
+    let (at, up) = s.stands_at()
+    let (row, _) = s.spot(at, up)
+    let y = PAD_Y + row.to_f32() * s.line()
+    let from = s.held.target()
+    let half = s.held.view / 2.0
+    if y + half < from + s.covered(from) || y > from + s.held.view + half { s.scroll_to(.Middle) }
+    s.reveal(now)
     s.read()
 }
 @derive(Copy, Eq) enum Spot { Top, Middle, Bottom }

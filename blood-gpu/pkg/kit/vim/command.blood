@@ -45,6 +45,14 @@ fn State.press_first(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, ke
             }
         }
     }
+    match key {
+        .Char('/') => return s.open_line('/', ""), .Char('?') => return s.open_line('?', "")
+        .Char('n') => return s.look_on(b, see, mut m, false, .None, mut step)
+        .Char('N') => return s.look_on(b, see, mut m, true, .None, mut step)
+        .Char('*') => return s.look_under(b, see, mut m, true, false, mut step)
+        .Char('#') => return s.look_under(b, see, mut m, false, false, mut step)
+        _ => {}
+    }
     if key == .Char(';') || key == .Char(',') {
         let .Some(k) = m.seek else { return step.failed = true }
         let k = if key == .Char(',') { Seek { forward: !k.forward, ..k } } else { k }
@@ -119,6 +127,13 @@ fn State.press_g(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, key: K
     let visual = s.mode.is_visual()
     if g_motion(b, s.cursors[0], key, Ask { count: .None, op: .None, visual }) is .Some(_) {
         return s.travel(b, see, mut m, mut step) { _, c, a => g_motion(b, c, key, a) ?? Move.none(c.at) }
+    }
+    match key {
+        .Char('n') => return s.look_whole(b, see, mut m, true, mut step)
+        .Char('N') => return s.look_whole(b, see, mut m, false, mut step)
+        .Char('*') => return s.look_under(b, see, mut m, true, true, mut step)
+        .Char('#') => return s.look_under(b, see, mut m, false, true, mut step)
+        _ => {}
     }
     if g_op_of(key) is .Some(op) {
         if visual { return s.operate_selected(b, see, mut m, op, false, mut step) }

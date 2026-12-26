@@ -1,0 +1,126 @@
+/// The line that `/`, `?` and `:` open under the text, and what was typed there before.
+namespace kit.vim
+
+struct Line {
+    /// The key that opened it.
+    kind: u32
+    words: str = ""
+    /// The caret, as a byte of `words`.
+    at: u64 = 0
+    /// Which of the lines before is shown, and what was typed until then.
+    priv back: Option<u64> = .None
+    priv kept: str = ""
+    priv waits_register: bool = false
+}
+fn Line.is_search(l: Line) -> bool { l.kind != ':' }
+priv fn Line.put(mut l: Line, words: str) {
+    l.words = "${l.words[0..l.at]}$words${l.words[l.at..l.words.len()]}"
+    l.at += words.len()
+}
+priv fn Line.cut(mut l: Line, lo: u64, hi: u64) {
+    l.words = "${l.words[0..lo]}${l.words[hi..l.words.len()]}"
+    l.at = lo
+}
+priv const SHOWN: u64 = 60
+/// As the row under the text shows it, with the caret.
+fn Line.shown(l: Line) -> str {
+    // The part around the caret, if it is long: a row that is too narrow would show nothing.
+    let from = l.words.floor_char_boundary(l.at - std.num.min(l.at, SHOWN))
+    let to = l.words.floor_char_boundary(std.num.min(l.at + SHOWN / 2, l.words.len()))
+    let lead = if from > 0 { "…" } else { "" }
+    let words = "$lead${l.words[from..l.at]}▏${l.words[l.at..to]}"
+    "${std.text.from_scalar(l.kind)}${words.replace("\n", "↩").replace("\t", "⇥")}"
+}
+
+fn State.open_line(mut s: State, kind: u32, words: str) {
+    s.line = .Some(Line { kind, words: words.clone(), at: words.len() })
+}
+pub fn State.has_line(s: State) -> bool { s.line is .Some(_) }
+/// Puts text into the line that is open, as pasting does. It is one line, whatever comes.
+fn State.paste_line(mut s: State, words: str) {
+    let .Some(l) = std.mem.take(mut s.line) else { return }
+    let all = words.lines()
+    if !all.is_empty() { l.put(all[0]) }
+    s.line = .Some(move l)
+}
+
+fn State.press_line(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, key: Key, mut step: Step) {
+    if !s.echoes { s.tape.push(key) }
+    let .Some(l) = std.mem.take(mut s.line) else { return }
+    if std.mem.replace(mut l.waits_register, false) {
+        if key == .Ctrl('w') { l.put(word_under(b, s.cursors[s.main].at) ?? "") } else {
+            if key is .Char(c) && m.get(c) is .Some(r) { l.put(r.text().trim_end().replace("\n", " ")) }
+        }
+        s.line = .Some(move l)
+        return
+    }
+    match key {
+        .Enter | .Ctrl('m') | .Ctrl('j') => {
+            m.keep_line(l)
+            return if l.is_search() { s.look_for(b, see, mut m, l, mut step) } else { step.refuse(":${l.words}") }
+        }
+        .Escape | .Ctrl('c') | .Ctrl('[') => return s.close_line()
+        .Backspace | .Ctrl('h') => {
+            // Nothing left to erase closes it.
+            if l.words.is_empty() { return s.close_line() }
+            if l.at > 0 { l.cut(before(l.words, l.at), l.at) }
+        }
+        .Delete => if l.at < l.words.len() { l.cut(l.at, after(l.words, l.at)) }
+        .Ctrl('u') => l.cut(0, l.at)
+        .Ctrl('w') => {
+            let from = l.at
+            while from > 0 && is_blank(letter_at(l.words, before(l.words, from))) { from = before(l.words, from) }
+            let class = if from > 0 { class_of(letter_at(l.words, before(l.words, from)), false) } else { 0 }
+            while from > 0 && class_of(letter_at(l.words, before(l.words, from)), false) == class {
+                from = before(l.words, from)
+            }
+            l.cut(from, l.at)
+        }
+        .Ctrl('r') => l.waits_register = true
+        .Left => if l.at > 0 { l.at = before(l.words, l.at) }
+        .Right => if l.at < l.words.len() { l.at = after(l.words, l.at) }
+        .Home | .Ctrl('b') => l.at = 0
+        .End | .Ctrl('e') => l.at = l.words.len()
+        .Up | .Ctrl('p') => l.look_back(m, true)
+        .Down | .Ctrl('n') => l.look_back(m, false)
+        .Char(c) => l.put(std.text.from_scalar(c))
+        .Tab => l.put("\t")
+        _ => {}
+    }
+    s.line = .Some(move l)
+}
+priv fn State.close_line(mut s: State) {
+    s.pending = Pending {}
+    s.tape.clear()
+}
+
+/// Shows an older line, or a newer one, that starts with what was typed.
+priv fn Line.look_back(mut l: Line, m: Memory, older: bool) {
+    let all = if l.is_search() { m.searches.clone() } else { m.commands.clone() }
+    if l.back is .None { l.kept = l.words.clone() }
+    let at = l.back ?? all.len()
+    loop {
+        if older && at == 0 || !older && at >= all.len() { return }
+        if older { at -= 1 } else { at += 1 }
+        if at == all.len() {
+            l.words = l.kept.clone()
+            l.back = .None
+            break
+        }
+        if all[at].starts_with(l.kept) {
+            l.words = all[at].clone()
+            l.back = .Some(at)
+            break
+        }
+    }
+    l.at = l.words.len()
+}
+priv const LINES_KEPT: u64 = 100
+priv fn Memory.keep_line(mut m: Memory, l: Line) {
+    if l.words.is_empty() { return }
+    let all = if l.is_search() { std.mem.take(mut m.searches) } else { std.mem.take(mut m.commands) }
+    let next = [x.clone() for x in all if x != l.words]
+    next.push(l.words.clone())
+    if next.len() > LINES_KEPT { next.drop_front(next.len() - LINES_KEPT) }
+    if l.is_search() { m.searches = move next } else { m.commands = move next }
+}

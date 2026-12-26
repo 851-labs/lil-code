@@ -240,10 +240,10 @@ fn File.edit(
     out
 }
 /// The menus, the bar to find something and other programs move the carets too.
-fn File.follow_vim(mut f: File) {
+fn File.follow_vim(mut f: File, m: kit.vim.Memory) {
     if f.text.is_composing() { return }
     let .Some(vim) = std.mem.take(mut f.vim) else { return }
     let vim = move vim
-    vim.follow(mut f.text)
+    vim.follow(mut f.text, m)
     f.vim = .Some(move vim)
 }

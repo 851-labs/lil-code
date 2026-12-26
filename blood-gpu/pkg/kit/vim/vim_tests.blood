@@ -202,3 +202,56 @@ test "a key that is no command here says so, until the next one" {
     b.keys("l")
     assert b.v.said == "" && b.shown() == "a |b"
 }
+test "searching" {
+    hold([
+        ("|a foo\nfoo", "/foo<CR>", "a |foo\nfoo"), ("|a foo\nfoo", "/foo<CR>n", "a foo\n|foo"), ("|a foo\nfoo", "/foo<CR>nn", "a |foo\nfoo")
+        ("|a foo\nfoo", "2/foo<CR>", "a foo\n|foo"), ("a foo\n|foo", "?foo<CR>", "a |foo\nfoo"), ("|a foo\nfoo", "/foo<CR>N", "a foo\n|foo")
+        ("|a b c", "/c<BS>b<CR>", "a |b c"), ("|a b c", "/c<Esc>x", "| b c"), ("|a b c", "/<BS>x", "| b c"), ("|a b c", "d/c<CR>", "|c")
+        ("|a b c", "d/c<Esc>x", "| b c"), ("|a b", "d/z<CR>x", "| b"), ("|a b a b", "c/b<CR>x<Esc>w.", "xb |xb"), ("|a xx b xx c", "/xx<CR>cgny<Esc>.", "a y b |y c")
+        ("|foo food foo", "*", "foo food |foo"), ("|foo food foo", "g*", "foo |food foo"), ("fo|o foo foo", "#", "foo foo |foo")
+        ("|a b\nc d", "/c<CR>``", "|a b\nc d"), ("|a b c", "v/c<CR>d", "|"), ("|a b c", "/b c/e<CR>", "a b |c"), ("|a b c", "/b/s+1<CR>", "a b| c")
+        ("|a b\nc", "/b/+1<CR>", "a b\n|c"), ("|a/b", "/\\/<CR>", "a|/b"), ("|a?b", "?\\?<CR>", "a|?b"), ("|a b a", "yw/<C-r>0<CR>", "a b |a")
+        ("|a b c", "/b<CR>/c<CR>gg/<Up><Up><CR>", "a |b c"), ("|a xx xx", "qq/xx<CR>rzq@q", "a zx |zx"), ("|ab b", "/b<CR>/<CR>", "ab |b")
+        ("|éa 👩🏾‍💻 é", "/👩🏾‍💻<CR>x", "éa | é"), ("|e e\u{301} e", "/e<CR>", "e e\u{301} |e"), ("|a 日本 b", "/本<CR>", "a 日|本 b")
+    ])
+}
+test "matches show while a search is typed, and Escape goes back" {
+    let lines = [if i % 10 == 9 { "foo $i" } else { "line $i" } for i in 0..200]
+    let b = Bench.of(std.text.join(lines, "\n"))
+    b.keys("/fo")
+    assert b.v.expected == .Some(text.Match { lo: b.e.buffer.line_start(9), hi: b.e.buffer.line_start(9) + 2 })
+    assert b.e.here() == 0 && b.v.status(b.m, b.e)[0].text == "/fo▏"
+    b.keys("o 159")
+    // It comes into sight, and the caret stays.
+    let (top, bottom, _) = b.e.in_sight()
+    assert top <= 159 && bottom >= 159 && b.e.here() == 0
+    b.keys("9")
+    // Nothing matches, so the view is where it was.
+    assert b.v.expected is .None && b.e.in_sight().0 == 0
+    b.keys("<BS><Esc>")
+    assert b.e.in_sight().0 == 0 && b.v.expected is .None && b.v.s.mode == .Normal
+    b.keys("/foo<CR>")
+    assert b.e.here() == b.e.buffer.line_start(9) && b.v.said == ""
+    b.keys("/nowhere<CR>")
+    assert b.v.said == "Nothing matches nowhere" && b.e.here() == b.e.buffer.line_start(9)
+    b.keys("/\\(<CR>")
+    assert b.v.said == "A ( has no end"
+}
+test "a match isn't hidden by the lines that stay at the top" {
+    let lines = [if i == 0 { "fn a() {" } else if i % 50 == 1 { "    if x$i {" } else if i % 50 == 49 { "    }" } else { "        y$i" } for i in 0..400]
+    lines.push("}")
+    let e = kit.editor.State.open(std.text.join(lines, "\n"), kit.editor.Options { language: "rs", sticky: true })
+    let b = Bench { e: move e, ..Bench.of("") }
+    b.keys("G")
+    for want in [130u64, 118, 104, 60] {
+        b.keys("?y$want$$<CR>")
+        let (top, bottom, _) = b.e.in_sight()
+        assert b.e.buffer.line_of(b.e.here()) == want && top <= want && bottom >= want
+    }
+}
+test "a pattern that would never end stops" {
+    let b = Bench.of("|${std.text.repeat("a", 40)}!")
+    b.keys("/\\(\\(a*\\)*\\)*b<CR>")
+    assert b.v.said == "This pattern takes too long" || b.v.said.starts_with("Nothing matches")
+    assert b.e.here() == 0
+}
