@@ -42,7 +42,7 @@ pub struct Setup {
     harness: Pick = Pick { title: "Choose Harness", symbol: .ChevronUpChevronDown }
     model: Option<Pick> = .None
     /// The provider being signed in to, or empty.
-    connecting: str = ""
+    connecting: Option<str> = .None
     notice: Option<Notice> = .None
     primary: Primary = .Send
     keys: Keys = Keys {}

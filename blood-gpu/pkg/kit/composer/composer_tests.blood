@@ -147,7 +147,7 @@ test "clicking a picker leaves the text ready to type in" {
 }
 
 test "an account signing in hides its picker, and a missing project the access" {
-    let r = rig(Page { set: kit.composer.Setup { connecting: "Anthropic", ..full() } })
+    let r = rig(Page { set: kit.composer.Setup { connecting: .Some("Anthropic"), ..full() } })
     r.page.set.model = .None
     r.page.set.access = .None
     r.redraw()

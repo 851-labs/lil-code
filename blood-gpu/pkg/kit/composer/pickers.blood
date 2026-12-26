@@ -54,7 +54,7 @@ pub fn State.dismiss_one(mut s: State, p: Picker, mut cmds: ui.Cmds<Msg>) {
 /// Closes the menu of a picker that is gone or can't be used now. Call it after `setup` changed.
 pub fn State.settle(mut s: State, setup: Setup, mut cmds: ui.Cmds<Msg>) {
     for p in [Picker.Access, Picker.Harness, Picker.Model] {
-        if !picks(setup, p) || p is .Harness && setup.connecting != "" { s.dismiss_one(p, mut cmds) }
+        if !picks(setup, p) || p is .Harness && setup.connecting is .Some(_) { s.dismiss_one(p, mut cmds) }
     }
 }
 

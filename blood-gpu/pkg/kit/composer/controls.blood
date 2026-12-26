@@ -30,7 +30,7 @@ fn arrange(w: f32, attach: bool, want: Wants) -> Row {
 /// The titles that fit, and the row they make.
 struct Fit { access: str, harness: str, model: str, row: Row, wants: Wants }
 
-fn connecting(setup: Setup) -> str { "Connecting to ${setup.connecting}…" }
+fn connecting(to: str) -> str { "Connecting to $to…" }
 priv const NO_ACCESS: str = "No project access"
 priv const NOTE: kit.Text = .Callout
 
@@ -40,8 +40,9 @@ fn Fit.measure(mut f: Fit, mut v: ui.View<Msg>, setup: Setup, w: f32) {
         access: match setup.access {
             .Some(a) => face_w(mut v, f.access, a.symbol), .None => 24.0 + std.f32.ceil(v.measure_text(f.access, note))
         }
-        harness: if setup.connecting == "" { face_w(mut v, f.harness, setup.harness.symbol) } else {
-            std.f32.ceil(v.measure_text(connecting(setup), note)) + 22.0
+        harness: match setup.connecting {
+            .None => face_w(mut v, f.harness, setup.harness.symbol)
+            .Some(to) => std.f32.ceil(v.measure_text(connecting(to), note)) + 22.0
         }
         model: match setup.model { .Some(m) => face_w(mut v, f.model, m.symbol), .None => 0.0 }
     }
@@ -65,7 +66,7 @@ fn fit(mut v: ui.View<Msg>, setup: Setup, w: f32) -> Fit {
     f.measure(mut v, setup, w)
     // The attach button takes room that the Mac app gives the pickers, so short names step in sooner
     // here rather than being cut off: the model's first, then the harness's, then the one of the access.
-    if setup.attach && setup.connecting == "" {
+    if setup.attach && setup.connecting is .None {
         if f.cuts() && setup.model is .Some(m) {
             f.model = m.titled(true)
             f.measure(mut v, setup, w)
@@ -160,7 +161,7 @@ fn Desk.access(d: Desk, mut v: ui.View<Msg>) {
 
 fn Desk.harness(d: Desk, mut v: ui.View<Msg>) {
     let w = v.spring("harness w", d.fit.row.harness, ui.motion.SETTLE)
-    if d.setup.connecting == "" {
+    let .Some(to) = d.setup.connecting else {
         d.face(mut v, .Harness, d.setup.harness, d.fit.harness, w)
         return
     }
@@ -171,7 +172,7 @@ fn Desk.harness(d: Desk, mut v: ui.View<Msg>) {
         v.stack("spinner", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: fades }) { mut v =>
             kit.spinner(mut v, "spin", "Connecting", 16.0, d.p)
         }
-        d.note(mut v, connecting(d.setup), "You can type now. Send when the account is ready.")
+        d.note(mut v, connecting(to), "You can type now. Send when the account is ready.")
     }
 }
 

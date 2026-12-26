@@ -171,7 +171,7 @@ pub fn Composer.setup(c: Composer, app: model.window.App) -> kit.composer.Setup 
         access: if app.has_project() { .Some(access_pick(app)) } else { .None }
         harness: harness.pick()
         model: if app.connected { .None } else { .Some(model_pick(app)) }
-        connecting: if harness.connecting_to is .Some(tool) { tool.title() } else { "" }
+        connecting: if harness.connecting_to is .Some(tool) { .Some(tool.title()) } else { .None }
         notice: c.notice(app)
         primary, allowed, read_only: !editable(app), attach: false
         keys: shortcuts()
