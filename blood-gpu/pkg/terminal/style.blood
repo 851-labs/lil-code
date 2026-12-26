@@ -170,3 +170,33 @@ pub fn cube_color(n: u8) -> (u8, u8, u8) {
 }
 
 priv fn cube_step(n: u8) -> u8 { if n == 0 { 0 } else { 55 + n * 40 } }
+
+/// The numbers that set this style from any other: `0;1;38:2::255:0:0`.
+fn Style.told(s: Style) -> str {
+    let out = "0"
+    for (mark, number) in [
+        (BOLD, 1u64), (FAINT, 2), (ITALIC, 3), (BLINK, 5), (INVERSE, 7), (HIDDEN, 8), (STRUCK, 9), (OVERLINE, 53)
+    ] {
+        if s.has(mark) { out.push(";$number") }
+    }
+    let line: u64 = match s.underline {
+        .None => 0
+        .Single => 1
+        .Double => 2
+        .Curly => 3
+        .Dotted => 4
+        .Dashed => 5
+    }
+    if line == 1 { out.push(";4") } else if line > 1 { out.push(";4:$line") }
+    push_color(mut out, 38, s.ink)
+    push_color(mut out, 48, s.ground)
+    push_color(mut out, 58, s.underline_ink)
+    out
+}
+priv fn push_color(mut out: str, number: u64, ink: Ink) {
+    match ink {
+        .Default => {}
+        .Indexed(n) => out.push(";$number:5:$n")
+        .Rgb(r, g, b) => out.push(";$number:2::$r:$g:$b")
+    }
+}

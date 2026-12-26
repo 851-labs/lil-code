@@ -1,0 +1,191 @@
+/// A terminal without a window: it takes what a program writes and keeps the screen, and what went out of it at
+/// the top. It draws nothing and starts nothing.
+///
+///     let t = Terminal.new(80, 24)
+///     t.feed(bytes)                       // from the program, cut anywhere
+///     send(t.take_replies())              // answers to what it asked, back to the program
+///     send(t.key(.Up, KeyMods {}))        // keys, for it as well
+///     t.read(line, mut strip)             // rows from t.first() to t.end(), to draw
+namespace terminal
+
+pub struct Terminal {
+    priv parser: Parser
+    priv screen: Screen
+}
+
+/// Where the cursor is and how it looks.
+@derive(Copy, Eq)
+pub struct Cursor {
+    pub at: Place
+    /// How many cells the letter under it takes.
+    pub cols: u64
+    pub shape: CursorShape
+    pub blinks: bool
+    pub shown: bool
+}
+
+/// From one place to another, which isn't part of it.
+@derive(Copy, Eq, Show)
+pub struct Range {
+    pub from: Place
+    pub to: Place
+}
+
+/// Rows of text that a program wrote as one line.
+priv struct WholeLine {
+    strip: Strip
+    first: u64
+    /// Where in `strip` each row starts.
+    starts: Vec<u64>
+}
+
+/// The smallest and the largest size.
+priv const FEWEST_COLS: u64 = 2
+priv const MOST_COLS: u64 = 2000
+priv const MOST_ROWS: u64 = 1000
+/// How many rows of one line `joined` looks at in each direction.
+priv const LONGEST_JOINED: u64 = 200
+
+/// `history` is how many rows it keeps above the screen.
+pub fn Terminal.new(cols: u64, rows: u64, history: u64 = 10_000) -> Terminal {
+    let (cols, rows) = sized(cols, rows)
+    Terminal {
+        parser: Parser.new()
+        screen: Screen { grid: Grid.new(rows, history), cols, bottom: rows - 1, tabs: tab_stops(cols) }
+    }
+}
+priv fn sized(cols: u64, rows: u64) -> (u64, u64) {
+    (std.num.clamp(cols, FEWEST_COLS, MOST_COLS), std.num.clamp(rows, 1, MOST_ROWS))
+}
+
+pub fn Terminal.feed(mut t: Terminal, bytes: [u8]) {
+    t.screen.grid.clock += 1
+    t.parser.feed(bytes, mut t.screen)
+}
+
+/// Another size. Text that wrapped is set anew, except on the alternate screen, which programs draw again.
+pub fn Terminal.resize(mut t: Terminal, cols: u64, rows: u64) {
+    let (cols, rows) = sized(cols, rows)
+    t.screen.resize(cols, rows)
+}
+
+/// What the program has to get back. Send it before what is typed next.
+pub fn Terminal.take_replies(mut t: Terminal) -> std.bytes.Bytes {
+    std.mem.replace(mut t.screen.replies, std.bytes.Bytes.new())
+}
+pub fn Terminal.take_events(mut t: Terminal) -> Vec<Event> { std.mem.replace(mut t.screen.events, []) }
+
+/// The colors to name when the program asks.
+pub fn Terminal.set_colors(mut t: Terminal, colors: Colors) { t.screen.colors = colors }
+
+pub fn Terminal.cols(t: Terminal) -> u64 { t.screen.cols }
+pub fn Terminal.rows(t: Terminal) -> u64 { t.screen.height() }
+pub fn Terminal.modes(t: Terminal) -> Modes { t.screen.modes }
+pub fn Terminal.title(t: Terminal) -> view str from { t } { t.screen.title }
+pub fn Terminal.pool(t: Terminal) -> view Pool from { t } { t.screen.pool }
+/// A program such as an editor has the whole screen.
+pub fn Terminal.is_alternate(t: Terminal) -> bool { t.screen.parked is .Some(_) }
+
+/// The rows there are: `first()..end()`, of which the last `rows()` are the screen, from `top()` on. A row keeps
+/// its number until it is dropped, or the size changes.
+pub fn Terminal.first(t: Terminal) -> u64 { t.screen.grid.dropped }
+pub fn Terminal.end(t: Terminal) -> u64 { t.screen.grid.dropped + t.screen.grid.len() }
+pub fn Terminal.top(t: Terminal) -> u64 { t.screen.grid.dropped + t.screen.grid.above() }
+
+pub fn Terminal.cursor(t: Terminal) -> Cursor {
+    let s = t.screen
+    let line = t.top() + s.y
+    let cells = s.grid.row(s.grid.above() + s.y).cells
+    let (col, cols) = (s.x, 1u64)
+    if col < cells.len() {
+        if cells[col].is_tail() && col > 0 { col -= 1 }
+        if cells[col].is_wide() { cols = 2 }
+    }
+    Cursor { at: Place { line, col }, cols, shape: s.shape, blinks: s.blinks, shown: s.modes.cursor_shown }
+}
+
+/// Changes whenever row `line` does. Together with the number it says whether a drawn row is still right.
+pub fn Terminal.revision(t: Terminal, line: u64) -> u64 {
+    if line < t.first() || line >= t.end() { return 0 }
+    t.screen.grid.row(line - t.first()).changed
+}
+
+/// Puts row `line` in `out`, which can be used again and again.
+pub fn Terminal.read(t: Terminal, line: u64, mut out: Strip) {
+    out.clear()
+    if line < t.first() || line >= t.end() { return }
+    out.add_cells(t.screen.grid.row(line - t.first()).cells, t.screen.pool)
+}
+
+/// Whether the text of row `line` goes on in the next.
+pub fn Terminal.goes_on(t: Terminal, line: u64) -> bool {
+    line >= t.first() && line < t.end() && t.screen.grid.row(line - t.first()).wrapped
+}
+
+/// The text from `from` to `to`. Rows that wrapped come out as one line, and spaces at the end of a line go.
+pub fn Terminal.copied(t: Terminal, from: Place, to: Place) -> str {
+    let out = ""
+    let strip = Strip {}
+    let first = std.num.max(from.line, t.first())
+    for line in first..std.num.max(first, std.num.min(to.line + 1, t.end())) {
+        t.read(line, mut strip)
+        let start = if line == from.line { from.col } else { 0 }
+        let part = strip.cut(start, if line == to.line { to.col } else { std.u64.MAX })
+        if t.goes_on(line) {
+            out.push(part)
+            continue
+        }
+        out.push(std.text.trim_end(part))
+        if line < to.line { out.push("\n") }
+    }
+    out
+}
+
+/// The whole line that row `line` is part of.
+priv fn Terminal.joined(t: Terminal, line: u64) -> WholeLine {
+    let first = line
+    while first > t.first() && line - first < LONGEST_JOINED && t.goes_on(first - 1) { first -= 1 }
+    let out = WholeLine { strip: Strip {}, first, starts: [] }
+    let at = first
+    while at < t.end() {
+        out.starts.push(out.strip.cols)
+        out.strip.add_cells(t.screen.grid.row(at - t.first()).cells, t.screen.pool)
+        if at > line + LONGEST_JOINED || !t.goes_on(at) { break }
+        at += 1
+    }
+    out
+}
+priv fn WholeLine.place(j: WholeLine, col: u64) -> Place {
+    let row = j.starts.len() - 1
+    while row > 0 && j.starts[row] > col { row -= 1 }
+    Place { line: j.first + row, col: col - j.starts[row] }
+}
+/// The end of a stretch is after its last cell, which can be the last of a row.
+priv fn WholeLine.span(j: WholeLine, s: Stretch) -> Range {
+    let last = j.place(std.num.max(s.to, 1) - 1)
+    Range { from: j.place(s.from), to: Place { line: last.line, col: last.col + 1 } }
+}
+
+/// The link at a place, also one that goes over several rows: where it is and where it leads.
+pub fn Terminal.link_at(t: Terminal, at: Place) -> Option<(Range, str)> {
+    if at.line < t.first() || at.line >= t.end() { return .None }
+    let j = t.joined(at.line)
+    let start = j.starts[at.line - j.first]
+    // Right of the text there is nothing, and not the next row.
+    if at.col >= t.screen.grid.row(at.line - t.first()).cells.len() { return .None }
+    let link = j.strip.link_at(t.screen.pool, start + at.col) ?? return .None
+    .Some((j.span(link.at), link.to.clone()))
+}
+
+/// Every place where `words` stands, from the top. A capital letter in them makes case count.
+pub fn Terminal.find(t: Terminal, words: str) -> Vec<Range> {
+    let out: Vec<Range> = []
+    if words.is_empty() { return out }
+    let line = t.first()
+    while line < t.end() {
+        let j = t.joined(line)
+        for found in j.strip.find(words) { out.push(j.span(found)) }
+        line = j.first + j.starts.len()
+    }
+    out
+}

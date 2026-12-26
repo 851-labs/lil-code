@@ -107,7 +107,7 @@ priv const PIECES: [str; 24] = [
     "38;5;200m", "38:2::9:8:7m", "?1049h", ";", "8;;https://a.b", "\u{18}", "99999999999", "$$q", "\u{9b}", " q",
 ]
 
-priv fn jumble(mut t: std.Tape) -> std.bytes.Bytes {
+fn jumble(mut t: std.Tape) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     for _ in 0..t.pick(60) {
         match t.pick(6) {

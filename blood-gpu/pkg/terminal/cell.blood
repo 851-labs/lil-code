@@ -7,7 +7,7 @@ priv const UNDERLINE_BITS: u16 = 0x0700
 /// The letter takes the next cell too.
 const WIDE: u16 = 0x0800
 /// The second cell of a wide letter.
-const TAIL: u16 = 0x1000
+priv const TAIL: u16 = 0x1000
 /// In `Cell.glyph`: the rest is a place in `Pool.clusters`.
 priv const CLUSTER: u32 = 0x8000_0000
 
@@ -32,7 +32,7 @@ fn Cell.is_tail(c: Cell) -> bool { c.marks & TAIL != 0 }
 fn Cell.is_wide(c: Cell) -> bool { c.marks & WIDE != 0 }
 fn Cell.with(pen: Cell, glyph: u32) -> Cell { Cell { glyph, ..pen } }
 /// What an erased cell keeps of the pen, as xterm does: the ground.
-priv fn Cell.erased(pen: Cell) -> Cell { Cell { ground: pen.ground } }
+fn Cell.erased(pen: Cell) -> Cell { Cell { ground: pen.ground } }
 /// Only the look, to compare and to write with.
 fn Cell.pen(c: Cell) -> Cell { Cell { glyph: 0, marks: c.marks & ~(WIDE | TAIL), ..c } }
 
@@ -206,6 +206,13 @@ fn mend(mut cells: [Cell], from: u64, to: u64) {
         cells[from - 1] = cells[from - 1].erased()
     }
     if to < cells.len() && cells[to].is_tail() { cells[to] = cells[to].erased() }
+}
+
+/// Gives the letter in cell `at` the next one too.
+fn widen(mut cells: [Cell], at: u64) {
+    let c = cells[at]
+    cells[at].marks = c.marks | WIDE
+    cells[at + 1] = Cell { glyph: 0, marks: c.pen().marks | TAIL, ..c }
 }
 
 /// The character at `i` of valid UTF-8, and how many bytes it takes.

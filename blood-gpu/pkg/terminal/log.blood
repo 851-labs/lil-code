@@ -220,7 +220,7 @@ impl Sink for Lines {
 }
 
 /// The address in `8;parameters;address`, which is empty where a link ends.
-priv fn link_in(body: [u8]) -> Option<str> {
+fn link_in(body: [u8]) -> Option<str> {
     if !body.starts_with(b"8;") { return .None }
     let rest = body[2..]
     let at = std.bytes.find_byte_opt(rest, ';') ?? return .None
@@ -239,15 +239,8 @@ priv fn Lines.put(mut s: Lines, glyph: u32, cols: u64) {
     while s.open.len() < end { s.open.push(Cell {}) }
     mend(mut s.open, s.col, end)
     s.open[s.col] = letter
-    if cols == 2 { s.widen(s.col) }
+    if cols == 2 { widen(mut s.open, s.col) }
     s.col = end
-}
-
-/// Gives the letter in cell `at` the next one too.
-priv fn Lines.widen(mut s: Lines, at: u64) {
-    let c = s.open[at]
-    s.open[at].marks = c.marks | WIDE
-    s.open[at + 1] = Cell { glyph: 0, marks: c.pen().marks | TAIL, ..c }
 }
 
 /// Whether `c` now belongs to the letter before the cursor.
@@ -260,7 +253,7 @@ priv fn Lines.join(mut s: Lines, c: u32, cols: u64) -> bool {
         .Wider => {
             if s.open.len() == s.col { s.open.push(Cell {}) }
             mend(mut s.open, s.col, s.col + 1)
-            s.widen(at)
+            widen(mut s.open, at)
             s.col += 1
             true
         }

@@ -1,0 +1,392 @@
+/// Which sequence does what to the screen. The names are those of xterm's own list of control sequences.
+namespace terminal
+
+/// What XTVERSION answers.
+priv const NAME: str = "miso"
+/// In bytes. Longer titles and notifications are cut.
+priv const LONGEST_TITLE: u64 = 1024
+priv const MOST_TITLES: u64 = 16
+
+impl Sink for Screen {
+    fn text(mut s: Self, run: [u8]) {
+        let i: u64 = 0
+        while i < run.len() {
+            let plain = std.bytes.find_non_ascii(run, i, run.len())
+            if plain > i { s.put_ascii(run[i..plain]) }
+            i = plain
+            while i < run.len() && run[i] >= 0x80 {
+                let (c, len) = scalar_at(run, i)
+                i += len
+                let wide = cols_of(c)
+                if !s.join(c, wide) && wide > 0 { s.put(c, wide) }
+            }
+        }
+    }
+    fn control(mut s: Self, code: u8) {
+        match code {
+            7 => s.say(.Bell)
+            8 => s.go(s.x.saturating_sub(1), s.y)
+            '\t' => s.tab(1, false)
+            // Vertical tab and form feed count as line feeds.
+            '\n' | 11 | 12 => {
+                s.line_feed()
+                if s.modes.line_feed { s.x = 0 }
+            }
+            '\r' => s.go(0, s.y)
+            14 => s.shifted = true
+            15 => s.shifted = false
+            _ => {}
+        }
+    }
+    fn escape(mut s: Self, middle: u8, last: u8) {
+        match (middle, last) {
+            (0, '7') => s.save()
+            (0, '8') => s.restore()
+            (0, 'D') => s.line_feed()
+            (0, 'E') => {
+                s.line_feed()
+                s.x = 0
+            }
+            (0, 'H') => s.tabs[s.x] = true
+            (0, 'M') => s.reverse_feed()
+            (0, 'c') => s.reset()
+            ('(', _) => s.sets[0] = charset(last)
+            (')', _) => s.sets[1] = charset(last)
+            ('#', '8') => s.fill_with_e()
+            _ => {}
+        }
+    }
+    fn csi(mut s: Self, c: Csi) {
+        match (c.mark, c.middle) {
+            (0, 0) => s.plain_csi(c)
+            ('?', 0) => match c.last {
+                'h' | 'l' => for i in 0..c.len() { s.set_mode(c.at(i, 0), c.last == 'h') }
+                'J' => s.erase_screen(c.at(0, 0))
+                'K' => s.erase_line(c.at(0, 0))
+                'n' => if c.at(0, 0) == 6 { s.answer("\u{1b}[?${s.row_told()};${s.x + 1}R") }
+                _ => {}
+            }
+            // What it is: a VT220 with colors, then a version that says nothing.
+            ('>', 0) => match c.last {
+                'c' => s.answer("\u{1b}[>1;10;0c")
+                'q' => s.answer("\u{1b}P>|$NAME\u{1b}\\")
+                _ => {}
+            }
+            (0, ' ') => if c.last == 'q' { s.set_cursor(c.at(0, 0)) }
+            (0, '!') => if c.last == 'p' { s.soft_reset() }
+            (0, '$') => if c.last == 'p' { s.answer("\u{1b}[${c.at(0, 0)};${s.plain_mode(c.at(0, 0))}$$y") }
+            ('?', '$') => if c.last == 'p' { s.answer("\u{1b}[?${c.at(0, 0)};${s.mode(c.at(0, 0))}$$y") }
+            _ => {}
+        }
+    }
+    fn osc(mut s: Self, body: [u8], end: StringEnd) {
+        if link_in(body) is .Some(link) {
+            s.link = link
+            s.set_pen()
+            return
+        }
+        let at = std.bytes.find_byte_opt(body, ';') ?? return
+        let rest = body[at + 1..]
+        let number = std.text.from_utf8_lossy(body[..at])
+        match number {
+            "0" | "2" => {
+                s.title = short(rest)
+                s.say(.Title(s.title.clone()))
+            }
+            "7" => s.say(.Folder(short(rest)))
+            // `9;4;…` is how far something is, and no message.
+            "9" => if !rest.starts_with(b"4;") { s.say(.Notify { title: "", text: short(rest) }) }
+            "777" => s.notify(rest)
+            "10" => s.tell_color(rest, 10, s.colors.ink, end)
+            "11" => s.tell_color(rest, 11, s.colors.ground, end)
+            "12" => s.tell_color(rest, 12, s.colors.cursor, end)
+            "52" => s.offer_copy(rest)
+            _ => {}
+        }
+    }
+    fn dcs(mut s: Self, head: Csi, body: [u8]) {
+        if head.mark != 0 || head.last != 'q' { return }
+        // It asks for a setting. The first number of the answer says whether it was understood.
+        if head.middle == '$' {
+            let told = match std.text.from_utf8_lossy(body) {
+                "m" => "1$$r${s.style.told()}m"
+                "r" => "1$$r${s.top + 1};${s.bottom + 1}r"
+                " q" => "1$$r${s.cursor_number()} q"
+                _ => "0$$r"
+            }
+            s.answer("\u{1b}P$told\u{1b}\\")
+        } else if head.middle == '+' {
+            s.answer("\u{1b}P0+r\u{1b}\\")
+        }
+    }
+}
+
+priv fn charset(last: u8) -> Charset { if last == '0' { .Lines } else { .Ascii } }
+
+/// Text for a title: without control characters, and not too long.
+priv fn short(body: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    for b in body[..std.num.min(body.len(), LONGEST_TITLE)] { if b >= ' ' && b != 127 { out.push_byte(b) } }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn Screen.plain_csi(mut s: Screen, c: Csi) {
+    let n = c.steps(0)
+    match c.last {
+        '@' => s.insert_cells(n)
+        'A' => s.climb(n, true)
+        'B' | 'e' => s.climb(n, false)
+        'C' | 'a' => s.go(s.x + n, s.y)
+        'D' => s.go(s.x.saturating_sub(n), s.y)
+        'E' => {
+            s.climb(n, false)
+            s.x = 0
+        }
+        'F' => {
+            s.climb(n, true)
+            s.x = 0
+        }
+        'G' | '`' => s.go(n - 1, s.y)
+        'H' | 'f' => s.go_in_region(c.steps(1) - 1, n - 1)
+        'I' => s.tab(n, false)
+        'J' => s.erase_screen(c.at(0, 0))
+        'K' => s.erase_line(c.at(0, 0))
+        'L' => s.shift_rows(n, true)
+        'M' => s.shift_rows(n, false)
+        'P' => s.delete_cells(n)
+        'S' => s.scroll(n, true)
+        // With more numbers it is about the mouse, in a way nobody uses.
+        'T' => if c.len() == 1 { s.scroll(n, false) }
+        'X' => {
+            s.erase(s.y, s.x, s.x + n)
+            s.full = false
+        }
+        'Z' => s.tab(n, true)
+        'b' => s.repeat(n)
+        'c' => if c.at(0, 0) == 0 { s.answer("\u{1b}[?62;22c") }
+        'd' => s.go_in_region(s.x, n - 1)
+        'g' => match c.at(0, 0) {
+            0 => s.tabs[s.x] = false
+            3 => for i in 0..s.cols { s.tabs[i] = false }
+            _ => {}
+        }
+        'h' | 'l' => for i in 0..c.len() {
+            match c.at(i, 0) {
+                4 => s.modes.insert = c.last == 'h'
+                20 => s.modes.line_feed = c.last == 'h'
+                _ => {}
+            }
+        }
+        'm' => {
+            s.style.apply(c)
+            s.set_pen()
+        }
+        'n' => match c.at(0, 0) {
+            5 => s.answer("\u{1b}[0n")
+            6 => s.answer("\u{1b}[${s.row_told()};${s.x + 1}R")
+            _ => {}
+        }
+        'r' => s.set_region(n - 1, c.at(1, 0))
+        's' => s.save()
+        't' => s.window(c)
+        'u' => s.restore()
+        _ => {}
+    }
+}
+
+/// The cursor's row as the program counts it, from 1.
+priv fn Screen.row_told(s: Screen) -> u64 { if s.modes.origin { s.y.saturating_sub(s.top) + 1 } else { s.y + 1 } }
+
+priv fn Screen.erase_line(mut s: Screen, what: u64) {
+    match what {
+        0 => s.erase(s.y, s.x, s.cols)
+        1 => s.erase(s.y, 0, s.x + 1)
+        2 => s.erase(s.y, 0, s.cols)
+        _ => {}
+    }
+    s.full = false
+}
+priv fn Screen.erase_screen(mut s: Screen, what: u64) {
+    match what {
+        0 => {
+            s.erase(s.y, s.x, s.cols)
+            s.erase_rows(s.y + 1, s.height())
+        }
+        1 => {
+            s.erase_rows(0, s.y)
+            s.erase(s.y, 0, s.x + 1)
+        }
+        2 => s.erase_rows(0, s.height())
+        3 => s.grid.forget()
+        _ => {}
+    }
+    s.full = false
+}
+
+priv fn Screen.set_region(mut s: Screen, top: u64, to: u64) {
+    let bottom = if to == 0 { s.height() } else { std.num.min(to, s.height()) }
+    if top + 1 >= bottom { return }
+    s.top = top
+    s.bottom = bottom - 1
+    s.go_in_region(0, 0)
+}
+
+priv fn Screen.repeat(mut s: Screen, n: u64) {
+    if s.last == 0 { return }
+    let wide = std.num.max(cols_of(s.last), 1)
+    // More than a screen of them looks the same.
+    for _ in 0..std.num.min(n, s.cols * s.height()) { s.put(s.last, wide) }
+}
+
+priv fn Screen.fill_with_e(mut s: Screen) {
+    s.top = 0
+    s.bottom = s.height() - 1
+    for y in 0..s.height() {
+        s.grid.clear(y, Cell {}, s.cols)
+        let cells = s.grid.take(y)
+        for _ in 0..s.cols { cells.push(Cell { glyph: 'E' }) }
+        s.grid.give(y, move cells)
+    }
+    s.go(0, 0)
+}
+
+priv fn Screen.soft_reset(mut s: Screen) {
+    s.modes.insert = false
+    s.modes.origin = false
+    s.modes.app_cursor = false
+    s.modes.wrap = true
+    s.modes.cursor_shown = true
+    s.top = 0
+    s.bottom = s.height() - 1
+    s.style = Style {}
+    s.set_pen()
+    s.sets = [.Ascii, .Ascii]
+    s.shifted = false
+    s.saved = Saved {}
+}
+
+priv fn Screen.set_cursor(mut s: Screen, n: u64) {
+    if n > 6 { return }
+    s.blinks = n == 0 || n % 2 == 1
+    s.shape = match n { 0 | 1 | 2 => .Block, 3 | 4 => .Underline, _ => .Bar }
+}
+priv fn Screen.cursor_number(s: Screen) -> u64 {
+    let steady: u64 = match s.shape { .Block => 2, .Underline => 4, .Bar => 6 }
+    if s.blinks { steady - 1 } else { steady }
+}
+
+priv fn Screen.set_mode(mut s: Screen, n: u64, on: bool) {
+    match n {
+        1 => s.modes.app_cursor = on
+        5 => s.modes.inverse = on
+        6 => {
+            s.modes.origin = on
+            s.go_in_region(0, 0)
+        }
+        7 => {
+            s.modes.wrap = on
+            if !on { s.full = false }
+        }
+        9 => s.set_mouse(.Presses, on)
+        12 => s.blinks = on
+        25 => s.modes.cursor_shown = on
+        47 | 1047 => if on { s.enter_alternate() } else { s.leave_alternate() }
+        1000 => s.set_mouse(.Buttons, on)
+        1002 => s.set_mouse(.Drags, on)
+        1003 => s.set_mouse(.Moves, on)
+        1004 => s.modes.focus = on
+        1006 => s.modes.mouse_sgr = on
+        1007 => s.modes.wheel_keys = on
+        1048 => if on { s.save() } else { s.restore() }
+        1049 => if on {
+            if s.parked is .None {
+                s.save()
+                s.enter_alternate()
+            }
+            s.erase_rows(0, s.height())
+        } else if s.parked is .Some(_) {
+            s.leave_alternate()
+            let at = Point { x: s.x, y: s.y }
+            s.restore()
+            // The window can have another size since, and then the letter it was at is elsewhere.
+            s.go(at.x, at.y)
+        }
+        2004 => s.modes.bracketed_paste = on
+        _ => {}
+    }
+}
+priv fn Screen.set_mouse(mut s: Screen, what: Mouse, on: bool) {
+    if on { s.modes.mouse = what } else if s.modes.mouse == what { s.modes.mouse = .None }
+}
+
+/// For DECRQM: 1 is on, 2 is off, and 0 says that it is no mode here. Synchronized output (2026) is among those.
+priv fn Screen.mode(s: Screen, n: u64) -> u64 {
+    let m = s.modes
+    let on: Option<bool> = match n {
+        1 => .Some(m.app_cursor)
+        5 => .Some(m.inverse)
+        6 => .Some(m.origin)
+        7 => .Some(m.wrap)
+        9 => .Some(m.mouse == .Presses)
+        12 => .Some(s.blinks)
+        25 => .Some(m.cursor_shown)
+        47 | 1047 | 1049 => .Some(s.parked is .Some(_))
+        1000 => .Some(m.mouse == .Buttons)
+        1002 => .Some(m.mouse == .Drags)
+        1003 => .Some(m.mouse == .Moves)
+        1004 => .Some(m.focus)
+        1006 => .Some(m.mouse_sgr)
+        1007 => .Some(m.wheel_keys)
+        2004 => .Some(m.bracketed_paste)
+        _ => .None
+    }
+    told(on)
+}
+priv fn Screen.plain_mode(s: Screen, n: u64) -> u64 {
+    let on: Option<bool> = match n { 4 => .Some(s.modes.insert), 20 => .Some(s.modes.line_feed), _ => .None }
+    told(on)
+}
+priv fn told(on: Option<bool>) -> u64 { match on { .Some(yes) => if yes { 1 } else { 2 }, .None => 0 } }
+
+/// `ESC [ … t`: only the size and the stack of titles. A program can't move the window or read its title.
+priv fn Screen.window(mut s: Screen, c: Csi) {
+    match c.at(0, 0) {
+        18 => s.answer("\u{1b}[8;${s.height()};${s.cols}t")
+        22 => if s.titles.len() < MOST_TITLES { s.titles.push(s.title.clone()) }
+        23 => if s.titles.try_pop() is .Some(title) {
+            s.title = title.clone()
+            s.say(.Title(title.clone()))
+        }
+        _ => {}
+    }
+}
+
+priv fn Screen.tell_color(mut s: Screen, asked: [u8], number: u64, rgb: u32, end: StringEnd) {
+    if asked != b"?" { return }
+    let parts = ""
+    for shift in [16u32, 8, 0] {
+        let byte = (rgb >> shift) & 0xFF
+        for digit in [byte >> 4, byte & 15, byte >> 4, byte & 15] { parts.push(HEX[digit.to_u64()]) }
+        if shift > 0 { parts.push("/") }
+    }
+    s.answer("\u{1b}]$number;rgb:$parts${if end == .Bell { "\u{7}" } else { "\u{1b}\\" }}")
+}
+priv const HEX: [str; 16] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+
+/// `52;c;…`: the text in base64. A `?` would ask for the clipboard, and gets no answer.
+priv fn Screen.offer_copy(mut s: Screen, body: [u8]) {
+    let at = std.bytes.find_byte_opt(body, ';') ?? return
+    let text = body[at + 1..]
+    if text == b"?" || text.is_empty() { return }
+    let decoded = (try std.enc.base64_decode_vec(text, .Standard)).ok()
+    if decoded is .Some(bytes) { s.say(.Copy(std.text.from_utf8_lossy(bytes))) }
+}
+
+/// `777;notify;title;text`.
+priv fn Screen.notify(mut s: Screen, body: [u8]) {
+    if !body.starts_with(b"notify;") { return }
+    let rest = body[7..]
+    let at = std.bytes.find_byte_opt(rest, ';') ?? rest.len()
+    let text = if at < rest.len() { short(rest[at + 1..]) } else { "" }
+    s.say(.Notify { title: short(rest[..at]), text })
+}
