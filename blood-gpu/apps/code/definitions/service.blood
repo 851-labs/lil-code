@@ -35,6 +35,6 @@ pub service Service {
 /// How many places `Uses` gives.
 pub const USES: u64 = 500
 /// How many `Found` gives.
-pub const PLACES: u64 = 100
+const PLACES: u64 = 100
 /// A larger file isn't read, in bytes. Those are made by programs.
 pub const LARGEST: u64 = 2 * 1024 * 1024

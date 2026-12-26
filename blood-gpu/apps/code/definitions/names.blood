@@ -22,7 +22,7 @@ fn Kind.is_type(k: Kind) -> bool { k is .Struct | .Class | .Enum | .Interface | 
 struct Space { line: u32, name: str }
 
 @derive(std.Default) struct Facts { language: text.Language = .Plain, spaces: Vec<Space> = [], names: Vec<Name> = [] }
-fn Facts.name(f: Facts, i: u32) -> view Name { f.names[i.to_u64()] }
+pub fn Facts.name(f: Facts, i: u32) -> view Name { f.names[i.to_u64()] }
 fn Facts.space_at(f: Facts, line: u32) -> view str {
     let i = f.spaces.len()
     while i > 0 {

@@ -83,7 +83,6 @@ pub struct NamesNotes {
     pub coming: Vec<code.definitions.Heard> = []
     priv made: u64 = 0
 }
-pub fn NamesNotes.new() -> NamesNotes { NamesNotes {} }
 priv fn NamesNotes.note(mut n: NamesNotes, move call: str) -> core.Ticket {
     n.calls.push(move call)
     n.made += 1

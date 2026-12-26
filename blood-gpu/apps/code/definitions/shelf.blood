@@ -29,7 +29,7 @@ pub fn Shelf.put(mut s: Shelf, move sheet: Sheet) { if !s.holds(sheet.path) { s.
 pub fn Shelf.drop(mut s: Shelf, path: str) { if !s.holds(path) { s.index.drop(path) } }
 priv fn Shelf.holds(s: Shelf, path: str) -> bool { s.kept.any({ k => k.path == path }) }
 /// The text of an editor, if it has another than the disk.
-pub fn Shelf.words(s: Shelf, path: str) -> Option<str> {
+fn Shelf.words(s: Shelf, path: str) -> Option<str> {
     if s.kept.find_index({ k => k.path == path }) is .Some(i) { .Some(s.kept[i].words.clone()) } else { .None }
 }
 

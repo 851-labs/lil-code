@@ -40,7 +40,7 @@ pub fn Index.new() -> Index {
 }
 pub fn Index.len(x: Index) -> u64 { x.paths.len() }
 /// How many names it knows.
-pub fn Index.count(x: Index) -> u64 { x.files.fold(0u64) { n, f => n + f.names.len() } }
+fn Index.count(x: Index) -> u64 { x.files.fold(0u64) { n, f => n + f.names.len() } }
 
 /// What a file defines. It reads the whole text, which takes long next to all else, so it doesn't need the index.
 pub struct Sheet { priv path: str, priv facts: Facts }
@@ -104,7 +104,7 @@ priv fn Index.count_space(mut x: Index, name: str, is_new: bool) {
 fn Index.is_space(x: Index, name: str) -> bool { (x.spaces.lookup(name) ?? 0) > 0 }
 /// Everything with this name.
 fn Index.all(x: Index, word: str) -> Vec<Id> { x.by_word.lookup(word) ?? [] }
-fn Index.name(x: Index, id: Id) -> view Name { x.files[id.file.to_u64()].name(id.name) }
+pub fn Index.name(x: Index, id: Id) -> view Name { x.files[id.file.to_u64()].name(id.name) }
 fn Index.path(x: Index, id: Id) -> view str { x.names[id.file.to_u64()] }
 /// The namespace that a name is in.
 fn Index.space(x: Index, id: Id) -> view str {
@@ -116,7 +116,7 @@ fn Index.inside(x: Index, word: str, space: str, holder: str) -> Vec<Id> {
 }
 
 /// What the word at a byte of a file means. `words` is the text of the file as it is now.
-pub fn Index.find(x: Index, path: str, move words: str, at: u64) -> Answer {
+fn Index.find(x: Index, path: str, move words: str, at: u64) -> Answer {
     let (page, facts) = page_of(path, move words, text.Language.of_file(path))
     let .Some(i) = page.at(at) else { return Answer {} }
     x.find_in(page, facts, i)
@@ -151,7 +151,7 @@ fn Index.place(x: Index, id: Id) -> Place {
     let n = x.name(id)
     Place { path: x.path(id).to_owned(), span: n.span, kind: n.kind, text: "", holder: n.holder.clone() }
 }
-fn Page.line(p: Page, line: u64) -> str {
+priv fn Page.line(p: Page, line: u64) -> str {
     let start = p.lines[line].to_u64()
     p.words[start..std.bytes.find_byte(p.words, start, p.words.len(), '\n')].trim()
 }

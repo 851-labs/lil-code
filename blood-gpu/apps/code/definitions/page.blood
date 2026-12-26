@@ -55,8 +55,6 @@ fn Page.read(
     let mates = pair(tokens)
     Page { path: path.clone(), language, words: move words, lines: move lines, tokens: move tokens, mates: move mates }
 }
-/// A piece of code that stands alone, such as a type.
-fn Page.of(words: str) -> Page { Page.read("", words.clone(), .Blood, { _, _, _ => }) }
 
 fn is_word(b: u8) -> bool {
     b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b == '_' || b >= '0' && b <= '9' || b >= 128 || b == '$'
@@ -166,8 +164,6 @@ fn Page.word(p: Page, i: u64) -> view str from { p } {
 fn Page.is_name(p: Page, i: u64) -> bool { p.sort(i) is .Word }
 fn Page.is(p: Page, i: u64, sign: u8) -> bool { i < p.tokens.len() && p.tokens[i].sort == .Sign(sign) }
 fn Page.says(p: Page, i: u64, word: str) -> bool { p.is_name(i) && p.word(i) == word }
-/// Whether nothing stands between it and the one after.
-fn Page.touches(p: Page, i: u64) -> bool { i + 1 < p.tokens.len() && p.tokens[i].end == p.tokens[i + 1].at }
 fn Page.line_of(p: Page, i: u64) -> u32 { if i < p.tokens.len() { p.tokens[i].line } else { p.lines.len().to_u32() } }
 fn Page.opens(p: Page, i: u64) -> bool { p.is(i, '(') || p.is(i, '[') || p.is(i, '{') }
 fn Page.closes(p: Page, i: u64) -> bool { p.is(i, ')') || p.is(i, ']') || p.is(i, '}') }

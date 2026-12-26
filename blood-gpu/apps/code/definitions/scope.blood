@@ -247,7 +247,7 @@ priv fn names_arm(p: Page, at: u64) -> bool {
     }
 }
 /// Past a pattern of `is`.
-fn is_end(p: Page, at: u64) -> u64 {
+priv fn is_end(p: Page, at: u64) -> u64 {
     let i = at
     while i < p.len() {
         let is_path = p.is_name(i) && (i == at || p.is(i - 1, '.') || p.is(i - 1, '|') || p.is(i - 1, '<'))
