@@ -110,3 +110,16 @@ test "a real request that has more to it can only be denied here" {
     d.click("Deny")
     assert d.page.a.state.pending() is .Some(.Decide { allow, .. }) && !allow
 }
+
+test "a request that fails says why, on the screen and once to VoiceOver" {
+    let d = desk(.Revoked)
+    assert d.page.a.take_words().is_empty()
+    d.click("Allow once")
+    d.wait(300)
+    let why = model.server.Refusal.Denied.message()
+    assert d.scene.place_named(why) is .Some(_) && d.page.a.take_words() == [why.clone()]
+    // Another look brings back what the state means.
+    d.click("Check again")
+    d.wait(300)
+    assert d.scene.place_named(why) is .None && d.page.a.take_words().is_empty()
+}

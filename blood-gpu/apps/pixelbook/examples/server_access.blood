@@ -67,6 +67,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             c.scope(|move m: client.server.Msg| -> Msg { .Access(move m) }) { mut c => s.access.on(move m, mut c) }
         }
         for heard in move model.server.Service.take() { s.access.hear(move heard) }
+        for words in move s.access.take_words() { host.announce(words) }
     }
     s.world = std.sync.Mutex.into_inner(move held)
     if s.world.wait() is .Some(rest) { c.after(rest, .News) }

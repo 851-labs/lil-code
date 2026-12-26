@@ -29,7 +29,7 @@ pub enum Event {
     Refused { why: Refusal, report: ServerReport }
 }
 
-@derive(Copy, Eq, Show) pub enum Refusal {
+@derive(Copy, Eq, Show, std.Variants) pub enum Refusal {
     /// Nobody can say which server there is, or what became of the request.
     Unresolved
     Incompatible
@@ -38,4 +38,14 @@ pub enum Event {
     Changed
     /// The server has work.
     Busy
+}
+/// What the person hears about it, with what to do next. The report says how the server is now.
+pub fn Refusal.message(r: Refusal) -> str {
+    match r {
+        .Unresolved => "Couldn’t confirm whether this worked. Check the server again before you retry."
+        .Incompatible => "This server doesn’t support this action. It may need another version."
+        .Denied => "The server didn’t allow this. Check your access, then try again."
+        .Changed => "The server or its request changed in the meantime. Review it, then try again."
+        .Busy => "The server is still working. Try again when it has finished."
+    }
 }

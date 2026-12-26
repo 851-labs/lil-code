@@ -115,6 +115,29 @@ priv fn after(world: model.server.samples.ServerWorld, request: AccessRequest) -
 test "access that is lost during a decision doesn't look like success" {
     let s = after(model.server.samples.ServerWorld.of(.Revoked), .Decide { approval: "sample-update", allow: true })
     assert s.report.headline() == "Access denied" && s.receipt == "" && s.pending().is_none()
+    assert s.problem == Refusal.Denied.message()
+}
+test "every refusal has a sentence, which goes away with the next request" {
+    let held = std.sync.Mutex.new(model.server.samples.ServerScript.new())
+    provide { model.server.samples.ServerTest(held) } {
+        let report = model.server.samples.AccessSample.Update.report()
+        let s = AccessState.open(.Mac)
+        // Nobody asked for the first look.
+        s.hear(Heard { ticket: .new(1), event: .Refused { why: .Denied, report: report.clone() } })
+        assert s.problem == "" && s.report == report
+        let call: u64 = 1
+        let sentences: Set<str> = Set.new()
+        for why in Refusal.values() {
+            call += 1
+            assert s.perform(.Update("sample")) && s.problem == ""
+            s.hear(Heard { ticket: .new(call), event: .Refused { why, report: report.clone() } })
+            assert s.problem.ends_with(".") && s.receipt == "" && s.pending() is .None
+            assert sentences.insert(s.problem.clone())
+        }
+        s.show(.Mini)
+        assert s.problem == ""
+    }
+    let _ = std.sync.Mutex.into_inner(move held)
 }
 test "an update replaces the instance without adding permissions" {
     let s = after(model.server.samples.ServerWorld.of(.Update), .Update("sample"))

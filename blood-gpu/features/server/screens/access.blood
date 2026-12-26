@@ -4,6 +4,7 @@
 ///     let a = Access.open(.Mac)
 ///     a.on(msg, mut cmds)
 ///     for heard in model.server.Service.take() { a.hear(move heard) }
+///     for words in move a.take_words() { .. }      // for VoiceOver
 ///     v.scope("access", |move m: client.server.Msg| -> Msg { .Access(move m) }) { mut v => a.draw(p, 600.0, mut v) }
 namespace client.server
 
@@ -22,6 +23,8 @@ pub enum Msg {
 pub struct Access {
     pub state: model.server.AccessState
     priv tips: kit.Tips = kit.Tips.new()
+    /// What VoiceOver has yet to say.
+    priv words: Vec<str> = []
 }
 /// Opens on the server of a Mac.
 pub fn Access.open(host: model.accounts.Host) -> Access needs { model.server.Service } {
@@ -29,7 +32,12 @@ pub fn Access.open(host: model.accounts.Host) -> Access needs { model.server.Ser
 }
 /// Shows the server of another Mac.
 pub fn Access.show(mut a: Access, host: model.accounts.Host) needs { model.server.Service } { a.state.show(host) }
-pub fn Access.hear(mut a: Access, move heard: model.server.Heard) { a.state.hear(move heard) }
+pub fn Access.hear(mut a: Access, move heard: model.server.Heard) {
+    let before = a.state.problem.clone()
+    a.state.hear(move heard)
+    if a.state.problem != before { a.words.push(a.state.problem.clone()) }
+}
+pub fn Access.take_words(mut a: Access) -> Vec<str> { std.mem.replace(mut a.words, []) }
 
 pub fn Access.on(mut a: Access, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { model.server.Service } {
     match move msg {
@@ -62,6 +70,10 @@ fn Access.is_sample(a: Access) -> bool { a.state.report.origin is .Sample }
 fn Access.title(a: Access) -> str {
     let headline = a.state.report.headline()
     if a.state.receipt.is_empty() { headline } else { "$headline · ${a.state.receipt}" }
+}
+/// What the state means, or why the last request failed. The next request brings the state back.
+fn Access.detail(a: Access) -> str {
+    if a.state.problem.is_empty() { a.state.report.detail() } else { a.state.problem.clone() }
 }
 fn Access.host(a: Access) -> str {
     let r = a.state.report
@@ -124,7 +136,7 @@ priv fn Access.report(a: Access, p: kit.Palette, mut v: ui.View<Msg>) {
         font: kit.Text.Body.font(), color: .Some(p.secondary), pad: ui.Insets.xy(WORDS, 0.0)
     })
     // Room for three lines.
-    v.text_box("detail", report.detail(), .Fill, .Fixed(kit.Text.Body.line() * 3.0), words)
+    v.text_box("detail", a.detail(), .Fill, .Fixed(kit.Text.Body.line() * 3.0), words)
 }
 priv const BUTTON: f32 = 30.0
 /// Where the words under a symbol start.

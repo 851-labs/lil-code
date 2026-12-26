@@ -42,6 +42,8 @@ pub fn Accounts.open(host: model.accounts.Host) -> Accounts needs { model.server
     Accounts { host, access: client.server.Access.open(host) }
 }
 pub fn Accounts.hear(mut a: Accounts, move heard: model.server.Heard) { a.access.hear(move heard) }
+/// For VoiceOver.
+pub fn Accounts.take_words(mut a: Accounts) -> Vec<str> { a.access.take_words() }
 
 /// Shows the connections of another Mac.
 pub fn Accounts.show(mut a: Accounts, host: model.accounts.Host) needs { model.server.Service } {

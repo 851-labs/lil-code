@@ -71,6 +71,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             }
         }
         for heard in move model.server.Service.take() { s.settings.hear(move heard) }
+        for words in move s.settings.take_words() { host.announce(words) }
     }
     s.servers = std.sync.Mutex.into_inner(move held)
     if s.servers.wait() is .Some(rest) { c.after(rest, .News) }

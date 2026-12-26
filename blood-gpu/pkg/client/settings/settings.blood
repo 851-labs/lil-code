@@ -87,6 +87,8 @@ priv fn sections() -> Vec<kit.navigation.Item> {
 }
 
 pub fn Settings.hear(mut s: Settings, move heard: model.server.Heard) { s.accounts.hear(move heard) }
+/// For VoiceOver.
+pub fn Settings.take_words(mut s: Settings) -> Vec<str> { s.accounts.take_words() }
 
 pub fn Settings.section(s: Settings) -> Section { s.trail[s.at] }
 fn Settings.can_go(s: Settings, by: i32) -> bool { if by < 0 { s.at > 0 } else { s.at + 1 < s.trail.len() } }

@@ -98,6 +98,7 @@ fn SettingsDesk.run(
     let out = provide { model.server.samples.ServerMock(held) } { k.presenter.on(move msg, work, mut cmds) }
     k.servers = std.sync.Mutex.into_inner(move held)
     let _ = k.hear(now)
+    for words in move k.presenter.take_words() { cmds.announce(words) }
     match move out {
         .Do(action) => work.perform(move action, now)
         .Prefer(to) => work.prefer(to)
@@ -174,7 +175,12 @@ fn State.after_settings(
         s.tools.other = .Some(replay.tools.Other { host: sh.host_handle(), moving: w.wants_frame_now(), at })
     }
     let now = ui.WindowHost.now_ns()
-    if s.desks.all[i].hear(now) { return (false, 0) }
+    if s.desks.all[i].hear(now) {
+        for words in move s.desks.all[i].presenter.take_words() {
+            let _ = sh.a11y_announce_bytes(std.bytes.of_str(words), true)
+        }
+        return (false, 0)
+    }
     let rest = s.desks.all[i].servers.wait() ?? std.time.millis(1000)
     (false, std.num.min(1000, rest.ns.to_u64() / 1_000_000))
 }

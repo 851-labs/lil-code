@@ -127,6 +127,7 @@ priv fn State.linked(
             }
         }
         for heard in move model.server.Service.take() { s.accounts.hear(move heard) }
+        for words in move s.accounts.take_words() { host.announce(words) }
     }
     s.servers = std.sync.Mutex.into_inner(move held)
     if s.servers.wait() is .Some(rest) { c.after(rest, .News) }

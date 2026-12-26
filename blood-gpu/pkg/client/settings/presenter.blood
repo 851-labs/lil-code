@@ -66,6 +66,8 @@ pub fn Presenter.hear(mut s: Presenter, move heard: model.server.Heard) {
     s.settings.hear(move heard)
     s.told += 1
 }
+/// For VoiceOver. Take them after every `hear`.
+pub fn Presenter.take_words(mut s: Presenter) -> Vec<str> { s.settings.take_words() }
 
 /// What a shortcut does in this window.
 fn act(s: client.shortcuts.Shortcut) -> Option<Msg> {
