@@ -1,0 +1,56 @@
+/// The link on real threads, for what a scheduler that runs one task at a time can't show. `./b test --tsan` looks for
+/// races in these.
+namespace chat.connection.link
+
+test "with real threads the screen never goes back either, and ends up like a fresh read" {
+    provide { Threaded } {
+        let seen = rehearse<Vec<Snapshot>>(1) { l => try storm(l, 1) }?
+        let revisions = [std.num.parse_u64(w.threads[0].title)? for w in seen]
+        for i in 1..seen.len() {
+            assert seen[i].generation > seen[i - 1].generation && revisions[i] >= revisions[i - 1]
+        }
+        let last = seen[seen.len() - 1].transcripts.get_cloned(chat.ids.ThreadId.new("t")) ?? fail NotFound {}
+        assert last == Play.look().page()?
+    }
+}
+
+/// Says more during a read than notes can wait.
+priv fn flood(l: Ends) needs { std.tasks.Tasks, Play } fails { chat.connection.service.Failure } {
+    l.begin()?
+    // The stream that is open keeps its pace. The next one hasn't any.
+    Play.change() { w => {
+        w.stream_step_ms = 0
+        w.cuts += 1
+    } }
+    after(500)
+    Play.change() { w => w.delay_ms = 1500 }
+    // Only the conversation is read, so the stream goes on, and only it tells about the list.
+    l.wishes.ask(.Opened([]))
+    l.wishes.ask(.Opened([chat.ids.ThreadId.new("t")]))
+    after(100)
+    Play.change() { w => {
+        w.delay_ms = 1
+        for _ in 0..HEARD + 200 { w.step() }
+    } }
+    after(1000)
+}
+priv fn catch_up_after_flood(
+    l: Ends
+) -> u64 needs { std.tasks.Tasks, Play } fails { chat.connection.service.Failure } {
+    flood(l)?
+    let revision = Play.look().revision
+    let seen = l.soon() { w => shows(w, revision) }?
+    seen[seen.len() - 1].transcripts.len()
+}
+test "a stream that says more than fits waits for the reader, and loses nothing" {
+    provide { Threaded } {
+        assert rehearse<u64>(1) { l => try catch_up_after_flood(l) }? == 1
+        assert Play.look().passes.len() == 1
+    }
+}
+test "a link closes while its stream waits for the reader" {
+    provide { Threaded } {
+        rehearse<()>(1) { l => try flood(l) }?
+        assert Play.look().running == 0
+    }
+}

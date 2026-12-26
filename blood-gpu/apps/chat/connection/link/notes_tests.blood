@@ -1,0 +1,34 @@
+/// The way to the reader, and what happens where it's full.
+namespace chat.connection.link
+
+priv fn close_notes(move w: Wishes, move n: Notes) {
+    Wishes.let_go(move w)
+    Notes.hang_up(move n)
+}
+
+test "of what the windows ask for, only the newest waits, also when the stream has filled the way" {
+    let (wishes, notes) = open_notes()
+    for _ in 0..HEARD { say(notes.heard, .Refresh) }
+    for i in 0..5000 {
+        wishes.ask(.Opened([chat.ids.ThreadId.new("$i")]))
+        wishes.ask(.Older(chat.ids.ThreadId.new("${i % 2}")))
+        wishes.ask(.Connect)
+    }
+    // What was there before comes first.
+    for _ in 0..HEARD { assert notes.try_next() is .Some(.Refresh) }
+    assert notes.try_next() is .Some(.Older(id)) && id == chat.ids.ThreadId.new("0")
+    assert notes.try_next() is .Some(.Opened(ids)) && ids == [chat.ids.ThreadId.new("4999")]
+    assert notes.try_next() is .Some(.Older(_)) && notes.try_next() is .Some(.Connect) && notes.try_next().is_none()
+    close_notes(move wishes, move notes)
+}
+
+test "a command that finds no room is answered as one that never went out" {
+    let (near, line) = open_ends()
+    for i in 0..WAITING + 2 {
+        near.send(.Arrange { ticket: .new(i), edit: .Create { id: .new("s"), name: "Work" } })
+    }
+    let answers = near.take()
+    assert answers.len() == 2
+    assert answers[0] is .Answer(.Sidebar { ticket, failure: .Some(.Offline), .. }) && ticket.number == WAITING
+    close(move near, move line)
+}

@@ -1,0 +1,105 @@
+/// The way to the reader. Nothing on it grows without a limit: the background tasks wait while it is full, which holds
+/// up nothing but the stream, and of what the windows ask for only the newest stays.
+namespace chat.connection.link
+
+/// What the reader is told, by the stream, the writer and the windows.
+enum Note {
+    Heard { pulse: chat.connection.sync.Pulse }
+    /// An answer from `look_up`.
+    Brought { extra: Extra, found: Found }
+    /// The windows show these conversations now.
+    Opened { threads: Vec<chat.ids.ThreadId> }
+    /// The windows show these projects now.
+    Visited { projects: Vec<chat.ids.ProjectId> }
+    /// The windows show the files of these conversations.
+    Reviewed { threads: Vec<chat.ids.ThreadId> }
+    /// Someone scrolled to the beginning of what is loaded.
+    Older { thread: chat.ids.ThreadId }
+    /// Someone wants to choose one of the branches of a visible project.
+    Branches { project: chat.ids.ProjectId }
+    /// Read everything again now.
+    Refresh
+    /// The same, and look for the server or start it when it is gone.
+    Connect
+    /// Nothing by itself. Whoever waits looks around.
+    Look
+}
+
+/// As many steps of the server as come during a read. With more, the stream waits until the read is over.
+const HEARD: u64 = 1000
+
+/// The reader's end.
+linear struct Notes {
+    heard: std.sync.Channel<Note>
+    /// What the windows asked for while the other was full. It comes after that.
+    late: Shared<Mutex<Vec<Note>>>
+}
+/// The windows' end.
+linear struct Wishes { heard: std.sync.Sink<Note>, late: Shared<Mutex<Vec<Note>>> }
+
+fn open_notes() -> (Wishes, Notes) {
+    let heard = std.sync.Channel.new<Note>(HEARD)
+    let late: Shared<Mutex<Vec<Note>>> = Shared.new_mutex<Vec<Note>>(Vec.new())
+    let near = Wishes { heard: heard.sink(), late: late.share() }
+    (move near, Notes { heard: move heard, late: move late })
+}
+fn Notes.hang_up(move n: Notes) {
+    let Notes { heard, late } = move n
+    std.sync.Channel.release(move heard)
+    Shared.release_mutex(move late)
+}
+fn Wishes.let_go(move w: Wishes) {
+    let Wishes { heard, late } = move w
+    std.sync.Sink.release(move heard)
+    Shared.release_mutex(move late)
+}
+
+/// For the thread that draws, which doesn't wait. Where there is no room, a wish takes the place of an earlier one that
+/// it makes pointless, so there are never many. The reader finds them, since it has something to take.
+fn Wishes.ask(w: Wishes, move note: Note) {
+    w.late.with_mutex() { q =>
+        if !q.is_empty() {
+            put_newest(mut q, move note)
+            return
+        }
+        match w.heard.try_send(move note) {
+            // Closed means that the app is quitting.
+            .Ok(_) | .Err(.Closed { .. }) => ()
+            .Err(.Full { item }) => put_newest(mut q, move item)
+        }
+    }
+}
+priv fn put_newest(mut q: Vec<Note>, move note: Note) {
+    q.retain { old => !note.replaces(old) }
+    q.push(move note)
+}
+priv fn Note.replaces(new: Note, old: Note) -> bool {
+    match new {
+        .Opened { .. } => old is .Opened { .. }
+        .Visited { .. } => old is .Visited { .. }
+        .Reviewed { .. } => old is .Reviewed { .. }
+        .Refresh => old is .Refresh
+        .Connect => old is .Connect
+        .Look => old is .Look
+        .Older(id) => old is .Older(other) && other == id
+        .Branches(id) => old is .Branches(other) && other == id
+        .Heard(_) | .Brought { .. } => false
+    }
+}
+
+/// For a background task. It waits for room, but not once the connection is over: nobody needs the note then.
+fn say(heard: std.sync.Channel<Note>, move note: Note) { let _ = heard.send(move note) }
+fn Notes.try_heard(n: Notes) -> Option<Note> { if n.heard.try_recv() is .Ok(note) { .Some(note) } else { .None } }
+fn Notes.try_late(n: Notes) -> Option<Note> { n.late.with_mutex({ q => q.try_remove(0) }) }
+/// The next one that is there already.
+fn Notes.try_next(n: Notes) -> Option<Note> {
+    if n.try_heard() is .Some(note) { .Some(note) } else { n.try_late() }
+}
+/// Waits for a note, but not longer than this if there is a limit.
+fn Notes.next(n: Notes, within_ns: Option<u64>) -> Result<Note, std.sync.RecvTimeoutError> {
+    if within_ns is .Some(ns) { return n.heard.recv_timeout(ns) }
+    match move (try n.heard.recv()) {
+        .Ok(note) => .Ok(note)
+        .Err(_) => .Err(.Closed)
+    }
+}

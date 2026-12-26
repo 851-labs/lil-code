@@ -45,7 +45,7 @@ struct Extras {
 
 /// Asks until the reader has no more questions.
 fn look_up(
-    a: chat.connection.sync.Api, questions: std.sync.Channel<Question>, notes: std.sync.Channel<Note>
+    a: chat.connection.sync.Api, questions: std.sync.Channel<Question>, heard: std.sync.Channel<Note>
 ) needs { chat.connection.sync.Host } {
     while (try questions.recv()) is .Ok(question) {
         let (extra, found): (Extra, Found) = match question {
@@ -58,7 +58,7 @@ fn look_up(
                 .Err(_) => .Nothing
             })
         }
-        let _ = notes.try_send(.Brought { extra, found })
+        say(heard, .Brought { extra, found })
     }
 }
 

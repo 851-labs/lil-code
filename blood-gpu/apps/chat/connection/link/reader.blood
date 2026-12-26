@@ -2,27 +2,6 @@
 /// something newer: changes that arrive during a read wait in its queue and are applied after it.
 namespace chat.connection.link
 
-/// What the reader is told, by the stream, the writer and the windows.
-enum Note {
-    Heard { pulse: chat.connection.sync.Pulse }
-    /// An answer from `look_up`.
-    Brought { extra: Extra, found: Found }
-    /// The windows show these conversations now.
-    Opened { threads: Vec<chat.ids.ThreadId> }
-    /// The windows show these projects now.
-    Visited { projects: Vec<chat.ids.ProjectId> }
-    /// The windows show the files of these conversations.
-    Reviewed { threads: Vec<chat.ids.ThreadId> }
-    /// Someone scrolled to the beginning of what is loaded.
-    Older { thread: chat.ids.ThreadId }
-    /// Someone wants to choose one of the branches of a visible project.
-    Branches { project: chat.ids.ProjectId }
-    /// Read everything again now.
-    Refresh
-    /// The same, and look for the server or start it when it is gone.
-    Connect
-}
-
 /// Why a connection ended. After `Moved` the next one follows at once.
 @derive(Copy, Eq) enum Ending { Closed, Moved, Denied, Failed }
 
@@ -71,8 +50,8 @@ fn Reader.restart(mut r: Reader) {
 
 /// Takes what was asked for before a connection began. What the last connection heard says nothing
 /// about this one: a refusal of the old token would end it at once.
-fn Reader.catch_up(mut r: Reader, notes: std.sync.Channel<Note>) needs { std.sys.Clock } {
-    while notes.try_recv() is .Ok(note) {
+fn Reader.catch_up(mut r: Reader, notes: Notes) needs { std.sys.Clock } {
+    while notes.try_next() is .Some(note) {
         if note is .Heard(_) | .Brought { .. } { continue }
         // Nothing but what was heard ends a connection that has only begun.
         let _ = r.take(move note, worker.clock_millis())
@@ -129,6 +108,7 @@ fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
         }
         .Connect if r.feed != .Open && r.view.phase is .Retrying { .. } => return .Some(.Moved)
         .Refresh | .Connect => { r.need.everything = true }
+        .Look => ()
     }
     .None
 }
@@ -205,6 +185,8 @@ priv fn Reader.pass(
         .Ok(news) => {
             if news.workspace is .Some(w) {
                 r.feed = .Placed
+                // Only the newest place counts.
+                let _ = starts.try_recv()
                 let _ = starts.try_send(w.cursor.clone())
             }
             r.adopt(move news, pass)
@@ -229,14 +211,19 @@ priv fn Reader.pass(
 fn Reader.run(
     mut r: Reader
     a: chat.connection.sync.Api
-    notes: std.sync.Channel<Note>
+    notes: Notes
     starts: std.sync.Channel<str>
     questions: std.sync.Channel<Question>
     begun: std.sync.Atomic<u64>
     publish: |move Snapshot| -> () from { publish }
 ) -> Ending needs { chat.connection.sync.Host } {
     loop {
-        while notes.try_recv() is .Ok(note) {
+        // Not until there are none, or a stream that never pauses would keep everything else waiting.
+        for _ in 0..HEARD {
+            let note = notes.try_heard() ?? break
+            if r.take(move note, worker.clock_millis()) is .Some(e) { return e }
+        }
+        while notes.try_late() is .Some(note) {
             if r.take(move note, worker.clock_millis()) is .Some(e) { return e }
         }
         let now = worker.clock_millis()
@@ -252,11 +239,9 @@ fn Reader.run(
             r.ask_for_extra(questions)
             continue
         }
-        let next = match r.wakes() {
-            .Some(at) => notes.recv_timeout((at - std.num.min(at, now)) * 1_000_000)
-            .None => waited(try notes.recv())
-        }
-        match move next {
+        let within: Option<u64> = .None
+        if r.wakes() is .Some(at) { within = .Some((at - std.num.min(at, now)) * 1_000_000) }
+        match move notes.next(within) {
             .Ok(note) => { if r.take(move note, worker.clock_millis()) is .Some(e) { return e } }
             .Err(why) => if why is .Closed { return .Closed }
         }
@@ -277,10 +262,4 @@ priv fn Reader.wakes(r: Reader) -> Option<u64> {
     if times.is_empty() { return .None }
     times.sort()
     .Some(times[0])
-}
-priv fn waited(move r: Result<Note, std.sync.ChannelClosed>) -> Result<Note, std.sync.RecvTimeoutError> {
-    match move r {
-        .Ok(note) => .Ok(note)
-        .Err(_) => .Err(.Closed)
-    }
 }

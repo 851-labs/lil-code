@@ -27,7 +27,7 @@ pub enum Update {
 @derive(Copy, Eq) pub struct Link { priv ends: u64 }
 /// The app's end of a link. `Link` is its handle for callbacks.
 linear struct Ends {
-    notes: std.sync.Sink<Note>
+    wishes: Wishes
     jobs: std.sync.Sink<Job>
     inbox: Shared<Mutex<Vec<Update>>>
 }
@@ -35,7 +35,7 @@ linear struct Ends {
 /// The background end of a link, on its way to the task that serves it. A task can't take a
 /// linear value from outside, except through a channel.
 pub linear struct FarEnds {
-    priv notes: std.sync.Channel<Note>
+    priv notes: Notes
     priv jobs: std.sync.Channel<Job>
     priv inbox: Shared<Mutex<Vec<Update>>>
 }
@@ -46,11 +46,11 @@ pub fn pair() -> (Link, std.sync.Channel<FarEnds>) {
     (Link.hold(move near), move line)
 }
 fn open_ends() -> (Ends, std.sync.Channel<FarEnds>) {
-    let notes = std.sync.Channel.unbounded<Note>()
-    let jobs = std.sync.Channel.unbounded<Job>()
+    let (wishes, notes) = open_notes()
+    let jobs = std.sync.Channel.new<Job>(WAITING)
     let inbox: Shared<Mutex<Vec<Update>>> = Shared.new_mutex<Vec<Update>>(Vec.new())
-    let near = Ends { notes: notes.sink(), jobs: jobs.sink(), inbox: inbox.share() }
-    let line = std.sync.Channel.unbounded<FarEnds>()
+    let near = Ends { wishes: move wishes, jobs: jobs.sink(), inbox: inbox.share() }
+    let line = std.sync.Channel.new<FarEnds>(1)
     let far = FarEnds { notes: move notes, jobs: move jobs, inbox: move inbox }
     match line.try_send(move far) {
         .Ok(_) => ()
@@ -73,7 +73,7 @@ pub fn serve(
 }
 priv fn hang_up(move ends: FarEnds) {
     let FarEnds { notes, jobs, inbox } = move ends
-    std.sync.Channel.release(move notes)
+    Notes.hang_up(move notes)
     std.sync.Channel.release(move jobs)
     Shared.release_mutex(move inbox)
 }
@@ -102,7 +102,7 @@ pub fn Link.connect(l: Link) { l.note(.Connect) }
 pub fn Link.refresh(l: Link) { l.note(.Refresh) }
 /// Queues a command. The answer comes back as an `Update` with the job's ticket.
 pub fn Link.send(l: Link, move job: Job) {
-    std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.jobs, move job) }
+    std.hot.with_box_mut<Ends, ()>(l.ends) { ends => ends.send(move job) }
 }
 /// Everything that happened since the last call.
 pub fn Link.take(l: Link) -> Vec<Update> {
@@ -110,10 +110,21 @@ pub fn Link.take(l: Link) -> Vec<Update> {
 }
 fn Ends.take(ends: Ends) -> Vec<Update> { ends.inbox.with_mutex() { q => std.mem.take(mut q) } }
 
-/// Nobody is told when the other end is gone: then the app is quitting.
-fn tell<T>(line: std.sync.Sink<T>, move note: T) { let _ = line.try_send(move note) }
+/// This many commands may wait. A person can't give more before the first is answered, unless the server hangs.
+const WAITING: u64 = 64
+/// A command that finds no room is answered as one that never went out.
+fn Ends.send(ends: Ends, move job: Job) {
+    match ends.jobs.try_send(move job) {
+        .Ok(_) => ()
+        .Err(.Full { item }) => ends.inbox.with_mutex() { q => q.push(.Answer(item.unsent())) }
+        // The app is quitting.
+        .Err(.Closed { .. }) => ()
+    }
+    // Without a connection, it is the reader that turns it away.
+    ends.wishes.ask(.Look)
+}
 priv fn Link.note(l: Link, move note: Note) {
-    std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.notes, move note) }
+    std.hot.with_box_mut<Ends, ()>(l.ends) { ends => ends.wishes.ask(move note) }
 }
 /// `box_new` refuses a value that has to be closed. `try_box_new` takes one, and hands it back
 /// when there is no room. The first use of the link then traps.
@@ -127,13 +138,14 @@ priv fn Link.hold(move ends: Ends) -> Link {
     }
 }
 priv fn let_go(move ends: Ends) {
-    let Ends { notes, jobs, inbox } = move ends
-    std.sync.Sink.release(move notes)
+    let Ends { wishes, jobs, inbox } = move ends
+    Wishes.let_go(move wishes)
     std.sync.Sink.release(move jobs)
     Shared.release_mutex(move inbox)
 }
 
-/// Puts an update where the app finds it. A new snapshot takes the place of one nobody took.
+/// Puts an update where the app finds it. A new snapshot takes the place of one nobody took, and there are no more
+/// answers than commands.
 fn post(inbox: Shared<Mutex<Vec<Update>>>, move update: Update) needs { worker.Wake } {
     inbox.with_mutex() { q =>
         if update is .Snapshot(_) { q.retain { u => !(u is .Snapshot(_)) } }
@@ -144,15 +156,13 @@ fn post(inbox: Shared<Mutex<Vec<Update>>>, move update: Update) needs { worker.W
 
 priv fn keep(
     config: chat.connection.sync.LinkConfig
-    notes: std.sync.Channel<Note>
+    notes: Notes
     jobs: std.sync.Channel<Job>
     inbox: Shared<Mutex<Vec<Update>>>
 ) needs { chat.connection.sync.Host, worker.Wake, std.tasks.Tasks } {
     let r = Reader {}
     let begun = std.sync.Atomic.new<u64>(0)
-    while asked_to_connect(notes, mut r) {
-        // What was asked for without a connection isn't sent later, when nobody expects it.
-        turn_away(jobs, inbox)
+    while asked_to_connect(notes, jobs, inbox, mut r) {
         let ending = Ending.Moved
         while ending is .Moved {
             r.restart()
@@ -168,14 +178,13 @@ priv fn keep(
         if ending is .Closed { return }
         if ending is .Denied { r.deny() }
         r.publish(inbox)
-        turn_away(jobs, inbox)
     }
 }
 
 priv fn connection(
     config: chat.connection.sync.LinkConfig
     mut r: Reader
-    notes: std.sync.Channel<Note>
+    notes: Notes
     jobs: std.sync.Channel<Job>
     begun: std.sync.Atomic<u64>
     inbox: Shared<Mutex<Vec<Update>>>
@@ -188,29 +197,32 @@ priv fn connection(
     r.view.device_id = a.hello.device_id.clone()
     r.view.client_id = a.current()?.client_id
     r.view.commands = a.commands()
-    session(a, mut r, notes, jobs, begun, inbox)
+    session(a, mut r, notes, notes.heard, jobs, begun, inbox)
 }
 
 /// One connection: a task that follows the changes, one that writes in order, one that asks for extras, and the reader.
+/// `heard` is the part of `notes` that the tasks may have.
 priv fn session(
     a: chat.connection.sync.Api
     mut r: Reader
-    notes: std.sync.Channel<Note>
+    notes: Notes
+    heard: std.sync.Channel<Note>
     jobs: std.sync.Channel<Job>
     begun: std.sync.Atomic<u64>
     inbox: Shared<Mutex<Vec<Update>>>
 ) -> Ending needs { chat.connection.sync.Host, worker.Wake, std.tasks.Tasks } {
     r.catch_up(notes)
-    let starts = std.sync.Channel.unbounded<str>()
+    // The newest place, and the one question that may be open.
+    let starts = std.sync.Channel.new<str>(1)
     defer std.sync.Channel.release(move starts)
-    let questions = std.sync.Channel.unbounded<Question>()
+    let questions = std.sync.Channel.new<Question>(1)
     defer std.sync.Channel.release(move questions)
     scope {
-        let feed = fork { a.follow(starts) { move pulse => { let _ = notes.try_send(.Heard(move pulse)) } } }
+        let feed = fork { a.follow(starts) { move pulse => say(heard, .Heard(move pulse)) } }
         defer std.tasks.Task.cancel(move feed)
-        let writer = fork { write(a, notes, jobs, begun, inbox) }
+        let writer = fork { write(a, heard, jobs, begun, inbox) }
         defer std.tasks.Task.cancel(move writer)
-        let clerk = fork { look_up(a, questions, notes) }
+        let clerk = fork { look_up(a, questions, heard) }
         defer std.tasks.Task.cancel(move clerk)
         r.run(a, notes, starts, questions, begun) { move snapshot => post(inbox, .Snapshot(move snapshot)) }
     }
@@ -220,7 +232,7 @@ priv fn session(
 /// one takes them over, or turns them away.
 priv fn write(
     a: chat.connection.sync.Api
-    notes: std.sync.Channel<Note>
+    heard: std.sync.Channel<Note>
     jobs: std.sync.Channel<Job>
     begun: std.sync.Atomic<u64>
     inbox: Shared<Mutex<Vec<Update>>>
@@ -233,7 +245,7 @@ priv fn write(
             let arranged = answer is .Sidebar { failure: .None, .. }
             post(inbox, .Answer((move answer).after(begun.load(.SeqCst))))
             // Whoever made the edit waits for a read that is sure to have it.
-            if arranged { let _ = notes.try_send(.Refresh) }
+            if arranged { say(heard, .Refresh) }
         }
     }
 }
@@ -248,16 +260,27 @@ priv fn turn_away(jobs: std.sync.Channel<Job>, inbox: Shared<Mutex<Vec<Update>>>
     while jobs.try_recv() is .Ok(job) { post(inbox, .Answer(job.unsent())) }
 }
 
-/// Waits for the person. Windows may still open conversations meanwhile.
-priv fn asked_to_connect(notes: std.sync.Channel<Note>, mut r: Reader) -> bool {
-    while (try notes.recv()) is .Ok(note) {
-        if note is .Connect { return true }
-        match move note {
-            .Opened(threads) => { r.shown.threads = threads }
-            .Visited(projects) => { r.shown.projects = projects }
-            .Reviewed(threads) => { r.reviewed = threads }
-            .Heard(_) | .Brought { .. } | .Older(_) | .Branches(_) | .Refresh | .Connect => ()
+/// Waits for the person. Windows may still open conversations meanwhile. What they ask to be done without a connection
+/// is turned away at once, and isn't sent later, when nobody expects it.
+priv fn asked_to_connect(
+    notes: Notes, jobs: std.sync.Channel<Job>, inbox: Shared<Mutex<Vec<Update>>>, mut r: Reader
+) -> bool needs { worker.Wake } {
+    while (try notes.heard.recv()) is .Ok(first) {
+        let next: Option<Note> = .Some(first)
+        while next is .Some(note) {
+            match move note {
+                .Connect => {
+                    turn_away(jobs, inbox)
+                    return true
+                }
+                .Opened(threads) => { r.shown.threads = threads }
+                .Visited(projects) => { r.shown.projects = projects }
+                .Reviewed(threads) => { r.reviewed = threads }
+                .Heard(_) | .Brought { .. } | .Older(_) | .Branches(_) | .Refresh | .Look => ()
+            }
+            next = notes.try_next()
         }
+        turn_away(jobs, inbox)
     }
     false
 }

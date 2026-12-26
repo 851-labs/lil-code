@@ -10,7 +10,7 @@ fn config() -> chat.connection.sync.LinkConfig {
 }
 
 /// Takes updates every few milliseconds until `enough`, and returns every snapshot on the way.
-priv fn Ends.soon(
+fn Ends.soon(
     l: Ends
     enough: Snapshot -> bool from { enough }
 ) -> Vec<Snapshot> needs { std.tasks.Tasks } fails { chat.connection.service.Failure } {
@@ -27,13 +27,13 @@ priv fn Ends.soon(
     fail .Unconfirmed
 }
 /// A connected link that shows the conversation as it is now.
-priv fn Ends.begin(l: Ends) needs { std.tasks.Tasks, Play } fails { chat.connection.service.Failure } {
-    tell(l.notes, Note.Opened { threads: [chat.ids.ThreadId.new("t")] })
-    tell(l.notes, Note.Connect)
+fn Ends.begin(l: Ends) needs { std.tasks.Tasks, Play } fails { chat.connection.service.Failure } {
+    l.wishes.ask(Note.Opened { threads: [chat.ids.ThreadId.new("t")] })
+    l.wishes.ask(Note.Connect)
     let _ = l.soon() { w => shows(w, Play.look().revision) }?
 }
 /// The lists and the open conversation, both as of `revision`.
-priv fn shows(w: Snapshot, revision: u64) -> bool {
+fn shows(w: Snapshot, revision: u64) -> bool {
     let page = w.transcripts.get_view(chat.ids.ThreadId.new("t"))
     w.phase is .Ready && w.threads.len() == 1 && w.threads[0].title == "$revision"
         && page is .Some(t) && t.thread.title == "$revision"
@@ -41,7 +41,7 @@ priv fn shows(w: Snapshot, revision: u64) -> bool {
 
 /// Runs `play` with a link that is served in the background, then cancels that task and closes both.
 /// What `play` returns is judged outside, because an assertion can't cross into a task.
-priv fn rehearse<T: std.Portable>(
+fn rehearse<T: std.Portable>(
     seed: u64
     play: |mut Ends| -> Result<T, chat.connection.service.Failure>
 ) -> T needs { Rehearsed } fails { chat.connection.service.Failure } {
@@ -59,7 +59,7 @@ priv fn rehearse<T: std.Portable>(
 priv const CHANGES: u64 = 30
 
 /// Changes the server again and again, while its stream breaks, repeats itself and loses its place.
-priv fn storm(
+fn storm(
     l: Ends
     seed: u64
 ) -> Vec<Snapshot> needs { std.tasks.Tasks, Play } fails { chat.connection.service.Failure } {
@@ -112,7 +112,7 @@ priv fn fail_for_a_while(
         w.passes.clear()
         w.failing = 1000
     } }
-    tell(l.notes, Note.Refresh)
+    l.wishes.ask(Note.Refresh)
     after(30_000)
     Play.change() { w => {
         w.failing = 0
@@ -154,7 +154,7 @@ priv fn arrange_in_a_storm(
             if cut { w.cuts += 1 }
         } }
         after(rng.below(200).to_i64())
-        tell(l.jobs, Job.Arrange { ticket: .new(i + 1), edit: .Create { id: .new("temporary"), name: "Work" } })
+        l.send(Job.Arrange { ticket: .new(i + 1), edit: .Create { id: .new("temporary"), name: "Work" } })
         after(rng.below(200).to_i64())
         heard.append_move(l.take())
     }
@@ -200,8 +200,8 @@ priv fn ask_for_all(
         let ticket = core.Ticket.new(n)
         asked.push(n)
         match rng.below(2) {
-            0 => tell(l.jobs, Job.Arrange { ticket, edit: .Create { id: .new("temporary"), name: "Work" } })
-            _ => tell(l.jobs, Job.Reply {
+            0 => l.send(Job.Arrange { ticket, edit: .Create { id: .new("temporary"), name: "Work" } })
+            _ => l.send(Job.Reply {
                 ticket, id: .new("r$n"), project: .None, thread: .new("t"), head: .new("u"), access: .None, prompt: "Go"
             })
         }
@@ -216,12 +216,12 @@ priv fn ask_for_all(
                 w.cuts += 1
             }
         } }
-        if trouble == 3 { tell(l.notes, Note.Connect) }
+        if trouble == 3 { l.wishes.ask(Note.Connect) }
         after(rng.below(150).to_i64())
         answered.append_move(tickets(l.take()))
     }
     // The person connects again if that is needed.
-    tell(l.notes, Note.Connect)
+    l.wishes.ask(Note.Connect)
     for _ in 0..30 {
         after(500)
         answered.append_move(tickets(l.take()))
@@ -257,10 +257,10 @@ priv fn end_a_turn(l: Ends) -> Snapshot needs { std.tasks.Tasks, Play } fails { 
         w.branches = ["main"]
         w.silent = 2
     } }
-    tell(l.notes, Note.Opened { threads: [thread.clone()] })
-    tell(l.notes, Note.Visited { projects: [project.clone()] })
-    tell(l.notes, Note.Reviewed { threads: [thread.clone()] })
-    tell(l.notes, Note.Connect)
+    l.wishes.ask(Note.Opened { threads: [thread.clone()] })
+    l.wishes.ask(Note.Visited { projects: [project.clone()] })
+    l.wishes.ask(Note.Reviewed { threads: [thread.clone()] })
+    l.wishes.ask(Note.Connect)
     // The conversation is there before anybody answered about its project.
     let first = l.soon() { w => shows(w, 1) }?
     if first[first.len() - 1].branches.contains(project) { fail .Unreadable }
@@ -293,9 +293,9 @@ priv fn branch_in_a_terminal(
     Play.change() { w => {
         w.branches = ["main"]
     } }
-    tell(l.notes, Note.Opened { threads: [] })
-    tell(l.notes, Note.Visited { projects: [project.clone()] })
-    tell(l.notes, Note.Connect)
+    l.wishes.ask(Note.Opened { threads: [] })
+    l.wishes.ask(Note.Visited { projects: [project.clone()] })
+    l.wishes.ask(Note.Connect)
     let first = l.soon() { w => w.branches.contains(project) }?
     Play.change() { w => {
         w.branches = ["main", "topic"]
@@ -303,7 +303,7 @@ priv fn branch_in_a_terminal(
     after(2000)
     let before = first[first.len() - 1].branches.get_cloned(project) ?? []
     for u in l.take() { if u is .Snapshot(w) { before = w.branches.get_cloned(project) ?? [] } }
-    tell(l.notes, Note.Branches { project: project.clone() })
+    l.wishes.ask(Note.Branches { project: project.clone() })
     let seen = l.soon() { w => w.branches.get_cloned(project) is .Some(names) && names.len() == 2 }?
     (before, seen[seen.len() - 1].branches.get_cloned(project) ?? [])
 }
@@ -320,7 +320,7 @@ priv fn work_on_beside_git(
 ) -> Vec<u64> needs { std.tasks.Tasks, std.sys.Clock, Play } fails { chat.connection.service.Failure } {
     let (thread, project) = (chat.ids.ThreadId.new("t"), chat.ids.ProjectId.new("p"))
     l.begin()?
-    tell(l.notes, Note.Reviewed { threads: [thread.clone()] })
+    l.wishes.ask(Note.Reviewed { threads: [thread.clone()] })
     Play.change() { w => {
         w.diff_ms = 30_000
         w.finish("topic")
@@ -335,8 +335,8 @@ priv fn work_on_beside_git(
         waits.push(worker.clock_millis() - begun)
     }
     // Nobody needs the files any more, and what comes for them later is dropped.
-    tell(l.notes, Note.Opened { threads: [] })
-    tell(l.notes, Note.Visited { projects: [project.clone()] })
+    l.wishes.ask(Note.Opened { threads: [] })
+    l.wishes.ask(Note.Visited { projects: [project.clone()] })
     let last = l.soon() { w => w.branches.contains(project) }?
     if last[last.len() - 1].changes.contains(thread) { fail .Unreadable }
     waits
@@ -356,7 +356,7 @@ priv fn leave_a_read(
     Play.change() { w => {
         w.delay_ms = 60_000
     } }
-    tell(l.notes, Note.Refresh)
+    l.wishes.ask(Note.Refresh)
     after(200)
     worker.clock_millis()
 }
@@ -373,7 +373,7 @@ priv fn quit_at_work(l: Ends) needs { std.tasks.Tasks, Play } fails { chat.conne
     l.begin()?
     Play.change() { w => w.delay_ms = 60_000 }
     for i in 0..3 {
-        tell(l.jobs, Job.Arrange { ticket: .new(10 + i), edit: .Create { id: .new("temporary"), name: "Work" } })
+        l.send(Job.Arrange { ticket: .new(10 + i), edit: .Create { id: .new("temporary"), name: "Work" } })
     }
     after(200)
 }
@@ -394,15 +394,15 @@ priv fn reconnect_while_refused(
         w.delay_ms = 600
     } }
     // Opened afresh, so that only the conversation is read and the stream stays as it is.
-    tell(l.notes, Note.Opened { threads: [] })
-    tell(l.notes, Note.Opened { threads: [chat.ids.ThreadId.new("t")] })
+    l.wishes.ask(Note.Opened { threads: [] })
+    l.wishes.ask(Note.Opened { threads: [chat.ids.ThreadId.new("t")] })
     after(100)
     Play.change() { w => {
         w.refusal = .Some(.Rejected { status: 401, code: "refused", message: "" })
         w.cuts += 1
     } }
     after(50)
-    tell(l.notes, Note.Connect)
+    l.wishes.ask(Note.Connect)
     after(400)
     Play.change() { w => {
         w.step()
@@ -414,5 +414,18 @@ test "what the last connection heard says nothing about the next" (seed: u64) {
     provide { Rehearsal } {
         let seen = rehearse<Vec<Snapshot>>(seed) { l => try reconnect_while_refused(l) }?
         assert !seen.view_of().any({ w => w.phase is .Denied })
+    }
+}
+
+/// Asks for something before there is a connection. Returns what came back without one.
+priv fn ask_too_early(l: Ends) -> Vec<u64> needs { std.tasks.Tasks } fails { chat.connection.service.Failure } {
+    l.send(Job.Arrange { ticket: .new(7), edit: .Create { id: .new("temporary"), name: "Work" } })
+    after(10)
+    tickets(l.take())
+}
+test "what is asked for without a connection is turned away at once" (seed: u64) {
+    provide { Rehearsal } {
+        assert rehearse<Vec<u64>>(seed) { l => try ask_too_early(l) }? == [7]
+        assert Play.look().made == 0
     }
 }

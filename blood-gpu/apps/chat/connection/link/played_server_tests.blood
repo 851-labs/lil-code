@@ -32,6 +32,8 @@ struct World {
     failing: u64 = 0
     /// How long each call takes.
     delay_ms: i64 = 1
+    /// One event goes out in this time, so a stream can be cut inside a group.
+    stream_step_ms: i64 = 5
     /// When each pass over the lists began, in milliseconds.
     passes: Vec<u64> = []
     /// Calls that run now, and the most that ever ran at once.
@@ -44,8 +46,6 @@ struct World {
 struct Said { group: u64, id: str, data: str }
 shareable service Play { fn look() -> World; fn change(edit: |mut World| -> ()) }
 
-/// One event goes out in this time, so a stream can be cut inside a group.
-priv const STREAM_STEP_MS: i64 = 5
 
 layer Played: Play, chat.connection.sync.Transport, chat.connection.service.Helper needs {
     std.tasks.Tasks, std.sys.Clock
@@ -108,7 +108,7 @@ layer Played: Play, chat.connection.sync.Transport, chat.connection.service.Help
                 place += 1
                 if !tell(.Event { id: event.id.clone(), data: event.data.clone() }) { return }
             }
-            std.tasks.sleep(std.time.millis(STREAM_STEP_MS)) ?? return
+            std.tasks.sleep(std.time.millis(start.stream_step_ms)) ?? return
         }
     }
 }
@@ -242,6 +242,11 @@ fn World.page(w: World) -> chat.protocol.History fails { std.json.Bad } {
     page
 }
 
+/// The same with threads and the time of this computer.
+layer Threaded = {
+    std.tasks.PoolTasks, std.sys.Clock.Live, std.sys.MemFs, std.sys.Random.Fixed, worker.Wake.Silent,
+    chat.connection.service.Secrets.Memory, Played
+}
 /// Everything a link needs, on fibers and in virtual time.
 layer Rehearsal = {
     std.tasks.Tasks.Deterministic, std.tasks.SimClock, std.sys.MemFs, std.sys.Random.Fixed, worker.Wake.Silent,
