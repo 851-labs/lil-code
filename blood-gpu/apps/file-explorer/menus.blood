@@ -44,11 +44,6 @@ priv fn State.menus(s: State, o: block.Offer) -> ui.Menu<Msg> {
     }
     m.menu("Edit") { mut e =>
         s.fill(o, "Edit", mut e)
-        e.line()
-        e.standard(.Cut)
-        e.standard(.Copy)
-        e.standard(.Paste)
-        e.standard(.SelectAll)
     }
     m.menu("View") { mut w =>
         s.fill(o, "View", mut w)

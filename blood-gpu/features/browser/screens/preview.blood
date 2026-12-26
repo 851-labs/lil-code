@@ -75,14 +75,14 @@ fn State.draw_gallery(s: State, size: ui.Size, p: kit.Palette, mut v: ui.View<Ms
     }
 }
 fn State.heed_gallery(mut s: State, move out: kit.gallery.Out, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
-    needs { model.browser.Folders, model.browser.Jobs, model.browser.Opener } {
+    needs { model.browser.Folders, model.browser.Jobs } {
     match move out {
         .Chose => {
             s.coming = []
             s.renames_coming = false
         }
         .Opened(path) => return s.open([move path], mut cmds)
-        .Menu(one) => cmds.context_menu(s.file_menu(one is .Some(_)))
+        .Menu(one) => s.open_menu(one is .Some(_), mut cmds)
         .Typed { id, name } => {
             let problem = s.name_problem(id, name)
             s.gallery.set_problem(problem)

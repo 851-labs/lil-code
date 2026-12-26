@@ -5,7 +5,7 @@ namespace file_explorer
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
     needs {
         model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener, model.browser.News
-        file_pictures.Service
+        model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, file_pictures.Service
     } {
     s.handle(move msg, mut cmds)
     loop {
@@ -19,7 +19,8 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
 
 priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
     needs {
-        model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener, file_pictures.Service
+        model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener
+        model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, file_pictures.Service
     } {
     match move msg {
         .Start => {
@@ -34,6 +35,9 @@ priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>)
             s.answer(id, move asks, mut cmds)
         }
         .Heard(news) => s.hear(news, mut cmds)
+        .Looked(news) => for l in news {
+            for id in [t.id for t in s.tabs] { s.handle(.In(id, .Looked(l)), mut cmds) }
+        }
         .Run(command) => s.run(command, mut cmds)
         .Key(m) => {
             let .Some(i) = s.at(s.shown) else { return }
@@ -91,7 +95,7 @@ priv fn State.number(s: State, id: str) -> u64 {
 }
 /// Asks first if something is unfinished in one of them.
 priv fn State.close(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
-    needs { model.browser.Folders, model.browser.Jobs } {
+    needs { model.browser.Folders, model.browser.Jobs, model.outside.QuickLook } {
     for t in s.tabs {
         if !ids.contains(t.id) { continue }
         if t.browser.offer().leave is .Asks { title, text, go, stay } {
@@ -106,7 +110,7 @@ priv fn State.close(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
 }
 /// Without a tab there is no window, and nothing left to do.
 priv fn State.drop(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
-    needs { model.browser.Folders, model.browser.Jobs } {
+    needs { model.browser.Folders, model.browser.Jobs, model.outside.QuickLook } {
     let at = s.at(s.shown) ?? 0
     for id in ids {
         let .Some(i) = s.at(id) else { continue }
@@ -118,7 +122,10 @@ priv fn State.drop(mut s: State, ids: Vec<u64>, mut cmds: ui.Cmds<Msg>)
 }
 
 priv fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>)
-    needs { model.browser.Folders, model.browser.Jobs, model.browser.Opener, file_pictures.Service } {
+    needs {
+        model.browser.Folders, model.browser.Jobs, model.browser.Opener, model.outside.QuickLook
+        model.outside.Clipboard, file_pictures.Service
+    } {
     let .Some(i) = s.at(s.shown) else { return }
     if act_called(command) is .Some(a) {
         let n = s.tabs.len()
@@ -150,7 +157,10 @@ priv fn State.hear(mut s: State, news: Vec<model.browser.Heard>, mut cmds: ui.Cm
 }
 /// What only the window can do for the browser with this number.
 priv fn State.answer(mut s: State, id: u64, move asks: Vec<block.Ask>, mut cmds: ui.Cmds<Msg>)
-    needs { model.browser.Folders, model.browser.Jobs, model.browser.Opener, file_pictures.Service } {
+    needs {
+        model.browser.Folders, model.browser.Jobs, model.browser.Opener, model.outside.QuickLook
+        model.outside.Clipboard, file_pictures.Service
+    } {
     for a in move asks {
         match move a {
             .Open(paths) => { let _ = model.browser.Opener.open(paths, .None) }

@@ -5,7 +5,7 @@ Package {
     deps: [
         Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }
         Dep { name: "block", allow_ffi: true }, Dep { name: "replay", allow_ffi: true }
-        Dep { name: "file_pictures", allow_ffi: true }, Dep { name: "model.browser" }
+        Dep { name: "file_pictures", allow_ffi: true }, Dep { name: "model.browser" }, Dep { name: "model.outside" }
         Dep { name: "client.browser", allow_ffi: true }
     ]
     // For the command line.

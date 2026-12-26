@@ -51,6 +51,9 @@ fn State.can(s: State, a: Act) -> bool {
     let trash = s.spot is .Trash
     match a {
         .Open => n > 0, .OpenInTab => n > 0 && s.chosen().any({ path => s.opens(path) })
+        .QuickLook | .Copy | .Share => n > 0, .SelectAll => s.count() > 0
+        // The menu would have to look at the clipboard all the time, so it only asks for a folder.
+        .Paste | .MoveHere => s.folder() is .Some(_)
         .NewFolder => lies_in, .NewFolderWith => lies_in && n > 0
         .Rename => n == 1 && !trash, .Duplicate | .Alias | .Compress => n > 0 && !trash
         .Trash => n > 0 && !trash, .PutBack => n > 0 && trash, .Erase => n > 0
@@ -101,6 +104,9 @@ priv fn State.titled(s: State, a: Act) -> str {
     if a is .Undo && s.past.undo() is .Some(d) { return "Undo ${d.title}" }
     if a is .Redo && s.past.redo() is .Some(d) { return "Redo ${d.title}" }
     let all = s.count_chosen()
+    if a is .QuickLook | .Copy && all > 0 {
+        return if all == 1 { "$title ${named(s.chosen())}" } else { "$title $all Items" }
+    }
     if all > 1 && a is .Trash | .Duplicate | .Alias | .Compress | .Open { "$title ($all items)" } else { title }
 }
 
@@ -140,11 +146,15 @@ priv fn menus() -> Vec<block.Menu> {
     [
         block.Menu { title: "File", entries: [
             does(.NewFolder), does(.NewFolderWith), does(.Open), does(.OpenInTab), .Line
+            does(.QuickLook), does(.Share), .Line
             does(.Rename), does(.Duplicate), does(.Alias), does(.Compress), .Line
             does(.Trash), does(.PutBack), does(.Erase), does(.EmptyTrash), does(.Eject), .Line, does(.Find)
         ] }
         block.Menu { title: "Edit", entries: [
-            .Edits { command: "undo", text: .Undo }, .Edits { command: "redo", text: .Redo }
+            .Edits { command: "undo", text: .Undo }, .Edits { command: "redo", text: .Redo }, .Line
+            .Edits { command: "cut", text: .Cut }, .Edits { command: "copy", text: .Copy }
+            .Edits { command: "paste", text: .Paste }, does(.MoveHere)
+            .Edits { command: "select-all", text: .SelectAll }
         ] }
         block.Menu { title: "View", entries: [
             does(.AsIcons), does(.AsList), does(.AsColumns), does(.AsGallery), .Line
@@ -181,8 +191,8 @@ fn State.bar(s: State) -> block.Bar {
             ] }
             block.Group { id: "groups", label: "Group", each: 43.0, buttons: [move groups] }
             block.Group { id: "actions", label: "Actions", each: 33.0, buttons: [
-                // Sharing and tags wait for the parts that do them.
-                block.Button { command: "share", name: "Share", symbol: .SquareAndArrowUp, enabled: false }
+                s.button(.Share, .SquareAndArrowUp, "Share")
+                // Tags wait for the part that does them.
                 block.Button { command: "tags", name: "Edit Tags", symbol: .Tag, enabled: false }
                 move more
             ] }

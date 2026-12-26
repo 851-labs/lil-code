@@ -2,7 +2,8 @@
 namespace client.browser
 
 @derive(Copy, Eq, std.Variants) enum Act {
-    Open, OpenInTab, NewFolder, NewFolderWith, Rename, Duplicate, Alias, Compress, Trash, PutBack, Erase, EmptyTrash
+    Open, OpenInTab, QuickLook, Copy, Paste, MoveHere, SelectAll, Share
+    NewFolder, NewFolderWith, Rename, Duplicate, Alias, Compress, Trash, PutBack, Erase, EmptyTrash
     Eject, Find, Undo, Redo
     AsIcons, AsList, AsColumns, AsGallery, SideBar, PathBar, StatusBar, Hidden
     Back, Forward, Enclosing
@@ -14,6 +15,9 @@ namespace client.browser
 fn Act.facts(a: Act) -> (view str, view str, view str) {
     match a {
         .Open => ("open", "Open", "cmd+o, cmd+down"), .OpenInTab => ("open-tab", "Open in New Tab", "ctrl+cmd+o")
+        .QuickLook => ("quick-look", "Quick Look", "cmd+y"), .Copy => ("copy", "Copy", "cmd+c")
+        .Paste => ("paste", "Paste", "cmd+v"), .MoveHere => ("move-here", "Move Here", "opt+cmd+v")
+        .SelectAll => ("select-all", "Select All", "cmd+a"), .Share => ("share", "Share…", "")
         .NewFolder => ("new-folder", "New Folder", "shift+cmd+n")
         .NewFolderWith => ("new-folder-with", "New Folder with Selection", "ctrl+cmd+n")
         .Rename => ("rename", "Rename", "enter"), .Duplicate => ("duplicate", "Duplicate", "cmd+d")
@@ -42,7 +46,8 @@ fn Act.id(a: Act) -> str { "${a.facts().0}" }
 /// Where the files have the keyboard. In a text these keys mean something else.
 pub const IN_FILES: str = "files"
 fn Act.is_for_files(a: Act) -> bool {
-    a is .Rename | .Trash | .Undo | .Redo | .Open | .Enclosing | .Erase | .EmptyTrash
+    a is .Copy | .Paste | .MoveHere | .SelectAll | .Rename | .Trash | .Undo | .Redo
+        | .Open | .Enclosing | .Erase | .EmptyTrash
 }
 fn act_called(id: str) -> Option<Act> {
     for a in Act.values() { if a.facts().0 == id { return .Some(a) } }

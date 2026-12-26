@@ -13,6 +13,13 @@ pub enum Msg {
     Carry(kit.reorder.CarryMsg)
     Path(kit.bars.BarMsg)
     Run(str)
+    OpenWith(str)
+    /// News of Quick Look, of this browser or another.
+    Looked(model.outside.Looked)
+    /// Where the button for sharing is in the window.
+    ShareFrom(model.outside.Frame)
+    /// The menu with this number has waited long enough for the names of the apps.
+    MenuNow(u64)
     Go(model.browser.Spot)
     Group(Option<model.browser.By>)
     Sort(model.browser.By)
@@ -81,6 +88,17 @@ pub struct State {
     /// What else was asked for, to say why when it fails.
     pub asked: Vec<core.Ticket> = []
     pub jobs: Vec<Job> = []
+    /// Quick Look is open for this browser, with these files.
+    pub looks: Option<core.Ticket> = .None
+    pub looked: Vec<str> = []
+    pub shares: bool = false
+    /// The file whose apps were asked for last, and what they are.
+    pub apps_of: str = ""
+    pub apps_asked: Option<core.Ticket> = .None
+    pub apps: Vec<model.browser.App> = []
+    /// The number of the last menu for files, and whether it still waits for the apps.
+    pub menu: u64 = 0
+    pub menu_waits: bool = false
     /// These are chosen as soon as they are listed. The only one can get a new name then.
     pub coming: Vec<str> = []
     pub renames_coming: bool = false
@@ -193,6 +211,11 @@ fn State.item(s: State, path: str) -> Option<model.browser.Item> {
     if l.find(path) is .Some(i) { return .Some(l.items[i].clone()) }
     for d in s.deep { if d.listing.find(path) is .Some(i) { return .Some(d.listing.items[i].clone()) } }
     .None
+}
+/// All that are shown, in the column with the keyboard if there are several.
+fn State.all(s: State) -> Vec<str> {
+    if s.look is .Columns { for d in s.deep { if d.path == s.columns.active() { return paths_of(d.listing) } } }
+    if s.listing is .Some(l) { paths_of(l) } else { [] }
 }
 /// How many files are shown, in the column with the keyboard if there are several.
 fn State.count(s: State) -> u64 {

@@ -8,7 +8,13 @@ priv const HOME: str = "/Home/sam"
 /// One of the two browsers, by its number, and what happened in it.
 struct Told { at: u64, msg: Msg }
 /// A layer's world, and the browsers that run on it.
-struct Disk { world: model.browser.samples.BrowserWorld, blocks: Vec<State> }
+struct Disk {
+    world: model.browser.samples.BrowserWorld
+    blocks: Vec<State>
+    looks: model.outside.samples.LookWorld = model.outside.samples.LookWorld.new()
+    board: model.outside.samples.ClipboardWorld = model.outside.samples.ClipboardWorld.new()
+    sharing: model.outside.samples.SharingWorld = model.outside.samples.SharingWorld.new()
+}
 /// Browsers 0 and 1 are on the first disk, and 2 is on the other.
 struct Page { disks: Vec<Disk>, asks: Vec<block.Ask> = [] }
 
@@ -37,14 +43,25 @@ impl ui.App<Told> for Page {
 priv fn Disk.on(mut d: Disk, msg: Told, first: u64, mut cmds: ui.Cmds<Told>) -> Vec<block.Ask> {
     let asks: Vec<block.Ask> = []
     let held = std.sync.Mutex.new(std.mem.replace(mut d.world, model.browser.samples.BrowserWorld.new("/")))
+    let looks = std.sync.Mutex.new(std.mem.replace(mut d.looks, model.outside.samples.LookWorld.new()))
+    let board = std.sync.Mutex.new(std.mem.replace(mut d.board, model.outside.samples.ClipboardWorld.new()))
+    let sharing = std.sync.Mutex.new(std.mem.replace(mut d.sharing, model.outside.samples.SharingWorld.new()))
     provide {
         model.browser.samples.MockFolders(held), model.browser.samples.MockJobs(held)
         model.browser.samples.MockErase(held), model.browser.samples.MockOpener(held)
-        model.browser.samples.MockNews(held)
+        model.browser.samples.MockNews(held), model.outside.samples.QuickLookMock(looks)
+        model.outside.samples.ClipboardMock(board), model.outside.samples.SharingMock(sharing)
     } {
         let at = msg.at
         asks = cmds.scope(|move msg: Msg| -> Told { Told { at, msg: move msg } }) { mut c =>
             d.blocks[at - first].on(msg.msg.clone(), mut c)
+        }
+        for l in model.outside.QuickLook.take() {
+            for i in 0..d.blocks.len() {
+                let _ = cmds.scope(|move msg: Msg| -> Told { Told { at: first + i, msg: move msg } }) { mut c =>
+                    d.blocks[i].on(.Looked(l), mut c)
+                }
+            }
         }
         loop {
             let news = model.browser.News.take()
@@ -59,6 +76,9 @@ priv fn Disk.on(mut d: Disk, msg: Told, first: u64, mut cmds: ui.Cmds<Told>) -> 
         }
     }
     d.world = std.sync.Mutex.into_inner(move held)
+    d.looks = std.sync.Mutex.into_inner(move looks)
+    d.board = std.sync.Mutex.into_inner(move board)
+    d.sharing = std.sync.Mutex.into_inner(move sharing)
     asks
 }
 priv fn disk(look: Look, folders: [str]) -> Disk {
@@ -248,4 +268,56 @@ test "the gallery shows one file large, and keeps what was chosen in another vie
     d.frames(6)
     assert d.page.disks[0].blocks[1].chosen() == ["$HOME/Documents/Letter to Ana.pages"]
     assert d.shows("Letter to Ana.pages")
+}
+
+priv fn looks(d: kit.testing.Desk<Page, Told>) -> Vec<str> { [f.path.clone() for f in d.page.disks[0].looks.shown] }
+test "Space looks into what is chosen, and arrows there choose the next one" {
+    let d = opened(.Icons)
+    choose(mut d, 1, "$HOME/Documents/Lease.pdf")
+    run(mut d, 1, "as-list")
+    key(mut d, .Space)
+    assert looks(d) == ["$HOME/Documents/Lease.pdf"]
+    d.page.disks[0].looks.press(.Down)
+    run(mut d, 1, "nothing")
+    assert looks(d) == ["$HOME/Documents/Letter to Ana.pages"]
+    assert d.page.disks[0].blocks[1].chosen() == ["$HOME/Documents/Letter to Ana.pages"]
+    // The other browser has nothing to do with it.
+    assert d.page.disks[0].blocks[0].chosen().is_empty() && d.page.disks[0].blocks[0].looks is .None
+    for look in ["as-icons", "as-columns", "as-gallery"] {
+        run(mut d, 1, look)
+        key(mut d, .Space)
+        assert looks(d).is_empty()
+        key(mut d, .Space)
+        assert looks(d) == ["$HOME/Documents/Letter to Ana.pages"]
+    }
+}
+test "how files are pasted says whether they are copied or moved" {
+    let d = opened(.List)
+    choose(mut d, 1, "$HOME/Documents/Lease.pdf")
+    run(mut d, 1, "copy")
+    run(mut d, 1, "paste")
+    // In its own folder the copy has a name of its own.
+    assert d.page.disks[0].world.has("$HOME/Documents/Lease copy.pdf") && has(d, "$HOME/Documents/Lease.pdf")
+    run(mut d, 0, "paste")
+    assert has(d, "$HOME/Lease.pdf") && has(d, "$HOME/Documents/Lease.pdf")
+    run(mut d, 0, "undo")
+    assert !has(d, "$HOME/Lease.pdf")
+    run(mut d, 0, "move-here")
+    assert has(d, "$HOME/Lease.pdf") && !has(d, "$HOME/Documents/Lease.pdf")
+    run(mut d, 0, "undo")
+    assert has(d, "$HOME/Documents/Lease.pdf")
+}
+test "sharing offers what is chosen, and Open With has the apps for it" {
+    let d = opened(.Icons)
+    choose(mut d, 0, "$HOME/Documents")
+    run(mut d, 0, "share")
+    assert d.page.disks[0].sharing.offered == ["$HOME/Documents"]
+    choose(mut d, 1, "$HOME/Documents/Lease.pdf")
+    d.say(Told { at: 1, msg: .Grid(.Menu { cell: .Some(1), keys: false }) })
+    d.frames(6)
+    let s: view State = d.page.disks[0].blocks[1]
+    assert !s.apps.is_empty() && !s.menu_waits
+    let app = s.apps[s.apps.len() - 1].path.clone()
+    d.say(Told { at: 1, msg: .OpenWith(app.clone()) })
+    assert d.page.disks[0].world.opened == [("$HOME/Documents/Lease.pdf", .Some(app))]
 }

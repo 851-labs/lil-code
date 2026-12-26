@@ -10,7 +10,8 @@ pub fn State.start(mut s: State) needs { model.browser.Folders, file_pictures.Se
     s.wants = .Some(.Files)
 }
 /// It is gone for good: what it has asked for ends.
-pub fn State.close(mut s: State) needs { model.browser.Folders, model.browser.Jobs } {
+pub fn State.close(mut s: State) needs { model.browser.Folders, model.browser.Jobs, model.outside.QuickLook } {
+    s.end_look()
     if s.listing is .Some(l) { model.browser.Folders.leave(l.ticket) }
     s.listing = .None
     s.drop_deep()
@@ -64,7 +65,19 @@ priv fn State.end_search(mut s: State) {
 }
 
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
-    needs { model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener } {
+    needs {
+        model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener
+        model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing
+    } {
+    let asks = s.handle(move msg, mut cmds)
+    s.follow_choice()
+    asks
+}
+priv fn State.handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
+    needs {
+        model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener
+        model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing
+    } {
     match move msg {
         .Placed { box, w } => {
             s.box = box
@@ -96,26 +109,16 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
         .Run(command) => return s.run(command, mut cmds)
         .Go(spot) => s.go(move spot, mut cmds)
         .Carry(m) => s.carry.on(move m, mut cmds)
-        .List(m) => {
-            let (listing, clock): (view Option<model.browser.Listing>, model.browser.Clock) = (s.listing, s.clock)
-            let out = s.list.on(move m, mut cmds, { r, c => cell_words(listing, clock, r, c) })
-            if move out is .Some(o) { return s.heed(move o, mut cmds) }
+        .List(m) => return s.on_list(move m, mut cmds)
+        .Grid(m) => return s.on_grid(move m, mut cmds)
+        .Columns(m) => return s.on_columns(move m, mut cmds)
+        .Gallery(m) => return s.on_gallery(move m, mut cmds)
+        .OpenWith(app) => s.asked.push(model.browser.Opener.open(s.chosen(), .Some(app)))
+        .Looked(l) => return s.hear_look(l, mut cmds)
+        .ShareFrom(at) => if std.mem.replace(mut s.shares, false) {
+            let _ = model.outside.Sharing.offer(s.chosen(), at)
         }
-        .Grid(m) => {
-            let listing: view Option<model.browser.Listing> = s.listing
-            let out = s.grid.on(move m, mut cmds, { i => cell_of(listing, i) })
-            if move out is .Some(o) { return s.heed_grid(move o, mut cmds) }
-        }
-        .Columns(m) => {
-            let (listing, deep): (view Option<model.browser.Listing>, view Vec<Deep>) = (s.listing, s.deep)
-            let out = s.columns.on(move m, mut cmds, { c, i => item_of(listing, deep, c, i) })
-            if move out is .Some(o) { return s.heed_columns(move o, mut cmds) }
-        }
-        .Gallery(m) => {
-            let listing: view Option<model.browser.Listing> = s.listing
-            let out = s.gallery.on(move m, mut cmds, { i => gallery_cell(listing, i) })
-            if move out is .Some(o) { return s.heed_gallery(move o, mut cmds) }
-        }
+        .MenuNow(n) => if n == s.menu { s.show_menu(mut cmds) }
         .Path(m) => match kit.bars.answer(move m, mut cmds) {
             .Some(.Item(path)) => if !path.is_empty() && !(s.item(path) is .Some(i) && !i.kind.opens()) {
                 s.go(.Folder(move path), mut cmds)
@@ -190,8 +193,34 @@ fn State.arrange(mut s: State) needs { model.browser.Folders } {
     for d in s.deep { model.browser.Folders.arrange(d.listing.ticket, s.order) }
 }
 
+/// What happened in one of the views.
+fn State.on_list(mut s: State, move m: kit.table.Msg, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
+    needs { model.browser.Folders, model.browser.Jobs } {
+    let (listing, clock): (view Option<model.browser.Listing>, model.browser.Clock) = (s.listing, s.clock)
+    let out = s.list.on(move m, mut cmds, { r, c => cell_words(listing, clock, r, c) })
+    if move out is .Some(o) { s.heed(move o, mut cmds) } else { [] }
+}
+fn State.on_grid(mut s: State, move m: kit.grid.Msg, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
+    needs { model.browser.Folders, model.browser.Jobs } {
+    let listing: view Option<model.browser.Listing> = s.listing
+    let out = s.grid.on(move m, mut cmds, { i => cell_of(listing, i) })
+    if move out is .Some(o) { s.heed_grid(move o, mut cmds) } else { [] }
+}
+fn State.on_columns(mut s: State, move m: kit.columns.Msg, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
+    needs { model.browser.Folders, model.browser.Jobs } {
+    let (listing, deep): (view Option<model.browser.Listing>, view Vec<Deep>) = (s.listing, s.deep)
+    let out = s.columns.on(move m, mut cmds, { c, i => item_of(listing, deep, c, i) })
+    if move out is .Some(o) { s.heed_columns(move o, mut cmds) } else { [] }
+}
+fn State.on_gallery(mut s: State, move m: kit.gallery.Msg, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
+    needs { model.browser.Folders, model.browser.Jobs } {
+    let listing: view Option<model.browser.Listing> = s.listing
+    let out = s.gallery.on(move m, mut cmds, { i => gallery_cell(listing, i) })
+    if move out is .Some(o) { s.heed_gallery(move o, mut cmds) } else { [] }
+}
+
 priv fn State.heed(mut s: State, move out: kit.table.Out, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
-    needs { model.browser.Folders, model.browser.Jobs, model.browser.Opener } {
+    needs { model.browser.Folders, model.browser.Jobs } {
     match move out {
         .Chose => {
             // The person chose something else meanwhile.
@@ -203,7 +232,7 @@ priv fn State.heed(mut s: State, move out: kit.table.Out, mut cmds: ui.Cmds<Msg>
         .Arranged { moved } => if moved { let _ = s.carry.take() }
         .Carry(m) => s.carry.on(move m, mut cmds)
         .Edited(all) => for c in all { s.rename(c.row, c.text, mut cmds) }
-        .Menu(row) => cmds.context_menu(s.file_menu(row is .Some(_)))
+        .Menu(row) => s.open_menu(row is .Some(_), mut cmds)
         .HeadMenu(_) => {
             let m = ui.Menu.new<Msg>()
             for c in s.list.columns() {
@@ -214,23 +243,23 @@ priv fn State.heed(mut s: State, move out: kit.table.Out, mut cmds: ui.Cmds<Msg>
             cmds.context_menu(move m)
         }
         .Key { key, mods } => {
-            if key is .Enter { return s.act(.Rename, mut cmds) }
-            if key is .Up { return s.act(.Enclosing, mut cmds) }
-            if key is .Down { return s.act(.Open, mut cmds) }
-            if key is .Backspace && mods.cmd { return s.act(if mods.shift { .EmptyTrash } else { .Trash }, mut cmds) }
+            let a: Act = if key is .Enter { .Rename } else if key is .Up { .Enclosing } else if key is .Down {
+                .Open
+            } else if key is .Space { .QuickLook } else if mods.shift { .EmptyTrash } else { .Trash }
+            if !(key is .Backspace) || mods.cmd { cmds.send(.Run(a.id())) }
         }
     }
     []
 }
 priv fn State.heed_grid(mut s: State, move out: kit.grid.Out, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
-    needs { model.browser.Folders, model.browser.Jobs, model.browser.Opener } {
+    needs { model.browser.Folders, model.browser.Jobs } {
     match move out {
         .Chose => {
             s.coming = []
             s.renames_coming = false
         }
         .Opened(path) => return s.open([move path], mut cmds)
-        .Menu(cell) => cmds.context_menu(s.file_menu(cell is .Some(_)))
+        .Menu(cell) => s.open_menu(cell is .Some(_), mut cmds)
         .Typed { id, name } => {
             let problem = s.name_problem(id, name)
             s.grid.set_problem(problem)
@@ -244,24 +273,38 @@ priv fn State.heed_grid(mut s: State, move out: kit.grid.Out, mut cmds: ui.Cmds<
     }
     []
 }
-/// The menu for what is chosen, or for the folder.
-fn State.file_menu(s: State, files: bool) -> ui.Menu<Msg> {
+/// The menu for what is chosen.
+fn State.file_menu(s: State) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
-    let all: [Act] = if files { [
-        Act.Open, Act.OpenInTab, Act.Trash, Act.PutBack, Act.Erase, Act.Rename, Act.Compress, Act.Duplicate, Act.Alias
-        Act.NewFolderWith
-    ] } else { [Act.NewFolder, Act.PathBar, Act.StatusBar, Act.Hidden] }
-    for a in all {
-        if !s.can(a) { continue }
-        if a is .Trash | .PutBack | .Rename | .PathBar { m.line() }
-        m.item(s.command(a).title, .Run(a.id()))
-    }
+    if s.can(.Open) { m.item("Open", .Run(Act.Open.id())) }
+    if s.can(.OpenInTab) { m.item("Open in New Tab", .Run(Act.OpenInTab.id())) }
+    s.with_apps(mut m)
+    s.add_to(mut m, [Act.PutBack, Act.Trash, Act.Erase])
+    s.add_to(mut m, [Act.Rename, Act.Compress, Act.Duplicate, Act.Alias, Act.QuickLook])
+    s.add_to(mut m, [Act.Copy, Act.Share])
+    s.add_to(mut m, [Act.NewFolderWith])
     m
+}
+/// The menu for the folder.
+fn State.folder_menu(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    s.add_to(mut m, [Act.NewFolder, Act.Paste])
+    s.add_to(mut m, [Act.PathBar, Act.StatusBar, Act.Hidden])
+    m
+}
+/// What can be done of these, after a line.
+priv fn State.add_to(s: State, mut m: ui.Menu<Msg>, all: [Act]) {
+    if !all.any({ a => s.can(a) }) { return }
+    if !m.is_empty() { m.line() }
+    for a in all { if s.can(a) { m.item(s.command(a).title, .Run(a.id())) } }
 }
 
 /// Does the command with this name, from a menu, a key or a button.
 pub fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
-    needs { model.browser.Folders, model.browser.Jobs, model.browser.Opener } {
+    needs {
+        model.browser.Folders, model.browser.Jobs, model.browser.Opener, model.outside.QuickLook
+        model.outside.Clipboard
+    } {
     if command == "find-end" {
         let last: Option<Visit> = if s.sought_from is .Some(_) { s.back.try_pop() } else { .None }
         if move last is .Some(to) { s.move_to(move to, mut cmds) } else { s.end_search() }
@@ -277,5 +320,7 @@ pub fn State.run(mut s: State, command: str, mut cmds: ui.Cmds<Msg>) -> Vec<bloc
         s.arrange()
         return []
     }
-    if act_called(command) is .Some(a) { s.act(a, mut cmds) } else { [] }
+    let asks = if act_called(command) is .Some(a) { s.act(a, mut cmds) } else { [] }
+    s.follow_choice()
+    asks
 }

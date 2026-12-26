@@ -29,6 +29,7 @@ pub enum Msg {
     In(u64, client.browser.Msg)
     /// Answers and news from the services, for all of them.
     Heard(Vec<model.browser.Heard>)
+    Looked(Vec<model.outside.Looked>)
     /// A command of the window or of the browser that shows.
     Run(str), Key(kit.commands.StrokeMsg)
     Strip(kit.strip.TabMsg), Carry(kit.reorder.CarryMsg)

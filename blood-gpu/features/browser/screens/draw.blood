@@ -18,6 +18,9 @@ pub fn State.draw(s: State, f: block.Frame, p: kit.Palette, mut v: ui.View<Msg>)
         kit.place(mut v, "files", ui.Rect.new(left, 0.0, std.num.max(1.0, f.w - left), f.h)) { mut v =>
             s.draw_page(f, left, p, mut v)
         }
+        // The files keep it for a name that is being typed. The key counts for the whole window, so only the browser
+        // with the keyboard asks for it.
+        if v.is_focused(s.id_of(.Files)) { v.key(.Space, ui.Mods {}, .Run(Act.QuickLook.id())) }
         if left > 0.0 {
             kit.place(mut v, "edge", ui.Rect.new(left - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, f.h)) { mut v =>
                 let most = side_most(f.w)
@@ -110,6 +113,15 @@ priv fn State.draw_bar(s: State, w: f32, skip: f32, p: kit.Palette, mut v: ui.Vi
     let room = std.num.max(0.0, from - title_x - TITLE_GAP)
     let title = kit.shorten(mut v, s.title(), font, room, .Middle)
     kit.place_text(mut v, "title", title, ui.Rect.new(title_x, (block.BAR - line) / 2.0, room, line), font, p.label, 1)
+    if s.shares && v.place_of(s.box) is .Some(at) {
+        // The middle of its button, or the end of the bar if that has no room for it.
+        let x = if trail.len() == bar.trail.len() {
+            let g: view block.Group = trail[trail.len() - 1]
+            from + trails - g.each * g.buttons.len().to_f32()
+        } else { end - SEARCH }
+        let left = at.rect.x + s.wide - w
+        v.tell(.ShareFrom(model.outside.Frame { x: left + x, y: at.rect.y + 7.0, w: SEARCH, h: 32.0 }))
+    }
     v.scope("trail", |move m: block.Press| -> Msg { .Bar(move m) }) { mut v =>
         block.draw_groups(mut v, trail, from, p)
     }

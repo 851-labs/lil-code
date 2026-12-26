@@ -264,6 +264,11 @@ pub fn State.choose(mut s: State, id: str, now: u64) { s.choose_all([id.clone()]
 pub fn State.focus_id(s: State) -> ui.Id {
     if s.active < s.columns.len() { s.columns[s.active].rows.focus_id() } else { ui.Id.none() }
 }
+/// The message of a key that something else has heard, as if the columns had the keyboard. Nothing without a column.
+pub fn State.key(s: State, key: ui.KeyIn) -> Option<Msg> {
+    if s.active >= s.columns.len() { return .None }
+    .Some(.Rows { key: s.columns[s.active].key(), act: .Key { key, mods: ui.Mods {} } })
+}
 /// A row, for a menu beside it.
 pub fn State.row_id(s: State, id: str) -> Option<ui.Id> {
     let c = s.columns.find({ c => c.find(id) is .Some(_) })?

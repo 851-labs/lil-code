@@ -6,15 +6,23 @@ impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) { framed(s.inner, mut v) }
     fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         let held = std.sync.Mutex.new(std.mem.replace(mut s.world, model.browser.samples.BrowserWorld.new("/")))
+        // No test here looks at what is outside.
+        let looks = std.sync.Mutex.new(model.outside.samples.LookWorld.new())
+        let board = std.sync.Mutex.new(model.outside.samples.ClipboardWorld.new())
+        let sharing = std.sync.Mutex.new(model.outside.samples.SharingWorld.new())
         provide {
             model.browser.samples.MockFolders(held), model.browser.samples.MockJobs(held)
             model.browser.samples.MockErase(held), model.browser.samples.MockOpener(held)
-            model.browser.samples.MockNews(held), file_pictures.Samples
+            model.browser.samples.MockNews(held), file_pictures.Samples, model.outside.samples.QuickLookMock(looks)
+            model.outside.samples.ClipboardMock(board), model.outside.samples.SharingMock(sharing)
         } {
             let done = on(mut s.inner, msg.clone(), std.mem.replace(mut cmds, ui.Cmds.new<Msg>()))
             cmds = move done
         }
         s.world = std.sync.Mutex.into_inner(move held)
+        let _ = std.sync.Mutex.into_inner(move looks)
+        let _ = std.sync.Mutex.into_inner(move board)
+        let _ = std.sync.Mutex.into_inner(move sharing)
     }
 }
 fn opened() -> kit.testing.Desk<Page, Msg> {

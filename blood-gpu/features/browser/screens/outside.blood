@@ -1,0 +1,120 @@
+/// What the browser asks of the Mac around the files: Quick Look, the clipboard, sharing, and the apps for a file.
+namespace client.browser
+
+// Quick Look
+
+/// Opens it, or closes the one that is open.
+fn State.toggle_look(mut s: State) needs { model.outside.QuickLook } {
+    if s.looks is .Some(_) { return s.end_look() }
+    let paths = s.chosen()
+    if paths.is_empty() { return }
+    s.looks = .Some(model.outside.QuickLook.show(shown(paths), 0))
+    s.looked = move paths
+}
+fn State.end_look(mut s: State) needs { model.outside.QuickLook } {
+    if std.mem.replace(mut s.looks, .None) is .Some(ticket) { model.outside.QuickLook.close(ticket) }
+}
+priv fn shown(paths: Vec<str>) -> Vec<model.outside.Shown> {
+    [model.outside.Shown { path: path.clone() } for path in paths]
+}
+/// Something else may be chosen now. An open Quick Look shows that, and keeps what it has if there is nothing.
+fn State.follow_choice(mut s: State) needs { model.outside.QuickLook } {
+    let .Some(ticket) = s.looks else { return }
+    let paths = s.chosen()
+    if paths.is_empty() || paths == s.looked { return }
+    model.outside.QuickLook.turn(ticket, shown(paths), 0)
+    s.looked = move paths
+}
+fn State.hear_look(mut s: State, l: model.outside.Looked, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
+    needs { model.browser.Folders, model.browser.Jobs } {
+    if s.looks != .Some(l.ticket) { return [] }
+    match l.event {
+        .Turned(_) => {}
+        .Ended => s.looks = .None
+        .Pressed(arrow) => {
+            let key: ui.KeyIn = match arrow { .Left => .Left, .Right => .Right, .Up => .Up, .Down => .Down }
+            return s.press(key, mut cmds)
+        }
+    }
+    []
+}
+/// As if the files had the keyboard.
+priv fn State.press(mut s: State, key: ui.KeyIn, mut cmds: ui.Cmds<Msg>) -> Vec<block.Ask>
+    needs { model.browser.Folders, model.browser.Jobs } {
+    let mods = ui.Mods {}
+    match s.look {
+        .Icons => s.on_grid(.Key { key, mods }, mut cmds)
+        .List => s.on_list(.Rows(.Key { key, mods }), mut cmds)
+        .Columns => if s.columns.key(key) is .Some(m) { s.on_columns(m.clone(), mut cmds) } else { [] }
+        .Gallery => s.on_gallery(.Key { key, mods }, mut cmds)
+    }
+}
+
+// The clipboard
+
+/// As in the Finder, how the person pastes says whether the files are copied or moved. Files that were deleted since
+/// make the job say so.
+fn State.paste(mut s: State, moves: bool) needs { model.outside.Clipboard, model.browser.Jobs } {
+    let into = s.folder() ?? return
+    let items = model.outside.Clipboard.files()
+    if items.is_empty() { return }
+    if moves { return s.move_into(items, into) }
+    let title = "Copy of ${named(items)}"
+    s.begin(.Copy { items: move items, into: move into }, title, .Choose)
+}
+
+// Apps
+
+/// A menu waits for the names of the apps for so long.
+priv const MENU_MS: i64 = 150
+
+/// The menu for the chosen files, once it is known which apps can open them, or for the folder.
+fn State.open_menu(mut s: State, files: bool, mut cmds: ui.Cmds<Msg>) needs { model.browser.Folders } {
+    s.menu += 1
+    s.menu_waits = false
+    if !files { return cmds.context_menu(s.folder_menu()) }
+    if s.ask_apps() { return cmds.context_menu(s.file_menu()) }
+    s.menu_waits = true
+    cmds.after(std.time.millis(MENU_MS), .MenuNow(s.menu))
+}
+fn State.show_menu(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if std.mem.replace(mut s.menu_waits, false) { cmds.context_menu(s.file_menu()) }
+}
+/// Asks which apps open the chosen files, if they are all of one kind. Says whether that is known already.
+priv fn State.ask_apps(mut s: State) -> bool needs { model.browser.Folders } {
+    let paths = s.chosen()
+    let first = if paths.is_empty() { "" } else { paths[0].clone() }
+    let alike = if s.item(first) is .Some(one) {
+        !one.kind.opens() && paths.all({ path => s.item(path) is .Some(i) && i.class == one.class })
+    } else { false }
+    if alike {
+        if s.apps_of == first { return s.apps_asked is .None }
+        s.apps_asked = .Some(model.browser.Folders.apps(first))
+        s.apps_of = move first
+        s.apps = []
+        return false
+    }
+    s.apps_asked = .None
+    s.apps_of = ""
+    s.apps = []
+    true
+}
+/// Whether it was the answer to that.
+fn State.hear_apps(mut s: State, h: model.browser.Heard, mut cmds: ui.Cmds<Msg>) -> bool {
+    if h.ticket is .None || h.ticket != s.apps_asked { return false }
+    s.apps_asked = .None
+    if h.event is .Apps(all) { s.apps = all.clone() }
+    s.show_menu(mut cmds)
+    true
+}
+/// The usual app first.
+fn State.with_apps(s: State, mut m: ui.Menu<Msg>) {
+    if s.apps.is_empty() { return }
+    m.menu("Open With") { mut m =>
+        for a in s.apps {
+            m.item(if a.usual { "${a.title} (default)" } else { a.title.clone() }, .OpenWith(a.path.clone()))
+            m.icon_of(a.path)
+            if a.usual && s.apps.len() > 1 { m.line() }
+        }
+    }
+}

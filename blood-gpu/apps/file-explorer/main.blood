@@ -39,10 +39,16 @@ pub fn main() -> u8 {
         } else { ui.app.Runner.new<WinId, Msg>() }
         // What the browsers run on is decided here and nowhere else.
         let held = std.sync.Mutex.new(model.browser.samples.BrowserWorld.sample())
+        // Nothing outside knows files that are on no disk.
+        let looks = std.sync.Mutex.new(model.outside.samples.LookWorld.new())
+        let board = std.sync.Mutex.new(model.outside.samples.ClipboardWorld.new())
+        let sharing = std.sync.Mutex.new(model.outside.samples.SharingWorld.new())
         provide {
             model.browser.samples.MockFolders(held), model.browser.samples.MockJobs(held)
             model.browser.samples.MockErase(held), model.browser.samples.MockOpener(held)
-            model.browser.samples.MockNews(held), file_pictures.Samples
+            model.browser.samples.MockNews(held), model.outside.samples.QuickLookMock(looks)
+            model.outside.samples.ClipboardMock(board), model.outside.samples.SharingMock(sharing)
+            file_pictures.Samples
         } {
             while r.next(mut s, windows, draw_window, on, |mut s, _id, mut sh, mut w, move t| -> (bool, u64) {
                 turn(mut s, mut sh, mut w, t)
@@ -50,13 +56,17 @@ pub fn main() -> u8 {
             r.close()
         }
         let _ = std.sync.Mutex.into_inner(move held)
+        let _ = std.sync.Mutex.into_inner(move looks)
+        let _ = std.sync.Mutex.into_inner(move board)
+        let _ = std.sync.Mutex.into_inner(move sharing)
         0
     }
 }
 priv fn turn(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs {
         model.browser.Folders, model.browser.Jobs, model.browser.Erase, model.browser.Opener, model.browser.News
-        file_pictures.Service, ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock
+        model.outside.QuickLook, model.outside.Clipboard, model.outside.Sharing, file_pictures.Service
+        ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock
         std.sys.Fs, std.sys.Stdio
     } {
     let news = model.browser.News.take()
@@ -64,6 +74,13 @@ priv fn turn(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) 
         ui.dispatch_with(mut w, mut s, .Heard(move news), framed, on)
         return (false, 0)
     }
+    let looks = model.outside.QuickLook.take()
+    if !looks.is_empty() {
+        ui.dispatch_with(mut w, mut s, .Looked(move looks), framed, on)
+        return (false, 0)
+    }
+    // How sharing ends is nobody's business here.
+    let _ = model.outside.Sharing.take()
     s.tools.awaits = s.tabs.any({ t => t.browser.is_waiting() })
     replay.tools.turn(mut s.tools, mut sh, mut w, t)
 }
