@@ -190,3 +190,15 @@ test "commands that can't be done change nothing" {
         ("|abc", "2<Esc>x", "|bc"), ("|abc", "\"a<Esc>x", "|bc"), ("|abc", "u", "|abc"), ("|abc", "<C-r>", "|abc"), ("|abc", "\"zp", "|abc"), ("|abc", "@z", "|abc")
     ])
 }
+test "a key that is no command here says so, until the next one" {
+    let b = Bench.of("|a b")
+    b.keys("Q")
+    assert b.v.said == "Q does nothing here"
+    b.keys("w")
+    assert b.v.said == ""
+    b.keys("gz")
+    assert b.v.said == "gz does nothing here"
+    // One that can't be done here is no mistake to talk about.
+    b.keys("l")
+    assert b.v.said == "" && b.shown() == "a |b"
+}

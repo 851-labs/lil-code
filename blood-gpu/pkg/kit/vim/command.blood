@@ -175,7 +175,7 @@ fn State.press_g(mut s: State, b: text.Buffer, see: Sight, mut m: Memory, key: K
             s.change = to
             s.done(mut m, false)
         }
-        _ => step.failed = true
+        _ => step.refuse(s.pending.shown)
     }
 }
 fn State.go(mut s: State, b: text.Buffer, at: u64) {
@@ -192,7 +192,7 @@ fn State.press_z(mut s: State, mut m: Memory, key: Key, mut step: Step) {
         .Char('b') | .Char('-') => .Show(.Bottom)
         .Char('a') => .Fold(.Toggle), .Char('c') => .Fold(.Close), .Char('o') => .Fold(.Open)
         .Char('R') => .Fold(.OpenAll), .Char('M') => .Fold(.CloseAll)
-        _ => return step.failed = true
+        _ => return step.refuse(s.pending.shown)
     }
     if key == .Char('.') || key == .Enter || key == .Char('-') { for c in mut s.cursors { c.land = .Code } }
     step.acts.push(move act)
@@ -385,7 +385,7 @@ priv fn State.press_normal(mut s: State, b: text.Buffer, see: Sight, mut m: Memo
             s.combine(move parts, mut step)
             s.done(mut m, true)
         }
-        _ => step.failed = true
+        _ => step.refuse(s.pending.shown)
     }
 }
 /// Whether every caret is on an empty line.
@@ -704,7 +704,7 @@ priv fn State.press_visual(mut s: State, b: text.Buffer, see: Sight, mut m: Memo
             s.combine(move parts, mut step)
             s.done(mut m, true)
         }
-        _ => step.failed = true
+        _ => step.refuse(s.pending.shown)
     }
 }
 

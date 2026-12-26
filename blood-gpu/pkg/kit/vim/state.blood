@@ -62,6 +62,11 @@ pub struct Step {
     /// Where the carets were for the edits, if undoing them doesn't go back to where they are now.
     pub from: Vec<u64> = []
 }
+/// Says that `keys` are no command here, so that nobody waits for something.
+fn Step.refuse(mut s: Step, keys: str) {
+    s.failed = true
+    s.acts.push(.Say("$keys does nothing here"))
+}
 
 /// What a command still waits for.
 @derive(Copy, Eq) enum Wait {
