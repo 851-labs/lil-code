@@ -830,7 +830,7 @@ static bool apply_appearance(MacShell *s, bool light) {
 
 static void on_icon_ready(void *ctx) {
     MacShell *s = (MacShell *)ctx;
-    if (!s || s->headless) return;
+    if (!s || (s->headless && !atomic_load(&g_ui_pictures_late))) return;
     bool wake = false;
     pthread_mutex_lock(&s->mu);
     if (!ui_shell_core_is_closing(&s->core)) {
@@ -842,7 +842,7 @@ static void on_icon_ready(void *ctx) {
         }
     }
     pthread_mutex_unlock(&s->mu);
-    if (wake && !tl_live_poll.in_appkit_send) post_wakeup_event();
+    if (wake && !s->headless && !tl_live_poll.in_appkit_send) post_wakeup_event();
 }
 
 static void on_glass_turned(uint64_t host, uint32_t slot, bool dark) {
@@ -2467,6 +2467,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
             }
             s->metal_trace = ui_metal_trace_enabled(s->metal);
             s->a11y = ui_mac_a11y_create(NULL, on_a11y_action, s);
+            if (atomic_load(&g_ui_pictures_late)) ui_metal_set_icon_ready_cb(s->metal, on_icon_ready, s);
             ui_metal_set_shader_ready_cb(s->metal, on_shader_ready, s);
             ui_metal_set_glass_cb(s->metal, on_glass_turned, handle);
             return handle;

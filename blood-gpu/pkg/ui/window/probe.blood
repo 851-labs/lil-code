@@ -30,6 +30,9 @@ pub extern service ProbeHost {
     fn hide_time(ns: u64) = "blood_ui_hide_time"
     /// Stops every clock of the app at `ns`, until the next call. 0 lets them go on.
     fn stop_clock(ns: u64) = "blood_ui_stop_clock"
+    /// Whether pictures may come after their frame in a window without a screen, as they do in any other. Such a
+    /// window waits for them otherwise. Say it before the window opens.
+    fn late_pictures(on: u64) = "blood_ui_late_pictures"
     /// The number that `screencapture -l` takes.
     fn window_number(host: u64) -> u64 = "blood_ui_window_number"
     fn refresh_hz(host: u64) -> u64 = "blood_ui_refresh_hz"

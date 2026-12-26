@@ -1,6 +1,6 @@
 // Pictures that somebody else makes in its own time (`ui_picture_source`). Included by pictures_mac.inc.
 
-/// How long a window without a screen waits for a picture. It draws each frame once, so none may come later.
+/// How long a frame waits for a picture, where it must be there.
 #define PICTURE_WAIT_NS (10uLL * NSEC_PER_SEC)
 
 @interface UiJob : NSObject {
@@ -40,14 +40,14 @@ static void picture_ask(UiMetal *m, UiPicture *p, NSString *name) {
     job->picture = p;
     job->device = m->device;
     job->scale = m->scale;
-    job->done = m->headless ? dispatch_semaphore_create(0) : nil;
+    job->done = pictures_must_be_there(m) ? dispatch_semaphore_create(0) : nil;
     if (job->done) [m->pictures->waited addObject:job];
     // View.picture counts two pixels to a point.
     uint32_t w = MAX(1u, (uint32_t)lroundf(p->width * m->scale / 2.0f)), h = MAX(1u, (uint32_t)lroundf(p->height * m->scale / 2.0f));
     picture_sources[p->source].ask(CFBridgingRetain(job), name.UTF8String, w, h, m->scale);
 }
 
-/// Waits for what this frame asked for, in a window without a screen. Without the lock, which the answers need.
+/// Waits for what this frame asked for, if anything has to be there. Without the lock, which the answers need.
 static void pictures_wait(UiPictures *all) {
     NSArray<UiJob *> *jobs = [all->waited copy];
     [all->waited removeAllObjects];

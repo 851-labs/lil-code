@@ -453,10 +453,18 @@ priv fn Tools.refresh_hz(k: Tools, sh: ui.Window) -> u64 needs { ui.ProbeHost } 
     if k.unseen.on { replay.unseen.REFRESH_HZ } else { ui.ProbeHost.refresh_hz(sh.host_handle()) }
 }
 
+/// Whether pictures may come after their frame. A bench measures the app and not the wait for them, unless it also
+/// takes pictures of the window: those have to be complete.
+fn Tools.is_late(k: Tools) -> bool {
+    !k.bench.is_empty() && !k.steps.any({ s => s.act is .Shot { .. } })
+}
+
 /// Prepares an app without a window, before that window opens. It copies and pastes on a clipboard of its own, and
 /// listens in a folder of `temporary` if it has a name. Gives what is wrong, if anything is.
-pub fn Tools.open_unseen(k: Tools, temporary: str) -> Option<str> needs { ui.PrivateBoard, replay.drive.Socket } {
+pub fn Tools.open_unseen(k: Tools, temporary: str) -> Option<str>
+    needs { ui.PrivateBoard, ui.ProbeHost, replay.drive.Socket } {
     if !k.unseen.on { return .None }
+    if k.is_late() { ui.ProbeHost.late_pictures(1) }
     // A kind that nothing pastes, so the clipboard is empty.
     let _ = ui.PrivateBoard.put(b"com.851labs.miso.nothing", [], 0)
     if k.name.is_empty() { .None } else { replay.drive.listen(k.name, temporary) }

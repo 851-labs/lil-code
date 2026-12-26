@@ -43,7 +43,7 @@ fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
 }
 
 /// Under a name of its own, because another checkout can run the same tests.
-fn start(kind: str) -> App needs { ui.PrivateBoard, replay.drive.Socket, std.sys.Stdio } {
+fn start(kind: str) -> App needs { ui.PrivateBoard, ui.ProbeHost, replay.drive.Socket, std.sys.Stdio } {
     let s = App { tools: replay.tools.Tools.new() }
     s.tools.unseen.on = true
     s.tools.name = "$kind-${std.perf.now_ns() % 1_000_000_000}"
@@ -190,7 +190,7 @@ test "half a line, a line without an end and clients that leave don't disturb th
 }
 
 test "a socket that somebody left behind is not in the way, and a second one is refused" {
-    provide { std.sys.Host, std.os.Libc, std.Unsafe, ui.PrivateBoard, replay.drive.Socket } {
+    provide { std.sys.Host, std.os.Libc, std.Unsafe, ui.PrivateBoard, ui.ProbeHost, replay.drive.Socket } {
         let s = start("stale")
         replay.tools.close_unseen()
         let socket = "$FOLDER/miso-drive/${s.tools.name}.sock"

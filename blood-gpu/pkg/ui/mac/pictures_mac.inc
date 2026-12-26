@@ -72,7 +72,7 @@ void ui_picture_shader(const char *name, const char *source, size_t length) {
     NSMutableDictionary<NSNumber *, NSNumber *> *last;
     /// By what they show.
     NSMapTable<NSNumber *, UiPixels *> *shared;
-    /// What a window without a screen still waits for in this frame.
+    /// What this frame still waits for, where pictures must be there.
     NSMutableArray *waited;
     dispatch_queue_t queue, arrivals;
     uint64_t frame;
@@ -116,9 +116,12 @@ static void picture_arrived(UiMetal *m) {
     if (cb) cb(ctx);
 }
 
-/// Runs `work` away from the main thread and then asks for a frame. A window without a screen can't wait for one.
+/// A window without a screen draws each frame once, so all pictures have to be there. Not in a bench.
+static bool pictures_must_be_there(const UiMetal *m) { return m->headless && !atomic_load(&g_ui_pictures_late); }
+
+/// Runs `work` away from the main thread and then asks for a frame. Where pictures must be there it runs at once.
 static void picture_later(UiMetal *m, dispatch_block_t work) {
-    if (m->headless) { work(); return; }
+    if (pictures_must_be_there(m)) { work(); return; }
     dispatch_async(m->pictures->queue, ^{
         if (atomic_load(&m->icon_shutdown)) return;
         @autoreleasepool { work(); }
@@ -307,7 +310,7 @@ static void pictures_collect(UiMetal *m, const IconRun *icons, uint32_t count, c
             picture_want(m, text + run->byte_off, run->byte_len);
         }
     }
-    if (m->headless && m->pictures) pictures_wait(m->pictures);
+    if (m->pictures) pictures_wait(m->pictures);
 }
 
 /// Lets the shaders draw what changed, ahead of the passes that sample it.

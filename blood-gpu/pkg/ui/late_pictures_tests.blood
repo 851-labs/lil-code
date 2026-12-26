@@ -1,0 +1,79 @@
+/// When a window without a screen waits for the pictures of a source (`mac/picture_sources_mac.inc`).
+namespace ui.late_pictures_tests
+
+// The window asks for one picture while it makes a frame. Its source answers after a while, or when it is told to.
+priv const PROGRAM: str = "#include \"pkg/ui/mac/metal_mac.m\"
+#include \"pkg/ui/mac/ui_pictures.h\"
+static UiPictureJob asked;
+static bool by_itself;
+static dispatch_semaphore_t told;
+static void answer(UiPictureJob job) {
+    CGContextRef c = ui_picture_context(8, 8);
+    ui_picture_give(job, c);
+    CGContextRelease(c);
+    ui_picture_end(job);
+}
+static void ask(UiPictureJob job, const char *name, uint32_t w, uint32_t h, float scale) {
+    (void)name; (void)w; (void)h; (void)scale;
+    asked = job;
+    if (!by_itself) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC), dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ answer(job); });
+}
+static void arrived(void *ctx) { (void)ctx; dispatch_semaphore_signal(told); }
+static UiMetal *frame(void) {
+    UiMetal *m = ui_metal_create(NULL, 8, 8, 1, true);
+    if (!m) return NULL;
+    ui_metal_set_icon_ready_cb(m, arrived, NULL);
+    static const char text[] = \"picture 7 8 8 0 0 0 0 0 0 0 test:one\";
+    IconRun run = { .byte_len = sizeof text - 1, .kind = UI_ICON_PREWARM };
+    pictures_collect(m, &run, 1, (const uint8_t *)text, sizeof text - 1);
+    return m;
+}
+int main(void) { @autoreleasepool {
+    ui_picture_source(\"test:\", ask);
+    told = dispatch_semaphore_create(0);
+    by_itself = true;
+    UiMetal *m = frame();
+    if (!m || !picture_texture(m, 7)) return 1;
+    ui_metal_destroy(m);
+    by_itself = false;
+    atomic_store(&g_ui_pictures_late, true);
+    uint64_t from = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    m = frame();
+    // Nobody has answered. Waiting would take ten seconds.
+    if (!m || picture_texture(m, 7) || clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - from > 5 * NSEC_PER_SEC) return 2;
+    answer(asked);
+    // It asks for a frame, which has the picture.
+    if (dispatch_semaphore_wait(told, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0 || !picture_texture(m, 7)) return 3;
+    ui_metal_destroy(m);
+    return 0;
+} }
+"
+
+test "a window without a screen waits for pictures, but not in a bench" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let folder = std.r#test.TempDir.with_prefix("late_pictures")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let source: str = folder.join("late.m")?
+        let program: str = folder.join("late.bin")?
+        std.sys.write_text(source, PROGRAM)?
+        let cmd = std.sys.command("xcrun")
+        cmd.args = [
+            "clang", "-std=c23", "-fobjc-arc", "-Ipkg/ui/mac", "-Ipkg/ui", "-I.", source.clone()
+            "pkg/ui/mac/probe_mac.m"
+        ]
+        for name in [
+            "Cocoa", "Metal", "QuartzCore", "CoreText", "ImageIO", "UniformTypeIdentifiers", "IOSurface", "Accessibility"
+        ] {
+            cmd.args.push("-framework")
+            cmd.args.push(name.clone())
+        }
+        cmd.args.push("-o")
+        cmd.args.push(program.clone())
+        let built = std.sys.Process.run_status(cmd)?
+        assert built.status is std.sys.Exit.Code { code: 0 }
+        let ran = std.sys.Process.run_status(std.sys.command(program))?
+        assert ran.status is std.sys.Exit.Code { code: 0 }
+    }
+}

@@ -12,6 +12,7 @@ uint64_t g_ui_probe_draws = 0;
 uint64_t g_ui_probe_wait_ns = 0;
 _Atomic uint64_t g_ui_clock_skew_ns = 0;
 _Atomic uint64_t g_ui_clock_stopped_ns = 0;
+atomic_bool g_ui_pictures_late = false;
 
 typedef struct { UiProbeFrame frame; bool gpu_done, shown_done; } Record;
 static os_unfair_lock g_lock = OS_UNFAIR_LOCK_INIT;
@@ -79,3 +80,6 @@ void blood_ui_hide_time(uint64_t ns) { atomic_fetch_add(&g_ui_clock_skew_ns, ns)
 
 // Every clock of the app shows `ns` until the next call. 0 lets them go on.
 void blood_ui_stop_clock(uint64_t ns) { atomic_store(&g_ui_clock_stopped_ns, ns); }
+
+// For the bench, before its windows open: pictures come late in a window without a screen, too.
+void blood_ui_late_pictures(uint64_t on) { atomic_store(&g_ui_pictures_late, on != 0); }
