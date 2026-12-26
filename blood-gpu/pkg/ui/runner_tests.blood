@@ -17,6 +17,8 @@ struct App {
     /// It is asked before the app quits, and may take its time.
     asks: bool = false
     slow: bool = false
+    /// It has nothing to ask, and quits at once.
+    ready: bool = false
     leaving: bool = false
     asked: u64 = 0
     drawn: std.cell.Cell<(u64, u64)>
@@ -64,7 +66,7 @@ fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             cmds.menu_bar(move m)
         }
         .Picked => s.picked += 1
-        .Leave => { s.asked += 1; s.leaving = s.slow }
+        .Leave => { s.asked += 1; s.leaving = s.slow; if s.ready { cmds.quit() } }
         .Stay => s.leaving = false
     }
     cmds
@@ -160,6 +162,19 @@ test "An app that wants to be asked decides whether a quit goes on" {
         assert turns(mut r, mut s, 3) && s.asked == 2
         post(r, TWO, ui.engine.EV_KEY, 0, 113, 0)
         assert !turns(mut r, mut s, 2)
+        r.close()
+    }
+}
+test "An app with nothing to decide quits in the same turn" {
+    provide { ui.WindowHost, ui.ProbeHost } {
+        let s = App.with([ONE, TWO])
+        s.asks = true
+        s.ready = true
+        let r = ui.app.Runner.headless<WinId, Msg>()
+        assert turns(mut r, mut s, 4)
+        post(r, ONE, ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
+        post(r, TWO, ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
+        assert !turns(mut r, mut s, 1) && s.asked == 1
         r.close()
     }
 }

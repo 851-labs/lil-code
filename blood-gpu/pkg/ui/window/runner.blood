@@ -362,8 +362,19 @@ pub fn Runner.next<WinId: std.Eq + std.Copy + std.Storable, S: std.Storable, Msg
                     } else { break }
                 }
                 .Draw => {
-                    if starts { pump = .Draw; continue }
-                    if drv.is_over() { break }
+                    if starts || drv.is_over() {
+                        // No event carries this message, so what it was answered with runs here.
+                        let next = ui.pop_next_send(mut r.open[i].scene, 0)
+                        if r.open[i].scene.quit { r.quit = true; break }
+                        if starts {
+                            news = move next
+                            pump = .Draw
+                            continue
+                        }
+                        let .Some(m) = move next else { break }
+                        pump = .On { msg: move m }
+                        continue
+                    }
                     if drv.at_turn() {
                         let t = if drv.timed { ui.turn_of(drv, r.open[i].scene, frames) } else { ui.Turn {} }
                         let (timed, wait) = turn(mut state, id, mut r.open[i].sh, mut r.open[i].scene, move t)
