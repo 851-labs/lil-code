@@ -33,6 +33,12 @@ uint64_t disk_number(uint64_t inode, bool is_empty, struct timespec born, bool m
 static uint64_t number_of(const struct stat *it, bool made_up) {
     return disk_number(it->st_ino, S_ISREG(it->st_mode) && it->st_size == 0, it->st_birthtimespec, made_up);
 }
+// The volume of something in an open folder, and its number there.
+static void tell_id(int folder, const struct stat *it, uint64_t *id) {
+    struct statfs volume;
+    id[0] = (uint64_t)(uint32_t)it->st_dev;
+    id[1] = number_of(it, fstatfs(folder, &volume) == 0 && disk_makes_up(&volume));
+}
 // Opens the folder of something, without a link anywhere in its path, and looks at it there: 0, or why not. ESTALE if
 // it isn't the file `id`, its volume and number. With zeros any will do. The caller closes `folder` if it isn't -1.
 int disk_open(const char *path, const uint64_t *id, int *folder, struct stat *it) {
@@ -49,9 +55,22 @@ int disk_open(const char *path, const uint64_t *id, int *folder, struct stat *it
     if (!it) return 0;
     if (fstatat(*folder, name + 1, it, AT_SYMLINK_NOFOLLOW) != 0) return errno;
     if (!id || !id[1]) return 0;
-    struct statfs volume;
-    bool made_up = fstatfs(*folder, &volume) == 0 && disk_makes_up(&volume);
-    return id[0] == (uint64_t)(uint32_t)it->st_dev && id[1] == number_of(it, made_up) ? 0 : ESTALE;
+    uint64_t own[2];
+    tell_id(*folder, it, own);
+    return id[0] == own[0] && id[1] == own[1] ? 0 : ESTALE;
+}
+// The volume and the number of what is at a path without links. 0, or why not.
+int32_t disk_id(const uint8_t *path, size_t length, uint64_t *id, size_t count) {
+    @autoreleasepool {
+        NSString *file = text_of(path, length);
+        if (!file || count != 2) return EINVAL;
+        int folder;
+        struct stat it;
+        int why = disk_open(file.UTF8String, NULL, &folder, &it);
+        if (why == 0) tell_id(folder, &it, id);
+        if (folder >= 0) close(folder);
+        return why;
+    }
 }
 static bool is_one(const struct stat *a, const struct stat *b) { return a->st_dev == b->st_dev && a->st_ino == b->st_ino; }
 

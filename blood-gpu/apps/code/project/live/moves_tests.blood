@@ -230,6 +230,62 @@ test "saves and moves in any order never meet an old path" {
         }
     }
 }
+/// Another program saves just before something goes to the Trash: a new file has the name then.
+layer Hasty: disk.Trash needs { disk.Trash, std.sys.Fs } {
+    fn put(real: str, only: disk.Only) -> Result<str, i32> {
+        let done = try {
+            std.sys.Fs.write("$real.new", b"theirs".to_vec())?
+            std.sys.Fs.rename("$real.new", real)?
+        }
+        if done is .Err(_) { return .Err(5) }
+        disk.Trash.put(real, only)
+    }
+}
+test "only the file that was asked about goes to the Trash" {
+    provide { std.sys.Host, Disk, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-project")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        let (root, trash) = ("$top/project", "$top/trash")
+        for folder in [root.clone(), trash.clone()] { std.sys.Fs.make_dir_all(folder)? }
+        std.sys.Fs.write("$root/a", b"mine".to_vec())?
+        let known = Known.of(root)
+        let done = provide { disk.BoxTrash(trash) } { provide { Hasty } { try known.trash(ONE, root, "a") } }
+        assert done == .Err(.Changed)
+        assert words("$root/a") == "theirs" && all(trash)? == [] && known.trashed.is_empty()
+    }
+}
+priv fn sh(folder: str, script: str) -> bool needs { std.sys.Process } {
+    let c = std.sys.command("/bin/sh")
+    for a in ["-c", script.clone()] { std.sys.arg(mut c, a) }
+    c.cwd = folder.clone()
+    let out: Option<std.sys.Output> = try std.sys.Process.run(c)
+    match move out { .Some(out) => out.status is .Code { code: 0 }, .None => false }
+}
+priv fn let_go(top: str) needs { std.sys.Process } { let _ = sh(top, "hdiutil detach -quiet -force far") }
+test "an empty file comes back from the Trash of a disk that makes up its numbers" {
+    provide { std.sys.Host, Disk, disk.Calls } {
+        // `leftover_disks.py` knows this name.
+        let dir = std.r#test.TempDir.with_prefix("miso-files")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        let make = "hdiutil create -quiet -type SPARSE -size 20m -fs ExFAT -volname T d.sparseimage && mkdir far"
+        assert sh(top, "$make && hdiutil attach -quiet -nobrowse -noautoopen -mountpoint far d.sparseimage")
+        defer let_go(top)
+        let root = "$top/far/project"
+        std.sys.Fs.make_dir_all(root)?
+        std.sys.Fs.write("$root/empty", [])?
+        std.sys.Fs.write("$root/full", b"text".to_vec())?
+        let known = Known.of(root)
+        provide { disk.BoxTrash("$top/far/trash") } {
+            for name in ["empty", "full"] {
+                known.trash(ONE, root, name)?
+                assert !std.sys.Fs.exists("$root/$name")? && known.restore(root, ONE)? == name
+            }
+        }
+        assert words("$root/full") == "text" && words("$root/empty") == ""
+    }
+}
 shareable service Notes {
     fn note(what: str)
     fn all() -> Vec<str>

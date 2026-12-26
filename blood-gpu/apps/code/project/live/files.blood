@@ -20,6 +20,7 @@ fn fault_of(kind: std.sys.IoKind) -> code.project.Fault {
 fn fault_of_code(code: i32) -> code.project.Fault {
     match code {
         disk.NO_TRASH => .NoTrash
+        disk.REPLACED => .Changed
         2 => .Missing
         1 | 13 => .NoPermission
         // A full disk, a used up quota, and a volume that can only be read.

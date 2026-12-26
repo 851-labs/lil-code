@@ -13,8 +13,8 @@ priv fn place_at(root: str, path: str) -> str needs { std.sys.Fs } fails { code.
     if path.is_empty() || !code.project.is_inside(path) { fail code.project.Fault.Outside }
     std.path.join(locate(root, code.project.folder_of(path))?, code.project.name_of(path))
 }
-priv fn inode_at(real: str) -> u64 needs { std.sys.Fs } fails { code.project.Fault } {
-    try { std.sys.Fs.stat(real)?.inode } catch { std.sys.IoError { kind, .. } => fail fault_of(kind) }
+priv fn only_at(real: str) -> disk.Only needs { disk.Calls } fails { code.project.Fault } {
+    match disk.only_at(real) { .Ok(only) => only, .Err(code) => fail fault_of_code(code) }
 }
 priv fn move_to(real: str, to: str) needs { disk.Calls } fails { code.project.Fault } {
     let code = disk.rename(real, to)
@@ -73,15 +73,15 @@ fn make_at(
 
 fn Known.trash(
     mut o: Known, ticket: core.Ticket, root: str, path: str
-) needs { std.sys.Fs, disk.Trash } fails { code.project.Fault } {
+) needs { std.sys.Fs, disk.Calls, disk.Trash } fails { code.project.Fault } {
     let real = o.itself(root, path)?
-    let inode = inode_at(real)?
-    let place = match move disk.Trash.put(real, disk.Only {}) {
+    let only = only_at(real)?
+    let place = match move disk.Trash.put(real, only) {
         .Ok(place) => move place
         .Err(code) => fail fault_of_code(code)
     }
     o.drop(path)
-    o.trashed.push(Trashed { ticket, path: path.clone(), place, inode })
+    o.trashed.push(Trashed { ticket, path: path.clone(), place, only })
 }
 fn Known.path_of(o: Known, trashed: core.Ticket) -> str {
     for t in o.trashed { if t.ticket == trashed { return t.path.clone() } }
@@ -93,10 +93,14 @@ fn Known.restore(
 ) -> str needs { std.sys.Fs, disk.Calls } fails { code.project.Fault } {
     o.must_be(root)?
     let i = o.trashed.find_index({ t => t.ticket == trashed }) ?? fail code.project.Fault.Missing
-    let (path, place, inode) = (o.trashed[i].path.clone(), o.trashed[i].place.clone(), o.trashed[i].inode)
+    let (path, place, only) = (o.trashed[i].path.clone(), o.trashed[i].place.clone(), o.trashed[i].only)
+    if place.is_empty() { fail code.project.Fault.Missing }
     // After the Trash was emptied, another file can have this name in it.
-    if place.is_empty() || inode_at(place)? != inode { fail code.project.Fault.Missing }
-    move_to(place, place_at(root, path)?)?
+    match disk.rename_only(only, place, place_at(root, path)?) {
+        0 => ()
+        disk.REPLACED => fail code.project.Fault.Missing
+        code => fail fault_of_code(code)
+    }
     o.trashed.retain({ t => t.ticket != trashed })
     path
 }

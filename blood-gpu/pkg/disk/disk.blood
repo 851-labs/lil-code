@@ -5,6 +5,7 @@ namespace disk
 pub shareable extern service Calls {
     fn rename(from: [u8], to: [u8], id: [u64]) -> i32 = "disk_rename"
     fn trash(path: [u8], id: [u64], mut place: [u8], mut length: [u64]) -> i32 = "disk_trash"
+    fn id(path: [u8], mut id: [u64]) -> i32 = "disk_id"
     fn watch_new() -> u64 = "disk_watch_new"
     fn watch_open(watch: u64, roots: [u8], seconds: f64) -> bool = "disk_watch_open"
     fn watch_close(watch: u64) = "disk_watch_close"
@@ -21,8 +22,14 @@ pub fn rename_only(only: Only, from: str, to: str) -> i32 needs { Calls } {
 }
 /// A file, whatever its path is. Zeros are any file.
 @derive(Copy, Eq) pub struct Only { pub volume: u64 = 0, pub number: u64 = 0 }
+/// Which file is at this path, with no link in it, or the system's number for why nobody knows.
+pub fn only_at(path: str) -> Result<Only, i32> needs { Calls } {
+    let id: [u64; 2] = [0u64; 2]
+    let code = Calls.id(path, mut id)
+    if code == 0 { .Ok(Only { volume: id[0], number: id[1] }) } else { .Err(code) }
+}
 /// Another file has the path by now.
-priv const REPLACED: i32 = 70
+pub const REPLACED: i32 = 70
 pub const TAKEN: i32 = 17
 pub const OTHER_VOLUME: i32 = 18
 /// No number of the system: the volume has no Trash, and nothing was moved.
