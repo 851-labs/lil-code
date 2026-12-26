@@ -3639,6 +3639,8 @@ static uint64_t blood_ui_poll_impl(
                             }
                             pthread_mutex_unlock(&dst->mu);
                             if (ime_on) {
+                                // As in NSTextView, the pointer is out of the way of what is typed.
+                                [NSCursor setHiddenUntilMouseMoves:YES];
                                 NSView *mv = dst->metal_view;
                                 end_shell_borrow(dst);
                                 dst = NULL;
