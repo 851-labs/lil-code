@@ -95,12 +95,12 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         }
         f.slot(mut v, 90.0) { mut v =>
             let words = if at is .Some(i) { "${i + 1} of $count" } else { "$count found" }
-            if !s.find.is_empty() { miso_ui.say(mut v, "count", words, 0.0, kit.Text.Subheadline.font(), p.secondary) }
+            if !s.find.is_empty() { miso_ui.say(mut v, "count", words, 0.0, p.font(.Subheadline), p.secondary) }
         }
     }
     miso_ui.shelf(mut v, "Editor", 24.0, w, p) { mut v =>
         let well = v.style(ui.Style {
-            bg: .Some(p.content), radius: kit.RADIUS_PANEL, squircle: true, border: .Some(p.separator), border_w: 1.0
+            bg: .Some(p.content), radius: p.m.radii.panel, squircle: true, border: .Some(p.separator), border_w: 1.0
             clip_children: true
         })
         v.stack("well", ui.Box { w: .Fixed(room), h: .Fixed(HIGH), style: well }) { mut v =>

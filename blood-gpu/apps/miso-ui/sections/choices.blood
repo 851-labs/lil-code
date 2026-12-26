@@ -17,7 +17,7 @@ priv const TIMES: [str; 3] = ["Every hour", "Every day", "Never"]
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
     let off = kit.Use { enabled: false }
-    let font = kit.Text.Body.font()
+    let font = p.font(.Body)
     miso_ui.shelf(mut v, "Switches", 28.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 28.0, gap: 16.0 }
         for i in 0..4 {

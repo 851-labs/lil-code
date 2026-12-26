@@ -36,7 +36,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 }
                 miso_ui.say(
                     mut v, "size", "${style.size().to_u64()} / ${style.line().to_u64()}", 0.0,
-                    kit.Text.Subheadline.font(), p.tertiary
+                    p.font(.Subheadline), p.tertiary
                 )
             }
         }
@@ -47,7 +47,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             ("Regular", ui.FACE_REGULAR), ("Medium", ui.FACE_MEDIUM), ("Semibold", ui.FACE_SEMIBOLD)
             ("Bold", ui.FACE_BOLD)
         ] {
-            let font = kit.Text.Title3.weight(face)
+            let font = p.weight(.Title3, face)
             f.slot(mut v, std.f32.ceil(v.measure_text(name, font)) + 1.0) { mut v =>
                 miso_ui.say(mut v, "text", name, 0.0, font, p.label)
             }
@@ -55,7 +55,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     miso_ui.shelf(mut v, "Scripts", 18.0, w, p) { mut v =>
         miso_ui.say(
-            mut v, "text", "Grüße · Привет · γειά · שלום · مرحبا · 你好 · こんにちは · 안녕 · 👋🏽", 0.0, kit.Text.Title3.font(),
+            mut v, "text", "Grüße · Привет · γειά · שלום · مرحبا · 你好 · こんにちは · 안녕 · 👋🏽", 0.0, p.font(.Title3),
             p.label
         )
     }
@@ -64,7 +64,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             "text",
             "Text wraps at the width of what holds it. San Francisco picks its optical size and spacing from the point size, so a style needs nothing but its font.",
             .Fixed(std.f32.min(room, 420.0)), .Hug,
-            v.style(ui.Style { color: .Some(p.label), font: kit.Text.Body.font() })
+            v.style(ui.Style { color: .Some(p.label), font: p.font(.Body) })
         )
     }
 }

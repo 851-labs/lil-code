@@ -518,7 +518,7 @@ priv fn drawn_row<Msg: std.Clone>(
             plate(mut v, ui.Rect.new(DRAWN_PAD, 5.0, r.w - DRAWN_PAD * 2.0, 1.0), 0.0, p.separator)
             return
         }
-        if r.lit { plate(mut v, ui.Rect.new(MENU_INSET, 0.0, r.w - MENU_INSET * 2.0, h), RADIUS_ROW, p.accent) }
+        if r.lit { plate(mut v, ui.Rect.new(MENU_INSET, 0.0, r.w - MENU_INSET * 2.0, h), p.m.radii.row, p.accent) }
         drawn_face(mut v, node, r, h, p)
         if node is .Header { .. } { return }
         touch(mut v, menu_label(node), Use { enabled: on, tab: false }, send(.Pick(r.node)))

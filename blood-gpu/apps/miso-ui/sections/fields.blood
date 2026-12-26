@@ -83,7 +83,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             .None => "Dots only, also for VoiceOver."
         }
         f.slot(mut v, 230.0) { mut v =>
-            miso_ui.say(mut v, "words", words, 0.0, kit.Text.Subheadline.font(), p.secondary)
+            miso_ui.say(mut v, "words", words, 0.0, p.font(.Subheadline), p.secondary)
         }
     }
 }

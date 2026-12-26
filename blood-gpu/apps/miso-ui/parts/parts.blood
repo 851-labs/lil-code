@@ -28,7 +28,7 @@ fn shelf<Msg>(mut v: ui.View<Msg>, name: str, h: f32, w: f32, p: kit.Palette, bo
         v.open_row(name, ui.Box { pad: ui.Insets { bottom: 18.0 } })
     }
     let ink = v.style(ui.Style {
-        color: .Some(p.secondary), font: kit.Text.Subheadline.weight(ui.FACE_MEDIUM)
+        color: .Some(p.secondary), font: p.weight(.Subheadline, ui.FACE_MEDIUM)
         pad: ui.Insets {
             top: if narrow { 0.0 } else { std.f32.max(0.0, ((h - 14.0) / 2.0).floor()) }, left: 0.0, right: 8.0
             bottom: 0.0

@@ -80,7 +80,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         }
         f.slot(mut v, 220.0) { mut v =>
             miso_ui.say(
-                mut v, "help", "Type to filter. “cafe” finds “café”.", 0.0, kit.Text.Subheadline.font(), p.secondary
+                mut v, "help", "Type to filter. “cafe” finds “café”.", 0.0, p.font(.Subheadline), p.secondary
             )
         }
     }

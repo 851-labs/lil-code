@@ -17,7 +17,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             v.system_symbol("quiet", kit.Symbol.SpeakerFill.name(), 18.0, 13.0, 0u8, .Color { color: p.secondary })
             kit.slider(mut v, "slider", "Volume", s.volume, kit.Slider { w: 220.0 }, p, |x| -> Msg { .Volume(x) })
             v.system_symbol("loud", kit.Symbol.SpeakerWave3Fill.name(), 22.0, 13.0, 0u8, .Color { color: p.secondary })
-            miso_ui.say(mut v, "value", "${(s.volume * 100.0).round().to_u64()}%", 40.0, kit.Text.Body.font(), p.label)
+            miso_ui.say(mut v, "value", "${(s.volume * 100.0).round().to_u64()}%", 40.0, p.font(.Body), p.label)
         } }
         f.slot(mut v, 180.0) { mut v =>
             kit.progress(mut v, "bar", "Volume", .Some(s.volume), kit.Progress { w: 180.0 }, p)
@@ -39,7 +39,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 let names: [str; 3] = ["Red", "Green", "Blue"]
                 for i in 0..3 {
                     v.row(names[i], ui.Box { gap: 10.0, align: .Center }) { mut v =>
-                        miso_ui.say(mut v, "name", names[i], 44.0, kit.Text.Subheadline.font(), p.secondary)
+                        miso_ui.say(mut v, "name", names[i], 44.0, p.font(.Subheadline), p.secondary)
                         kit.slider(
                             mut v, "slider", names[i], s.mix[i], kit.Slider { w: 260.0 }, p, |x| -> Msg { .Mix(i, x) }
                         )
@@ -89,7 +89,7 @@ priv fn ranges(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         f.slot(mut v, 100.0) { mut v =>
             let (low, high) = ((s.size.low * SIZE_MOST).round(), (s.size.high * SIZE_MOST).round())
             let words = "${low.to_u64()} to ${high.to_u64()} GB"
-            miso_ui.say(mut v, "value", words, 100.0, kit.Text.Body.font(), p.label)
+            miso_ui.say(mut v, "value", words, 100.0, p.font(.Body), p.label)
         }
         for (name, use) in [
             ("off", kit.Use { enabled: false }), ("held", kit.Use { pose: .Pressed, tab: false })

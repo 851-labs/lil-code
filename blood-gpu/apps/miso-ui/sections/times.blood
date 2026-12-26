@@ -15,7 +15,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Quiet hours", 24.0, w, p) { mut v =>
         v.row("hours", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_S, align: .Center }) { mut v =>
             kit.time_field(mut v, "from", "From", s.from, s.calendar, on, p) { m => .From(m) }
-            miso_ui.say(mut v, "to-word", "to", 0.0, kit.Text.Body.font(), p.label)
+            miso_ui.say(mut v, "to-word", "to", 0.0, p.font(.Body), p.label)
             kit.time_field(mut v, "to", "To", s.to, s.calendar, on, p) { m => .To(m) }
         }
     }

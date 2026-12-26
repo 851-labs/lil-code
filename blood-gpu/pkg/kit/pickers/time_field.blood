@@ -94,7 +94,7 @@ pub fn time_field<Msg>(
     v.row(
         key, ui.Box {
             w: .Fixed(w), h: .Fixed(h), pad: ui.Insets { left: FIELD_PAD, top: 0.0, right: FIELD_PAD, bottom: 0.0 }
-            style: v.style(ui.Style { radius: RADIUS_FIELD, focus_for: ring })
+            style: v.style(ui.Style { radius: p.m.radii.field, focus_for: ring })
         }
     ) { mut v =>
         field_face(mut v, feel(mut v, ring, use, p), w, h, p)
@@ -136,7 +136,7 @@ priv fn time_segment<Msg>(
 ) {
     let part = o.part
     let marked = o.focused && p.key
-    if marked { plate(mut v, ui.Rect.new(0.0, 3.0, o.w, 18.0), RADIUS_SMALL, p.accent) }
+    if marked { plate(mut v, ui.Rect.new(0.0, 3.0, o.w, 18.0), p.m.radii.small, p.accent) }
     touch(mut v, name, o.use, send(.Focus(touch_id(v.scope_id()))))
     v.describe_role(.Slider)
     v.describe(if o.use.enabled { 0u8 } else { ui.DISABLED }, words)

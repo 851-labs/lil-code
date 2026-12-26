@@ -73,7 +73,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                     let _ = s.notes.draw(p, mut v, "Field notes", room)
                 }
             }
-            miso_ui.say(mut v, "said", s.said, room, kit.Text.Subheadline.font(), p.secondary)
+            miso_ui.say(mut v, "said", s.said, room, p.font(.Subheadline), p.secondary)
         }
     }
     miso_ui.shelf(mut v, "Plain Text", 24.0, w, p) { mut v =>

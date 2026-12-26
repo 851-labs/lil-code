@@ -57,7 +57,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         let f = miso_ui.Flow { w: miso_ui.shelf_width(w), h: H, gap: 24.0 }
         f.slot(mut v, W) { mut v =>
             let look = v.style(ui.Style {
-                bg: .Some(p.content), radius: kit.RADIUS_ROW, clip_children: true, border_w: 1.0
+                bg: .Some(p.content), radius: p.m.radii.row, clip_children: true, border_w: 1.0
                 border: .Some(p.separator)
             })
             v.stack("well", ui.Box { w: .Fixed(W), h: .Fixed(H), style: look }) { mut v =>
@@ -72,10 +72,10 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 ("one", "Right and Left open and close a folder."), ("two", "With Option, everything in it too.")
                 ("three", "Hold a file over a folder to open it."), ("four", "The pictures are 50,000 files.")
             ] {
-                miso_ui.say(mut v, key, words, 0.0, kit.Text.Body.font(), p.secondary)
+                miso_ui.say(mut v, key, words, 0.0, p.font(.Body), p.secondary)
             }
             v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
-            miso_ui.say(mut v, "said", s.said, W, kit.Text.Headline.font(), p.label)
+            miso_ui.say(mut v, "said", s.said, W, p.font(.Headline), p.label)
             v.row("new", ui.Box { gap: 8.0 }) { mut v =>
                 kit.button(mut v, "file", "New File", kit.Button {}, p, .New { folder: false })
                 kit.button(mut v, "folder", "New Folder", kit.Button {}, p, .New { folder: true })

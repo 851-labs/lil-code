@@ -91,7 +91,7 @@ priv fn swatches(mut v: ui.View<Msg>, name: str, inks: [(str, ui.Color)], w: f32
                         })
                     }
                 )
-                miso_ui.say(mut v, "name", title, 0.0, kit.Text.Caption.font(), p.secondary)
+                miso_ui.say(mut v, "name", title, 0.0, p.font(.Caption), p.secondary)
             } }
         }
     }

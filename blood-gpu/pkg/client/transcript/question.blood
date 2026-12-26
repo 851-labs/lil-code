@@ -135,14 +135,14 @@ priv fn Form.own_words(f: Form, i: u64, inset: f32, p: kit.Palette, mut v: ui.Vi
     let area = f.words[i]
     let hint = "Type an answer"
     let look = ui.AreaLook {
-        font: kit.Text.Body.font(), line_h: kit.Text.Body.line(), color: p.label, caret: p.accent, bar: p.ink(0.4)
+        font: p.font(.Body), line_h: p.line(.Body), color: p.label, caret: p.accent, bar: p.ink(0.4)
         selection: p.text_selection, behind: p.text_selection_quiet, front: p.key
         label: f.question.fields[i].text.clone(), hint: hint.clone(), tabs_on: true
     }
     let inside = ui.Insets.xy(5.0, 3.0)
     let flow = area.flow(look, FORM_W - inset - inside.left * 2.0, mut v)
     let box = v.style(ui.Style {
-        radius: kit.RADIUS_CONTROL, bg: .Some(p.content), border_w: 1.0, border: .Some(p.separator)
+        radius: p.m.radii.control, bg: .Some(p.content), border_w: 1.0, border: .Some(p.separator)
     })
     v.col("own", ui.Box { h: .Hug, pad: ui.Insets { left: inset } }) { mut v =>
         v.stack("box", ui.Box { h: .Fixed(OWN_H), pad: inside, style: box }) { mut v =>

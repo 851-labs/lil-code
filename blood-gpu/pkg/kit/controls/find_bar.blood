@@ -111,7 +111,7 @@ pub fn find_bar(mut v: ui.View<FindMsg>, key: str, s: Finder, o: FindBar, p: Pal
     let h = find_bar_height(s, o)
     let edge = p.field_edge(if p.dark { 0.09 } else { 0.1 })
     let look = v.style(ui.Style {
-        bg: .Some(p.content), radius: RADIUS_CONTROL, border_w: 1.0, border: .Some(edge)
+        bg: .Some(p.content), radius: p.m.radii.control, border_w: 1.0, border: .Some(edge)
         shadow_blur: 12.0, shadow_dy: 3.0, shadow_alpha: p.shadow(0.16)
     })
     v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: look }) { mut v =>
@@ -154,11 +154,11 @@ priv fn find_query(mut v: ui.View<FindMsg>, s: Finder, o: FindBar, w: f32, p: Pa
         (.Case, "Match Case", "Aa"), (.Word, "Match Whole Word", "ab"), (.Regex, "Use Regular Expression", ".*")
     ]
     let count: f32 = if o.regex { 3.0 } else { 2.0 }
-    let box = v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id })
+    let box = v.style(ui.Style { radius: p.m.radii.field, focus_for: id })
     v.stack("query", ui.Box { w: .Fixed(w), h: .Fixed(FIND_ROW), style: box }) { mut v =>
         field_face(mut v, f, w, FIND_ROW, p)
         field_problem(mut v, problem, w, FIND_ROW, p)
-        let pad = ui.Insets { right: FIND_SWITCH * count + SPACE_XS, bottom: SPACE_XS, ..FIELD_TEXT }
+        let pad = ui.Insets { right: FIND_SWITCH * count + SPACE_XS, ..p.field_pad(FIND_ROW) }
         let look = bare_field(mut v, if s.query.value.is_empty() { p.secondary } else { p.label }, pad, p)
         v.text_field("field", "Find", s.query, ui.FieldSpec { w: .Fill, h: .Fill, style: look }) { move c =>
             .Query(move c)
@@ -233,10 +233,10 @@ priv fn find_with(mut v: ui.View<FindMsg>, s: Finder, o: FindBar, lead: f32, w: 
         v.stack("lead", ui.Box { w: .Fixed(lead), h: .Fill }) { _ => }
         let id = field_id(v.scope_id().child("with"))
         let f = feel(mut v, id, Use {}, p)
-        let box = v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id })
+        let box = v.style(ui.Style { radius: p.m.radii.field, focus_for: id })
         v.stack("with", ui.Box { w: .Fixed(w), h: .Fixed(FIND_ROW), style: box }) { mut v =>
             field_face(mut v, f, w, FIND_ROW, p)
-            let pad = ui.Insets { bottom: SPACE_XS, ..FIELD_TEXT }
+            let pad = p.field_pad(FIND_ROW)
             let look = bare_field(mut v, if s.with.value.is_empty() { p.secondary } else { p.label }, pad, p)
             v.text_field("field", "Replace", s.with, ui.FieldSpec { w: .Fill, h: .Fill, style: look }) { move c =>
                 .With(move c)

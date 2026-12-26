@@ -24,7 +24,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         f.slot(mut v, 300.0) { mut v =>
             miso_ui.say(
                 mut v, "help", "Opens as the mouse goes down, with symbols and a submenu.", 0.0,
-                kit.Text.Subheadline.font(), p.secondary
+                p.font(.Subheadline), p.secondary
             )
         }
     }
@@ -37,7 +37,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         v.button_box(
             "area", "Area with a menu", .Fixed(wide), .Fixed(72.0),
             v.style(ui.Style {
-                bg: .Some(p.fill_weak), color: .Some(ui.Color.clear()), radius: kit.RADIUS_PANEL, squircle: true
+                bg: .Some(p.fill_weak), color: .Some(ui.Color.clear()), radius: p.m.radii.panel, squircle: true
                 focus_for: v.scope_id().child("area")
             }),
             .Context
@@ -49,7 +49,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             miso_ui.say(
                 mut v, "text",
                 if s.wraps { "Right-click here. Lines wrap." } else { "Right-click here. Lines don’t wrap." }, 0.0,
-                kit.Text.Body.font(), p.secondary
+                p.font(.Body), p.secondary
             )
         }
     }
@@ -68,7 +68,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v =>
         miso_ui.say(
             mut v, "said", if s.said == "" { "Choose something." } else { "Chose ${s.said}." }, 0.0,
-            kit.Text.Body.font(), p.secondary
+            p.font(.Body), p.secondary
         )
     }
 }

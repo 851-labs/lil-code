@@ -89,14 +89,14 @@ fn face<Msg: std.Clone>(
     let quiet = f.acts is .Nothing
     let feel = kit.feel(mut v, id, kit.Use { enabled: f.enabled && !quiet }, p)
     let open = f.acts is .Menu && v.menu_open(id)
-    let look = v.style(ui.Style { radius: kit.RADIUS_CONTROL, focus_for: id })
+    let look = v.style(ui.Style { radius: p.m.radii.control, focus_for: id })
     let box = v.open_stack(key, ui.Box { w: .Fixed(f.w), h: .Fixed(f.h), style: look })
     let r = ui.Rect.new(0.0, 0.0, f.w, f.h)
-    if f.on { kit.plate(mut v, r, kit.RADIUS_CONTROL, p.fill_strong) }
+    if f.on { kit.plate(mut v, r, p.m.radii.control, p.fill_strong) }
     if feel.press || open {
-        kit.plate(mut v, r, kit.RADIUS_CONTROL, p.press)
+        kit.plate(mut v, r, p.m.radii.control, p.press)
     } else if feel.hover && !f.on {
-        kit.plate(mut v, r, kit.RADIUS_CONTROL, p.hover)
+        kit.plate(mut v, r, p.m.radii.control, p.hover)
     }
     let ink = if f.enabled { f.ink } else { p.tertiary }
     let icon = if f.symbol.is_none() { 0.0 } else { f.symbol.width(f.size) }
@@ -158,7 +158,7 @@ fn more<Msg: std.Clone>(
 ) {
     let dots = kit.Symbol.Ellipsis
     let f = Face {
-        name: "More", help: "", symbol: dots, words: "", font: kit.Text.Body.font(), w: size.w, h: size.h, acts: .Menu, stop
+        name: "More", help: "", symbol: dots, words: "", font: p.font(.Body), w: size.w, h: size.h, acts: .Menu, stop
         ink: p.secondary
     }
     face(mut v, bar, MORE, f, p, .More(move hidden), send)

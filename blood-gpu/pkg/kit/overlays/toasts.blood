@@ -157,7 +157,7 @@ priv fn News.mark(n: News, p: Palette) -> (Symbol, ui.Color) {
 
 priv fn toast_card<Msg: std.Clone>(mut v: ui.View<Msg>, o: Posted, p: Palette, send: |ToastMsg| -> Msg) {
     let t = o.toast
-    let m = Motion { calm: p.reduce_motion }
+    let m = p.motion()
     let look = v.style(m.glide(ui.Style {
         overlay: true, bg: .Some(raised(p, p.window)), radius: p.m.radii.panel, squircle: true, border_w: 0.5
         border: .Some(p.separator), shadow_blur: 20.0, shadow_dy: 6.0, shadow_alpha: p.shadow(0.22), fade_enter: true

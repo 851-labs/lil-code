@@ -85,7 +85,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             v.row("acts", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                 kit.button(mut v, "reset", "Reset Layout", kit.Button {}, p, .Reset)
                 let hint = "Drag a tab to another pane, or to an edge to open one there."
-                miso_ui.say(mut v, "hint", hint, 0.0, kit.Text.Body.font(), p.secondary)
+                miso_ui.say(mut v, "hint", hint, 0.0, p.font(.Body), p.secondary)
             }
             editor_panes(s, kit.dock.Look { w: room, h: EDITOR, keys: true }, p, mut v)
         }
@@ -125,13 +125,13 @@ priv const CODE: [str; 7] = [
 
 /// Some lines for each kind of tab.
 priv fn content(tab: str, one: kit.dock.Shown, p: kit.Palette, mut v: ui.View<Msg>) {
-    let mono = kit.Text.MonoSmall.font()
+    let mono = p.font(.MonoSmall)
     let (lines, font): (Vec<str>, ui.Font) = match tab {
-        "" => (["No open files"], kit.Text.Body.font())
-        "Files" => ([name.clone() for name in FILES], kit.Text.Body.font())
-        "Search" => (["No results"], kit.Text.Body.font())
-        "Outline" => (["Node", "Tree", "Tree.split", "Tree.close"], kit.Text.Body.font())
-        "Problems" => (["No problems"], kit.Text.Body.font())
+        "" => (["No open files"], p.font(.Body))
+        "Files" => ([name.clone() for name in FILES], p.font(.Body))
+        "Search" => (["No results"], p.font(.Body))
+        "Outline" => (["Node", "Tree", "Tree.split", "Tree.close"], p.font(.Body))
+        "Problems" => (["No problems"], p.font(.Body))
         "Terminal" => ([LINES[i].clone() for i in 0..4u64], mono)
         _ => ([line.clone() for line in CODE], mono)
     }
@@ -150,10 +150,10 @@ priv fn terminal(mut v: ui.View<Msg>, one: kit.dock.Shown, p: kit.Palette) {
     v.col("terminal", ui.Box { w: .Fixed(one.rest.w), h: .Fixed(one.rest.h) }) { mut v =>
         kit.dock.header(mut v, p) { mut v =>
             v.text("title", "zsh ${one.pane.n}", v.style(ui.Style {
-                font: kit.Text.Subheadline.weight(ui.FACE_MEDIUM), color: .Some(one.ink(p))
+                font: p.weight(.Subheadline, ui.FACE_MEDIUM), color: .Some(one.ink(p))
             }))
         }
-        let ink = v.style(ui.Style { font: kit.Text.MonoSmall.font(), color: .Some(one.ink(p)) })
+        let ink = v.style(ui.Style { font: p.font(.MonoSmall), color: .Some(one.ink(p)) })
         v.col("lines", ui.Box { pad: ui.Insets.all(kit.SPACE_S), gap: 2.0 }) { mut v =>
             for i in 0..LINES.len { v.text("line-$i", LINES[i], ink) }
         }

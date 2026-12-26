@@ -24,7 +24,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         v.row("field", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M, align: .Center }) { mut v =>
             kit.date_field(mut v, "due", "Due date", s.due, c, LOOK, p) { move m => .Due(move m) }
             let says = match s.due.date { .Some(d) => c.write(d, c.long), .None => "Type a date or open the month." }
-            miso_ui.say(mut v, "says", says, 0.0, kit.Text.Body.font(), p.secondary)
+            miso_ui.say(mut v, "says", says, 0.0, p.font(.Body), p.secondary)
         }
     }
     miso_ui.shelf(mut v, "Next 30 days", 28.0, w, p) { mut v =>

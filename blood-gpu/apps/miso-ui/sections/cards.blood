@@ -42,7 +42,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         let box = ui.Box { w: .Fixed(room), gap: kit.SPACE_S, pad: ui.Insets.all(kit.SPACE_L) }
         kit.group(mut v, "group", "Notes", "Only this Mac has them.", box, p) { mut v =>
             let words = "${s.added} notes"
-            miso_ui.say(mut v, "count", words, 0.0, kit.Text.Body.font(), p.label)
+            miso_ui.say(mut v, "count", words, 0.0, p.font(.Body), p.label)
             kit.button(mut v, "add", "Add Note", kit.Button {}, p, .Add)
         }
     }

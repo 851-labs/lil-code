@@ -48,7 +48,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Chevron", 24.0, w, p) { mut v =>
         v.row("head", ui.Box { gap: 6.0, h: .Fixed(24.0), align: .Center }) { mut v =>
             kit.disclosure(mut v, "arrow", "Details", s.arrow, kit.Use {}, p, .Arrow)
-            miso_ui.say(mut v, "name", "Details", 0.0, kit.Text.Body.weight(ui.FACE_MEDIUM), p.label)
+            miso_ui.say(mut v, "name", "Details", 0.0, p.weight(.Body, ui.FACE_MEDIUM), p.label)
         }
     }
 }
@@ -69,7 +69,7 @@ priv fn accordion(
     }
 }
 priv fn words(mut v: ui.View<Msg>, text: str, p: kit.Palette) {
-    let look = ui.Style { font: kit.Text.Body.font(), color: .Some(p.secondary) }
+    let look = ui.Style { font: p.font(.Body), color: .Some(p.secondary) }
     v.text_box("words", text, .Fill, .Hug, v.style(look))
 }
 

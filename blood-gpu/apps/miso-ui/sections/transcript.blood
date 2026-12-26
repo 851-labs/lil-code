@@ -64,14 +64,14 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                     kit.Button { role: .Primary, size: .Large, w: 120.0, use: kit.Use { enabled: !s.writing } }, p,
                     .Write
                 )
-                miso_ui.say(mut v, "said", s.said, 300.0, kit.Text.Subheadline.font(), p.secondary)
+                miso_ui.say(mut v, "said", s.said, 300.0, p.font(.Subheadline), p.secondary)
             }
             v.stack(
                 "well",
                 ui.Box {
                     w: .Fixed(room), h: .Fixed(H)
                     style: v.style(ui.Style {
-                        bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, radius: kit.RADIUS_PANEL
+                        bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, radius: p.m.radii.panel
                         squircle: true, clip_children: true
                     })
                 }

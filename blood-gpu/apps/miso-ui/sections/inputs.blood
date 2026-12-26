@@ -68,7 +68,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     miso_ui.shelf(mut v, "Copy", 28.0, w, p) { mut v =>
         v.row("copy", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-            let font = kit.Text.Mono.font()
+            let font = p.font(.Mono)
             miso_ui.say(mut v, "command", COMMAND, 0.0, font, p.label)
             kit.copy_button(
                 mut v, "button", "Copy the command", COMMAND, s.copies, kit.IconButton { role: .Ghost }, p

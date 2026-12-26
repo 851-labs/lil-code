@@ -66,7 +66,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 ui.Box {
                     w: .Fixed(W), h: .Fixed(H)
                     style: v.style(ui.Style {
-                        bg: .Some(p.fill_weak), radius: kit.RADIUS_PANEL, squircle: true
+                        bg: .Some(p.fill_weak), radius: p.m.radii.panel, squircle: true
                         clip_children: true
                     })
                 }
@@ -83,12 +83,12 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 ("one", "Drag a thread to another project."), ("two", "Right-click one to rename it.")
                 ("three", "Type the start of a name to go there."), ("four", "Left and Right fold and unfold.")
             ] {
-                miso_ui.say(mut v, key, words, 0.0, kit.Text.Body.font(), p.secondary)
+                miso_ui.say(mut v, key, words, 0.0, p.font(.Body), p.secondary)
             }
             v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
             miso_ui.say(
                 mut v, "said", if s.said == "" { "Water on a schedule" } else { s.said }, 296.0,
-                kit.Text.Headline.font(), p.label
+                p.font(.Headline), p.label
             )
         } }
     }

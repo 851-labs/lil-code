@@ -23,7 +23,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                     ) { mut v =>
                         v.col("on", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
                             miso_ui.say(
-                                mut v, "name", "Liquid Glass", 0.0, kit.Text.Headline.font(), p.on_glass().label
+                                mut v, "name", "Liquid Glass", 0.0, p.font(.Headline), p.on_glass().label
                             )
                         }
                     }
@@ -46,7 +46,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                     )
                     v.col("name", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
                         miso_ui.say(
-                            mut v, "text", NAMES[i], 0.0, kit.Text.Body.weight(ui.FACE_MEDIUM), p.on_material().label
+                            mut v, "text", NAMES[i], 0.0, p.weight(.Body, ui.FACE_MEDIUM), p.on_material().label
                         )
                     }
                 } }

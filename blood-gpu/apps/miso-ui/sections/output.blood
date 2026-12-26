@@ -30,7 +30,7 @@ pub fn start() -> State {
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = std.f32.min(miso_ui.shelf_width(w), 720.0)
     let well = v.style(ui.Style {
-        bg: .Some(p.content), radius: kit.RADIUS_GROUP, squircle: true, border: .Some(p.separator), border_w: 1.0
+        bg: .Some(p.content), radius: p.m.radii.group, squircle: true, border: .Some(p.separator), border_w: 1.0
         clip_children: true
     })
     miso_ui.shelf(mut v, "Output", 24.0, w, p) { mut v => v.col("parts", ui.Box { gap: 10.0 }) { mut v =>
@@ -45,7 +45,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.button(mut v, "end", "Go to the End", kit.Button {}, p, .End)
         }
         let words = if s.link.is_empty() { "${s.log.rows()} rows" } else { "Clicked ${s.link}" }
-        miso_ui.say(mut v, "words", words, 0.0, kit.Text.Subheadline.font(), p.secondary)
+        miso_ui.say(mut v, "words", words, 0.0, p.font(.Subheadline), p.secondary)
     } }
 }
 

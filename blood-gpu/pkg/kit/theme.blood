@@ -234,22 +234,6 @@ fn paced(s: ui.motion.Spring, pace: f32, bounce: f32) -> ui.motion.Spring {
     ui.motion.Spring { duration: s.duration * pace, bounce: std.num.min(s.bounce * bounce, 0.6) }
 }
 
-/// The color of a stretch of source code, for an editor.
-pub fn Palette.role(p: Palette, role: text.HighlightRole) -> ui.Color {
-    match role {
-        .Plain | .Variable | .Strong | .Emphasis => p.ink(1.0)
-        .Keyword | .Operator | .Tag | .Heading => p.code.keyword
-        .String | .Escape => p.code.string
-        .Number | .Constant => p.code.number
-        .Type => p.code.kind
-        .Call | .Property | .Attribute => p.code.call
-        .Comment | .Punctuation => p.code.comment
-        .Link => p.link
-        .Added => p.green
-        .Removed => p.red
-    }
-}
-
 /// One of the terminal's 16 colors.
 pub fn Palette.ansi_color(p: Palette, i: u64) -> ui.Color { ui.Color.from_rgb(p.ansi[i & 15], 1.0) }
 
@@ -342,7 +326,10 @@ pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
                 number: ui.Color.from_rgb(k.number, 1.0), kind: ui.Color.from_rgb(k.kind, 1.0)
                 call: ui.Color.from_rgb(k.call, 1.0), comment: ui.Color.from_rgb(k.comment, 1.0)
             }
-            .None => CodeInks { keyword: pink, string: red, number: blue, kind: cyan, call: purple, comment: secondary }
+            .None => CodeInks {
+                keyword: pink, string: red, number: blue, kind: cyan, call: purple
+                comment: ui.Color.over_srgb(content, full, if dark { 0.55 } else { 0.5 })
+            }
         }
         ansi: own.ansi ?? if dark { ANSI_DARK } else { ANSI_LIGHT }
         m: t.metrics

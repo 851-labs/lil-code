@@ -30,7 +30,7 @@ pub fn status_bar<Msg: std.Clone>(
 ) {
     let bar = v.scope_id().child(key)
     let items = b.items.view_of()
-    let font = kit.Text.Callout.font()
+    let font = p.font(.Callout)
     let wants = [face_width(mut v, i.symbol, i.text, font, .Button) for i in items]
     let shows = fit(wants, [i.keep for i in items], 0.0, b.w - PAD * 2.0, 0.0)
     let keys: Vec<str> = []

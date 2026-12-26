@@ -13,7 +13,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.progress(mut v, "bar", "Copying", .Some(s.done), kit.Progress { w: 220.0 }, p)
         }
         f.slot(mut v, 40.0) { mut v =>
-            miso_ui.say(mut v, "share", "${(s.done * 100.0).round().to_u64()}%", 40.0, kit.Text.Body.font(), p.label)
+            miso_ui.say(mut v, "share", "${(s.done * 100.0).round().to_u64()}%", 40.0, p.font(.Body), p.label)
         }
         f.slot(mut v, kit.button_width(mut v, "Start Over", kit.Button {}, p.m)) { mut v =>
             kit.button(mut v, "again", "Start Over", kit.Button {}, p, .Start)

@@ -72,11 +72,11 @@ priv fn heading(c: Section, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     v.col("heading", ui.Box { gap: 4.0, pad: ui.Insets { bottom: 20.0 } }) { mut v =>
         v.text_box(
             "title", c.title, .Fill, .Fixed(26.0),
-            v.style(ui.Style { color: .Some(p.label), font: kit.Text.Title.weight(ui.FACE_BOLD) })
+            v.style(ui.Style { color: .Some(p.label), font: p.weight(.Title, ui.FACE_BOLD) })
         )
         v.describe_heading(1)
         v.text_box(
-            "note", c.note, .Fill, .Hug, v.style(ui.Style { color: .Some(p.secondary), font: kit.Text.Body.font() })
+            "note", c.note, .Fill, .Hug, v.style(ui.Style { color: .Some(p.secondary), font: p.font(.Body) })
         )
     }
 }

@@ -55,14 +55,14 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v =>
         let said = if s.said == "" { "Drag a tab, right-click it, or walk along with the arrow keys." } else { s.said }
-        miso_ui.say(mut v, "said", said, 0.0, kit.Text.Body.font(), p.secondary)
+        miso_ui.say(mut v, "said", said, 0.0, p.font(.Body), p.secondary)
     }
 }
 
 priv fn pane(s: State, i: u64, room: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let one: view Pane = s.panes[i]
     let look = v.style(ui.Style {
-        bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, radius: kit.RADIUS_PANEL, squircle: true
+        bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, radius: p.m.radii.panel, squircle: true
     })
     v.col("pane", ui.Box { w: .Fixed(room), style: look }) { mut v =>
         v.row("bar", ui.Box { pad: ui.Insets { left: 4.0, right: 6.0 }, align: .Center, gap: 4.0 }) { mut v =>
@@ -77,7 +77,7 @@ priv fn pane(s: State, i: u64, room: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             let shown = match one.tabs.find_index({ t => t.id == one.selected }) {
                 .Some(k) => one.tabs[k].title.clone(), .None => "No tabs"
             }
-            miso_ui.say(mut v, "shown", shown, 0.0, kit.Text.Body.font(), p.secondary)
+            miso_ui.say(mut v, "shown", shown, 0.0, p.font(.Body), p.secondary)
         }
     }
 }

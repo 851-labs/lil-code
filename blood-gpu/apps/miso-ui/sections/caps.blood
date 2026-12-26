@@ -19,11 +19,11 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     miso_ui.shelf(mut v, "In words", 24.0, w, p) { mut v =>
         v.row("words", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_S, align: .Center }) { mut v =>
-            miso_ui.say(mut v, "press", "Press", 0.0, kit.Text.Body.font(), p.label)
+            miso_ui.say(mut v, "press", "Press", 0.0, p.font(.Body), p.label)
             kit.key_caps(mut v, "keys", "⌘W or Esc", kit.KeyCaps { clear: true }, p)
-            miso_ui.say(mut v, "to", "to close, or", 0.0, kit.Text.Body.font(), p.label)
+            miso_ui.say(mut v, "to", "to close, or", 0.0, p.font(.Body), p.label)
             kit.key_caps(mut v, "tabs", "⌘1–⌘9", kit.KeyCaps { clear: true }, p)
-            miso_ui.say(mut v, "tab", "for a tab.", 0.0, kit.Text.Body.font(), p.label)
+            miso_ui.say(mut v, "tab", "for a tab.", 0.0, p.font(.Body), p.label)
         }
     }
     miso_ui.shelf(mut v, "Any shortcut", 24.0, w, p) { mut v =>

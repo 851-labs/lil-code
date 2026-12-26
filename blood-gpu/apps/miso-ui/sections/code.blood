@@ -20,7 +20,7 @@ pub fn start() -> State {
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = std.f32.min(miso_ui.shelf_width(w), 720.0)
     let well = v.style(ui.Style {
-        bg: .Some(p.fill_weak), radius: kit.RADIUS_PANEL, squircle: true, clip_children: true
+        bg: .Some(p.fill_weak), radius: p.m.radii.panel, squircle: true, clip_children: true
     })
     miso_ui.shelf(mut v, "Block", 24.0, w, p) { mut v =>
         v.scope("block", |move m: kit.markdown.Msg| -> Msg { .Block(move m) }) { mut v =>

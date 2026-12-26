@@ -175,7 +175,7 @@ pub fn draw<Msg: std.Clone>(
             mut v, "aim", ui.Rect.new(slots[i].start, TOP, slots[i].len, TAB_H), ui.Style { blocks_input: false }
         ) { mut _v => }
     }
-    let token = kit.Motion { calm: p.reduce_motion }.token()
+    let token = p.motion().token()
     for pass in [false, true] {
         for i in 0..tabs.len() {
             let own = held == .Some(i)

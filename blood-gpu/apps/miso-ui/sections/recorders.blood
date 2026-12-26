@@ -30,7 +30,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                     .Record(which, m)
                 }
                 let note = if problem.is_empty() { "Escape keeps it, Delete clears it." } else { problem }
-                miso_ui.say(mut v, "note", note, 0.0, kit.Text.Callout.font(), p.secondary)
+                miso_ui.say(mut v, "note", note, 0.0, p.font(.Callout), p.secondary)
             }
         }
     }

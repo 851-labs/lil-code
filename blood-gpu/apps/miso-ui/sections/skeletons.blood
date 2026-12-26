@@ -22,7 +22,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 kit.skeleton_lines(mut v, "text", 4, WIDE, p)
             }
         } else {
-            let look = v.style(ui.Style { font: kit.Text.Body.font(), color: .Some(p.label) })
+            let look = v.style(ui.Style { font: p.font(.Body), color: .Some(p.label) })
             v.text_box("text", TEXT, .Fixed(WIDE), .Hug, look)
         }
     }
@@ -41,7 +41,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         kit.skeletons(mut v, "loading", "Loading shapes") { mut v =>
             v.row("shapes", ui.Box { w: .Hug, gap: 16.0, align: .Center }) { mut v =>
                 kit.skeleton(mut v, "circle", ui.Size { w: 40.0, h: 40.0 }, 20.0, p)
-                kit.skeleton(mut v, "card", ui.Size { w: 100.0, h: 60.0 }, kit.RADIUS_GROUP, p)
+                kit.skeleton(mut v, "card", ui.Size { w: 100.0, h: 60.0 }, p.m.radii.group, p)
                 kit.skeleton(mut v, "button", ui.Size { w: 90.0, h: 24.0 }, 12.0, p)
             }
         }
@@ -53,8 +53,8 @@ priv fn person(name: str, said: str, p: kit.Palette, mut v: ui.View<Msg>) {
         let round = v.style(ui.Style { corners: .Circle, bg: .Some(p.fill_strong) })
         v.rect("image", ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), style: round })
         v.col("words", ui.Box { w: .Hug }) { mut v =>
-            miso_ui.say(mut v, "name", name, 0.0, kit.Text.Body.weight(ui.FACE_MEDIUM), p.label)
-            miso_ui.say(mut v, "said", said, 0.0, kit.Text.Body.font(), p.secondary)
+            miso_ui.say(mut v, "name", name, 0.0, p.weight(.Body, ui.FACE_MEDIUM), p.label)
+            miso_ui.say(mut v, "said", said, 0.0, p.font(.Body), p.secondary)
         }
     }
 }

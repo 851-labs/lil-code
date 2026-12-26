@@ -22,7 +22,7 @@ pub fn Sidebar.draw(s: Sidebar, app: model.window.App, page: kit.Palette, w: f32
         if s.notice != "" {
             v.col("bottom", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.all(kit.SPACE_S) }) { mut v =>
                 let look = v.style(ui.Style {
-                    bg: .Some(p.window), color: .Some(p.label), font: kit.Text.Subheadline.centered()
+                    bg: .Some(p.window), color: .Some(p.label), font: p.centered(.Subheadline)
                     fade_enter: true, fade_exit: true
                 })
                 v.text_box("notice", s.notice, .Fill, .Fixed(NOTICE), look)
@@ -49,7 +49,7 @@ priv fn new_thread(enabled: bool, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
                             "s", kit.Symbol.SquareAndPencil.name(), 18.0, kit.BODY, 0u8, .StyleInk, words
                         )
                     }
-                    v.text_box("title", "New Thread", .Fill, .Fixed(kit.Text.Body.line()), words)
+                    v.text_box("title", "New Thread", .Fill, .Fixed(p.line(.Body)), words)
                 }
             }
         }

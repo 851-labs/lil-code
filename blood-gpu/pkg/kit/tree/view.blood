@@ -66,10 +66,10 @@ pub fn State.draw(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View
         s.draw_row(mut v, f, r)
     }
     if s.nodes.lines.is_empty() {
-        let line = kit.Text.Body.line()
+        let line = p.line(.Body)
         kit.place(mut v, "empty", ui.Rect.new(0.0, (h - line) / 2.0, w, line)) { mut v =>
             v.text_box("words", s.o.empty, .Fill, .Hug, v.style(ui.Style {
-                font: kit.Text.Body.centered(), color: .Some(p.secondary)
+                font: p.centered(.Body), color: .Some(p.secondary)
             }))
         }
     }
@@ -125,8 +125,8 @@ priv fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Show
             }
         }
     } else if !n.mark.letter().is_empty() {
-        let font = kit.Text.Subheadline.centered(ui.FACE_SEMIBOLD)
-        let line = kit.Text.Subheadline.line()
+        let font = p.centered(.Subheadline, ui.FACE_SEMIBOLD)
+        let line = p.line(.Subheadline)
         let ink = r.ink(p, n.mark.color(p))
         let at = ui.Rect.new(end, (ROW - line) / 2.0, MARK, line)
         kit.place_named_text(mut v, "mark", n.mark.letter(), at, font, ink)
@@ -134,8 +134,8 @@ priv fn State.draw_row(s: State, mut v: ui.View<Msg>, f: Frame, r: kit.list.Show
         let look = ui.Style { bg: .Some(r.ink(p, kit.Tone.Warning.color(p)).scale_alpha(0.8)), corners: .Circle }
         kit.ornament(mut v, "dot", ui.Rect.new(end + MARK / 2.0 - 3.0, ROW / 2.0 - 3.0, 6.0, 6.0), look) { mut _v => }
     }
-    let font = kit.Text.Body.font()
-    let line = kit.Text.Body.line()
+    let font = p.font(.Body)
+    let line = p.line(.Body)
     let room = std.num.max(end - from - kit.SPACE_XS, 0.0)
     let short = kit.shorten(mut v, name, font, room, .End)
     let ink = r.ink(p, if n.folder && e.marks > 0 { Mark.Changed.color(p) } else { n.mark.color(p) })
@@ -158,7 +158,7 @@ priv fn draw_arrow(
 ) {
     let hold = kit.open_at(mut v, "arrow", x, 0.0)
     let arrow = v.open_stack("press", ui.Box { w: .Fixed(ARROW), h: .Fixed(ROW), justify: .Center })
-    let turn = v.spring("turn", if open { 1.0 } else { 0.0 }, kit.Motion { calm: p.reduce_motion }.token())
+    let turn = v.spring("turn", if open { 1.0 } else { 0.0 }, p.motion().token())
     let g = kit.open_at(mut v, "mid", 0.0, (ROW - ARROW) / 2.0)
     kit.chevron(mut v, turn, ARROW, r.ink(p, p.secondary))
     v.end(move g)
@@ -195,11 +195,11 @@ priv fn State.draw_problem(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32
     let .Some(row) = s.nodes.row_of(match e.what { .Old(i) => i, .New { .. } => DRAFT }) else { return }
     let x = left_of(s.nodes.lines[row].depth) + ARROW + ICON - 6.0
     let y = s.rows.top(row, v.now_ns) + ROW
-    let font = kit.Text.Subheadline.font()
+    let font = p.font(.Subheadline)
     let room = std.num.max(w - x - PAD, 40.0)
     let hold = kit.open_at(mut v, "problem", x, y)
     let look = v.style(ui.Style {
-        bg: .Some(p.content), border_w: 1.0, border: .Some(p.red), radius: kit.RADIUS_FIELD
+        bg: .Some(p.content), border_w: 1.0, border: .Some(p.red), radius: p.m.radii.field
         color: .Some(kit.Tone.Alert.words(p)), font, pad: ui.Insets.all(kit.SPACE_XS)
     })
     v.text_box("words", words, .Fixed(room), .Hug, look)
@@ -242,7 +242,7 @@ priv fn State.draw_target(s: State, mut v: ui.View<Msg>, c: kit.reorder.Carry, p
     }
     if bottom > top {
         let look = ui.Style {
-            bg: .Some(p.accent.with_alpha(0.12)), border_w: 1.5, border: .Some(p.accent), radius: kit.RADIUS_CONTROL
+            bg: .Some(p.accent.with_alpha(0.12)), border_w: 1.5, border: .Some(p.accent), radius: p.m.radii.control
         }
         kit.ornament(mut v, "target", ui.Rect.new(2.0, top, w - 4.0, bottom - top), look) { mut _v => }
     }

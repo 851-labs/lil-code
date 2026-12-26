@@ -139,7 +139,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         let f = miso_ui.Flow { w: room, h: 40.0, gap: 16.0 }
         f.slot(mut v, 180.0) { mut v =>
             let look = kit.Button {
-                role: .Primary, w: 180.0, h: 40.0, font: .Some(kit.Text.Title3.weight(ui.FACE_MEDIUM))
+                role: .Primary, w: 180.0, h: 40.0, font: .Some(p.weight(.Title3, ui.FACE_MEDIUM))
             }
             kit.button(mut v, "start", "Get Started", look, p, .Press("Get Started"))
         }
@@ -156,7 +156,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         "Pressed ${s.last} ${s.count} times."
     }
     miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v =>
-        miso_ui.say(mut v, "said", words, 0.0, kit.Text.Body.font(), p.secondary)
+        miso_ui.say(mut v, "said", words, 0.0, p.font(.Body), p.secondary)
     }
 }
 

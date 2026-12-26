@@ -80,14 +80,14 @@ priv fn aim<M>(mut v: ui.View<M>, at: ui.Id, d: Docks, carry: kit.reorder.Carry,
 
 /// Goes from one place to the next, so the eye can follow.
 priv fn preview<M>(mut v: ui.View<M>, to: ui.Rect, p: kit.Palette) {
-    let motion = kit.Motion { calm: p.reduce_motion }
+    let motion = p.motion()
     let token = motion.token()
     let x = v.spring("land-x", to.x + INSET, token)
     let y = v.spring("land-y", to.y + INSET, token)
     let w = v.spring("land-w", to.w - INSET * 2.0, token)
     let h = v.spring("land-h", to.h - INSET * 2.0, token)
     let look = motion.fade(ui.Style {
-        bg: .Some(p.accent.with_alpha(TINT)), border: .Some(p.accent), border_w: 1.0, radius: kit.RADIUS_CONTROL
+        bg: .Some(p.accent.with_alpha(TINT)), border: .Some(p.accent), border_w: 1.0, radius: p.m.radii.control
         blocks_input: false
     })
     kit.ornament(mut v, "land", ui.Rect.new(x, y, std.num.max(w, 0.0), std.num.max(h, 0.0)), look) { mut _v => }

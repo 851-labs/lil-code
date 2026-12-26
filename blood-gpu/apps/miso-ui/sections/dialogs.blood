@@ -28,7 +28,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         }
     }
     miso_ui.shelf(mut v, "Answer", 17.0, w, p) { mut v =>
-        miso_ui.say(mut v, "said", s.said, room, kit.Text.Body.font(), p.secondary)
+        miso_ui.say(mut v, "said", s.said, room, p.font(.Body), p.secondary)
     }
 }
 
@@ -60,7 +60,7 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.checkbox(mut v, "shallow", "Only the latest commit", s.shallow, kit.Labeled {}, p, .Shallow)
         }
         if kind is .Long {
-            let look = v.style(ui.Style { font: kit.Text.Body.font(), color: .Some(p.label) })
+            let look = v.style(ui.Style { font: p.font(.Body), color: .Some(p.label) })
             v.text_box("words", LICENSE.repeat(8), .Fill, .Hug, look)
         }
     }

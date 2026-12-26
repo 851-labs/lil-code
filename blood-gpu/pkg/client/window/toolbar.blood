@@ -111,7 +111,7 @@ priv fn Window.round(s: Window, key: str, b: Round, p: kit.Palette, mut v: ui.Vi
 
 /// The project and the conversation, `room` wide together. The conversation keeps more of it when both are long.
 priv fn Window.titles(s: Window, p: kit.Palette, room: f32, mut v: ui.View<Msg>) {
-    let (font, light) = (kit.Text.Large.weight(ui.FACE_MEDIUM), kit.Text.Large.font())
+    let (font, light) = (p.weight(.Large, ui.FACE_MEDIUM), p.font(.Large))
     let project = s.project()
     let thread = s.thread()
     let slash = std.f32.ceil(v.measure_text("/", light))

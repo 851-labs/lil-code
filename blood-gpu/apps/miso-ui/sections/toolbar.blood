@@ -50,7 +50,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             )
         }
         f.slot(mut v, 140.0) { mut v =>
-            miso_ui.say(mut v, "page", pages[s.at.to_u64()], 0.0, kit.Text.Large.weight(ui.FACE_SEMIBOLD), p.label)
+            miso_ui.say(mut v, "page", pages[s.at.to_u64()], 0.0, p.weight(.Large, ui.FACE_SEMIBOLD), p.label)
         }
     }
     miso_ui.shelf(mut v, "Picker", 36.0, w, p) { mut v =>
@@ -71,7 +71,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v =>
         miso_ui.say(
             mut v, "said", if s.said == "" { "Press any of them." } else { "Pressed ${s.said}." }, 0.0,
-            kit.Text.Body.font(), p.secondary
+            p.font(.Body), p.secondary
         )
     }
 }

@@ -58,9 +58,9 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         let (_, code, about) = NAMES[s.card.about()]
         v.col("words", ui.Box { w: .Fixed(w), gap: kit.SPACE_S, pad: ui.Insets.all(kit.SPACE_M) }) { mut v =>
             let ink = p.on_glass()
-            let mono = v.style(ui.Style { font: kit.Text.MonoSmall.font(), color: .Some(ink.label) })
+            let mono = v.style(ui.Style { font: p.font(.MonoSmall), color: .Some(ink.label) })
             v.text_box("code", code, .Fill, .Hug, mono)
-            let words = v.style(ui.Style { font: kit.Text.Body.font(), color: .Some(ink.secondary) })
+            let words = v.style(ui.Style { font: p.font(.Body), color: .Some(ink.secondary) })
             v.text_box("about", about, .Fill, .Hug, words)
         }
     }

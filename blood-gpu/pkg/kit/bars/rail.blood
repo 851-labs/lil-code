@@ -81,7 +81,7 @@ priv fn rail_item<Msg: std.Clone>(
 ) {
     let on = item.id == selected
     let f = Face {
-        name: item.spoken(), help: "", symbol: item.symbol, words: "", font: kit.Text.Body.font()
+        name: item.spoken(), help: "", symbol: item.symbol, words: "", font: p.font(.Body)
         size: RAIL_ICON, w: RAIL_FACE, h: RAIL_FACE, acts: if item.foot { .Button } else { .Choice }, on, stop
         ink: if on { p.label } else { p.secondary }, count: item.count, above: beside.0, below: beside.1
     }

@@ -90,7 +90,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 } else {
                     "Return sends, Shift-Return adds a line."
                 },
-                0.0, kit.Text.Subheadline.font(), p.secondary
+                0.0, p.font(.Subheadline), p.secondary
             )
         }
     }

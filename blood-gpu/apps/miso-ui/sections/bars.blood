@@ -84,13 +84,13 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v =>
         let said = if s.said.is_empty() { "Press something, or walk along with the arrow keys." } else { s.said }
-        miso_ui.say(mut v, "said", said, 0.0, kit.Text.Body.font(), p.secondary)
+        miso_ui.say(mut v, "said", said, 0.0, p.font(.Body), p.secondary)
     }
 }
 
 priv fn window(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let look = v.style(ui.Style {
-        bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, radius: kit.RADIUS_PANEL, squircle: true
+        bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, radius: p.m.radii.panel, squircle: true
     })
     let inner = w - kit.bars.RAIL_W - 1.0
     let body = H - kit.bars.STATUS_H - 1.0

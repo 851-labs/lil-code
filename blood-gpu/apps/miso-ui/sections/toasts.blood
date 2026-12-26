@@ -38,7 +38,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         }
     }
     miso_ui.shelf(mut v, "Waiting", 17.0, w, p) { mut v =>
-        miso_ui.say(mut v, "said", s.said, room, kit.Text.Body.font(), p.secondary)
+        miso_ui.say(mut v, "said", s.said, room, p.font(.Body), p.secondary)
     }
 }
 

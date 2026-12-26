@@ -17,7 +17,7 @@ pub fn path_bar<Msg: std.Clone>(
 ) {
     let bar = v.scope_id().child(key)
     let steps = b.steps.view_of()
-    let font = kit.Text.Callout.font()
+    let font = p.font(.Callout)
     let wants = [face_width(mut v, s.symbol, s.title, font, .Button) for s in steps]
     let room = b.w - PAD * 2.0
     let gone = fold(wants, PATH_SEP, room, PATH_MORE)

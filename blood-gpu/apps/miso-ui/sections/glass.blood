@@ -118,7 +118,7 @@ pub fn stage(s: State, ground: Ground, size: ui.Size, p: kit.Palette, mut v: ui.
 priv fn picture(size: ui.Size, p: kit.Palette, mut v: ui.View<Msg>) {
     let inks: [ui.Color; 8] = [p.orange, p.pink, p.green, p.blue, p.purple, p.cyan, p.yellow, p.red]
     let white = ui.Color.from_rgb(0xFFFFFF, 1.0)
-    let words = v.style(ui.Style { color: .Some(white), font: kit.Text.Headline.font() })
+    let words = v.style(ui.Style { color: .Some(white), font: p.font(.Headline) })
     v.col("picture", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
         for row in 0..4u64 {
             v.row_ix(row, ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
@@ -220,15 +220,15 @@ priv fn bodies(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         body(mut v, "chip", s.shape == .Chip) { mut v =>
             v.row("in", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
                 v.system_symbol("icon", kit.Symbol.Sparkles.name(), 18.0, 14.0, 1, .Color { color: p.label })
-                miso_ui.say(mut v, "text", "3 changes ready", 0.0, kit.Text.Body.weight(ui.FACE_MEDIUM), p.label)
+                miso_ui.say(mut v, "text", "3 changes ready", 0.0, p.weight(.Body, ui.FACE_MEDIUM), p.label)
             }
         }
         body(mut v, "composer", s.shape == .Composer) { mut v =>
             v.col("in", ui.Box { h: .Fill, justify: .SpaceBetween, pad: ui.Insets.all(16.0) }) { mut v =>
                 miso_ui.say(
-                    mut v, "ask", "Drag the panel. Let go and it springs back.", 0.0, kit.Text.Body.font(), p.secondary
+                    mut v, "ask", "Drag the panel. Let go and it springs back.", 0.0, p.font(.Body), p.secondary
                 )
-                miso_ui.say(mut v, "bar", "Ask first", 0.0, kit.Text.Callout.font(), p.secondary)
+                miso_ui.say(mut v, "bar", "Ask first", 0.0, p.font(.Callout), p.secondary)
             }
         }
         body(mut v, "palette", s.shape == .Palette) { mut v =>
@@ -237,7 +237,7 @@ priv fn bodies(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
                     "Search commands", "New thread", "Open project", "Show changes", "Switch account", "Settings"
                 ] {
                     miso_ui.say(
-                        mut v, name, name, 0.0, kit.Text.Body.font(),
+                        mut v, name, name, 0.0, p.font(.Body),
                         if name == "Search commands" { p.secondary } else { p.label }
                     )
                 }

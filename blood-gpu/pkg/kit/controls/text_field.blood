@@ -16,8 +16,6 @@ fn Field.height(o: Field, p: Palette) -> f32 { if o.h > 0.0 { o.h } else { p.hei
 
 /// AppKit keeps the text at the top of a taller field.
 const FIELD_SIDE: f32 = 6.0
-/// The Mac's. In a theme it is `Palette.field_pad`.
-const FIELD_TEXT: ui.Insets = ui.Insets { left: FIELD_SIDE, top: SPACE_XS, right: FIELD_SIDE, bottom: 0.0 }
 
 /// The edge of a field, `usual` strong. Increase Contrast makes it about twice as strong.
 fn Palette.field_edge(p: Palette, usual: f32) -> ui.Color { p.ink(if p.contrast { usual * 1.9 } else { usual }) }
@@ -111,7 +109,7 @@ pub fn owned_field<Msg>(
 /// The text of a taller field stands as high as in a regular one.
 fn Palette.field_pad(p: Palette, h: f32) -> ui.Insets {
     let line = p.line(.Body)
-    let top = std.f32.floor((p.height(.Regular) - line) / 2.0)
+    let top = std.f32.floor((std.num.min(h, p.height(.Regular)) - line) / 2.0)
     ui.Insets { left: FIELD_SIDE, top, right: FIELD_SIDE, bottom: h - top - line }
 }
 

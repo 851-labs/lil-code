@@ -60,10 +60,10 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 ("one", "Shift chooses a range, Command one more."), ("two", "Drag what is chosen to another place.")
                 ("three", "Type the start of a name to go there."), ("four", "Right-click a row for its menu.")
             ] {
-                miso_ui.say(mut v, key, words, 0.0, kit.Text.Body.font(), p.secondary)
+                miso_ui.say(mut v, key, words, 0.0, p.font(.Body), p.secondary)
             }
             v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
-            miso_ui.say(mut v, "said", s.said, W, kit.Text.Headline.font(), p.label)
+            miso_ui.say(mut v, "said", s.said, W, p.font(.Headline), p.label)
             let off = kit.Use { enabled: !s.plants.chosen().is_empty() }
             kit.button(mut v, "remove", "Remove", kit.Button { use: off }, p, .Remove)
         } }
@@ -91,7 +91,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 @inline
 priv fn well(mut v: ui.View<Msg>, p: kit.Palette, h: f32, body: |mut ui.View<Msg>| -> ()) {
     let look = v.style(ui.Style {
-        bg: .Some(p.content), radius: kit.RADIUS_ROW, clip_children: true, border_w: 1.0, border: .Some(p.separator)
+        bg: .Some(p.content), radius: p.m.radii.row, clip_children: true, border_w: 1.0, border: .Some(p.separator)
     })
     let g = v.open_stack("well", ui.Box { w: .Fixed(W), h: .Fixed(h), style: look })
     body(mut v)

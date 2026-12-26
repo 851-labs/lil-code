@@ -45,7 +45,7 @@ priv fn State.found(s: State, places: [text.Match]) -> kit.Found {
 
 /// The lines, with a fill under every place that was found.
 priv fn page(s: State, places: [text.Match], w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let font = kit.Text.Mono.font()
+    let font = p.font(.Mono)
     let line_h: f32 = 20.0
     v.stack("page", ui.Box { w: .Fixed(w), h: .Fixed(line_h * s.text.split("\n").len().to_f32()) }) { mut v =>
         let start: u64 = 0

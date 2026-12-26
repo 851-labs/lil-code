@@ -11,7 +11,7 @@ pub fn code_ink(role: text.HighlightRole, p: Palette) -> ui.Color {
         .Number | .Constant => p.code.number
         .Type => p.code.kind
         .Call | .Property | .Attribute => p.code.call
-        .Comment | .Punctuation => p.tone(if p.dark { 0.55 } else { 0.5 })
+        .Comment | .Punctuation => p.code.comment
         .Link => p.link
         .Added => p.green
     }
