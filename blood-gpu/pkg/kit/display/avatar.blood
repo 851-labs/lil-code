@@ -45,6 +45,10 @@ fn Hue.soft(h: Hue, p: Palette) -> (ui.Color, ui.Color) {
     }
 }
 
+/// What VoiceOver says for someone without a name.
+priv const NO_NAME: str = "Unknown person"
+priv fn Person.spoken(who: Person) -> str { if who.name.is_empty() { NO_NAME.clone() } else { who.name.clone() } }
+
 /// VoiceOver says the name.
 pub fn avatar<Msg>(mut v: ui.View<Msg>, key: str, who: Person, a: Avatar, p: Palette) {
     let (ground, ink) = Hue.of(who.name).soft(p)
@@ -53,7 +57,7 @@ pub fn avatar<Msg>(mut v: ui.View<Msg>, key: str, who: Person, a: Avatar, p: Pal
     let look = v.style(ui.Style { corners: .Circle, clip_children: true, bg: .Some(ground), opacity })
     v.stack(key, ui.Box { w: .Fixed(a.side), h: .Fixed(a.side), style: look }) { mut v =>
         v.describe_role(.Image)
-        v.describe_name(who.name)
+        v.describe_name(who.spoken())
         let letters = initials(who.name)
         if !who.picture.is_empty() {
             v.picture("picture", size, ui.Picture { name: who.picture.clone() }, ui.StyleId.none())
@@ -79,7 +83,7 @@ pub fn stack_split(n: u64, most: u64) -> (u64, u64) {
 /// "Ada, Grace and 3 more", as VoiceOver says a stack.
 pub fn stack_words(people: Vec<Person>, most: u64) -> str {
     let (shown, rest) = stack_split(people.len(), most)
-    let names = [people[i].name.clone() for i in 0..shown]
+    let names = [people[i].spoken() for i in 0..shown]
     if rest > 0 { names.push(if shown == 0 { "$rest people" } else { "$rest more" }) }
     let n = names.len()
     if n == 0 { return "Nobody" }

@@ -30,6 +30,7 @@ test "VoiceOver hears who is in a stack" {
     assert kit.stack_words(all, 3) == "Ada, Grace and 2 more"
     assert kit.stack_words(all, 1) == "4 people"
     assert kit.stack_words([], 3) == "Nobody"
+    assert kit.stack_words([kit.Person { name: "" }], 3) == "Unknown person"
 }
 priv fn contrast(a: ui.Color, b: ui.Color) -> f32 {
     let (x, y) = (kit.luminance(a), kit.luminance(b))
