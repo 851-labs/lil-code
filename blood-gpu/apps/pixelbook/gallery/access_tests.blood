@@ -34,7 +34,6 @@ test "whatever Tab reaches in a story has a focus ring" {
                 if kit.testing.ring_fault(d.scene) is .Some(f) {
                     let line = "${s.id}: $f"
                     let has_sign = CARET_ONLY.any({ r => f.starts_with(r) }) && d.scene.eph.caret is .Some(_)
-                        || f.starts_with(ARROW_ONLY)
                     if !has_sign && !faults.contains(line) { faults.push(line) }
                 }
             }
@@ -49,5 +48,3 @@ priv const TAB_STOPS: u64 = 80
 /// The search at the top of a menu or of the palette needs no ring: it has no box of its own, and its caret
 /// shows that it has the keyboard, as in Spotlight. The test asks for that caret.
 priv const CARET_ONLY: [str; 2] = ["Search commands, search", "Search branches"]
-/// An open activity shows the keyboard with its arrow.
-priv const ARROW_ONLY: str = "Worked for "

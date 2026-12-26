@@ -111,7 +111,9 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: S
     }
     if has {
         let look: Chevron = if lit || line.symbol.is_none() { .Behind } else { .Quiet }
-        look.draw(mut v, spot.open, ink, std.num.min(w - 13.0, words.1 + 7.5), spot.h / 2.0 - 6.0)
+        let arrow = std.num.min(w - 13.0, words.1 + 7.5)
+        look.draw(mut v, spot.open, ink, arrow, spot.h / 2.0 - 6.0)
+        if lit { draw_ring(mut v, arrow + 13.0, spot.h) }
         name_it(mut v, line.title)
     }
     v.end(move head)
@@ -128,6 +130,16 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: S
         v.end(move over)
     }
     v.end(move at)
+}
+/// The focus ring of a head goes around its words and arrow. It stays within the line's height, since the
+/// section above and below may be cut off right there.
+priv fn draw_ring(mut v: ui.View<Msg>, w: f32, h: f32) {
+    let style = v.style(ui.Style { radius: 5.0, focus_for: v.scope_id() })
+    let reach: f32 = 3.0
+    kit.place_at(mut v, "ring", 0.0, reach) { mut v =>
+        v.rect("around", ui.Box { w: .Fixed(w), h: .Fixed(h - reach * 2.0), style })
+        v.decorative()
+    }
 }
 /// Draws the title of a line, and answers where it starts and ends.
 priv fn put_title(mut v: ui.View<Msg>, title: str, x: f32, base: f32, room: f32, ink: ui.Color) -> (f32, f32) {

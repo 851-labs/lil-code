@@ -325,3 +325,27 @@ test "a right click takes the word under it, or keeps the selection it is in" {
     let _ = s.on(.CopyPlain(s.rows[0].id), mut sink)
     assert sink.copied == "Some bold words here."
 }
+
+test "whatever Tab reaches in a row of work has a whole focus ring" {
+    let s = State {}
+    let read = Step { title: "Read a file", symbol: .Book, detail: "output" }
+    s.push(Row.work(Step { title: "Worked for 45s", steps: [read] }))
+    s.ready()
+    let d = desk_of(move s)
+    hold_focus(mut d)
+    let heads: u64 = 0
+    for _ in 0..4 {
+        d.key(.Tab)
+        let head = d.scene.focused()
+        if !d.focus().contains("Worked for") && !d.focus().contains("Read a file") { continue }
+        heads += 1
+        d.frames(60)
+        assert kit.testing.ring_fault(d.scene) is .None
+        let i = d.scene.slab.shown.focus_anchor.to_u64()
+        let (ring, clip) = (d.scene.slab.shown.presented[i].inset(-3.0), d.scene.slab.shown.clip[i])
+        assert ring.x >= clip.x && ring.y >= clip.y && ring.right() <= clip.right() && ring.bottom() <= clip.bottom()
+        if d.scene.focused() == head && heads == 1 { d.key(.Space) }
+        d.frames(60)
+    }
+    assert heads >= 2
+}
