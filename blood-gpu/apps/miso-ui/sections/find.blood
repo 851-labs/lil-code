@@ -21,7 +21,7 @@ priv fn started() -> kit.Finder {
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let wide = std.num.min(miso_ui.shelf_width(w), 460.0)
-    let places = kit.find_in(s.text, s.find.wanted())
+    let places = s.places()
     miso_ui.shelf(mut v, "With replace", 64.0, w, p) { mut v =>
         if s.closed {
             kit.button(mut v, "open", "Find…", kit.Button {}, p, .Open)
@@ -35,13 +35,16 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Text", 80.0, w, p) { mut v => page(s, places, wide, p, mut v) }
 }
 
-priv fn State.found(s: State, places: [(u64, u64)]) -> kit.Found {
+priv fn State.places(s: State) -> Vec<text.Match> {
+    text.Buffer.of(s.text).find(s.find.wanted().query(), 0, 100)
+}
+priv fn State.found(s: State, places: [text.Match]) -> kit.Found {
     let of = places.len()
     .Places { at: if of == 0 { 0 } else { s.at % of + 1 }, of }
 }
 
 /// The lines, with a fill under every place that was found.
-priv fn page(s: State, places: [(u64, u64)], w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn page(s: State, places: [text.Match], w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let font = kit.Text.Mono.font()
     let line_h: f32 = 20.0
     v.stack("page", ui.Box { w: .Fixed(w), h: .Fixed(line_h * s.text.split("\n").len().to_f32()) }) { mut v =>
@@ -49,7 +52,7 @@ priv fn page(s: State, places: [(u64, u64)], w: f32, p: kit.Palette, mut v: ui.V
         let y: f32 = 0.0
         for row in s.text.split("\n") {
             for i in 0u64..places.len() {
-                let (lo, hi) = places[i]
+                let text.Match { lo, hi } = places[i]
                 if s.closed || lo < start || hi > start + row.len { continue }
                 let x = v.measure_text(row[0..lo - start].clone(), font)
                 let wide = v.measure_text(row[lo - start..hi - start].clone(), font)
@@ -73,7 +76,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Open => { s.closed = false; return }
         .Find(m) => s.find.on(move m)
     }
-    let places = kit.find_in(s.text, s.find.wanted())
+    let places = s.places()
     let n = places.len()
     match act {
         .Search => s.at = 0
@@ -86,13 +89,13 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     }
 }
 /// Puts the replacement in each of `places`.
-priv fn State.put(mut s: State, places: [(u64, u64)]) {
+priv fn State.put(mut s: State, places: [text.Match]) {
     let with = s.find.replacement()
     let out = ""
     let from: u64 = 0
-    for (lo, hi) in places {
-        out = "$out${s.text[from..lo]}$with"
-        from = hi
+    for m in places {
+        out = "$out${s.text[from..m.lo]}$with"
+        from = m.hi
     }
     s.text = "$out${s.text[from..s.text.len]}"
 }

@@ -5,11 +5,12 @@ namespace miso_ui.menus
 pub enum Msg {
     Actions, Mode, Context, Chose(str), Pick(u64), Toggle
     Discard, Open, Save
+    Drawn(kit.MenuMsg)
     /// A panel is done. `Cmds.paths` has what was picked.
     Files
 }
 
-pub struct State { said: str = "", mode: u64 = 0, wraps: bool = true }
+pub struct State { said: str = "", mode: u64 = 0, wraps: bool = true, menu: kit.MenuState = kit.MenuState.new() }
 
 const MODES: [str; 3] = ["Fast", "Balanced", "Thorough"]
 
@@ -52,6 +53,11 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             )
         }
     }
+    miso_ui.shelf(mut v, "Drawn by the kit", 24.0, w, p) { mut v =>
+        let use = kit.Use { expanded: s.menu.is_open() }
+        let look = kit.Button { symbol: .ChevronDown, symbol_after: true, use }
+        kit.button(mut v, "drawn", "Show Menu", look, p, .Drawn(.Toggle(kit.anchor(v, "drawn"))))
+    }
     miso_ui.shelf(mut v, "Dialogs", 24.0, w, p) { mut v =>
         v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
             kit.button(mut v, "discard", "Discard Draft…", kit.Button {}, p, .Discard)
@@ -65,6 +71,43 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.Text.Body.font(), p.secondary
         )
     }
+}
+
+/// Over the window, at the end of its root.
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let menu = many(s)
+    let look = kit.DrawnMenu { glass: DRAWN, name: "Actions" }
+    kit.drawn_menu(mut v, "drawn menu", s.menu, menu.nodes(), look, p) { m => .Drawn(m) }
+}
+/// The glass of the menu that the kit draws, and of its submenus.
+priv const DRAWN: u32 = miso_ui.NATIVE + 800
+
+/// The menu that the kit draws, with a bit of everything.
+priv fn many(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.header("Conversation")
+    m.item("Rename…", .Chose("Rename"))
+    kit.menu_symbol(mut m, .Pencil)
+    m.item("Duplicate", .Chose("Duplicate"))
+    kit.menu_symbol(mut m, .PlusSquareOnSquare)
+    m.key(ui.cmd("d"))
+    m.item("Archive", .Chose("Archive"))
+    kit.menu_symbol(mut m, .Archivebox)
+    m.enabled(false)
+    m.line()
+    kit.submenu(mut m, "Move To", .Folder) { mut m =>
+        m.item("Work", .Chose("Work"))
+        m.item("Home", .Chose("Home"))
+        m.menu("Other") { mut m => for name in ["Travel", "Garden", "Kitchen"] { m.item(name, .Chose(name.clone())) } }
+    }
+    m.item("Wrap Lines", .Toggle)
+    m.checked(s.wraps)
+    m.key(ui.alt("z"))
+    m.line()
+    m.item("Delete  ⌘K ⌘D", .Chose("Delete"))
+    kit.menu_symbol(mut m, .Trash)
+    m.destructive()
+    move m
 }
 
 priv fn actions(s: State) -> ui.Menu<Msg> {
@@ -93,6 +136,11 @@ priv fn actions(s: State) -> ui.Menu<Msg> {
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
+        .Drawn(m) => {
+            let menu = many(s)
+            let picked = s.menu.on(m, menu.nodes(), mut cmds) { m => .Drawn(m) }
+            if picked is .Some(id) && menu.take(id) is .Some(msg) { cmds.send(move msg) }
+        }
         .Actions => cmds.pull_down(actions(s))
         .Context => cmds.context_menu(actions(s))
         .Mode => {

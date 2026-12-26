@@ -190,7 +190,7 @@ fn catalog() -> Vec<Section> {
         }
         Section {
             group: "Panels", id: "menus", title: "Menus", symbol: .FilemenuAndSelection
-            note: "macOS draws them. A right click or a button opens one."
+            note: "macOS draws them, or the kit does inside a view with a look of its own."
             words: "context pull-down submenu"
             draw: { l, w, p, mut v =>
                 v.scope("menus", LiveMsg.Menus) { mut v => menus.draw(l.menus, w, p, mut v) }
@@ -570,6 +570,7 @@ enum LiveMsg {
 /// What belongs to the sections but lies over the whole window, such as their open panels.
 fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     v.scope("combo", LiveMsg.Combo) { mut v => combo.draw_over(l.combo, p, mut v) }
+    v.scope("menus", LiveMsg.Menus) { mut v => menus.draw_over(l.menus, p, mut v) }
     v.scope("popovers", LiveMsg.Popovers) { mut v => popovers.draw_over(l.popovers, p, mut v) }
     v.scope("dates", LiveMsg.Dates) { mut v => dates.draw_over(l.dates, p, mut v) }
     v.scope("tips", LiveMsg.Tips) { mut v => tips.draw_over(l.tips, p, mut v) }

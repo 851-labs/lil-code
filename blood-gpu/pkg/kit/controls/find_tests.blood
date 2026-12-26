@@ -60,12 +60,17 @@ test "Steps are off while nothing can be found" {
     assert d.page.acts.is_empty() && d.shows("Not valid")
 }
 
-priv fn count(how: kit.Matching) -> u64 {
-    kit.find_in("port Port report port_1 port", kit.Wanted { text: "port", how }).len()
+test "Escape is the window's while the keyboard is elsewhere" {
+    let d = page()
+    d.key(.Escape)
+    assert d.page.acts.is_empty()
+    assert d.tab_to("Next Match")
+    d.key(.Escape)
+    assert d.page.acts == [.Close]
 }
 
-test "A search heeds case and whole words" {
-    assert count(kit.Matching {}) == 5 && count(kit.Matching { case: true }) == 4
-    assert count(kit.Matching { word: true }) == 3 && count(kit.Matching { word: true, case: true }) == 2
-    assert kit.find_in("aaa", kit.Wanted { text: "aa" }) == [(0, 2)]
+test "What is wanted becomes a search in a buffer" {
+    let b = text.Buffer.of("port Port report port_1 port")
+    let w = kit.Wanted { text: "port", how: kit.Matching { word: true } }
+    assert b.find(w.query(), 0, 10).len() == 3
 }

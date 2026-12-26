@@ -5,7 +5,7 @@
 /// v.scope("find", Msg.Find) { mut v => kit.find_bar(mut v, "bar", s.find, look, p) }
 /// // and in `on`
 /// .Find(m) => match s.find.on(move m) {
-///     .Search => s.found = kit.find_in(s.text, s.find.wanted())
+///     .Search => s.found = buffer.find(s.find.wanted().query(), 0, 1000)
 ///     .Next => …
 /// }
 /// ```
@@ -13,6 +13,11 @@ namespace kit
 
 /// What is looked for.
 pub struct Wanted { pub text: str, pub how: Matching = Matching {} }
+
+/// For a search in a `text.Buffer`, which knows no expressions.
+pub fn Wanted.query(w: Wanted) -> text.Query {
+    text.Query { words: w.text.clone(), cased: w.how.case, whole: w.how.word }
+}
 
 /// The switches in the field.
 @derive(Copy, Eq, Show) pub struct Matching { pub case: bool = false, pub word: bool = false, pub regex: bool = false }
@@ -112,7 +117,8 @@ pub fn find_bar(mut v: ui.View<FindMsg>, key: str, s: Finder, o: FindBar, p: Pal
     v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: look }) { mut v =>
         v.describe_role(.Group)
         v.describe_name("Find")
-        v.key(.Escape, ui.Mods {}, FindMsg.Close)
+        // Another view in the window can have a bar of its own.
+        if v.focus_within(v.scope_id()) { v.key(.Escape, ui.Mods {}, FindMsg.Close) }
         let lead: f32 = if o.replace { FIND_SWITCH } else { 0.0 }
         // The same width in both rows, with the count and three buttons after the first.
         let field = std.num.max(o.w - FIND_PAD * 2.0 - lead - SPACE_S - FIND_COUNT - FIND_BUTTON * 3.0, 60.0)
@@ -248,38 +254,4 @@ priv fn find_with(mut v: ui.View<FindMsg>, s: Finder, o: FindBar, lead: f32, w: 
             button(mut v, "all", "All", Button { name: "Replace All", ..b }, p, FindMsg.ReplaceAll)
         }
     }
-}
-
-/// Every place in `text` that is asked for, one after the other, as bytes from and to. An expression finds nothing:
-/// that is for an owner that understands them.
-pub fn find_in(text: str, want: Wanted) -> Vec<(u64, u64)> {
-    let out: Vec<(u64, u64)> = []
-    if want.text.is_empty() || want.how.regex { return out }
-    let a: [u8] = text
-    let b: [u8] = want.text
-    let at: u64 = 0
-    while at + b.len <= a.len {
-        let end = at + b.len
-        let whole = !want.how.word || !(in_word(a, at) || in_word(a, end))
-        if whole && same_text(a, at, b, want.how.case) {
-            out.push((at, end))
-            at = end
-        } else { at += 1 }
-    }
-    out
-}
-priv fn same_text(a: [u8], at: u64, b: [u8], case: bool) -> bool {
-    for i in 0u64..b.len {
-        let (x, y) = (a[at + i], b[i])
-        if x != y && (case || small(x) != small(y)) { return false }
-    }
-    true
-}
-/// Only the letters of ASCII have a small one here, so every place stays as long as what is looked for.
-priv fn small(b: u8) -> u8 { if b >= 65 && b <= 90 { b + 32 } else { b } }
-/// Whether `at` is between two characters of one word.
-priv fn in_word(a: [u8], at: u64) -> bool { at > 0 && at < a.len && word_byte(a[at - 1]) && word_byte(a[at]) }
-priv fn word_byte(b: u8) -> bool {
-    let c = small(b)
-    c >= 97 && c <= 122 || b >= 48 && b <= 57 || b == 95 || b >= 128
 }
