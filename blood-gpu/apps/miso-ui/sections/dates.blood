@@ -1,0 +1,59 @@
+/// Choosing a day, in a field and in a month that stays open.
+namespace miso_ui.dates
+
+pub enum Msg { Due(kit.DateMsg), Trip(kit.DateMsg), Pinned }
+
+pub struct State {
+    /// How the Mac writes dates. `main` asks for it.
+    calendar: kit.Calendar = kit.Calendar {}
+    due: kit.DatePicker = kit.DatePicker {}
+    trip: kit.DatePicker = kit.DatePicker {}
+}
+
+/// A month from today.
+priv fn State.limits(s: State) -> kit.DateLimits {
+    kit.DateLimits { least: s.calendar.today, most: s.calendar.today.add_months(1) }
+}
+priv const LOOK: kit.DateField = kit.DateField { glass: miso_ui.NATIVE + 950 }
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let c: view kit.Calendar = s.calendar
+    miso_ui.shelf(mut v, "Field", 24.0, w, p) { mut v =>
+        v.row("field", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M, align: .Center }) { mut v =>
+            kit.date_field(mut v, "due", "Due date", s.due, c, LOOK, p) { move m => .Due(move m) }
+            let says = match s.due.date { .Some(d) => c.write(d, c.long), .None => "Type a date or open the month." }
+            miso_ui.say(mut v, "says", says, 0.0, kit.Text.Body.font(), p.secondary)
+        }
+    }
+    miso_ui.shelf(mut v, "Next 30 days", 28.0, w, p) { mut v =>
+        kit.month(mut v, "trip", "Trip", s.trip, c, s.limits(), p) { move m => .Trip(move m) }
+    }
+    miso_ui.shelf(mut v, "States", 24.0, w, p) { mut v =>
+        v.row("states", ui.Box { h: .Fixed(24.0), gap: kit.SPACE_M }) { mut v =>
+            let wrong = kit.DatePicker { date: .Some(c.today), typed: .Some("30 February"), wrong: true }
+            let calm = kit.DatePicker { date: .Some(c.today) }
+            let states: [(str, bool, kit.Use); 3] = [
+                ("Wrong", true, kit.Use { tab: false }), ("Off", false, kit.Use { enabled: false })
+                ("Focused", false, kit.Use { pose: .Focused })
+            ]
+            for (name, is_wrong, use) in states {
+                let look = kit.DateField { use, ..LOOK }
+                let state: view kit.DatePicker = if is_wrong { wrong } else { calm }
+                kit.date_field(mut v, name, name, state, c, look, p) { move _m => .Pinned }
+            }
+        }
+    }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.date_popover(mut v, "month", "Due date", s.due, s.calendar, LOOK, p) { move m => .Due(move m) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let limits = s.limits()
+    match move msg {
+        .Due(m) => { let _ = s.due.on(move m, s.calendar, LOOK.limits, mut cmds) }
+        .Trip(m) => { let _ = s.trip.on(move m, s.calendar, limits, mut cmds) }
+        .Pinned => ()
+    }
+}

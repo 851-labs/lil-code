@@ -2,7 +2,7 @@
 /// run for it. With Reduce Motion they stay still.
 ///
 /// ```blood
-/// kit.skeletons(mut v, "loading", "Loading messages", p) { mut v => kit.skeleton_lines(mut v, "text", 3, 320.0, p) }
+/// kit.skeletons(mut v, "loading", "Loading messages") { mut v => kit.skeleton_lines(mut v, "text", 3, 320.0, p) }
 /// ```
 namespace kit
 

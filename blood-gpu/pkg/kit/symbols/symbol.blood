@@ -10,7 +10,7 @@ namespace kit
     ArrowTurnDownLeft, ArrowUp, ArrowUpRight, ArrowUpRightSquare, ArrowUturnBackward, Bold, BoltCircle, Book
     BubbleLeft
     BubbleMiddleBottom, ButtonHorizontal, CharacterCursorIbeam, Checkmark, CheckmarkCircleFill
-    CheckmarkShield, ChevronBackward, ChevronDown, ChevronForward, ChevronLeftForwardslashChevronRight
+    Calendar, CheckmarkShield, ChevronBackward, ChevronDown, ChevronForward, ChevronLeftForwardslashChevronRight
     ChevronRight, ChevronUpChevronDown, CircleFill, CircleGrid2x2, CircleLefthalfFilled, CircleSquare
     Clock, Command, Cpu, Desktopcomputer, Display, Doc, DocOnDoc, DocText, Ellipsis, ExclamationmarkBubble
     ExclamationmarkCircle, ExclamationmarkTriangle, ExclamationmarkTriangleFill, Eye, EyeSlash
@@ -59,6 +59,7 @@ priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
         .Book => ("book", 18.0)
         .BubbleLeft => ("bubble.left", 17.0)
         .BubbleMiddleBottom => ("bubble.middle.bottom", 17.0)
+        .Calendar => ("calendar", 16.0)
         .ButtonHorizontal => ("button.horizontal", 18.0)
         .CharacterCursorIbeam => ("character.cursor.ibeam", 16.0)
         .Checkmark => ("checkmark", 14.0)

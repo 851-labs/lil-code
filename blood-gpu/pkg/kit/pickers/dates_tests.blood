@@ -1,0 +1,92 @@
+/// Counting days, and dates as people write them.
+namespace kit.dates_tests
+
+priv fn date(year: i64, month: i64, day: i64) -> kit.Date { kit.Date { year, month, day } }
+/// A calendar as in Germany, on 25 December 2026.
+priv fn german() -> kit.Calendar {
+    kit.Calendar { short: "dd.MM.y", long: "EEEE, d. MMMM y", first: 1, time: "HH:mm", today: date(2026, 12, 25) }
+}
+priv fn american() -> kit.Calendar { kit.Calendar { today: date(2026, 12, 25) } }
+
+test "leap years" {
+    assert kit.is_leap(2024) && kit.is_leap(2000) && !kit.is_leap(1900) && !kit.is_leap(2026)
+    assert kit.days_in(2024, 2) == 29 && kit.days_in(2100, 2) == 28
+    assert kit.Date.of(2023, 2, 29) is .None && kit.Date.of(2024, 2, 29) is .Some(_)
+}
+
+test "days go on across months, leap days and years" {
+    assert date(2026, 12, 31).add_days(1) == date(2027, 1, 1)
+    assert date(2027, 1, 1).add_days(-1) == date(2026, 12, 31)
+    assert date(2024, 2, 28).add_days(1) == date(2024, 2, 29)
+    assert date(2023, 2, 28).add_days(1) == date(2023, 3, 1)
+    assert date(1, 1, 1).add_days(-1) == date(1, 1, 1)
+    assert date(9999, 12, 31).add_days(1) == date(9999, 12, 31)
+}
+
+test "every day of a long time has its own number and weekday" {
+    let d = date(1896, 1, 1)
+    let weekday = d.weekday()
+    while d.year < 2105 {
+        let next = d.add_days(1)
+        weekday = (weekday + 1) % 7
+        assert next != d && next.weekday() == weekday && next.add_days(-1) == d
+        d = next
+    }
+    assert date(2026, 12, 25).weekday() == 5 && date(2000, 2, 29).weekday() == 2
+}
+
+test "months keep the day where they can" {
+    assert date(2026, 1, 31).add_months(1) == date(2026, 2, 28)
+    assert date(2024, 1, 31).add_months(1) == date(2024, 2, 29)
+    assert date(2026, 11, 30).add_months(2) == date(2027, 1, 30)
+    assert date(2026, 1, 15).add_months(-1) == date(2025, 12, 15)
+    assert date(2024, 2, 29).add_months(12) == date(2025, 2, 28)
+}
+
+test "a week starts where the person has it" {
+    assert date(2026, 12, 25).week_start(0) == date(2026, 12, 20)
+    assert date(2026, 12, 25).week_start(1) == date(2026, 12, 21)
+    assert date(2026, 12, 20).week_start(1) == date(2026, 12, 14)
+}
+
+test "dates are written in the order of the country" {
+    let d = date(2026, 3, 5)
+    assert american().write(d, american().short) == "3/5/2026"
+    assert german().write(d, german().short) == "05.03.2026"
+    assert american().write(d, american().long) == "Thursday, March 5, 2026"
+    assert kit.Calendar {}.write(d, "d 'de' MMMM 'de' y") == "5 de March de 2026"
+}
+
+test "typed dates are read in the order of the country" {
+    let (us, de) = (american(), german())
+    assert us.read("3/5/2026") == .Some(date(2026, 3, 5)) && de.read("3.5.2026") == .Some(date(2026, 5, 3))
+    assert us.read("3/5") == .Some(date(2026, 3, 5)) && de.read("3.5.") == .Some(date(2026, 5, 3))
+    assert us.read("3/5/27") == .Some(date(2027, 3, 5)) && us.read("3/5/99") == .Some(date(1999, 3, 5))
+    for c in [us, de] {
+        assert c.read("2027-02-01") == .Some(date(2027, 2, 1))
+        assert c.read("5 Mar 2027") == .Some(date(2027, 3, 5)) && c.read("march 5, 2027") == .Some(date(2027, 3, 5))
+        assert c.read("5 March") == .Some(date(2026, 3, 5))
+        for wrong in ["", "soon", "2/30/2026", "13.13.2026", "1", "1/2/3/4", "20260102", "2026-12"] {
+            assert c.read(wrong) is .None
+        }
+        assert c.read(c.write(date(2024, 2, 29), c.short)) == .Some(date(2024, 2, 29))
+        assert c.read(c.write(date(2024, 2, 29), c.long)) == .Some(date(2024, 2, 29))
+    }
+}
+
+test "times have 12 or 24 hours" {
+    let cases: [(i64, str, str); 4] = [
+        (0, "12:05 AM", "00:05"), (9, "9:05 AM", "09:05"), (12, "12:05 PM", "12:05"), (23, "11:05 PM", "23:05")
+    ]
+    for (hour, us, de) in cases {
+        let t = kit.DayTime { hour, minute: 5 }
+        assert american().write_time(t) == us && german().write_time(t) == de
+    }
+    assert german().is_24h() && !american().is_24h()
+}
+
+test "the Mac's facts make a calendar" {
+    let c = provide { kit.MacCalendar } { kit.mac_calendar() }
+    assert c.months.len() == 12 && c.letters.len() == 7 && c.first >= 0 && c.first < 7 && c.today.year > 2025
+    assert c.read(c.write(c.today, c.short)) == .Some(c.today)
+}

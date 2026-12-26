@@ -37,6 +37,7 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 | `pkg/kit` | `navigation` |
 | `pkg/kit` | `strip` |
 | `pkg/kit` | `toolbar` |
+| `pkg/kit` | `pickers` |
 | `pkg/kit` | `overlays` |
 | `pkg/kit` | `images` |
 | `pkg/kit` | `list` |
@@ -62,7 +63,7 @@ In the model each folder is also a namespace, such as `model.conversation` or `m
 | `model.words` | Text helpers |
 | `model.samples` | Data for the stories and tests |
 
-In the kit a folder is a namespace too, such as `kit.composer` or `kit.list`. Only what is in `controls`, `display`, `overlays`, `symbols`, `toolbar` and beside `package.blood` is in `kit` itself.
+In the kit a folder is a namespace too, such as `kit.composer` or `kit.list`. Only what is in `controls`, `display`, `overlays`, `pickers`, `symbols`, `toolbar` and beside `package.blood` is in `kit` itself.
 
 ## Who may use a name
 

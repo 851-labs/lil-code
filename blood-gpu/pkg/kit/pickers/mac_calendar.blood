@@ -1,0 +1,28 @@
+/// How this Mac writes dates and times, and what day it is.
+namespace kit
+
+extern service MacCalendar { fn facts(mut out: [u8]) -> u64 = "kit_calendar_facts" }
+
+/// Asks the Mac. Do it when a window opens or comes to the front, not in a draw: the day and the settings change.
+pub fn mac_calendar() -> Calendar needs { MacCalendar } {
+    let b: [u8; 4096] = [0u8; 4096]
+    let n = MacCalendar.facts(mut b)
+    calendar_from(std.text.from_utf8_lossy(b[0..n]))
+}
+
+/// The facts are lines, in the order that `mac_calendar.m` writes them. Without them it is the usual calendar.
+priv fn calendar_from(facts: str) -> Calendar {
+    let all = [line.clone() for line in facts.split("\n")]
+    if all.len() != 50 { return Calendar {} }
+    Calendar {
+        months: some(all, 0, 12), month_names: some(all, 12, 12), weekdays: some(all, 24, 7), letters: some(all, 31, 7)
+        first: number(all[38]), short: all[39].clone(), long: all[40].clone(), heading: all[41].clone()
+        time: all[42].clone(), am: all[43].clone(), pm: all[44].clone()
+        today: Date.of(number(all[45]), number(all[46]), number(all[47])) ?? (Calendar {}).today
+        now: DayTime { hour: number(all[48]), minute: number(all[49]) }
+    }
+}
+priv fn some(all: [str], from: u64, n: u64) -> Vec<str> { [all[i].clone() for i in from..from + n] }
+priv fn number(text: str) -> i64 {
+    try { std.num.parse_u64(text)?.to_i64() } catch { std.Overflow { .. } | std.Malformed { .. } => 0 }
+}

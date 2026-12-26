@@ -1,0 +1,258 @@
+/// Days and times without a time zone, for the pickers. Days count in the Gregorian calendar.
+namespace kit
+
+/// `month` and `day` count from 1.
+@derive(Copy, Eq, Show) pub struct Date { pub year: i64, pub month: i64, pub day: i64 }
+
+/// The years a picker goes to. Four digits are the most that a date is typed with.
+priv const LAST_YEAR: i64 = 9999
+const FIRST: Date = Date { year: 1, month: 1, day: 1 }
+const LAST: Date = Date { year: LAST_YEAR, month: 12, day: 31 }
+
+pub fn is_leap(year: i64) -> bool { year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) }
+pub fn days_in(year: i64, month: i64) -> i64 {
+    match month { 2 => if is_leap(year) { 29 } else { 28 }, 4 | 6 | 9 | 11 => 30, _ => 31 }
+}
+
+/// `.None` for a day that isn't in the calendar, such as 30 February.
+pub fn Date.of(year: i64, month: i64, day: i64) -> Option<Date> {
+    if year < 1 || year > LAST_YEAR || month < 1 || month > 12 || day < 1 || day > days_in(year, month) { return .None }
+    .Some(Date { year, month, day })
+}
+
+/// The days since 1 January of the year 1, which was a Monday.
+fn Date.number(d: Date) -> i64 {
+    let y = d.year - 1
+    let sum = y * 365 + y / 4 - y / 100 + y / 400 + d.day - 1
+    for m in 1..d.month { sum += days_in(d.year, m) }
+    sum
+}
+fn Date.from_number(n: i64) -> Date {
+    if n <= 0 { return FIRST }
+    if n >= LAST.number() { return LAST }
+    // At most a year too early, since no year has more than 366 days.
+    let year = n / 366 + 1
+    while (Date { year: year + 1, month: 1, day: 1 }).number() <= n { year += 1 }
+    let left = n - (Date { year, month: 1, day: 1 }).number()
+    let month: i64 = 1
+    while left >= days_in(year, month) {
+        left -= days_in(year, month)
+        month += 1
+    }
+    Date { year, month, day: left + 1 }
+}
+
+pub fn Date.add_days(d: Date, n: i64) -> Date { Date.from_number(d.number() + n) }
+/// The same day `n` months on, or the last one of a shorter month.
+pub fn Date.add_months(d: Date, n: i64) -> Date {
+    let all = d.year * 12 + d.month - 1 + n
+    if all < 12 { return FIRST }
+    let (year, month) = (all / 12, all % 12 + 1)
+    if year > LAST_YEAR { return LAST }
+    Date { year, month, day: std.num.min(d.day, days_in(year, month)) }
+}
+/// 0 is Sunday.
+pub fn Date.weekday(d: Date) -> i64 { (d.number() + 1) % 7 }
+pub fn Date.is_before(d: Date, other: Date) -> bool { d.number() < other.number() }
+fn Date.is_in_month(d: Date, of: Date) -> bool { d.year == of.year && d.month == of.month }
+/// The first day of its week, when weeks start on `first`.
+fn Date.week_start(d: Date, first: i64) -> Date { d.add_days(-((d.weekday() + 7 - first) % 7)) }
+
+/// `hour` goes from 0 to 23.
+@derive(Copy, Eq, Show) pub struct DayTime { pub hour: i64 = 0, pub minute: i64 = 0 }
+
+/// How a person writes dates and times: names, order, and the day a week starts on. It is American without
+/// `mac_calendar`. The formats are Unicode's, such as "EEEE, d MMMM y" or "HH:mm".
+pub struct Calendar {
+    /// As in "25 December", and alone over a month. Some languages have two forms.
+    pub months: Vec<str> = split(MONTHS)
+    pub month_names: Vec<str> = split(MONTHS)
+    /// From Sunday on, and the same in a letter or two.
+    pub weekdays: Vec<str> = split("Sunday Monday Tuesday Wednesday Thursday Friday Saturday")
+    pub letters: Vec<str> = split("S M T W T F S")
+    /// The day a week starts on. 0 is Sunday.
+    pub first: i64 = 0
+    pub short: str = "M/d/y"
+    pub long: str = "EEEE, MMMM d, y"
+    pub heading: str = "LLLL y"
+    pub time: str = "h:mm a"
+    pub am: str = "AM"
+    pub pm: str = "PM"
+    pub today: Date = Date { year: 2026, month: 1, day: 1 }
+    pub now: DayTime = DayTime {}
+}
+priv const MONTHS: str =
+    "January February March April May June July August September October November December"
+priv fn split(all: str) -> Vec<str> { [one.clone() for one in all.split(" ")] }
+
+/// A piece of a format: a letter that stands for a number or a name, `n` times, or words as they are.
+@derive(Eq) enum FormatPart { Field { letter: u32, n: u64 }, Words(str) }
+
+/// Takes a Unicode date format apart.
+priv fn format_parts(format: str) -> Vec<FormatPart> {
+    let out: Vec<FormatPart> = []
+    let words = ""
+    let quoted = false
+    let i: u64 = 0
+    while i < format.len() {
+        let c = std.text.decode_char(format, i)
+        if c.c == '\'' {
+            // Two in a row are one apostrophe.
+            if format[i + 1..].starts_with("'") {
+                words.push("'")
+                i += 1
+            } else { quoted = !quoted }
+            i += 1
+            continue
+        }
+        let is_field = !quoted && (c.c >= 'a' && c.c <= 'z' || c.c >= 'A' && c.c <= 'Z')
+        if !is_field {
+            words.push(format[i..i + c.len])
+            i += c.len
+            continue
+        }
+        if !words.is_empty() { out.push(.Words(std.mem.replace(mut words, ""))) }
+        let n: u64 = 0
+        while i < format.len() && std.text.decode_char(format, i).c == c.c {
+            n += 1
+            i += 1
+        }
+        out.push(.Field { letter: c.c, n })
+    }
+    if !words.is_empty() { out.push(.Words(words)) }
+    out
+}
+
+/// At least `n` digits.
+fn digits(x: i64, n: u64) -> str {
+    let out = "$x"
+    while out.len() < n { out = "0$out" }
+    out
+}
+
+/// `d` as `format` says, such as `c.long`.
+pub fn Calendar.write(c: Calendar, d: Date, format: str) -> str {
+    let out = ""
+    for part in format_parts(format) {
+        match part {
+            .Words(w) => out.push(w)
+            .Field { letter, n } => match letter {
+                'd' => out.push(digits(d.day, n))
+                'M' | 'L' if n < 3 => out.push(digits(d.month, n))
+                'M' => out.push(c.months[(d.month - 1).to_u64()])
+                'L' => out.push(c.month_names[(d.month - 1).to_u64()])
+                'E' => out.push(c.weekdays[d.weekday().to_u64()])
+                // A year of two digits says too little in a field.
+                'y' => out.push(digits(d.year, if n == 2 { 4 } else { n }))
+                _ => ()
+            }
+        }
+    }
+    out
+}
+
+/// What a person typed: "25.12.2026", "25/12", "2026-12-25" or "25 Dec". A missing year is this one, and two
+/// digits are the year closest to now.
+pub fn Calendar.read(c: Calendar, text: str) -> Option<Date> {
+    let numbers: Vec<(i64, u64)> = []
+    let named: Option<i64> = .None
+    let other = false
+    let i: u64 = 0
+    while i < text.len() {
+        let from = i
+        let first = std.text.decode_char(text, i)
+        if first.c >= '0' && first.c <= '9' {
+            let x: i64 = 0
+            while i < text.len() {
+                let one = std.text.decode_char(text, i).c
+                if one < '0' || one > '9' { break }
+                if i - from >= 4 { return .None }
+                x = x * 10 + (one - '0').to_i64()
+                i += 1
+            }
+            numbers.push((x, i - from))
+            continue
+        }
+        while i < text.len() {
+            let one = std.text.decode_char(text, i)
+            if one.c < 0x80 && !std.text.is_ascii_alpha(one.c.to_u8()) { break }
+            i += one.len
+        }
+        if i == from {
+            i += first.len
+            continue
+        }
+        if c.month_called(text[from..i]) is .Some(m) { named = .Some(m) } else { other = true }
+    }
+    // Other words belong to a date in words only, as in "5 de marzo".
+    if other && named is .None { return .None }
+    c.arrange(numbers, named)
+}
+
+/// The number of the month whose name starts with `word`, in at least three letters.
+priv fn Calendar.month_called(c: Calendar, word: str) -> Option<i64> {
+    let small = std.text.lower(word)
+    if std.text.grapheme_count(small) < 3 { return .None }
+    for i in 0..c.months.len() {
+        let (one, other) = (std.text.lower(c.months[i]), std.text.lower(c.month_names[i]))
+        if one.starts_with(small) || other.starts_with(small) { return .Some(i.to_i64() + 1) }
+    }
+    .None
+}
+
+/// Says which number is which, and checks that there is such a day.
+priv fn Calendar.arrange(c: Calendar, numbers: Vec<(i64, u64)>, named: Option<i64>) -> Option<Date> {
+    let order = ""
+    for part in format_parts(c.short) {
+        if part is .Field { letter, .. } {
+            match letter { 'd' => order.push("d"), 'M' | 'L' => order.push("m"), 'y' => order.push("y"), _ => () }
+        }
+    }
+    let n = numbers.len()
+    // A long number that comes first is the year, as in "2026-12-25", in every country.
+    let year_first = n > 1 && numbers[0].1 > 2
+    if named is .Some(_) {
+        order = if n == 1 { "d" } else if year_first { "yd" } else { "dy" }
+    } else if year_first { order = "ymd" } else if n == 2 { order = std.text.replace(order, "y", "") }
+    if order.len() != n { return .None }
+    let (year, month) = (c.today.year, named ?? 0)
+    let day: i64 = 0
+    for i in 0..n {
+        let (x, len) = numbers[i]
+        match order[i..i + 1] {
+            "d" => { day = x }
+            "m" => { month = x }
+            _ => { year = if len <= 2 { near_year(x, c.today.year) } else { x } }
+        }
+    }
+    Date.of(year, month, day)
+}
+
+/// The year ending in these two digits that is less than 50 years from `now`, or 50 ahead of it.
+priv fn near_year(two: i64, now: i64) -> i64 {
+    let year = now - now % 100 + two
+    if year > now + 50 { year - 100 } else if year <= now - 50 { year + 100 } else { year }
+}
+
+/// Whether the clock has 24 hours.
+fn Calendar.is_24h(c: Calendar) -> bool { !c.time.contains("a") && !c.time.contains("h") }
+
+pub fn Calendar.write_time(c: Calendar, t: DayTime) -> str {
+    let out = ""
+    for part in format_parts(c.time) {
+        match part { .Words(w) => out.push(w), .Field { letter, n } => out.push(c.time_part(t, letter, n)) }
+    }
+    out
+}
+/// One field of `Calendar.time`.
+priv fn Calendar.time_part(c: Calendar, t: DayTime, letter: u32, n: u64) -> str {
+    match letter {
+        'H' => digits(t.hour, n)
+        'k' => digits(if t.hour == 0 { 24 } else { t.hour }, n)
+        'K' => digits(t.hour % 12, n)
+        'h' => digits((t.hour + 11) % 12 + 1, n)
+        'm' => digits(t.minute, n)
+        'a' | 'b' | 'B' => if t.hour < 12 { c.am.clone() } else { c.pm.clone() }
+        _ => ""
+    }
+}

@@ -77,6 +77,14 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            group: "Controls", id: "dates", title: "Dates", symbol: .Calendar
+            note: "Type a day, or choose it from a month."
+            words: "date picker calendar month day"
+            draw: { l, w, p, mut v =>
+                v.scope("dates", LiveMsg.Dates) { mut v => dates.draw(l.dates, w, p, mut v) }
+            }
+        }
+        Section {
             group: "Display", id: "cards", title: "Cards and Boxes", symbol: .RectangleOnRectangle
             note: "Surfaces for what belongs together. Some are one large button."
             words: "card panel group box surface"
@@ -384,6 +392,7 @@ struct Live {
     forms: forms.State = forms.State {}
     inputs: inputs.State = inputs.State {}
     recorders: recorders.State = recorders.State {}
+    dates: dates.State = dates.State {}
     cards: cards.State = cards.State {}
     badges: badges.State = badges.State {}
     caps: caps.State = caps.State {}
@@ -431,6 +440,7 @@ enum LiveMsg {
     Forms(forms.Msg)
     Inputs(inputs.Msg)
     Recorders(recorders.Msg)
+    Dates(dates.Msg)
     Cards(cards.Msg)
     Badges(badges.Msg)
     Caps(caps.Msg)
@@ -473,6 +483,7 @@ enum LiveMsg {
 fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     v.scope("combo", LiveMsg.Combo) { mut v => combo.draw_over(l.combo, p, mut v) }
     v.scope("popovers", LiveMsg.Popovers) { mut v => popovers.draw_over(l.popovers, p, mut v) }
+    v.scope("dates", LiveMsg.Dates) { mut v => dates.draw_over(l.dates, p, mut v) }
     v.scope("tips", LiveMsg.Tips) { mut v => tips.draw_over(l.tips, p, mut v) }
     v.scope("palette", LiveMsg.Palette) { mut v => palette.draw_over(l.palette, p, mut v) }
     v.scope("dialogs", LiveMsg.Dialogs) { mut v => dialogs.draw_over(l.dialogs, p, mut v) }
@@ -495,6 +506,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Forms(m) => cmds.scope(LiveMsg.Forms) { mut c => forms.on(mut l.forms, move m, mut c) }
         .Inputs(m) => cmds.scope(LiveMsg.Inputs) { mut c => inputs.on(mut l.inputs, move m, mut c) }
         .Recorders(m) => cmds.scope(LiveMsg.Recorders) { mut c => recorders.on(mut l.recorders, move m, mut c) }
+        .Dates(m) => cmds.scope(LiveMsg.Dates) { mut c => dates.on(mut l.dates, move m, mut c) }
         .Cards(m) => cmds.scope(LiveMsg.Cards) { mut c => cards.on(mut l.cards, move m, mut c) }
         .Badges(m) => cmds.scope(LiveMsg.Badges) { mut c => badges.on(mut l.badges, move m, mut c) }
         .Caps(m) => cmds.scope(LiveMsg.Caps) { mut c => caps.on(mut l.caps, move m, mut c) }
