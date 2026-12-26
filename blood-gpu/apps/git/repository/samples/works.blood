@@ -152,18 +152,18 @@ priv fn GitWorld.discard(mut w: GitWorld, paths: Vec<str>, keeps_index: bool) ->
     let last = w.tree_at(w.head_at())
     let id = w.new_id()
     let files = [AsideFile { path: p.clone(), index: w.index.get(p), work: w.work.get(p) } for p in paths]
-    w.aside.push(Aside { id: id.clone(), files })
+    w.aside.push(Aside { place: id.hex.clone(), files })
     for p in paths {
         if !keeps_index { w.index.set(p, last.get(p)) }
         w.work.set(p, w.index.get(p))
     }
     let words: Vec<str> = if keeps_index { ["restore"] } else { ["restore", "--source=HEAD", "--staged", "--worktree"] }
-    w.done(with_paths(words, paths), .Some(.Work { id, paths: paths.clone() }))
+    w.done(with_paths(words, paths), .Some(.Work { place: id.hex, paths: paths.clone() }))
 }
 fn GitWorld.restore(mut w: GitWorld, kept: git.repository.Kept) -> core.Ticket {
     match kept {
-        .Work { id, .. } => {
-            let .Some(i) = w.aside.find_index({ a => a.id == id }) else { return w.fails(.Missing) }
+        .Work { place, .. } => {
+            let .Some(i) = w.aside.find_index({ a => a.place == place }) else { return w.fails(.Missing) }
             // Whatever was written since then stays.
             let last = w.tree_at(w.head_at())
             for f in w.aside[i].files {
@@ -175,7 +175,7 @@ fn GitWorld.restore(mut w: GitWorld, kept: git.repository.Kept) -> core.Ticket {
                 w.index.set(f.path, f.index)
                 w.work.set(f.path, f.work)
             }
-            w.done(["stash", "apply", "--index", id.hex.clone()], .None)
+            w.done(["restore", "--staged", "--worktree"], .None)
         }
         .Stash(s) => {
             let .Some(i) = w.dropped.find_index({ d => d.stash.id == s.id }) else { return w.fails(.Missing) }

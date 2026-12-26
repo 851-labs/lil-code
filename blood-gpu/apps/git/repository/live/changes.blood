@@ -1,0 +1,163 @@
+/// How git is run to change something. Hooks, filters and signatures work then as they do in a terminal, because the
+/// person asked for it. Nothing waits for an answer that nobody could give, and nothing is sent anywhere.
+namespace git.repository.live
+
+priv const GIVEN: [(str, str); 12] = [
+    ("core.pager", "cat"), ("core.editor", "false"), ("sequence.editor", "false"), ("core.quotePath", "false")
+    // There are no remotes yet, and nobody may use the person's keys for one.
+    ("credential.helper", ""), ("core.askPass", "false"), ("core.sshCommand", "false"), ("protocol.allow", "never")
+    // What was given up is in objects that no name leads to, and these would clear them away.
+    ("maintenance.auto", "false"), ("gc.auto", "0")
+    // The files of a submodule are its own.
+    ("submodule.recurse", "false"), ("commit.cleanup", "whitespace")
+]
+priv const CHANGES: [str; 3] = ["GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none", "GIT_EDITOR=false"]
+/// What a hook says can be long, and only its end shows.
+priv const WORDS: u64 = 800
+/// So many paths are in a line of the command log.
+priv const TOLD: u64 = 8
+
+/// Looks again whether the open repository is where it was, and all of it inside the fence. Every change begins so.
+fn Shop.ready(mut s: Shop)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    let .Some(o) = s.open else { fail fault(.NoRepository) }
+    let places = o.places.clone()
+    if s.find(places.root, { => true })? != places { fail fault(.NoRepository) }
+}
+/// Runs git to its end, whoever waits for it. Git finds the repository from its folder as in a terminal: hooks would
+/// inherit a GIT_DIR. `told` is what the log shows instead of `words`.
+fn Shop.change(mut s: Shop, move words: Vec<str>, move input: Vec<u8> = [], move told: Vec<str> = []) -> Answer
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    let .Some(o) = s.open else { fail fault(.NoRepository) }
+    let env = s.setup.env(s.fence, [one.clone() for one in CHANGES])
+    with_settings(mut env, [Given { key: g.0.clone(), value: g.1.clone() } for g in GIVEN])
+    let order = Order {
+        words: move words, folder: o.places.root.clone(), env: move env, input: move input, does: .Change
+        told: move told
+    }
+    let a = s.run(move order, { => true })?
+    // It goes on by itself, and nobody knows its end.
+    if a.cut { fail fault(.Git, "Git says too much. Look whether it did what you wanted.") }
+    a
+}
+/// The same, when any code but 0 is trouble.
+fn Shop.must(mut s: Shop, move words: Vec<str>, move input: Vec<u8> = [], move told: Vec<str> = [])
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    let a = s.change(move words, move input, move told)?
+    if a.code != 0 { fail why(a) }
+}
+/// Paths go to the standard input: there can be more of them than a command line takes, and their bytes any.
+priv fn Shop.on_paths(mut s: Shop, words: Vec<str>, paths: Vec<str>)
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    // Without a path git would take all of them.
+    if paths.is_empty() { return }
+    let all = words.clone()
+    all.push("--pathspec-from-file=-")
+    all.push("--pathspec-file-nul")
+    let told = words.clone()
+    told.push("--")
+    for p in paths.slice(0, std.num.min(paths.len(), TOLD)) { told.push(p.clone()) }
+    if paths.len() > TOLD { told.push("…") }
+    // Each means itself, also with a "*" in it.
+    s.must(move all, git.repository.reading.path_list([":(top,literal)$p" for p in paths]), move told)?
+}
+
+/// `add` with a path that is gone stages that it is gone.
+fn Shop.stage(mut s: Shop, paths: Vec<str>)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    s.ready()?
+    s.on_paths(["add", "-A"], paths)?
+}
+fn Shop.unstage(mut s: Shop, paths: Vec<str>)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    s.ready()?
+    s.on_paths(["reset", "-q"], paths)?
+}
+
+/// What went wrong with a change.
+fn why(a: Answer) -> git.repository.Fault {
+    if a.err.contains(".lock': File exists") { return fault(.Locked) }
+    for words in ["would be overwritten by", "commit your changes or stash them", "already exists, no checkout"] {
+        if a.err.contains(words) { return fault(.InTheWay) }
+    }
+    if a.err.contains("did not match any file") || a.err.contains("invalid reference") { return fault(.Missing) }
+    let f = said(a)
+    if f.text.is_empty() { f.text = std.text.from_utf8_lossy(a.out).trim().clone() }
+    if f.text.len() > WORDS {
+        let start = f.text.len() - WORDS
+        while !f.text.is_char_boundary(start) { start += 1 }
+        f.text = "…${f.text[start..]}"
+    }
+    f
+}
+
+fn Shop.commit(mut s: Shop, message: git.repository.Message, how: git.repository.CommitHow)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    if message.title.trim().is_empty() { fail fault(.BadName, "A commit needs a title.") }
+    s.ready()?
+    let words: Vec<str> = ["commit"]
+    if how.amends { words.push("--amend") }
+    if how.skips_hooks { words.push("--no-verify") }
+    let told = words.clone()
+    told.push("-m")
+    told.push(message.whole())
+    words.push("--file=-")
+    let a = s.change(move words, std.bytes.of_str("${message.whole()}\n"), move told)?
+    if a.code == 0 { return }
+    let out = std.text.from_utf8_lossy(a.out)
+    for said in ["nothing to commit", "nothing added to commit", "no changes added to commit"] {
+        if out.contains(said) { fail fault(.NothingToCommit) }
+    }
+    fail why(a)
+}
+
+/// Git writes over files that it ignores when another commit has files of that name. Here it says that they are in
+/// the way.
+priv const CAREFUL: str = "--no-overwrite-ignore"
+
+fn Shop.check_out(mut s: Shop, to: git.repository.Target)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    let words: Vec<str> = match to {
+        .Branch(name) => {
+            if !names_exactly(name) { fail fault(.Missing) }
+            ["switch", CAREFUL.clone(), "--no-guess", name.clone()]
+        }
+        .At(id) => ["switch", CAREFUL.clone(), "--detach", checked(id)?]
+    }
+    s.ready()?
+    s.must(move words)?
+}
+fn Shop.branch(mut s: Shop, name: str, from: git.repository.Tip)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    if !names_exactly(name) { fail fault(.BadName) }
+    let words: Vec<str> = ["switch", CAREFUL.clone(), "-c", name.clone()]
+    match from {
+        // In a repository without a commit there is nothing to name.
+        .Head => {}
+        .All => fail fault(.Missing)
+        .Branch(_) | .Remote(_) | .Tag(_) | .At(_) => words.append_move(tip_words(from)?)
+    }
+    s.ready()?
+    let a = s.change(move words)?
+    if a.code != 0 { fail named(a) }
+}
+fn Shop.rename(mut s: Shop, from: str, to: str)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    if !names_exactly(to) { fail fault(.BadName) }
+    if !names_exactly(from) { fail fault(.Missing) }
+    s.ready()?
+    let a = s.change(["branch", "-m", from.clone(), to.clone()])?
+    if a.code != 0 { fail named(a) }
+}
+fn Shop.tag(mut s: Shop, name: str, to: git.repository.Oid)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    if !names_exactly(name) { fail fault(.BadName) }
+    let id = checked(to)?
+    s.ready()?
+    let a = s.change(["tag", "--no-sign", name.clone(), id])?
+    if a.code != 0 { fail named(a) }
+}
+fn names_exactly(name: str) -> bool { git.repository.is_ref_name(name) && git.repository.reading.is_exact(name) }
+fn named(a: Answer) -> git.repository.Fault {
+    if a.err.contains("already exists") && !a.err.contains("no checkout") { fault(.Exists) } else { why(a) }
+}

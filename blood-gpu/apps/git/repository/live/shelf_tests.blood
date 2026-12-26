@@ -1,0 +1,18 @@
+/// Stashes when something is in the way.
+namespace git.repository.live
+
+test "a stash goes from the list only when it is back" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, """
+            git init -q -b main; echo a > a; git add a; git commit -q -m One
+            echo b > a; echo n > n; git stash push -q -u -m First; echo c > a; git stash push -q -m Second
+        """) == ""
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        let all = shop.stashes({ => true })?
+        assert shop.does(.Pop(all[0].id.clone())) == ""
+    }
+}

@@ -1,0 +1,114 @@
+/// Stashes, and names that go and come back. A stash is asked for by its commit and never by its number, which another
+/// program can change at any time.
+namespace git.repository.live
+
+fn Shop.put(mut s: Shop, title: str)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    s.ready()?
+    let words = if title.trim().is_empty() { "work in progress" } else { title.trim().clone() }
+    let a = s.change(["stash", "push", "--include-untracked", "--message", words])?
+    if a.code != 0 { fail why(a) }
+    if std.text.from_utf8_lossy(a.out).contains("No local changes to save") { fail fault(.NothingToCommit, NOTHING) }
+}
+
+priv const NOTHING: str = "There are no changes to stash."
+
+/// Brings its changes into the folder. With `Pop` it leaves the list, but only once all of it is back.
+@derive(Copy, Eq) enum Back { Apply, Pop }
+fn Shop.apply(mut s: Shop, id: git.repository.Oid, how: Back)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    let hex = checked(id)?
+    s.ready()?
+    if !s.stashes({ => true })?.any({ one => one.id == id }) { fail fault(.Missing) }
+    s.has_room_for(hex)?
+    let a = s.change(["stash", "apply", hex])?
+    if a.code != 0 {
+        if !std.text.from_utf8_lossy(a.out).contains("CONFLICT") { fail why(a) }
+        fail fault(.Git, "Some of its changes are in conflict with yours. The stash is still in the list.")
+    }
+    if how is .Pop { s.drop(id)? }
+}
+/// Git brings back what it follows first, and only then finds out that a new file is in the way.
+priv fn Shop.has_room_for(mut s: Shop, hex: str)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    let .Some(o) = s.open else { fail fault(.NoRepository) }
+    let root = o.places.root.clone()
+    if !s.has("$hex^3", { => true })? { return }
+    let a = s.look(["ls-tree", "-r", "-z", "--name-only", "--full-tree", "$hex^3"], { => true })?
+    if a.code != 0 { fail said(a) }
+    for path in git.repository.reading.paths_in(a.out) {
+        if on_disk("$root/$path")? is .Some(_) { fail fault(.InTheWay) }
+    }
+}
+fn Shop.drop(mut s: Shop, id: git.repository.Oid)
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    let all = s.stashes({ => true })?
+    let n = all.find_index({ one => one.id == id }) ?? fail fault(.Missing)
+    let a = s.change(["stash", "drop", "stash@{$n}"])?
+    if a.code != 0 { fail why(a) }
+    let said = std.text.from_utf8_lossy(a.out)
+    if said.contains(id.hex) { return }
+    // Another program changed the list in the last few milliseconds, and the wrong one went.
+    let start = (said.rfind("(") ?? fail fault(.Locked)) + 1
+    let end = said.rfind(")") ?? fail fault(.Locked)
+    if start < end { s.must(["stash", "store", "--message", "Stash", said[start..end].clone()])? }
+    fail fault(.Locked)
+}
+
+/// Takes a name away if it still leads where the person saw it lead.
+fn Shop.lose_branch(mut s: Shop, branch: git.repository.Branch, alone: u64)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    if !names_exactly(branch.name) { fail fault(.Missing) }
+    let (name, at) = ("refs/heads/${branch.name}", checked(branch.at)?)
+    s.ready()?
+    let a = s.look(["for-each-ref", "--format=%(objectname) %(worktreepath)", name.clone()], { => true })?
+    let line = std.text.from_utf8_lossy(a.out).trim().clone()
+    if a.code != 0 || line.is_empty() { fail fault(.Missing) }
+    if line != at { fail fault(.Git, if line.starts_with(at) { CHECKED_OUT } else { MOVED }) }
+    if s.alone(branch, { => true })? != alone { fail fault(.Git, MOVED) }
+    s.must(["update-ref", "-d", name, at], [], ["branch", "-D", branch.name.clone()])?
+    // Git forgets what it follows too. Without such settings there is nothing to forget.
+    let _ = s.change(["config", "--local", "--remove-section", "branch.${branch.name}"])?
+}
+priv const CHECKED_OUT: str = "This branch is checked out."
+priv const MOVED: str = "It isn’t what it was a moment ago. Nothing was deleted."
+
+fn Shop.restore_branch(mut s: Shop, b: git.repository.Branch)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    if !names_exactly(b.name) { fail fault(.BadName) }
+    s.restore_name("refs/heads/${b.name}", checked(b.at)?, ["branch", b.name.clone(), b.at.hex.clone()])?
+    if b.track is .Some(t) && !t.is_gone {
+        // The branch is back even if the one that it followed is gone by now.
+        let _ = s.change(["branch", "--set-upstream-to=${t.name}", b.name.clone()])?
+    }
+}
+fn Shop.lose_tag(mut s: Shop, t: git.repository.Tag)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    if !names_exactly(t.name) { fail fault(.Missing) }
+    let at = checked(t.own ?? t.at.clone())?
+    s.ready()?
+    if !s.has("refs/tags/${t.name}", { => true })? { fail fault(.Missing) }
+    s.must(["update-ref", "-d", "refs/tags/${t.name}", at], [], ["tag", "-d", t.name.clone()])?
+}
+fn Shop.restore_tag(mut s: Shop, t: git.repository.Tag)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    if !names_exactly(t.name) { fail fault(.BadName) }
+    let at = checked(t.own ?? t.at.clone())?
+    s.restore_name("refs/tags/${t.name}", at, ["tag", t.name.clone(), at.clone()])?
+}
+/// Only if nothing has that name by now.
+priv fn Shop.restore_name(mut s: Shop, name: str, id: str, move told: Vec<str>)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    s.ready()?
+    if s.has(name, { => true })? { fail fault(.Exists) }
+    let none = std.text.repeat("0", id.len())
+    s.must(["update-ref", name.clone(), id.clone(), none], [], move told)?
+}
+fn Shop.restore_stash(mut s: Shop, one: git.repository.Stash)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    let hex = checked(one.id)?
+    s.ready()?
+    if s.stashes({ => true })?.any({ other => other.id == one.id }) { fail fault(.Exists) }
+    let on = if one.branch.is_empty() { "(no branch)" } else { one.branch.clone() }
+    s.must(["stash", "store", "--message", "On $on: ${one.title}", hex])?
+}

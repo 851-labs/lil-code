@@ -43,7 +43,7 @@ priv const TRAP: str = """
 """
 
 test "looking at a repository runs nothing that it brings along" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-git")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let c = pitch(dir.path())?
@@ -65,7 +65,7 @@ test "looking at a repository runs nothing that it brings along" {
     }
 }
 test "nor does it fetch what a repository says is missing" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-git")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let c = pitch(dir.path())?

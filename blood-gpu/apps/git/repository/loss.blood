@@ -14,9 +14,10 @@ namespace git.repository
     Branch { branch: Branch, alone: u64 }
     Tag(Tag)
 }
-/// What brings lost work back. It is a commit that no branch leads to, or the place where a name led.
+/// What brings lost work back.
 @derive(Eq) pub enum Kept {
-    Work { id: Oid, paths: Vec<str> }
+    /// `place` is where the layer put it.
+    Work { place: str, paths: Vec<str> }
     Stash(Stash), Branch(Branch), Tag(Tag)
 }
 @derive(Eq) pub struct LossWords { pub title: str, pub text: str, pub yes: str }

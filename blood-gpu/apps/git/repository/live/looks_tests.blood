@@ -2,7 +2,7 @@
 namespace git.repository.live
 
 test "a repository tells its files, its branches, its commits and its stashes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-git")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let c = pitch(dir.path())?
@@ -37,7 +37,7 @@ test "a repository tells its files, its branches, its commits and its stashes" {
     }
 }
 test "a new repository, and one with a commit instead of a branch" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-git")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let c = pitch(dir.path())?
@@ -56,7 +56,7 @@ test "a new repository, and one with a commit instead of a branch" {
     }
 }
 test "how many commits only one branch has" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-git")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let c = pitch(dir.path())?

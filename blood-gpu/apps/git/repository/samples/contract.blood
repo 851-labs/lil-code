@@ -188,7 +188,8 @@ priv fn losing(
     if all is .Some(kept) { let _ = t.does("bring back", git.repository.Lose.restore(r, kept), rest) }
     t.see("as before", t.status(rest).files == before)
     write("a.txt", .Some("more\n"))
-    let one = t.does("discard a part", git.repository.Lose.lose(r, git.repository.Doomed.of(.Unstaged([before[0].clone()]))), rest)
+    let now = t.status(rest).files
+    let one = t.does("discard a part", git.repository.Lose.lose(r, git.repository.Doomed.of(.Unstaged([now[0].clone()]))), rest)
     t.see("the staged part stays", t.files(rest) == ["M  a.txt", "?? new.txt"])
     if one is .Some(kept) {
         write("a.txt", .Some("written since\n"))

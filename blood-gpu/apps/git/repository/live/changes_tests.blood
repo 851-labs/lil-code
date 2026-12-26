@@ -1,0 +1,124 @@
+/// Commits, names and stashes where something is in the way.
+namespace git.repository.live
+
+priv fn commit(title: str, how: git.repository.CommitHow = git.repository.CommitHow {}) -> Job {
+    .Commit { message: git.repository.Message { title: title.clone(), body: "" }, how }
+}
+test "a commit runs its hooks, says why one refused, and leaves them out when told to" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        std.sys.Fs.make_dir_all("${c.repo}/.git/hooks")?
+        std.sys.write_text("${c.top}/hook", "#!/bin/sh\necho 'No tabs, please.' >&2\ntouch ran\nexit 1\n")?
+        assert c.sh(c.repo, """
+            git init -q -b main; mkdir -p .git/hooks; cp ../hook .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
+            echo a > a; git add a
+        """) == ""
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        assert shop.does(commit("One")).contains("No tabs, please.") && c.sh(c.repo, "ls ran") == "ran"
+        assert c.sh(c.repo, "git rev-parse -q --verify HEAD || true") == ""
+        assert shop.does(commit("One", git.repository.CommitHow { skips_hooks: true })) == ""
+        assert c.sh(c.repo, "git log --format=%s") == "One"
+        assert shop.does(commit("  ")).starts_with("FaultKind.BadName")
+    }
+}
+test "another branch never writes over a file, not even one that git ignores" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, """
+            git init -q -b main; echo a > a; git add a; git commit -q -m One; git switch -q -c other
+            echo theirs > secret; echo b > a; git add .; git commit -q -m Two; git switch -q main
+            echo secret > .git/info/exclude; echo mine > secret
+        """) == ""
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        assert shop.does(.CheckOut(.Branch("other"))).starts_with("FaultKind.InTheWay")
+        assert c.sh(c.repo, "cat secret a; git branch --show-current") == "mine\na\nmain"
+        assert c.sh(c.repo, "mv secret ../kept; echo mine > a") == ""
+        assert shop.does(.CheckOut(.Branch("other"))).starts_with("FaultKind.InTheWay")
+        assert c.sh(c.repo, "cat a; git branch --show-current") == "mine\nmain"
+    }
+}
+test "no name is taken for an option" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, "git init -q -b main; echo a > a; git add a; git commit -q -m One; echo b > a") == ""
+        let before = c.sh(c.repo, "cat a; git for-each-ref; git status --porcelain")
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        let head = shop.status({ => true })?.head.at ?? git.repository.Oid { hex: "" }
+        let id = head.clone()
+        for bad in ["-f", "--force", "a..b", "a b", "", "@{-1}", "x.lock"] {
+            for job in [
+                Job.CheckOut(.Branch(bad.clone())), Job.Branch { name: bad.clone(), from: .Head }
+                Job.Rename { from: "main", to: bad.clone() }, Job.Tag { name: bad.clone(), to: id.clone() }
+                Job.CheckOut(.At(git.repository.Oid { hex: bad.clone() }))
+                Job.Apply(git.repository.Oid { hex: bad.clone() })
+            ] { if shop.does(job.clone()) == "" { assert bad == "refused" } }
+        }
+        assert c.sh(c.repo, "cat a; git for-each-ref; git status --porcelain") == before
+    }
+}
+priv fn branch_of(refs: git.repository.Refs, name: str) -> git.repository.Branch {
+    refs.branches[refs.branches.find_index({ b => b.name == name }) ?? 99].clone()
+}
+priv fn lose(b: git.repository.Branch, alone: u64) -> Job {
+    .Lose(git.repository.Doomed.of(.Branch { branch: b.clone(), alone }))
+}
+test "a branch or a tag goes only from where the person saw it, and comes back as it was" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, """
+            git init -q -b main; echo a > a; git add a; git commit -q -m One; git switch -q -c side
+            echo b > a; git commit -q -a -m Two; git tag -a -m Notes v1; echo c > a
+            git commit -q -a -m Three; git switch -q main; git branch here
+            git worktree add -q ../tree here
+        """) == ""
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        let refs = shop.refs({ => true })?
+        let before = c.sh(c.repo, "git for-each-ref")
+        assert shop.does(lose(branch_of(refs, "here"), 0)).contains("checked out")
+        assert shop.does(lose(branch_of(refs, "main"), 0)).contains("checked out")
+        // The question said that nothing gets lost, and one commit would.
+        assert shop.does(lose(branch_of(refs, "side"), 0)).contains("Nothing was deleted")
+        assert c.sh(c.repo, "git for-each-ref") == before
+        assert shop.does(lose(branch_of(refs, "side"), 1)) == ""
+        assert !c.sh(c.repo, "git for-each-ref").contains("side")
+        assert shop.does(.Restore(.Branch(branch_of(refs, "side")))) == "" && c.sh(c.repo, "git for-each-ref") == before
+        assert shop.does(.Restore(.Branch(branch_of(refs, "side")))).starts_with("FaultKind.Exists")
+        assert c.sh(c.repo, "git branch -f side main") == ""
+        assert shop.does(lose(branch_of(refs, "side"), 0)).contains("Nothing was deleted")
+        assert c.sh(c.repo, "git branch -f side ${branch_of(refs, "side").at.hex}") == ""
+        let tag = refs.tags[0].clone()
+        assert shop.does(.Lose(git.repository.Doomed.of(.Tag(tag.clone())))) == "" && c.sh(c.repo, "git tag") == ""
+        assert shop.does(.Restore(.Tag(tag))) == "" && c.sh(c.repo, "git for-each-ref") == before
+    }
+}
+test "a stash that doesn't fit changes nothing, or stays in the list" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, """
+            git init -q -b main; echo a > a; git add a; git commit -q -m One
+            echo b > a; echo theirs > new; git stash push -q -u -m First; echo mine > new
+        """) == ""
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        let id = shop.stashes({ => true })?[0].id.clone()
+        assert shop.does(.Pop(id.clone())).starts_with("FaultKind.InTheWay")
+        assert c.sh(c.repo, "cat a new") == "a\nmine"
+        assert c.sh(c.repo, "mv new ../kept; echo c > a; git commit -q -a -m Two") == ""
+        assert shop.does(.Pop(id)).contains("The stash is still in the list")
+        assert c.sh(c.repo, "git stash list --format=%gs") == "On main: First"
+    }
+}

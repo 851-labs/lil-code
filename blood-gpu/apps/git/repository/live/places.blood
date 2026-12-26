@@ -19,6 +19,8 @@ struct Shop {
     /// The files of the last status that git doesn't follow, and where renamed ones were.
     fresh: Set<str> = Set.new()
     was: Map<str, str> = Map.new()
+    /// Those that only a filter could tell about.
+    unsure: Set<str> = Set.new()
     /// What git ran for the job at hand.
     ran: Vec<git.repository.Ran> = []
 }
@@ -40,7 +42,7 @@ fn said(a: Answer) -> git.repository.Fault {
 fn Shop.run(mut s: Shop, move o: Order, goes_on: || -> bool) -> Answer
     needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
     let words: Vec<str> = ["git"]
-    words.append_cloned(o.words)
+    words.append_cloned(if o.told.is_empty() { o.words } else { o.told })
     let reads = o.does is .Look
     let a = try { s.setup.run(move o, goes_on)? } catch {
         std.sys.IoError { kind, .. } => {
@@ -62,7 +64,6 @@ fn Shop.look(mut s: Shop, move words: Vec<str>, goes_on: || -> bool, most: u64 =
 /// Finds the repository that a folder is in, and learns what it would run. Nothing of it has run by then.
 fn Shop.open(mut s: Shop, path: str, goes_on: || -> bool) -> git.repository.Repo
     needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
-    s.open = .None
     let folder = std.sys.Fs.resolve(path) ?? fail fault(.NoRepository)
     if !s.fence.holds(folder) || !is_folder(folder) { fail fault(.NoRepository) }
     let places = s.find(folder, goes_on)?

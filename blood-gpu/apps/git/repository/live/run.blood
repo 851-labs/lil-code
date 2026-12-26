@@ -30,6 +30,8 @@ struct Order {
     /// How much of its output counts.
     most: u64 = MOST
     does: Does = .Look
+    /// What the log shows instead of the words, when a person would type it otherwise.
+    told: Vec<str> = []
 }
 /// A look ends when nobody wants it any more. What changes something is never stopped halfway, not even by us.
 @derive(Copy, Eq) enum Does { Look, Change }
@@ -62,7 +64,7 @@ fn Setup.found(s: Setup) -> Setup needs { std.sys.Process, std.sys.Clock, std.sy
 fn Setup.run(s: Setup, move o: Order, goes_on: || -> bool) -> Answer
     needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError, Stopped } {
     let began = worker.clock_millis()
-    let Order { words, folder, env, input, most, does } = move o
+    let Order { words, folder, env, input, most, does, .. } = move o
     let cmd = std.sys.command(s.program)
     cmd.args = move words
     cmd.cwd = move folder
@@ -76,13 +78,16 @@ fn Setup.run(s: Setup, move o: Order, goes_on: || -> bool) -> Answer
         child.close_stdin()
     }
     let out = std.bytes.Bytes.new()
+    let gone: Option<std.sys.Exit> = .None
     let end: End = loop {
         if !goes_on() && does is .Look { break .Stopped }
         match try child.read_stdout_within(mut out, SLICE_NS) {
             .Ok(n) => if n == 0 { break .All } else if out.len() > most { break .Cut }
             .Err(e) => {
                 if e.kind != .TimedOut { break .Broken(e.clone()) }
-                if (try child.try_wait()) is .Ok(.Some(exit)) { break .Left(exit) }
+                // What it wrote just before its end is still to be read, so only the next silence counts.
+                if gone is .Some(exit) { break .Left(exit) }
+                if (try child.try_wait()) is .Ok(.Some(exit)) { gone = .Some(exit) }
             }
         }
     }

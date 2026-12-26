@@ -2,7 +2,7 @@
 namespace git.repository.live
 
 test "a path whose bytes are no text is itself in every answer" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-git")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let c = pitch(dir.path())?
@@ -28,7 +28,7 @@ test "a path whose bytes are no text is itself in every answer" {
     }
 }
 test "a diff without an end stops after a whole line, and says so" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-git")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let c = pitch(dir.path())?
@@ -48,7 +48,7 @@ test "a diff without an end stops after a whole line, and says so" {
     }
 }
 test "a submodule and a worktree of a repository" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-git")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let c = pitch(dir.path())?
@@ -70,7 +70,7 @@ test "a submodule and a worktree of a repository" {
     }
 }
 test "a file of a filter that a look doesn't run isn't called changed" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-git")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let c = pitch(dir.path())?
@@ -91,7 +91,7 @@ test "a file of a filter that a look doesn't run isn't called changed" {
     }
 }
 test "the git behind the system's one is found once, and one that isn't there leaves everything as it was" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, disk.Calls } {
         let setup = Setup { home: "/var/empty" }
         let found = setup.found()
         assert found.program.ends_with("/git") && found.program != setup.program && found.found().program == found.program
@@ -100,7 +100,7 @@ test "the git behind the system's one is found once, and one that isn't there le
     }
 }
 test "a program that git left behind keeps nobody waiting" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, disk.Calls } {
         let dir = std.r#test.TempDir.with_prefix("miso-git")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let c = pitch(dir.path())?
@@ -113,5 +113,21 @@ test "a program that git left behind keeps nobody waiting" {
         let a = setup.run(move order, { => false })?
         assert a.code == 3 && a.out == std.bytes.of_str("done\n") && a.err == "why\n"
         assert worker.clock_millis() - began < 5000
+    }
+}
+test "what a program writes as its last is never missed" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        // It is silent for about as long as one wait takes, writes, and is gone.
+        std.sys.Fs.write("${c.top}/git", std.bytes.of_str("#!/bin/sh\nsleep $$1\necho done\n"))?
+        assert c.sh(c.top, "chmod +x git") == ""
+        let setup = Setup { program: "${c.top}/git", home: c.home.clone() }
+        for n in 0..60 {
+            let wait = "0.0${10 + n}"
+            let order = Order { words: [wait], folder: c.top.clone(), env: ["PATH=/bin"] }
+            assert setup.run(move order, { => true })?.out == std.bytes.of_str("done\n")
+        }
     }
 }

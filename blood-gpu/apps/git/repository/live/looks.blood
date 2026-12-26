@@ -22,7 +22,7 @@ fn Shop.status(mut s: Shop, goes_on: || -> bool) -> git.repository.Status
     if a.code != 0 { fail said(a) }
     if a.cut { fail fault(.Git, "Too many files changed.") }
     let out = git.repository.reading.status(a.out) ?? fail fault(.Git, "Git’s answer makes no sense.")
-    out.doing = doing(git_there)
+    out.doing = doing(git_there)?
     s.leave_out_unsure(mut out, goes_on)?
     s.fresh.clear()
     s.was.clear()
@@ -35,6 +35,7 @@ fn Shop.status(mut s: Shop, goes_on: || -> bool) -> git.repository.Status
 /// The version that git keeps went through a filter, so without it such a file looks changed when it isn't.
 priv fn Shop.leave_out_unsure(mut s: Shop, mut out: git.repository.Status, goes_on: || -> bool)
     needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    s.unsure.clear()
     let .Some(o) = s.open else { fail fault(.NoRepository) }
     let off: Set<str> = Set.new()
     for f in git.repository.reading.filters(o.settings) {
@@ -56,20 +57,21 @@ priv fn Shop.leave_out_unsure(mut s: Shop, mut out: git.repository.Status, goes_
     out.unsure = unsure.len()
     for f in mut out.files { if unsure.contains(f.path) { f.unstaged = .Same } }
     out.files.retain { f => f.has_staged() || f.has_unstaged() }
+    s.unsure = move unsure
 }
 /// Git keeps files about what it is in the middle of.
-priv fn doing(git: str) -> git.repository.Doing needs { std.sys.Fs } {
+priv fn doing(git: str) -> git.repository.Doing needs { std.sys.Fs } fails { git.repository.Fault } {
     for (folder, step, of) in [("rebase-merge", "msgnum", "end"), ("rebase-apply", "next", "last")] {
-        if is_there("$git/$folder") {
+        if is_there("$git/$folder")? {
             return .Rebasing { step: number_in("$git/$folder/$step"), of: number_in("$git/$folder/$of") }
         }
     }
-    if is_there("$git/MERGE_HEAD") { return .Merging }
-    if is_there("$git/CHERRY_PICK_HEAD") { return .Picking }
-    if is_there("$git/REVERT_HEAD") { return .Reverting }
-    if is_there("$git/BISECT_LOG") { .Bisecting } else { .Nothing }
+    if is_there("$git/MERGE_HEAD")? { return .Merging }
+    if is_there("$git/CHERRY_PICK_HEAD")? { return .Picking }
+    if is_there("$git/REVERT_HEAD")? { return .Reverting }
+    if is_there("$git/BISECT_LOG")? { .Bisecting } else { .Nothing }
 }
-priv fn is_there(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.stat(path)) is .Ok(_) }
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } fails { git.repository.Fault } { on_disk(path)? is .Some(_) }
 priv fn number_in(path: str) -> u64 needs { std.sys.Fs } {
     std.num.parse_u64((small_file(path) ?? return 0).trim()) ?? 0
 }
@@ -84,7 +86,7 @@ fn Shop.refs(mut s: Shop, goes_on: || -> bool) -> git.repository.Refs
 }
 
 /// The words that name a tip, so that none of them can be an option or another kind of ref.
-priv fn tip_words(of: git.repository.Tip) -> Vec<str> fails { git.repository.Fault } {
+fn tip_words(of: git.repository.Tip) -> Vec<str> fails { git.repository.Fault } {
     let (start, name): (str, str) = match of {
         .Head => return ["HEAD"]
         .All => return ["--exclude=refs/stash", "--exclude=refs/notes/*", "--all"]
@@ -103,9 +105,12 @@ fn checked(id: git.repository.Oid) -> str fails { git.repository.Fault } {
     id.hex.clone()
 }
 /// Whether HEAD leads to a commit. In a new repository it doesn't yet, and git takes a question about it for a mistake.
-priv fn Shop.has(mut s: Shop, name: str, goes_on: || -> bool) -> bool
+fn Shop.has(mut s: Shop, name: str, goes_on: || -> bool) -> bool
     needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
-    s.look(["rev-parse", "--verify", "--quiet", name.clone()], goes_on)?.code == 0
+    let a = s.look(["rev-parse", "--verify", "--quiet", name.clone()], goes_on)?
+    // Any other code is trouble, and says nothing about the name.
+    if a.code > 1 { fail said(a) }
+    a.code == 0
 }
 
 fn Shop.log(mut s: Shop, of: git.repository.Tip, skip: u64, goes_on: || -> bool) -> git.repository.Event
@@ -130,6 +135,7 @@ fn Shop.log(mut s: Shop, of: git.repository.Tip, skip: u64, goes_on: || -> bool)
     words.append_cloned(tip)
     for one in ["--not", "--remotes", "--"] { words.push(one.clone()) }
     let own = s.look(move words, goes_on)?
+    if own.code != 0 { fail said(own) }
     let here: Set<str> = Set.new()
     for line in std.text.from_utf8_lossy(own.out).lines() { let _ = here.insert(line.clone()) }
     for c in mut commits { c.is_local = here.contains(c.id.hex) }

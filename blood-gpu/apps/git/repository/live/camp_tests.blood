@@ -33,7 +33,7 @@ fn Camp.sh(c: Camp, folder: str, script: str) -> str needs { std.sys.Process } {
 fn always() -> bool { true }
 
 /// Everything that can be asked about a repository, as one text. Trouble is in it too.
-fn Shop.everything(mut s: Shop, path: str) -> str needs { std.sys.Process, std.sys.Clock, std.sys.Fs } {
+fn Shop.everything(mut s: Shop, path: str) -> str needs { std.sys.Process, std.sys.Clock, std.sys.Fs, disk.Calls } {
     let out = ""
     let r = try { s.open(path, { => true })? } catch {
         git.repository.Fault { kind, text } => return "open: $kind $text", Stopped {} => return "stopped"
@@ -77,10 +77,17 @@ fn Shop.everything(mut s: Shop, path: str) -> str needs { std.sys.Process, std.s
     out
 }
 priv fn Shop.shown(mut s: Shop, ask: Asked, of: git.repository.Sight) -> str
-    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } {
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs, disk.Calls } {
     let a = Asked { ticket: ask.ticket, root: ask.root.clone(), job: .Patch { of: of.clone(), how: .{} } }
     match s.answer(a, { => true }) {
         .Some(.Patch { text, .. }) => text.clone(), .Some(.Failed(f)) => "no patch: ${f.kind} ${f.text}\n"
         _ => "no patch\n"
+    }
+}
+/// Does a job in the repository that is open. Gives what went wrong, or an empty text.
+fn Shop.does(mut s: Shop, move job: Job) -> str needs { std.sys.Process, std.sys.Clock, std.sys.Fs, disk.Calls } {
+    let root = match s.open { .Some(o) => o.repo.root.clone(), .None => "" }
+    match s.answer(Asked { ticket: .new(1), root, job: move job }, { => true }) {
+        .Some(.Done { .. }) => "", .Some(.Failed(f)) => "${f.kind}: ${f.words()}", _ => "another answer"
     }
 }

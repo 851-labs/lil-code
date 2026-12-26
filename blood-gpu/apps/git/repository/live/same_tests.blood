@@ -1,0 +1,92 @@
+/// What happens through us is what happens in a terminal: the same files, index, names and commits.
+namespace git.repository.live
+
+/// The same clock for both, so that equal commits have equal names.
+priv const DATES: [str; 2] = ["GIT_AUTHOR_DATE=1766700000 +0000", "GIT_COMMITTER_DATE=1766700000 +0000"]
+priv const STATE: str = """
+    git status --porcelain=v2 --branch -uall; git ls-files -s; git for-each-ref; git stash list --format='%H %gs'
+    git log -g --format='%H %gs' HEAD 2>/dev/null || true
+    find . -path ./.git -prune -o -type f -print | sort | while read -r f; do echo "$$f $$(cat "$$f")"; done
+"""
+priv const FILES: [str; 5] = ["a", "b*", "dir/c", "dir/d e", "ü"]
+priv const NAMES: [str; 3] = ["main", "side", "x/y"]
+
+/// One step, for us and for a terminal.
+struct Step { before: str = "", ours: Option<Job> = .None, theirs: str }
+priv fn step(n: u64, pick: u64, other: u64, s: git.repository.Status, stashes: Vec<git.repository.Stash>) -> Step {
+    let file = FILES[pick % 5].clone()
+    let name = NAMES[other % 3].clone()
+    let path = "':(literal)$file'"
+    match n {
+        0 | 1 | 2 => Step { theirs: "mkdir -p dir; echo $other >> '$file'" }
+        3 => Step { theirs: "[ ! -f '$file' ] || unlink '$file'" }
+        4 | 5 => Step { ours: .Some(.Stage([file.clone()])), theirs: "git add -A -- $path" }
+        6 => Step { ours: .Some(.Unstage([file.clone()])), theirs: "git reset -q -- $path" }
+        7 | 8 => {
+            let message = git.repository.Message { title: "Step $pick", body: if other % 2 == 0 { "# Why\n\nSo." } else { "" } }
+            let how = git.repository.CommitHow { amends: other % 5 == 0 }
+            let amends = if how.amends { "--amend" } else { "" }
+            let body = if message.body.is_empty() { "" } else { "-m '# Why' -m 'So.'" }
+            Step { ours: .Some(.Commit { message, how }), theirs: "git commit -q --cleanup=whitespace $amends -m 'Step $pick' $body" }
+        }
+        9 => Step { ours: .Some(.CheckOut(.Branch(name.clone()))), theirs: "git switch -q --no-guess $name" }
+        10 => Step { ours: .Some(.Branch { name: name.clone(), from: .Head }), theirs: "git switch -q -c $name" }
+        11 => {
+            let to = match s.head.at { .Some(id) => id.clone(), .None => git.repository.Oid { hex: "" } }
+            Step { ours: .Some(.Tag { name: "t$pick", to }), theirs: "git tag t$pick" }
+        }
+        12 => Step {
+            ours: .Some(.Put("for $pick"))
+            theirs: "git status --porcelain | grep -q . && git stash push -q -u -m 'for $pick'"
+        }
+        13 | 14 => {
+            let at = pick % std.num.max(stashes.len(), 1)
+            let none = git.repository.Oid { hex: std.text.repeat("1", 40) }
+            let id = if at < stashes.len() { stashes[at].id.clone() } else { none }
+            let word = if n == 13 { "apply" } else { "pop" }
+            Step { ours: .Some(if n == 13 { .Apply(id) } else { .Pop(id) }), theirs: "git stash $word -q stash@{$at}" }
+        }
+        _ => {
+            let doomed = [f.clone() for f in s.files if f.path == file && f.conflict is .None]
+            if doomed.is_empty() { return Step { theirs: "true" } }
+            let gone = "git reset -q -- $path; git clean -fq -- $path; [ -z \"$$(git ls-files -- $path)\" ] || git restore -- $path"
+            Step { ours: .Some(.Lose(git.repository.Doomed.of(.Files(doomed)))), theirs: gone }
+        }
+    }
+}
+
+test "the same steps through us and through git end the same" (seed: u64) {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        let dates = "export ${std.text.join(["'$d'" for d in DATES], " ")}"
+        let there = "${c.top}/there"
+        let begin = "$dates; git init -q -b main; echo 0 > a; git add a; git commit -q -m Zero"
+        assert c.sh(c.top, "mkdir there; cd there; $begin") == "" && c.sh(c.repo, begin) == ""
+        let shop = c.shop()?
+        for d in DATES { shop.setup.more.push(d.clone()) }
+        let _ = shop.open(c.repo, { => true })?
+        let rng = std.rand.seeded(seed)
+        let done: u64 = 0
+        for _ in 0..15 {
+            let status = shop.status({ => true })?
+            let one = step(rng.below(17), rng.below(100), rng.below(100), status, shop.stashes({ => true })?)
+            let before = c.sh(c.repo, STATE)
+            let theirs = c.sh(there, "$dates; ${one.theirs}")
+            if one.ours is .Some(job) {
+                let ours = shop.does(job.clone())
+                if ours == "" { done += 1 }
+                // Both do it, or neither does.
+                if (ours == "") != !theirs.starts_with("failed") { assert "${one.theirs}: $ours" == theirs }
+            } else { assert c.sh(c.repo, one.theirs) == theirs }
+            let (a, b) = (c.sh(c.repo, STATE), c.sh(there, STATE))
+            // Git brings half of a stash back before it finds a new file in the way. We look first.
+            if a != b && a == before && one.theirs.starts_with("git stash") && theirs.starts_with("failed") { break }
+            if a != b { assert "${one.theirs}\n$a" == b }
+            // A conflict is for a later step.
+            if status.conflicts() > 0 { break }
+        }
+        assert done > 0
+    }
+}

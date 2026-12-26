@@ -3,7 +3,7 @@
 ///     let fence = git.repository.live.Fence.around(folder)?
 ///     let (line, way) = git.repository.live.line()
 ///     let held = std.sync.Mutex.new(git.repository.live.GitLink.new(line))
-///     provide { git.repository.live.Looks(held), git.repository.live.GitNews(held) } { .. }
+///     provide { git.repository.live.Looks(held), git.repository.live.Stages(held), .. } { .. }
 ///
 /// `git.repository.live.serve(way, fence, setup)` runs in the background meanwhile, and `line.close(move way)` ends it.
 namespace git.repository.live
@@ -12,9 +12,23 @@ enum Job {
     Open(str), Close, Status, Refs, Steps, Stashes, Alone(git.repository.Branch)
     Log { of: git.repository.Tip, skip: u64 }
     Patch { of: git.repository.Sight, how: git.repository.PatchHow }
+    Stage(Vec<str>), Unstage(Vec<str>), CheckOut(git.repository.Target), Rename { from: str, to: str }, Put(str)
+    Commit { message: git.repository.Message, how: git.repository.CommitHow }
+    Branch { name: str, from: git.repository.Tip }
+    Tag { name: str, to: git.repository.Oid }
+    Apply(git.repository.Oid), Pop(git.repository.Oid), Lose(git.repository.Doomed), Restore(git.repository.Kept)
     Forget(core.Ticket)
     /// The app quits: says when everything before this is done.
     Settle { round: u64 }
+}
+/// Nobody can take back what changes something.
+fn Job.changes(j: Job) -> bool {
+    match j {
+        .Open(_) | .Close | .Status | .Refs | .Steps | .Stashes | .Alone(_) | .Log { .. } | .Patch { .. }
+        | .Forget(_) | .Settle { .. } => false
+        .Stage(_) | .Unstage(_) | .CheckOut(_) | .Rename { .. } | .Put(_) | .Commit { .. } | .Branch { .. }
+        | .Tag { .. } | .Apply(_) | .Pop(_) | .Lose(_) | .Restore(_) => true
+    }
 }
 pub struct Asked {
     priv ticket: core.Ticket
@@ -69,6 +83,8 @@ priv fn GitLink.take(mut l: GitLink) -> Vec<git.repository.Heard> {
     }
     out
 }
+/// Whether an answer is still to come.
+pub fn GitLink.awaits(l: GitLink) -> bool { !l.waiting.is_empty() || !l.own.is_empty() }
 /// Waits until everything so far is done, but not after `until`, in the clock's milliseconds.
 pub fn GitLink.settle(l: GitLink, until: u64) -> bool needs { std.sys.Clock } {
     l.line.settle(until, { round => Asked { ticket: .new(0), root: "", job: .Settle { round } } })
@@ -91,6 +107,52 @@ pub layer Looks(held: view Mutex<GitLink>): git.repository.Look {
         held.with { mut l => l.ask(at.root, .Patch { of: of.clone(), how }) }
     }
     fn forget(asked: core.Ticket) { held.with { mut l => l.forget(asked) } }
+}
+pub layer Stages(held: view Mutex<GitLink>): git.repository.Stage {
+    fn stage(at: git.repository.Repo, paths: Vec<str>) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .Stage(paths.clone())) }
+    }
+    fn unstage(at: git.repository.Repo, paths: Vec<str>) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .Unstage(paths.clone())) }
+    }
+}
+pub layer Records(held: view Mutex<GitLink>): git.repository.Record {
+    fn commit(at: git.repository.Repo, message: git.repository.Message, how: git.repository.CommitHow) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .Commit { message: message.clone(), how }) }
+    }
+}
+pub layer RefNames(held: view Mutex<GitLink>): git.repository.Names {
+    fn check_out(at: git.repository.Repo, to: git.repository.Target) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .CheckOut(to.clone())) }
+    }
+    fn branch(at: git.repository.Repo, name: str, from: git.repository.Tip) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .Branch { name: name.clone(), from: from.clone() }) }
+    }
+    fn rename(at: git.repository.Repo, from: str, to: str) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .Rename { from: from.clone(), to: to.clone() }) }
+    }
+    fn tag(at: git.repository.Repo, name: str, to: git.repository.Oid) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .Tag { name: name.clone(), to: to.clone() }) }
+    }
+}
+pub layer Shelves(held: view Mutex<GitLink>): git.repository.Shelf {
+    fn put(at: git.repository.Repo, title: str) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .Put(title.clone())) }
+    }
+    fn apply(at: git.repository.Repo, stash: git.repository.Oid) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .Apply(stash.clone())) }
+    }
+    fn pop(at: git.repository.Repo, stash: git.repository.Oid) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .Pop(stash.clone())) }
+    }
+}
+pub layer Losses(held: view Mutex<GitLink>): git.repository.Lose {
+    fn lose(at: git.repository.Repo, doomed: git.repository.Doomed) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .Lose(doomed.clone())) }
+    }
+    fn restore(at: git.repository.Repo, kept: git.repository.Kept) -> core.Ticket {
+        held.with { mut l => l.ask(at.root, .Restore(kept.clone())) }
+    }
 }
 pub layer GitNews(held: view Mutex<GitLink>): git.repository.News {
     fn take() -> Vec<git.repository.Heard> { held.with { mut l => l.take() } }

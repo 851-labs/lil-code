@@ -1,0 +1,127 @@
+/// Work that is given up comes back as it was, and nothing goes that the person didn't see.
+namespace git.repository.live
+
+/// The state of everything: the index, and each file with its bytes, its mode and where a link goes.
+priv const WHOLE: str = """
+    git ls-files -s; git status --porcelain=v2 -uall
+    find . -path ./.git -prune -o ! -type d -print | sort | while read -r f; do
+        stat -f '%N %Sp %Y' "$$f"; [ -L "$$f" ] || shasum "$$f"
+    done
+"""
+/// One of each kind of change.
+priv const CHANGED: str = """
+    git init -q -b main; mkdir -p deep/er; for n in a b c d e f; do printf '%s\\n' $$n > $$n.txt; done
+    printf 'crlf\\r\\n' > w.txt; echo x > deep/er/x; ln -s a.txt link; echo r > old; git config core.autocrlf input
+    git add -A 2>/dev/null; git commit -q -m One
+    echo 1 >> a.txt; git add a.txt; echo 2 >> a.txt; chmod +x b.txt; git rm -q c.txt; unlink d.txt
+    git mv old 'new name'; echo more >> 'new name'; unlink link; ln -s b.txt link; printf 'win\\r\\n' >> w.txt
+    unlink deep/er/x; mkdir -p fresh/in; echo n > fresh/in/ü; echo s > staged; git add staged; echo t >> staged
+    git rm -q --cached e.txt; echo '*.txt' > x*y; echo keep > .git/info/exclude; echo mine > keep
+"""
+
+test "every kind of change is discarded, and comes back as it was" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, CHANGED) == ""
+        let before = c.sh(c.repo, WHOLE)
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        let files = shop.status({ => true })?.files
+        assert files.len() == 13
+        let kept = shop.discard(files, .All)?
+        assert c.sh(c.repo, "git status --porcelain") == "" && c.sh(c.repo, "cat keep a.txt") == "mine\na"
+        assert shop.does(.Restore(kept.clone())) == ""
+        assert c.sh(c.repo, WHOLE) == before
+        // It comes back once, and its place is gone.
+        assert shop.does(.Restore(kept)).starts_with("FaultKind.Missing") && c.sh(c.repo, "ls .git/miso-kept") == ""
+        let unstaged = [f.clone() for f in files if f.has_unstaged()]
+        let kept = shop.discard(unstaged, .Unstaged)?
+        assert c.sh(c.repo, "git diff --stat; git ls-files --others --exclude-standard") == ""
+        assert c.sh(c.repo, "cat a.txt staged") == "a\n1\ns"
+        assert shop.does(.Restore(kept)) == "" && c.sh(c.repo, WHOLE) == before
+    }
+}
+test "nothing goes when a file isn't what the person saw, or when another program is at work" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, CHANGED) == ""
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        let files = shop.status({ => true })?.files
+        let doomed = git.repository.Doomed.of(.Files(files.clone()))
+        assert c.sh(c.repo, "touch .git/index.lock") == ""
+        let before = c.sh(c.repo, WHOLE)
+        assert shop.does(.Lose(doomed.clone())).starts_with("FaultKind.Locked") && c.sh(c.repo, WHOLE) == before
+        assert c.sh(c.repo, "unlink .git/index.lock; git add b.txt") == ""
+        let before = c.sh(c.repo, WHOLE)
+        assert shop.does(.Lose(doomed)).contains("“b.txt” isn’t what it was") && c.sh(c.repo, WHOLE) == before
+    }
+}
+test "what was written since then stays, and what was kept too" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, CHANGED) == ""
+        let whole = c.sh(c.repo, WHOLE)
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        let kept = shop.discard(shop.status({ => true })?.files, .All)?
+        // A changed file, one where a new one was, a staged one, and a folder that is a file now.
+        for (since, back) in [
+            ("echo since >> d.txt", "git restore d.txt"), ("echo since > staged", "unlink staged")
+            ("echo since > c.txt; git add c.txt", "git reset -q --hard")
+            ("rmdir fresh/in fresh; echo since > fresh", "unlink fresh")
+        ] {
+            assert c.sh(c.repo, since) == ""
+            let before = c.sh(c.repo, WHOLE)
+            if shop.does(.Restore(kept.clone())) == "" { assert since == "refused" }
+            assert c.sh(c.repo, WHOLE) == before && c.sh(c.repo, back) == ""
+        }
+        // A file that had no part in it is in nobody's way.
+        assert c.sh(c.repo, "echo since >> f.txt") == "" && shop.does(.Restore(kept)) == ""
+        assert c.sh(c.repo, "cat f.txt; git restore f.txt") == "f\nsince" && c.sh(c.repo, WHOLE) == whole
+    }
+}
+test "folders that aren't the repository's own stay" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, """
+            git init -q -b main; mkdir d; echo x > d/x; git add d; git commit -q -m One; mkdir ../else
+            git init -q -b main inner; echo i > inner/i; unlink d/x; rmdir d; echo mine > ../else/x; ln -s ../else d
+        """) == ""
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        let files = shop.status({ => true })?.files
+        for path in ["d/x", "inner/"] {
+            let f = files[files.find_index({ one => one.path == path }) ?? 99].clone()
+            let said = shop.does(.Lose(git.repository.Doomed.of(.Files([move f]))))
+            if !said.contains("Nothing was discarded") { assert said == path }
+        }
+        assert c.sh(c.top, "cat else/x repo/inner/i") == "mine\ni"
+    }
+}
+test "a disk that refuses halfway leaves everything as it was" {
+    provide { std.sys.Host, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, """
+            git init -q -b main; mkdir shut; echo a > a; echo s > shut/s; git add .; git commit -q -m One
+            echo b >> a; echo t >> shut/s; git add a; chmod 555 shut
+        """) == ""
+        let before = c.sh(c.repo, WHOLE)
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        let files = shop.status({ => true })?.files
+        let said = shop.does(.Lose(git.repository.Doomed.of(.Files(files))))
+        assert said.contains("“shut/s” stays, because macOS")
+        assert c.sh(c.repo, WHOLE) == before && c.sh(c.repo, "chmod 755 shut") == ""
+    }
+}

@@ -1,0 +1,40 @@
+/// The layers do what every layer has to, with a worker as an app has it.
+namespace git.repository.live
+
+/// Like another program: with nothing the file goes.
+priv fn write(root: str, path: str, text: Option<str>) needs { std.sys.Fs } {
+    let done = try {
+        match text {
+            .Some(t) => std.sys.Fs.write("$root/$path", std.bytes.of_str(t))?
+            .None => std.sys.Fs.remove("$root/$path")?
+        }
+    }
+    assert done is .Ok(_)
+}
+test "git does what every layer has to" {
+    provide { std.sys.Host, std.tasks.PoolTasks, worker.Doorbell, disk.Calls } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, "git init -q -b main") == ""
+        let (fence, setup) = (Fence.around(c.top)?, c.setup())
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(GitLink.new(line))
+        scope {
+            let work = fork { serve(way, fence, setup) }
+            defer std.tasks.Task.cancel(move work)
+            provide {
+                Looks(held), Stages(held), Records(held), RefNames(held), Shelves(held), Losses(held), GitNews(held)
+            } {
+                let wrong = git.repository.samples.git_story(
+                    c.repo, { => worker.Bell.wait() }, { path, text => write(c.repo, path, text) }
+                )
+                assert std.text.join(wrong, "\n") == ""
+                assert held.with({ mut l => l.settle(worker.clock_millis() + 5000) })
+            }
+        }
+        line.close(move way)
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert c.sh(c.repo, "{ git fsck 2>&1; ls .git; } | grep -E 'error|missing|lock$$' || true") == ""
+    }
+}

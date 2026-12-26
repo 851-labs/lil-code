@@ -1,0 +1,288 @@
+/// Discards changes, and brings them back. The files themselves are put aside, by another path on the same disk, so
+/// nothing of them can be lost on the way, and nothing that a program writes in the meantime is taken for them.
+///
+/// Each time gets a folder in git's own one: `miso-kept/NAME`, with the files as `files/0`, `files/1` and so on, and a
+/// `note` that says where they belong and what the index had. The note is written before anything happens.
+namespace git.repository.live
+
+priv const KEPT: str = "miso-kept"
+priv const PRIVATE: u32 = 0o700
+/// The longest note, for a million files.
+priv const LONGEST_NOTE: u64 = 268_435_456
+
+/// What the index has for a path. Nothing there is an empty id.
+@derive(Eq) struct Entry { mode: str = "", id: str = "" }
+/// One path that is discarded.
+@derive(Eq) struct Item {
+    path: str
+    /// The index before and after.
+    before: Entry
+    after: Entry
+    /// It has a file aside. Otherwise there was none.
+    has_file: bool = false
+}
+
+fn Shop.discard(mut s: Shop, files: Vec<git.repository.Change>, what: Part) -> git.repository.Kept
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs, disk.Calls } fails { git.repository.Fault, Stopped } {
+    s.ready()?
+    let now = s.status({ => true })?
+    for f in files {
+        if f.conflict is .Some(_) { fail fault(.Git, "“${f.path}” is in conflict. Nothing was discarded.") }
+        if f.path.ends_with("/") { fail fault(.Git, "“${f.path}” is a repository of its own. $STAYS") }
+        if !now.files.any({ n => n == f }) { fail fault(.Git, "“${f.path}” isn’t what it was a moment ago. $STAYS") }
+        // Git knows only their names, so there is no version to go back to.
+        let is_promised = f.unstaged is .Renamed | .Copied || f.unstaged is .Added && !f.is_new
+        if is_promised { fail fault(.Git, "Stage “${f.path}” first. $STAYS") }
+        if !git.repository.reading.is_exact(f.path) { fail fault(.Git, "This Mac has no file of that name. $STAYS") }
+    }
+    let items = s.items(files, what)?
+    let place = s.new_place()?
+    let .Some(o) = s.open else { fail fault(.NoRepository) }
+    let root = o.places.root.clone()
+    for i in mut items { i.has_file = is_file(root, i.path)? }
+    written(try std.sys.Fs.write("$place/note", note_of(items)))?
+    let name = std.path.file_name(place) ?? fail fault(.Git)
+    let kept = git.repository.Kept.Work { place: name.clone(), paths: [f.path.clone() for f in files] }
+    try { s.put_aside(root, place, items)? } catch {
+        git.repository.Fault { kind, text } => {
+            // Whatever is aside by now goes back. What can't is still there, and the person learns where.
+            let back: Option<()> = try s.bring_back(name)
+            if back is .Some(_) { fail fault(kind, text) }
+            fail fault(.Git, "Not everything could be discarded. What is missing is in “$place”.")
+        }
+        Stopped {} => fail Stopped {}
+    }
+    kept
+}
+@derive(Copy, Eq) enum Part {
+    /// Back to the last commit.
+    All
+    /// Back to what is staged.
+    Unstaged
+}
+priv const STAYS: str = "Nothing was discarded."
+
+/// The paths that this is about, each with what the index has and what it is to have.
+priv fn Shop.items(mut s: Shop, files: Vec<git.repository.Change>, what: Part) -> Vec<Item>
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    let paths: Vec<str> = []
+    // A path can be there twice: git lets go of the file, and it is still there as a new one.
+    let seen: Set<str> = Set.new()
+    for f in files {
+        if seen.insert(f.path.clone()) { paths.push(f.path.clone()) }
+        if what is .All && f.staged is .Renamed && seen.insert(f.was.clone()) { paths.push(f.was.clone()) }
+    }
+    let before = s.entries(paths)?
+    let last = if what is .All { s.staged_changes()? } else { Map.new() }
+    let out: Vec<Item> = []
+    for i in 0..paths.len() {
+        // What isn't staged is in the index as in the last commit.
+        let after = last.get_view(paths[i])
+        out.push(Item {
+            path: paths[i].clone(), before: before[i].clone()
+            after: match after { .Some(e) => e.to_owned(), .None => before[i].clone() }
+        })
+    }
+    out
+}
+/// The index, for these paths.
+priv fn Shop.entries(mut s: Shop, paths: Vec<str>) -> Vec<Entry>
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    let a = s.look(["ls-files", "--stage", "-z", "--full-name"], { => true })?
+    if a.code != 0 || a.cut { fail said(a) }
+    let wanted: Map<str, u64> = Map.new()
+    for i in 0..paths.len() { wanted.insert(paths[i].clone(), i) }
+    let out = [Entry {} for _ in paths]
+    for e in git.repository.reading.index_entries(a.out) {
+        let .Some(i) = wanted.lookup(e.path) else { continue }
+        if e.stage != 0 { fail fault(.Git, "“${e.path}” is in conflict.") }
+        out[i] = Entry { mode: e.mode.clone(), id: e.id.clone() }
+    }
+    out
+}
+/// What the last commit has for each path that is staged as something else.
+priv fn Shop.staged_changes(mut s: Shop) -> Map<str, Entry>
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    let base = "HEAD"
+    if !s.has("HEAD", { => true })? {
+        // Before the first commit everything is new.
+        let .Some(o) = s.open else { fail fault(.NoRepository) }
+        let order = Order {
+            words: ["hash-object", "-t", "tree", "--stdin"], folder: o.places.root.clone(), env: o.env.clone()
+        }
+        base = std.text.from_utf8_lossy(s.run(move order, { => true })?.out).trim().clone()
+    }
+    let a = s.look(["diff-index", "--cached", "--raw", "--no-renames", "--no-abbrev", "-z", base, "--"], { => true })?
+    if a.code != 0 || a.cut { fail said(a) }
+    let out: Map<str, Entry> = Map.new()
+    for e in git.repository.reading.raw_changes(a.out) { out.insert(e.path.clone(), Entry { mode: e.mode, id: e.id }) }
+    out
+}
+
+priv fn Shop.new_place(s: Shop) -> str needs { std.sys.Fs, std.sys.Clock } fails { git.repository.Fault } {
+    let .Some(o) = s.open else { fail fault(.NoRepository) }
+    let top = "${o.places.git}/$KEPT"
+    let made = try {
+        if !std.sys.Fs.exists(top)? { std.sys.Fs.create_dir_mode(top, PRIVATE)? }
+        std.sys.Fs.resolve(top)?
+    } catch { std.sys.IoError { .. } => fail fault(.Git, NO_PLACE) }
+    // A link would lead elsewhere.
+    if made != top { fail fault(.Git, NO_PLACE) }
+    let place = "$top/${std.sys.Clock.now()}"
+    written(try std.sys.Fs.create_dir_mode(place, PRIVATE))?
+    for name in ["files", "since"] { written(try std.sys.Fs.create_dir_mode("$place/$name", PRIVATE))? }
+    place
+}
+priv const NO_PLACE: str = "There is no place to put the changes aside. Nothing was discarded."
+priv fn written(r: Result<(), std.sys.IoError>) fails { git.repository.Fault } {
+    if r is .Err(_) { fail fault(.Git, NO_PLACE) }
+}
+
+/// The index first, then the files out of the way, and then git writes its versions. It writes over nothing.
+priv fn Shop.put_aside(mut s: Shop, root: str, place: str, items: Vec<Item>)
+    needs { std.sys.Process, std.sys.Clock, disk.Calls } fails { git.repository.Fault, Stopped } {
+    let moves = [(i.path.clone(), i.before.clone(), i.after.clone()) for i in items if i.before != i.after]
+    s.set_index(moves)?
+    for i in 0..items.len() {
+        if !items[i].has_file { continue }
+        let code = disk.rename("$root/${items[i].path}", "$place/files/$i")
+        if code != 0 { fail moved_badly(items[i].path, code) }
+    }
+    let wanted = [i.path.clone() for i in items if !i.after.id.is_empty()]
+    if wanted.is_empty() { return }
+    let told: Vec<str> = ["restore", "--"]
+    told.append_cloned(wanted)
+    s.must(["checkout-index", "-u", "-z", "--stdin"], git.repository.reading.path_list(wanted), move told)?
+}
+priv fn moved_badly(path: str, code: i32) -> git.repository.Fault {
+    let why = if code == disk.OTHER_VOLUME { "it is on another disk than the repository" }
+        else if code == disk.TAKEN { "something is there already" }
+        else { "macOS doesn’t let anybody move it ($code)" }
+    fault(.Git, "“$path” stays, because $why.")
+}
+/// From one entry to another. Those that go are first, so that a folder can come where a file was.
+priv fn Shop.set_index(mut s: Shop, moves: Vec<(str, Entry, Entry)>)
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    if moves.is_empty() { return }
+    let input: Vec<u8> = []
+    for (path, was, e) in moves { if e.id.is_empty() {
+        input.append_move(std.bytes.of_str("0 ${std.text.repeat("0", was.id.len())}\t"))
+        input.append_move(git.repository.reading.path_list([path.clone()]))
+    } }
+    for (path, _was, e) in moves { if !e.id.is_empty() {
+        input.append_move(std.bytes.of_str("${e.mode} ${e.id}\t"))
+        input.append_move(git.repository.reading.path_list([path.clone()]))
+    } }
+    s.must(["update-index", "-z", "--index-info"], move input)?
+}
+
+/// What is at a path, without following a link that is there. Trouble isn't the same as nothing.
+fn on_disk(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } fails { git.repository.Fault } {
+    match try std.sys.Fs.stat(path) {
+        .Ok(found) => .Some(found.kind)
+        .Err(e) => {
+            if e.kind is .NotFound | .NotDir { return .None }
+            fail fault(.Git, "Nobody can look at “$path”.")
+        }
+    }
+}
+/// Whether there is a file, or a link, that belongs to the repository. A folder in its place, or a way there that
+/// leads out of the repository, is trouble.
+priv fn is_file(root: str, path: str) -> bool needs { std.sys.Fs } fails { git.repository.Fault } {
+    let whole = "$root/$path"
+    let .Some(kind) = on_disk(whole)? else { return false }
+    let around = std.path.parent(whole) ?? root.clone()
+    let is_ours = match try std.sys.Fs.resolve(around) { .Ok(real) => real == around, .Err(_) => false }
+    let is_kept = kind is .File | .Symlink
+    if !is_ours || !is_kept { fail fault(.Git, "“$path” is no file of this repository. $STAYS") }
+    true
+}
+
+/// Whether the folders around a file are there, or can be made.
+priv fn has_way(root: str, path: str) -> bool needs { std.sys.Fs } fails { git.repository.Fault } {
+    let at = "$root/$path"
+    while at.len() > root.len() {
+        at = std.path.parent(at) ?? return false
+        if on_disk(at)? is .Some(kind) { return kind is .Dir && (std.sys.Fs.resolve(at) ?? "") == at }
+    }
+    false
+}
+
+/// Brings everything back, if nothing was changed in the meantime.
+fn Shop.bring_back(mut s: Shop, name: str)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs, disk.Calls } fails { git.repository.Fault, Stopped } {
+    if name.is_empty() || name.contains("/") || name.starts_with(".") { fail fault(.Missing) }
+    s.ready()?
+    let .Some(o) = s.open else { fail fault(.NoRepository) }
+    let (root, place) = (o.places.root.clone(), "${o.places.git}/$KEPT/$name")
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow("$place/note", LONGEST_NOTE) ?? fail fault(.Missing)
+    let items = read_note(bytes) ?? fail fault(.Missing)
+    let paths = [i.path.clone() for i in items]
+    let (index, now) = (s.entries(paths)?, s.status({ => true })?)
+    let changed: Set<str> = Set.new()
+    for f in now.files { if f.has_unstaged() { let _ = changed.insert(f.path.clone()) } }
+    let still: Vec<bool> = []
+    let there: Vec<bool> = []
+    for i in 0..items.len() {
+        let it: view Item = items[i]
+        // After trouble halfway, some of it never went.
+        let went = !it.has_file || on_disk("$place/files/$i")? is .Some(_)
+        let is_here = is_file(root, it.path)?
+        still.push(!went)
+        there.push(is_here)
+        if index[i] != it.after && index[i] != it.before { fail fault(.InTheWay) }
+        if !went { continue }
+        // Here is either nothing, or just what git has.
+        let is_missing = !index[i].id.is_empty() && !is_here
+        let is_clean = if index[i].id.is_empty() { !is_here } else { is_missing || !changed.contains(it.path) }
+        if !is_clean || s.unsure.contains(it.path) { fail fault(.InTheWay) }
+        if it.has_file && !has_way(root, it.path)? { fail fault(.InTheWay) }
+    }
+    for i in 0..items.len() {
+        if still[i] || !there[i] { continue }
+        let code = disk.rename("$root/${items[i].path}", "$place/since/$i")
+        if code != 0 { fail moved_badly(items[i].path, code) }
+    }
+    s.set_index([
+        (items[i].path.clone(), index[i].clone(), items[i].before.clone()) for i in 0..items.len()
+        if index[i] != items[i].before
+    ])?
+    for i in 0..items.len() {
+        if still[i] || !items[i].has_file { continue }
+        let to = "$root/${items[i].path}"
+        if (try std.path.parent(to)) is .Ok(around) {
+            let made = try std.sys.Fs.make_dir_all(around)
+            let is_ours = made is .Ok(_) && (std.sys.Fs.resolve(around) ?? "") == around
+            if !is_ours { fail fault(.Git, "The folder of “${items[i].path}” is gone. Its file is in “$place”.") }
+        }
+        let code = disk.rename("$place/files/$i", to)
+        if code != 0 { fail fault(.Git, "${moved_badly(items[i].path, code).text} The other version is in “$place”.") }
+    }
+    // Only versions that git has are left in it. One that can't go is in nobody's way.
+    let _ = try std.sys.Fs.remove_tree(place)
+}
+
+/// The fields of each path, with a zero after each.
+priv fn note_of(items: Vec<Item>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in items {
+        let file = if i.has_file { "file" } else { "" }
+        out.append_move(git.repository.reading.path_list([
+            i.path.clone(), i.before.mode.clone(), i.before.id.clone(), i.after.mode.clone(), i.after.id.clone()
+            file
+        ]))
+    }
+    out
+}
+/// Nothing if it isn't whole.
+priv fn read_note(d: [u8]) -> Option<Vec<Item>> {
+    let all = git.repository.reading.paths_in(d)
+    if all.is_empty() || all.len() % 6 != 0 { return .None }
+    .Some([
+        Item {
+            path: all[n * 6].clone(), before: Entry { mode: all[n * 6 + 1].clone(), id: all[n * 6 + 2].clone() }
+            after: Entry { mode: all[n * 6 + 3].clone(), id: all[n * 6 + 4].clone() }
+            has_file: all[n * 6 + 5] == "file"
+        } for n in 0..all.len() / 6
+    ])
+}

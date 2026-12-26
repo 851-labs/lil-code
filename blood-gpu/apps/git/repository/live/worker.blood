@@ -52,6 +52,10 @@ pub fn serve(
                 let _ = watch.open([o.places.root.clone(), o.places.git.clone(), o.places.common.clone()])
             }
             if move event is .Some(e) { far.post(git.repository.Heard { ticket: .Some(ticket), event: move e }) }
+            // The disk tells too, but later. What failed can have changed something as well.
+            if asked.job.changes() && known.with({ mut k => k.news(.Anything) }) is .Some(repo) {
+                far.post(git.repository.Heard { event: .Moved(repo.clone()) })
+            }
         }
         watch.stop()
         std.tasks.Task.cancel(move watching)
@@ -69,20 +73,20 @@ priv fn gather(
     while move far.try_next() is .Some(asked) {
         if asked.job is .Forget(ticket) {
             if ticket == now { goes_on = false }
-            later.retain { a => a.ticket != ticket }
+            later.retain { a => a.ticket != ticket || a.job.changes() }
         } else { later.push(move asked) }
     }
     goes_on
 }
 /// Nothing if nobody waits for it.
 fn Shop.answer(mut s: Shop, a: Asked, goes_on: || -> bool) -> Option<git.repository.Event>
-    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } {
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs, disk.Calls } {
     try { .Some(s.look_at(a, goes_on)?) } catch {
         git.repository.Fault { kind, text } => .Some(.Failed(fault(kind, text))), Stopped {} => .None
     }
 }
 priv fn Shop.look_at(mut s: Shop, a: Asked, goes_on: || -> bool) -> git.repository.Event
-    needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { git.repository.Fault, Stopped } {
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs, disk.Calls } fails { git.repository.Fault, Stopped } {
     if !(a.job is .Open(_)) && !(s.open is .Some(o) && o.repo.root == a.root) { fail fault(.NoRepository) }
     match a.job {
         .Open(path) => .Opened(s.open(path, goes_on)?)
@@ -93,7 +97,49 @@ priv fn Shop.look_at(mut s: Shop, a: Asked, goes_on: || -> bool) -> git.reposito
         .Stashes => .Stashes(s.stashes(goes_on)?)
         .Alone(branch) => .Alone { branch: branch.clone(), count: s.alone(branch, goes_on)? }
         .Patch { of, how } => s.patch(of, how, goes_on)?
+        .Stage(paths) => done(s.stage(paths)?)
+        .Unstage(paths) => done(s.unstage(paths)?)
+        .Commit { message, how } => done(s.commit(message, how)?)
+        .CheckOut(to) => done(s.check_out(to)?)
+        .Branch { name, from } => done(s.branch(name, from)?)
+        .Rename { from, to } => done(s.rename(from, to)?)
+        .Tag { name, to } => done(s.tag(name, to)?)
+        .Put(title) => done(s.put(title)?)
+        .Apply(id) => done(s.apply(id, .Apply)?)
+        .Pop(id) => done(s.apply(id, .Pop)?)
+        .Lose(doomed) => .Done { kept: .Some(s.lose(doomed.named())?) }
+        .Restore(kept) => done(s.restore(kept)?)
         .Close | .Forget(_) | .Settle { .. } => fail Stopped {}
+    }
+}
+priv fn done(_nothing: ()) -> git.repository.Event { .Done { kept: .None } }
+priv fn Shop.lose(mut s: Shop, loss: git.repository.Loss) -> git.repository.Kept
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs, disk.Calls } fails { git.repository.Fault, Stopped } {
+    match loss {
+        .Files(files) => s.discard(files, .All)?
+        .Unstaged(files) => s.discard(files, .Unstaged)?
+        .Stash(one) => {
+            s.ready()?
+            s.drop(one.id)?
+            .Stash(one.clone())
+        }
+        .Branch { branch, alone } => {
+            s.lose_branch(branch, alone)?
+            .Branch(branch.clone())
+        }
+        .Tag(t) => {
+            s.lose_tag(t)?
+            .Tag(t.clone())
+        }
+    }
+}
+priv fn Shop.restore(mut s: Shop, kept: git.repository.Kept)
+    needs { std.sys.Process, std.sys.Clock, std.sys.Fs, disk.Calls } fails { git.repository.Fault, Stopped } {
+    match kept {
+        .Work { place, .. } => s.bring_back(place)?
+        .Stash(one) => s.restore_stash(one)?
+        .Branch(b) => s.restore_branch(b)?
+        .Tag(t) => s.restore_tag(t)?
     }
 }
 

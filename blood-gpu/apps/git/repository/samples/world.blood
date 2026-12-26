@@ -9,7 +9,7 @@ struct Saved { commit: git.repository.Commit, tree: Tree }
 struct Named { name: str, at: git.repository.Oid, follows: str = "" }
 struct Shelved { stash: git.repository.Stash, base: Tree, index: Tree, work: Tree }
 /// What `lose` took from the index and the folder.
-struct Aside { id: git.repository.Oid, files: Vec<AsideFile> }
+struct Aside { place: str, files: Vec<AsideFile> }
 struct AsideFile { path: str, index: Option<str>, work: Option<str> }
 
 pub struct GitWorld {
