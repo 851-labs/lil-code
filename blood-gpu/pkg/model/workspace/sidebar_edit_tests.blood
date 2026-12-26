@@ -1,7 +1,7 @@
 namespace model.workspace
 
 /// Nine conversations on two hosts and in two projects called Notes.
-fn directory_state(grouping: SidebarGrouping) -> ConnectedState {
+fn directory_state(grouping: model.sidebar.Grouping) -> ConnectedState {
     let state = ConnectedState {
         project: "No project", provider: .Tool(.Codex), account_id: .Some(.new("one")), account_name: "Home"
         projects: [
@@ -10,12 +10,12 @@ fn directory_state(grouping: SidebarGrouping) -> ConnectedState {
         Project { id: .new("three"), name: "Chats", path: "/Work/Chats" }
     ]
     }
-    let entries: Vec<model.conversation.DirectoryEntry> = []
+    let entries: Vec<model.sidebar.Entry> = []
     for i in 0..9 {
         let remote = i % 2 == 0
         let loose = i % 3 == 0
         state.threads.push(ConversationRow { id: .new("t$i"), title: "Thread $i", model: "Default" })
-        entries.push(model.conversation.DirectoryEntry {
+        entries.push(model.sidebar.Entry {
             id: .new("t$i"), title: "Thread $i", archived: i == 0
             owner_id: if remote { "remote-id" } else { "mac" }, host: if remote { "Host 1" } else { "This Mac" }
             project_id: if loose { .None } else if remote { .Some(.new("one")) } else { .Some(.new("two")) }
@@ -23,11 +23,11 @@ fn directory_state(grouping: SidebarGrouping) -> ConnectedState {
             account_id: .Some(.new("one")), provider: .Tool(if remote { .Claude } else { .Codex })
         })
     }
-    let sections: Vec<DirectorySection> = [
-        DirectorySection { id: .new("a"), name: "Side Projects", members: [.new("t3"), .new("t1"), .new("t2")] }
-        DirectorySection { id: .new("b"), name: "Icebox" }
+    let sections: Vec<model.sidebar.Section> = [
+        model.sidebar.Section { id: .new("a"), name: "Side Projects", members: [.new("t3"), .new("t1"), .new("t2")] }
+        model.sidebar.Section { id: .new("b"), name: "Icebox" }
     ]
-    state.directory = .Some(ConversationDirectory {
+    state.directory = .Some(model.sidebar.Directory {
         device_id: "mac", reader_id: "reader", grouping, entries, pinned: [.new("t4"), .new("t1"), .new("t0")], sections
     })
     state
@@ -66,12 +66,12 @@ test "a directory edit fits or changes nothing" {
 test "a move goes to the server only when the directory shown allows it" {
     let app = model.window.App.connect(directory_state(.None), model.window.WindowDrafts.new(SavedWindow {}, false))
     let effects = app.perform(.Choose(.Organize(.Create {
-        section: ThreadSection { id: .new("new-1"), name: " Next " }, moving: .Some(.new("t5"))
+        section: model.sidebar.SectionName { id: .new("new-1"), name: " Next " }, moving: .Some(.new("t5"))
     })))
     assert effects.len() == 2
-    assert effects[0] is .Send(.Organize(edit)) && edit == SidebarEdit.Create { id: .new("new-1"), name: "Next" }
+    assert effects[0] is .Send(.Organize(edit)) && edit == model.sidebar.Edit.Create { id: .new("new-1"), name: "Next" }
     assert effects[1] is .Send(.Organize(edit))
-        && edit == SidebarEdit.Place { thread: .new("t5"), destination: .Section { id: .new("new-1"), spot: .End } }
+        && edit == model.sidebar.Edit.Place { thread: .new("t5"), destination: .Section { id: .new("new-1"), spot: .End } }
     assert app.perform(.Choose(.Organize(.Move {
         thread: .new("t5"), destination: .Section { id: .new("missing"), spot: .End }
     }))).is_empty()
@@ -79,10 +79,10 @@ test "a move goes to the server only when the directory shown allows it" {
     assert app.perform(.Choose(.Organize(.Reorder { section: .new("a"), down: true }))).len() == 1
 }
 
-priv fn random_edit(mut r: std.rand.Rng, step: u64) -> SidebarEdit {
+priv fn random_edit(mut r: std.rand.Rng, step: u64) -> model.sidebar.Edit {
     let thread = core.ThreadId.new("t${r.below(10)}")
     let section = core.SectionId.new(["a", "b", "new", "missing"][r.below(4)])
-    let spot: Spot = if r.below(2) == 0 { .End } else { .Before(.new("t${r.below(10)}")) }
+    let spot: model.sidebar.Spot = if r.below(2) == 0 { .End } else { .Before(.new("t${r.below(10)}")) }
     let loose = r.below(4) == 0
     match r.below(8) {
         0 => .Create { id: section, name: "Section ${r.below(4)}" }

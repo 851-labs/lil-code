@@ -1,0 +1,81 @@
+/// The ordered index of every conversation this reader may see. The editor
+/// still needs the conversation's own authorization to act on it.
+namespace model.sidebar
+
+@derive(Eq) pub struct Section {
+    pub id: core.SectionId, pub name: str, pub members: Vec<core.ThreadId> = []
+}
+
+@derive(Copy, Eq, std.Variants) pub enum Grouping { None, Project, Host }
+pub fn Grouping.name(g: Grouping) -> str {
+    match g { .None => "None", .Project => "Project", .Host => "Host" }
+}
+pub fn Grouping.heading(g: Grouping) -> str {
+    match g { .None => "Threads", .Project => "Projects", .Host => "Hosts" }
+}
+
+/// The server's summary of a conversation, for the list of all of them.
+@derive(Eq) pub struct Entry {
+    pub id: core.ThreadId
+    pub owner_id: str
+    pub host: str
+    pub project_id: Option<core.ProjectId> = .None
+    pub project: str
+    pub account_id: Option<core.AccountId> = .None
+    pub provider: model.accounts.Provider
+    /// Whether this app can go on with it: it's from this Mac, in a trusted folder and nothing about it is unknown.
+    /// Only tests read this until the app connects to the server. Then opening one that can't be resumed doesn't
+    /// move the window to its account and project.
+    pub can_resume: bool = true
+    pub title: str
+    pub archived: bool = false
+    pub updated_at: u64 = 0
+    /// A turn runs, or waits for a person. It can't be archived then.
+    pub busy: bool = false
+    pub worktree: bool = false
+}
+
+pub struct Directory {
+    pub device_id: str
+    pub reader_id: str
+    pub grouping: Grouping = Grouping.None
+    pub pinned: Vec<core.ThreadId> = []
+    pub sections: Vec<Section> = []
+    /// In the server's order.
+    pub entries: Vec<Entry> = []
+}
+
+/// A list and a layout can be read on either side of an insert or a deletion.
+/// Drops every place that names a conversation the list doesn't have.
+pub fn Directory.settled(move d: Directory) -> Directory {
+    let known: Set<core.ThreadId> = Set.new()
+    for entry in d.entries { let _ = known.insert(entry.id.clone()) }
+    d.pinned.retain { id => known.contains(id) }
+    for section in mut d.sections { section.members.retain { id => known.contains(id) } }
+    d
+}
+
+pub fn Directory.index(d: Directory, id: core.ThreadId) -> Option<u64> {
+    d.entries.find_index { e => e.id == id }
+}
+pub fn Directory.entry(
+    d: Directory, id: core.ThreadId
+) -> Option<view Entry> {
+    if d.index(id) is .Some(i) { d.entries.get_view(i) } else { .None }
+}
+
+/// Where the sidebar shows a conversation.
+pub struct Placement {
+    pub pinned: bool = false, pub section: Option<core.SectionId> = .None, pub position: Option<u64> = .None
+}
+
+/// A pinned conversation shows only there, whichever section it's in.
+pub fn Directory.placement(d: Directory, id: core.ThreadId) -> Placement {
+    if d.pinned.find_index({ p => p == id }) is .Some(i) { return Placement { pinned: true, position: .Some(i) } }
+    for section in d.sections {
+        if section.members.find_index({ m => m == id }) is .Some(i) {
+            return Placement { section: .Some(section.id.clone()), position: .Some(i) }
+        }
+    }
+    Placement {}
+}

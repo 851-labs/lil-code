@@ -154,10 +154,10 @@ priv fn SidebarLayout.row(
 ) -> ThreadRow {
     let status = thread.row_state()
     let host = thread.host_name()
-    let shows_host = l.shows(.Host) && (group.is_section() || l.grouping != model.workspace.SidebarGrouping.Host)
+    let shows_host = l.shows(.Host) && (group.is_section() || l.grouping != model.sidebar.Grouping.Host)
     let facts: Vec<str> = []
     if l.shows(.Status) && status != RowState.Normal && status != RowState.Unread { facts.push(status.name()) }
-    if l.shows(.Project) && (group.is_section() || l.grouping != model.workspace.SidebarGrouping.Project)
+    if l.shows(.Project) && (group.is_section() || l.grouping != model.sidebar.Grouping.Project)
         && thread.project != NO_PROJECT {
         facts.push(thread.project.clone())
     }

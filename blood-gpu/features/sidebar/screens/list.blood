@@ -112,11 +112,11 @@ priv fn Sidebar.drop(
     let .Some(.Thread(thread)) = model.window.SidebarItem.from_key(id) else { return .Nothing }
     let .Some(key) = group else { return .Nothing }
     let .Some(.Group(group)) = model.window.SidebarItem.from_key(key) else { return .Nothing }
-    let spot = model.workspace.Spot.End
+    let spot = model.sidebar.Spot.End
     if before is .Some(key) && model.window.SidebarItem.from_key(key) is .Some(.Thread(next)) {
         spot = .Before(next.clone())
     }
-    let destination: model.workspace.Destination = match group {
+    let destination: model.sidebar.Destination = match group {
         .Pinned => .Pinned(spot)
         .Custom(id) => .Section { id: id.clone(), spot }
         .Main | .Archived | .Project(_) | .Host(_) => .Ungrouped

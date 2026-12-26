@@ -81,7 +81,7 @@ pub struct ConnectedState {
     pub projects: Vec<Project> = []
     pub accounts: Vec<ConnectedAccount> = []
     pub harnesses: Vec<Harness> = []
-    pub directory: Option<ConversationDirectory> = .None
+    pub directory: Option<model.sidebar.Directory> = .None
     pub initial_model: str = ""
     pub project_binding: str = ""
     pub project_available: bool = true
@@ -143,7 +143,7 @@ fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
 
 /// What a window asks of its workspace. The answer is a new snapshot.
 @derive(Eq) pub enum WindowIntent {
-    Organize(SidebarEdit)
+    Organize(model.sidebar.Edit)
     ChooseProject(Option<core.ProjectId>)
     AddProject
     ChooseAccount(core.AccountId)

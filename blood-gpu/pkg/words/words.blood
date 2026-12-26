@@ -5,7 +5,7 @@ namespace model.words
 pub fn file_name(path: str) -> str { std.path.file_name_in(.Posix, path) ?? path.clone() }
 
 /// "1 file", "2 files".
-fn counted(n: u64, noun: str) -> str { if n == 1 { "1 $noun" } else { "$n ${noun}s" } }
+pub fn counted(n: u64, noun: str) -> str { if n == 1 { "1 $noun" } else { "$n ${noun}s" } }
 
 /// The spaces and line breaks that Foundation trims, which include the zero-width space.
 priv fn is_blank(c: u32) -> bool {

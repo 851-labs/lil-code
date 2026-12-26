@@ -64,27 +64,6 @@ fn Entry.starts_turn(e: Entry) -> bool { e.block is .Prompt(_) || e.turn is .Som
 pub fn Phase.needs_person(p: Phase) -> bool { p is .Waiting(_) || p is .Asking(_) }
 pub fn Phase.can_send(p: Phase) -> bool { p is .Idle || p is .Failed(_) }
 
-/// The server's summary of a conversation, for the list of all of them.
-@derive(Eq) pub struct DirectoryEntry {
-    pub id: core.ThreadId
-    pub owner_id: str
-    pub host: str
-    pub project_id: Option<core.ProjectId> = .None
-    pub project: str
-    pub account_id: Option<core.AccountId> = .None
-    pub provider: model.accounts.Provider
-    /// Whether this app can go on with it: it's from this Mac, in a trusted folder and nothing about it is unknown.
-    /// Only tests read this until the app connects to the server. Then opening one that can't be resumed doesn't
-    /// move the window to its account and project.
-    pub can_resume: bool = true
-    pub title: str
-    pub archived: bool = false
-    pub updated_at: u64 = 0
-    /// A turn runs, or waits for a person. It can't be archived then.
-    pub busy: bool = false
-    pub worktree: bool = false
-}
-
 pub struct Conversation {
     pub id: core.ThreadId
     pub project: str
@@ -94,7 +73,7 @@ pub struct Conversation {
     pub section_id: Option<core.SectionId> = .None
     pub archived: bool = false
     /// The server's summary, when there is one.
-    pub directory_entry: Option<DirectoryEntry> = .None
+    pub directory_entry: Option<model.sidebar.Entry> = .None
     /// Pinning hides the place in a section without losing it.
     pub pinned_position: Option<u64> = .None
     pub section_position: Option<u64> = .None

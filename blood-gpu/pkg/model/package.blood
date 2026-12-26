@@ -1,2 +1,5 @@
 /// Conversations, drafts, the sidebar and the simulated client, without AppKit.
-Package { name: "model", deps: [Dep { name: "core" }, Dep { name: "model.accounts" }] }
+Package {
+    name: "model"
+    deps: [Dep { name: "core" }, Dep { name: "model.words" }, Dep { name: "model.accounts" }, Dep { name: "model.sidebar" }]
+}

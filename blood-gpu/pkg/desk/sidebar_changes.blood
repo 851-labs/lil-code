@@ -6,7 +6,7 @@ priv const REFUSED: str = "Couldn’t apply this change. Check the sidebar and t
 struct PendingEdit {
     ticket: core.Ticket
     window: connection.WindowId
-    edit: model.workspace.SidebarEdit
+    edit: model.sidebar.Edit
     sent: bool = false
     /// The server took it when this many reads had begun. The next one has it.
     accepted: Option<u64> = .None
@@ -21,7 +21,7 @@ fn Desk.project_edits(d: Desk, mut state: model.workspace.ConnectedState) {
     state.directory = .Some(move directory)
 }
 
-fn Desk.organize(mut d: Desk, window: connection.WindowId, edit: model.workspace.SidebarEdit) -> Handled {
+fn Desk.organize(mut d: Desk, window: connection.WindowId, edit: model.sidebar.Edit) -> Handled {
     let state = model.workspace.ConnectedState { directory: .Some(d.view.directory()) }
     d.project_edits(mut state)
     let fits = d.view.phase is .Ready && state.directory is .Some(shown) && {

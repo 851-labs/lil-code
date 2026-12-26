@@ -210,13 +210,13 @@ fn Api.respond(
     )?
 }
 
-priv fn before(spot: model.workspace.Spot) -> Option<core.ThreadId> {
+priv fn before(spot: model.sidebar.Spot) -> Option<core.ThreadId> {
     if spot is .Before(next) { .Some(next.clone()) } else { .None }
 }
 
 /// One change to the sidebar. `thread.update` takes a placement only on its own.
 fn Api.arrange(
-    a: Api, id: core.RequestId, edit: model.workspace.SidebarEdit
+    a: Api, id: core.RequestId, edit: model.sidebar.Edit
 ) -> Prepared fails { connection.service.Failure } {
     let request_id = id.clone()
     let (command, body): (Command, str) = match edit {

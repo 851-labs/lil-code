@@ -8,7 +8,7 @@ Package {
         Dep { name: "replay", allow_ffi: true }, Dep { name: "client", allow_ffi: true }, Dep { name: "core" }, Dep { name: "model" }
         Dep { name: "model.accounts" }, Dep { name: "model.server" }, Dep { name: "client.chrome", allow_ffi: true }
         Dep { name: "client.accounts", allow_ffi: true }, Dep { name: "client.server", allow_ffi: true }
-        Dep { name: "model.settings" }, Dep { name: "model.files" }, Dep { name: "client.settings", allow_ffi: true }
+        Dep { name: "model.settings" }, Dep { name: "model.files" }, Dep { name: "model.sidebar" }, Dep { name: "client.settings", allow_ffi: true }
         Dep { name: "client.sidebar", allow_ffi: true }
         Dep { name: "client.shortcuts", allow_ffi: true }, Dep { name: "text" }
     ]

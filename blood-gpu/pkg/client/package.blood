@@ -4,7 +4,7 @@ Package {
     deps: [
         Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true },
         Dep { name: "core" }, Dep { name: "model" }
-        Dep { name: "model.accounts" }, Dep { name: "client.chrome", allow_ffi: true }
+        Dep { name: "model.accounts" }, Dep { name: "model.words" }, Dep { name: "model.sidebar" }, Dep { name: "client.chrome", allow_ffi: true }
         Dep { name: "model.settings" }, Dep { name: "client.settings", allow_ffi: true }
         Dep { name: "client.sidebar", allow_ffi: true }
         Dep { name: "client.shortcuts", allow_ffi: true }

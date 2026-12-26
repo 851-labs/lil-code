@@ -99,18 +99,19 @@ A package uses only those below it, and a folder in a package only those after i
 
 | Package | What it is | Uses |
 |---|---|---|
-| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `core`, `model.accounts`, `model.server`, `client.chrome`, `client.accounts`, `client.server`, `model.settings`, `model.files`, `client.settings`, `client.sidebar`, `client.shortcuts`, `text`, `ui` |
+| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `core`, `model.sidebar`, `model.accounts`, `model.server`, `client.chrome`, `client.accounts`, `client.server`, `model.settings`, `model.files`, `client.settings`, `client.sidebar`, `client.shortcuts`, `text`, `ui` |
 | `apps/miso-ui` | Every control of the kit on one page | `replay`, `terminal`, `kit`, `brand`, `text`, `ui` |
-| `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `core`, `model.accounts`, `client.chrome`, `model.settings`, `client.settings`, `client.sidebar`, `client.shortcuts`, `client.server`, `ui` |
+| `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `core`, `model.sidebar`, `model.words`, `model.accounts`, `client.chrome`, `model.settings`, `client.settings`, `client.sidebar`, `client.shortcuts`, `client.server`, `ui` |
 | `pkg/shortcuts` | Every shortcut of the app, and the lists that show them | `kit`, `ui` |
 | `pkg/chrome` | What the screens draw alike, and the symbols for what the model names | `kit`, `brand`, `model`, `model.accounts`, `ui` |
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
-| `pkg/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `connection`, `live.accounts`, `protocol`, `model`, `core`, `model.accounts` |
-| `pkg/connection` | The connection to the server, and a queue with a worker for each feature | `protocol`, `model`, `core`, `model.accounts` |
-| `pkg/protocol` | The server's records, its stream of changes, and the transcript they make | `model`, `core`, `model.accounts` |
-| `pkg/model` | State and rules, without drawing | `core`, `model.accounts` |
+| `pkg/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `connection`, `live.accounts`, `protocol`, `model`, `core`, `model.sidebar`, `model.words`, `model.accounts` |
+| `pkg/connection` | The connection to the server, and a queue with a worker for each feature | `protocol`, `model`, `core`, `model.sidebar`, `model.words`, `model.accounts` |
+| `pkg/protocol` | The server's records, its stream of changes, and the transcript they make | `model`, `core`, `model.words`, `model.accounts` |
+| `pkg/model` | State and rules, without drawing | `core`, `model.sidebar`, `model.words`, `model.accounts` |
+| `pkg/words` | Small text rules that several models share | nothing |
 | `pkg/core` | The names that every feature shares: the server's IDs, and tickets for answers | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |
 | `pkg/terminal` | What command-line programs write, and the screen of a terminal, without drawing | nothing |
@@ -155,6 +156,6 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/kit` | `cells` |
 | `pkg/kit` | files |
 | `pkg/connection` | `view`, `link`, `sync`, `service`, files |
-| `pkg/model` | `samples`, `window`, `workspace`, `conversation`, `words` |
+| `pkg/model` | `samples`, `window`, `workspace`, `conversation` |
 
 In `pkg/model` and `pkg/kit` a folder is a namespace too, such as `model.window` or `kit.list`. Only what is in `controls`, `display`, `overlays`, `pickers`, `symbols`, `toolbar` and beside `package.blood` is in `kit` itself.

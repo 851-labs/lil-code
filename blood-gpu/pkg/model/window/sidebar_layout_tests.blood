@@ -70,7 +70,7 @@ test "pinned and archived conversations keep their place in a section" {
     let ids = [app.threads[i].id.clone() for i in [3u64, 4, 6]]
     assert organize(
         mut app
-        .Create { section: model.workspace.ThreadSection { id: .new("a"), name: "Roadmap" }, moving: .Some(ids[0].clone()) }
+        .Create { section: model.sidebar.SectionName { id: .new("a"), name: "Roadmap" }, moving: .Some(ids[0].clone()) }
     )
     assert organize(mut app, .Move { thread: ids[1].clone(), destination: .Section { id: .new("a"), spot: .End } })
     assert section_order(l, app) == [ids[0].clone(), ids[1].clone()]
@@ -111,7 +111,7 @@ test "folders with the same name show where they are" {
 }
 fn entry_in(id: str, project: str) -> model.conversation.Conversation {
     let name = if project.is_empty() { "No Project" } else { "Notes" }
-    let entry = model.conversation.DirectoryEntry {
+    let entry = model.sidebar.Entry {
         id: .new(id), owner_id: "mac", host: "This Mac", project_id: core.ProjectId.new(project).known(), project: name.clone()
         provider: .Tool(.Codex), title: id.clone()
     }

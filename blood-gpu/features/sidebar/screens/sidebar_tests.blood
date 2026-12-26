@@ -17,7 +17,7 @@ impl ui.App<Msg> for Page {
         match s.out.clone() {
             .Do { action, .. } => s.perform(move action)
             .CreateSection { name, moving, .. } => {
-                let section = model.workspace.ThreadSection { id: .new(s.app.make_id("section")), name }
+                let section = model.sidebar.SectionName { id: .new(s.app.make_id("section")), name }
                 s.perform(.Choose(.Organize(.Create { section, moving })))
             }
             _ => ()
@@ -43,7 +43,7 @@ fn mock() -> model.window.App { model.window.App.sample(model.samples.MockClient
 fn connected() -> model.window.App {
     let titles = [("map", "Plan a trail map"), ("keys", "Map shortcuts")]
     let entries = [
-        model.conversation.DirectoryEntry {
+        model.sidebar.Entry {
             id: .new(t.0), owner_id: "mac", host: "Mac", project: "Trails", provider: .Claude, title: t.1.clone()
         } for t in titles
     ]
@@ -51,7 +51,7 @@ fn connected() -> model.window.App {
         threads: [
             model.workspace.ConversationRow { id: .new(t.0), title: t.1.clone(), model: "Default" } for t in titles
         ]
-        directory: .Some(model.workspace.ConversationDirectory { device_id: "mac", reader_id: "me", entries })
+        directory: .Some(model.sidebar.Directory { device_id: "mac", reader_id: "me", entries })
     }
     model.window.App.connect(state, model.window.WindowDrafts.new(model.workspace.SavedWindow {}, false))
 }
@@ -212,7 +212,7 @@ test "a workspace's sidebar groups through the workspace, and its buttons pin an
     let d = desk(connected())
     assert d.page.s.threads().len() == 2
     d.say(.Group(.Project))
-    assert d.page.app.state.directory is .Some(f) && f.grouping == model.workspace.SidebarGrouping.Project
+    assert d.page.app.state.directory is .Some(f) && f.grouping == model.sidebar.Grouping.Project
     d.say(.List(.Act { id: "thread/keys", action: "Pin Map shortcuts" }))
     // A click on the button that was there before does nothing.
     d.say(.List(.Act { id: "thread/keys", action: "Pin Map shortcuts" }))

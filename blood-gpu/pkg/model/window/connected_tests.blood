@@ -8,22 +8,22 @@ test "the newer of two titles wins, and pinning hides the section" {
     let app = App.connect(state.clone(), WindowDrafts {})
     let .Some(first) = app.thread(.new("t1")) else { fail NotFound {} }
     assert first.title == "From the row" && first.pinned && first.section_id is .None && first.pinned_position == Option.Some(1)
-    state.directory = .Some(model.workspace.ConversationDirectory {
-        pinned: [], entries: [model.conversation.DirectoryEntry { title: "From the list", updated_at: 6, ..entry_of(state, "t1") }]
+    state.directory = .Some(model.sidebar.Directory {
+        pinned: [], entries: [model.sidebar.Entry { title: "From the list", updated_at: 6, ..entry_of(state, "t1") }]
         ..directory_of(state)
     })
     let _ = app.apply(state)
     let .Some(first) = app.thread(.new("t1")) else { fail NotFound {} }
     assert first.title == "From the list" && first.section_id is .Some(s) && s.text == "a" && first.section_position == Option.Some(1)
 }
-priv fn directory_of(s: model.workspace.ConnectedState) -> model.workspace.ConversationDirectory {
-    s.directory.clone() ?? model.workspace.ConversationDirectory { device_id: "", reader_id: "" }
+priv fn directory_of(s: model.workspace.ConnectedState) -> model.sidebar.Directory {
+    s.directory.clone() ?? model.sidebar.Directory { device_id: "", reader_id: "" }
 }
-priv fn entry_of(s: model.workspace.ConnectedState, id: str) -> model.conversation.DirectoryEntry {
+priv fn entry_of(s: model.workspace.ConnectedState, id: str) -> model.sidebar.Entry {
     if directory_of(s).entry(.new(id)) is .Some(e) {
         e.to_owned()
     } else {
-        model.conversation.DirectoryEntry {
+        model.sidebar.Entry {
             id: .new(""), owner_id: "", host: "", project: "", provider: .Other(""), title: ""
         }
     }

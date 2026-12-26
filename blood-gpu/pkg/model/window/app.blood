@@ -28,7 +28,7 @@ pub struct App {
     /// Seconds. The window sets it, so that a turn knows how long it ran.
     pub now: u64 = 0
     pub threads: Vec<model.conversation.Conversation> = []
-    pub sections: Vec<model.workspace.ThreadSection> = []
+    pub sections: Vec<model.sidebar.SectionName> = []
     pub accounts: Vec<model.accounts.Account> = []
     pub projects: Vec<str> = []
     pub project: str = ""
@@ -117,7 +117,7 @@ pub enum Choice {
     AddAccount
     Organize(ThreadOrganization)
     /// How every window of this workspace groups its sidebar. A sample's sidebar decides alone.
-    GroupBy(model.workspace.SidebarGrouping)
+    GroupBy(model.sidebar.Grouping)
     Host(model.accounts.Host)
     Account(core.AccountId)
     Model(str)

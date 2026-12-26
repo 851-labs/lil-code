@@ -2,13 +2,13 @@
 namespace model.window
 
 @derive(Eq) pub enum ThreadOrganization {
-    Create { section: model.workspace.ThreadSection, moving: Option<core.ThreadId> }
+    Create { section: model.sidebar.SectionName, moving: Option<core.ThreadId> }
     Rename { section: core.SectionId, name: str }
     /// Up is false.
     Reorder { section: core.SectionId, down: bool }
     Remove(core.SectionId)
     Title { thread: core.ThreadId, title: str }
-    Move { thread: core.ThreadId, destination: model.workspace.Destination }
+    Move { thread: core.ThreadId, destination: model.sidebar.Destination }
     Pin { thread: core.ThreadId, pinned: bool }
     Archive { thread: core.ThreadId, archived: bool }
 }
@@ -18,7 +18,7 @@ fn App.organize(mut app: App, change: ThreadOrganization) -> bool {
     match change {
         .Create { section, moving } => {
             let taken = app.section_index(section.id) is .Some(_)
-            let .Some(name) = model.workspace.valid_section_name(section.name, app.sections, .None) else {
+            let .Some(name) = model.sidebar.valid_section_name(section.name, app.sections, .None) else {
                 return false
             }
             if taken { return false }
@@ -29,12 +29,12 @@ fn App.organize(mut app: App, change: ThreadOrganization) -> bool {
                 app.threads[i].pinned = false
                 app.threads[i].pinned_position = .None
             }
-            app.sections.push(model.workspace.ThreadSection { id: section.id.clone(), name })
+            app.sections.push(model.sidebar.SectionName { id: section.id.clone(), name })
             true
         }
         .Rename { section, name } => {
             let .Some(i) = app.section_index(section) else { return false }
-            let .Some(name) = model.workspace.valid_section_name(name, app.sections, .Some(section.clone())) else {
+            let .Some(name) = model.sidebar.valid_section_name(name, app.sections, .Some(section.clone())) else {
                 return false
             }
             app.sections[i].name = move name
@@ -103,7 +103,7 @@ priv fn App.active(app: App, id: core.ThreadId) -> Option<u64> {
 /// Puts a conversation in a section, or without one among the pinned. Archived members
 /// keep their place in the order but are never a drop target.
 priv fn App.place(
-    mut app: App, source: u64, section: Option<core.SectionId>, spot: model.workspace.Spot
+    mut app: App, source: u64, section: Option<core.SectionId>, spot: model.sidebar.Spot
 ) -> bool {
     let pinned = section is .None
     let order: Vec<u64> = []
@@ -152,11 +152,11 @@ fn App.organize_directory(app: App, change: ThreadOrganization) -> Vec<Effect> {
 }
 
 /// The server's words for a change. Nothing when the names or IDs are no good.
-priv fn App.edits(app: App, change: ThreadOrganization) -> Vec<model.workspace.SidebarEdit> {
+priv fn App.edits(app: App, change: ThreadOrganization) -> Vec<model.sidebar.Edit> {
     match change {
         .Create { section, moving } => {
-            let .Some(name) = model.workspace.valid_section_name(section.name, app.sections, .None) else { return [] }
-            let edits: Vec<model.workspace.SidebarEdit> = [.Create { id: section.id.clone(), name }]
+            let .Some(name) = model.sidebar.valid_section_name(section.name, app.sections, .None) else { return [] }
+            let edits: Vec<model.sidebar.Edit> = [.Create { id: section.id.clone(), name }]
             if moving is .Some(thread) {
                 edits.push(.Place {
                     thread: thread.clone(), destination: .Section { id: section.id.clone(), spot: .End }
@@ -165,7 +165,7 @@ priv fn App.edits(app: App, change: ThreadOrganization) -> Vec<model.workspace.S
             edits
         }
         .Rename { section, name } => {
-            let .Some(name) = model.workspace.valid_section_name(name, app.sections, .Some(section.clone())) else {
+            let .Some(name) = model.sidebar.valid_section_name(name, app.sections, .Some(section.clone())) else {
                 return []
             }
             [.Rename { id: section.clone(), name }]

@@ -92,7 +92,7 @@ pub fn ThreadRow.help(r: ThreadRow) -> str {
 
 /// How this window's sidebar is arranged.
 pub struct SidebarLayout {
-    pub grouping: model.workspace.SidebarGrouping = model.workspace.SidebarGrouping.None
+    pub grouping: model.sidebar.Grouping = model.sidebar.Grouping.None
     pub properties: Vec<SidebarProperty> = [.Host, .Timestamp, .Status, .Project, .Worktree]
     pub collapsed: Vec<SidebarGroup> = [.Archived]
 }

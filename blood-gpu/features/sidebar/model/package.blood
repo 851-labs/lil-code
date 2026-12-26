@@ -1,0 +1,5 @@
+/// The lists that the sidebar shows, how they can be arranged, and the service that keeps them.
+Package {
+    name: "model.sidebar"
+    deps: [Dep { name: "core" }, Dep { name: "model.words" }, Dep { name: "model.accounts" }]
+}

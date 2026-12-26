@@ -22,7 +22,7 @@ pub enum Msg {
     Menu
     Organize { change: model.window.ThreadOrganization, reveal: Option<core.ThreadId> }
     Fold(str)
-    Group(model.workspace.SidebarGrouping), Show(model.window.SidebarProperty)
+    Group(model.sidebar.Grouping), Show(model.window.SidebarProperty)
     /// Asks for the name of a new section, for a conversation if there is one, or for a new name.
     NameSection(Option<core.ThreadId>)
     RenameSection(core.SectionId)

@@ -24,7 +24,7 @@ pub enum Job {
     Decide { ticket: core.Ticket, thread: core.ThreadId, details: str, allow: bool, subscription: bool }
     /// Without answers the question is skipped.
     Answer { ticket: core.Ticket, thread: core.ThreadId, question: core.QuestionId, answers: Vec<str> }
-    Arrange { ticket: core.Ticket, edit: model.workspace.SidebarEdit }
+    Arrange { ticket: core.Ticket, edit: model.sidebar.Edit }
 }
 
 pub enum Answer {
@@ -156,7 +156,7 @@ priv fn connection.sync.Api.answer_now(
 /// The ID of a new section, or nothing. A lost reply is asked for once more with the same ID.
 priv fn connection.sync.Api.arrange_now(
     a: connection.sync.Api
-    edit: model.workspace.SidebarEdit
+    edit: model.sidebar.Edit
 ) -> Option<core.SectionId> needs { connection.sync.Host } fails { connection.service.Failure } {
     let p = a.arrange(connection.sync.fresh_request()?, edit)?
     let first = try a.send(p)

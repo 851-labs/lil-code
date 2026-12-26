@@ -37,11 +37,11 @@ priv fn NameEditor.valid(e: NameEditor, app: model.window.App) -> Option<str> {
     match e.what {
         .NewSection(moving) => {
             if moving is .Some(id) && !(app.thread(id) is .Some(t) && !t.archived) { return .None }
-            model.workspace.valid_section_name(e.field.value, app.sections, .None)
+            model.sidebar.valid_section_name(e.field.value, app.sections, .None)
         }
         .Section(id) => {
             if app.section_index(id) is .None { return .None }
-            model.workspace.valid_section_name(e.field.value, app.sections, .Some(id.clone()))
+            model.sidebar.valid_section_name(e.field.value, app.sections, .Some(id.clone()))
         }
         .Thread(id) => if app.thread(id) is .Some(_) { model.words.cleaned(e.field.value, 200) } else { .None }
     }

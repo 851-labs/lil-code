@@ -1,7 +1,7 @@
 /// The context menus of the list. macOS draws them.
 namespace client.sidebar
 
-priv fn grouping_symbol(g: model.workspace.SidebarGrouping) -> kit.Symbol {
+priv fn grouping_symbol(g: model.sidebar.Grouping) -> kit.Symbol {
     match g { .None => .RectangleSlash, .Project => .Folder, .Host => .Desktopcomputer }
 }
 priv fn property_symbol(p: model.window.SidebarProperty) -> kit.Symbol {
@@ -48,7 +48,7 @@ fn Sidebar.menu(s: Sidebar, row: Option<str>, app: model.window.App) -> ui.Menu<
 /// How the list is grouped and what its rows show, also for the View menu.
 priv fn Sidebar.view_items(s: Sidebar, app: model.window.App, mut m: ui.Menu<Msg>) {
     kit.submenu(mut m, "Grouping", .Rectangle3Group) { mut g =>
-        for mode in model.workspace.SidebarGrouping.values() {
+        for mode in model.sidebar.Grouping.values() {
             g.item(mode.name(), .Group(mode))
             kit.menu_symbol(mut g, grouping_symbol(mode))
             g.checked(s.layout.grouping == mode)
@@ -136,8 +136,8 @@ priv fn Sidebar.order_items(s: Sidebar, t: model.conversation.Conversation, mut 
         let can = if down { i + 1 < n } else { i > 0 }
         // Past the next one, or in front of the one before.
         let next = if down { i + 2 } else { std.num.max<u64>(i, 1) - 1 }
-        let spot: model.workspace.Spot = if next < n { .Before(order[next].clone()) } else { .End }
-        let destination: model.workspace.Destination = if !t.pinned && t.section_id is .Some(id) {
+        let spot: model.sidebar.Spot = if next < n { .Before(order[next].clone()) } else { .End }
+        let destination: model.sidebar.Destination = if !t.pinned && t.section_id is .Some(id) {
             .Section { id: id.clone(), spot }
         } else {
             .Pinned(spot)

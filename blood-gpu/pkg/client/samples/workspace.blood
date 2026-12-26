@@ -9,7 +9,7 @@ struct SampleWorkspace {
     saved: Map<SampleScope, SamplePage> = Map.new()
     /// Unsent text that another draft pushed out.
     displaced: Map<SampleScope, Vec<model.workspace.SavedDraft>> = Map.new()
-    organization: Option<model.workspace.ConversationDirectory> = .None
+    organization: Option<model.sidebar.Directory> = .None
     made: u64 = 0
 }
 priv enum SampleAnswer {

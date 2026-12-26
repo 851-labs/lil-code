@@ -16,12 +16,12 @@ pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
     match variant {
         0 => {
             let _ = app.perform(.Choose(.Organize(.Create {
-                section: model.workspace.ThreadSection { id: .new("projects"), name: "Side Projects" }
+                section: model.sidebar.SectionName { id: .new("projects"), name: "Side Projects" }
                 moving: .Some(front.clone())
             })))
             let other = app.threads[6].id.clone()
             let _ = app.perform(.Choose(.Organize(.Create {
-                section: model.workspace.ThreadSection { id: .new("icebox"), name: "Icebox" }, moving: .Some(other)
+                section: model.sidebar.SectionName { id: .new("icebox"), name: "Icebox" }, moving: .Some(other)
             })))
         }
         1 => {

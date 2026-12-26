@@ -56,7 +56,7 @@ fn App.project_window(mut app: App) {
         connected: if state.has_account() { [.Mac] } else { [] }
     }]
     app.sections = if state.directory is .Some(d) {
-        [model.workspace.ThreadSection { id: s.id.clone(), name: s.name.clone() } for s in d.sections]
+        [model.sidebar.SectionName { id: s.id.clone(), name: s.name.clone() } for s in d.sections]
     } else {
         []
     }
@@ -83,30 +83,15 @@ priv fn model.workspace.ConnectedState.shown_draft(
     }
 }
 
-struct Placement { pinned: bool = false, section: Option<core.SectionId> = .None, position: Option<u64> = .None }
-
-/// A pinned conversation shows only there, whichever section it's in.
-priv fn model.workspace.ConversationDirectory.placement(
-    d: model.workspace.ConversationDirectory, id: core.ThreadId
-) -> Placement {
-    if d.pinned.find_index({ p => p == id }) is .Some(i) { return Placement { pinned: true, position: .Some(i) } }
-    for section in d.sections {
-        if section.members.find_index({ m => m == id }) is .Some(i) {
-            return Placement { section: .Some(section.id.clone()), position: .Some(i) }
-        }
-    }
-    Placement {}
-}
-
 priv fn model.workspace.ConnectedState.conversation(
     s: model.workspace.ConnectedState, row: model.workspace.ConversationRow
 ) -> model.conversation.Conversation {
-    let summary: Option<model.conversation.DirectoryEntry> = if s.directory is .Some(d) && d.entry(row.id) is .Some(e) {
+    let summary: Option<model.sidebar.Entry> = if s.directory is .Some(d) && d.entry(row.id) is .Some(e) {
         .Some(e.to_owned())
     } else {
         .None
     }
-    let place = if s.directory is .Some(d) { d.placement(row.id) } else { Placement {} }
+    let place = if s.directory is .Some(d) { d.placement(row.id) } else { model.sidebar.Placement {} }
     let c = model.conversation.Conversation {
         id: row.id.clone(), project: s.project.clone(), title: row.title.clone(), age: row.age.clone()
         pinned: row.pinned

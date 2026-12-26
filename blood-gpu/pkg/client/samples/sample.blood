@@ -22,7 +22,7 @@ pub struct Start {
     /// The project of the second conversation. The first one's when left out.
     pub second_project: Option<model.workspace.Project> = .None
     /// How the sidebar groups the conversations.
-    pub grouping: model.workspace.SidebarGrouping = model.workspace.SidebarGrouping.None
+    pub grouping: model.sidebar.Grouping = model.sidebar.Grouping.None
 }
 
 /// A window on a workspace with snapshots, as the app has. It opens no folder and starts no service.
@@ -32,7 +32,7 @@ pub fn example(start: Start) -> Sample {
     let state = sample.open(start, mut window)
     let first = sample.snapshot(state, window)
     if sample.organization is .Some(d) {
-        let grouped = model.workspace.ConversationDirectory { grouping: start.grouping, ..d.clone() }
+        let grouped = model.sidebar.Directory { grouping: start.grouping, ..d.clone() }
         sample.organization = .Some(grouped.clone())
         first.directory = .Some(grouped)
     }
