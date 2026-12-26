@@ -176,9 +176,11 @@ priv fn arrange_in_a_storm(
         after(rng.below(200).to_i64())
         heard.append_move(l.take())
     }
+    // The last one is answered by then.
+    after(2000)
     Play.change() { w => w.hints.push(.Changed(.None)) }
-    for _ in 0..200 {
-        after(100)
+    for _ in 0..20 {
+        after(500)
         heard.append_move(l.take())
     }
     heard
@@ -200,6 +202,73 @@ test "a read that began after an answer has what was answered, and older views s
             }
         }
         assert made == SECTIONS && newest > begun
+    }
+}
+
+/// Asks for everything a link does, in any order, while the server is slow, cut off or gone. Returns the
+/// tickets of what was asked and of what was answered.
+priv fn ask_for_all(
+    l: Ends
+    seed: u64
+) -> (Vec<u64>, Vec<u64>) needs { std.tasks.Tasks, Play } fails { live.service.Failure } {
+    l.begin()?
+    let rng = std.rand.seeded(seed)
+    let (asked, answered): (Vec<u64>, Vec<u64>) = ([], [])
+    for n in 1..ASKED + 1 {
+        let ticket = live.Ticket.new(n)
+        asked.push(n)
+        match rng.below(6) {
+            0 => tell(l.jobs, Job.Arrange { ticket, edit: .Create { id: .new("temporary"), name: "Work" } })
+            1 => tell(l.jobs, Job.Reply {
+                ticket, id: .new("r$n"), project: .None, thread: .new("t"), head: .new("u"), access: .None, prompt: "Go"
+            })
+            2 => tell(l.drafts, live.sync.DraftNote.Load { ticket, scope: nowhere() })
+            3 => tell(l.drafts, live.sync.DraftNote.Save {
+                ticket, scope: nowhere(), window: model.workspace.SavedWindow { id: "w" }
+            })
+            4 => tell(l.setups, live.accounts.SetupNote { ticket, job: .Detect(.Claude) })
+            _ => tell(l.sign_ins, live.accounts.SignInNote.Start { ticket, provider: .Claude, program: .Some("/claude") })
+        }
+        // Whatever this is, it may have been answered, wait or run now. Most are no sign-ins.
+        tell(l.sign_ins, live.accounts.SignInNote.Cancel { ticket: .new(rng.below(n) + 1) })
+        let (delay, trouble) = (1 + rng.below(80), rng.below(8))
+        Play.change() { w => {
+            w.delay_ms = delay.to_i64()
+            if trouble == 0 { w.cuts += 1 }
+            if trouble == 1 { w.failing = 3 }
+            if trouble == 2 { w.hints.push(.Moved) }
+        } }
+        if trouble == 3 { tell(l.notes, Note.Connect) }
+        after(rng.below(150).to_i64())
+        answered.append_move(tickets(l.take()))
+    }
+    // The person gives up on every sign-in, and connects again if that is needed.
+    for n in asked { tell(l.sign_ins, live.accounts.SignInNote.Cancel { ticket: .new(n) }) }
+    tell(l.notes, Note.Connect)
+    for _ in 0..30 {
+        after(500)
+        answered.append_move(tickets(l.take()))
+    }
+    (asked, answered)
+}
+priv const ASKED: u64 = 15
+priv fn tickets(updates: Vec<Update>) -> Vec<u64> {
+    let all: Vec<u64> = []
+    for u in updates {
+        match u {
+            .Snapshot(_) => ()
+            .Answer(.Conversation { ticket, .. }) | .Answer(.Sidebar { ticket, .. }) | .Drafts { ticket, .. }
+            | .Saved { ticket, .. } | .Setup { ticket, .. } | .SignIn { ticket, .. } => all.push(ticket.number)
+        }
+    }
+    all
+}
+
+test "whatever happens to the connection, every request gets exactly one answer" (seed: u64) {
+    provide { Rehearsal } {
+        let (asked, answered) = rehearse<(Vec<u64>, Vec<u64>)>(seed) { l => try ask_for_all(l, seed) }?
+        answered.sort()
+        assert answered == asked
     }
 }
 
