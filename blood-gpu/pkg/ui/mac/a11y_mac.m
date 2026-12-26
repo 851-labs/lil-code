@@ -24,6 +24,7 @@ _Static_assert(sizeof(UiCursorRect) == 16, "UiCursorRect must have no padding");
 #define A11Y_MAX_PARENT_DEPTH 128u
 
 @class UiA11yStore;
+@class UiA11yElement;
 
 // macOS 26 has a role and a level attribute for headings. Before it, WebKit's form is the one that VoiceOver
 // steps through: the same role by name, with the level as the value. The access tests force it.
@@ -93,7 +94,15 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     return s;
 }
 
+// What a table has around the node of a row, as in NSTableView: a cell in each row, and one column.
+typedef enum { UI_A11Y_PART_ROW, UI_A11Y_PART_CELL, UI_A11Y_PART_COLUMN } UiA11yPartKind;
+@interface UiA11yPart : NSAccessibilityElement
+@property (nonatomic, weak) UiA11yElement *owner;
+@property (nonatomic, assign) UiA11yPartKind kind;
+@end
+
 @interface UiA11yElement : NSAccessibilityElement <NSAccessibilityCustomRotorItemSearchDelegate>
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, UiA11yPart *> *parts;
 @property (nonatomic, weak)   UiA11yStore *store;
 @property (nonatomic, assign) uint64_t     nodeId;
 @property (nonatomic, assign) uint64_t     parentId;
@@ -116,6 +125,18 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 @property (nonatomic, assign) uint8_t      visitState;
 @property (nonatomic, strong) NSMutableArray<UiA11yElement *> *childList;
 - (void)invalidateElement;
+- (UiA11yPart *)part:(UiA11yPartKind)kind;
+- (UiA11yElement *)exposedParent;
+- (BOOL)isRow;
+- (BOOL)isItemRow;
+- (id)rowElement;
+- (NSArray *)rowElements;
+- (NSArray *)exposedChildren;
+- (NSString *)spokenLabel;
+- (id)spokenValue;
+- (NSString *)spokenHelp;
+- (BOOL)presses;
+- (BOOL)hasMenu;
 - (BOOL)isPlainGroup;
 - (void)addExposedTo:(NSMutableArray<UiA11yElement *> *)out;
 @end
@@ -137,7 +158,147 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 - (void)rebuildLinks;
 @end
 
+@implementation UiA11yPart
+
+- (NSAccessibilityRole)accessibilityRole {
+    switch (self.kind) {
+        case UI_A11Y_PART_ROW:    return NSAccessibilityRowRole;
+        case UI_A11Y_PART_CELL:   return NSAccessibilityCellRole;
+        case UI_A11Y_PART_COLUMN: return NSAccessibilityColumnRole;
+    }
+}
+- (NSAccessibilitySubrole)accessibilitySubrole {
+    return self.kind == UI_A11Y_PART_ROW ? NSAccessibilityTableRowSubrole : nil;
+}
+- (NSString *)accessibilityRoleDescription {
+    return NSAccessibilityRoleDescription(self.accessibilityRole, self.accessibilitySubrole);
+}
+// The cell of a heading holds the heading, which has its own words. The cell of any other row has the row's.
+- (BOOL)speaks { return self.kind == UI_A11Y_PART_CELL && self.owner.isItemRow; }
+- (NSString *)accessibilityLabel { return self.speaks ? self.owner.spokenLabel : nil; }
+- (id)accessibilityValue { return self.speaks ? self.owner.spokenValue : nil; }
+- (NSString *)accessibilityHelp { return self.speaks ? self.owner.spokenHelp : nil; }
+- (NSRect)accessibilityFrame { return self.owner.accessibilityFrame; }
+- (BOOL)isAccessibilityEnabled { return self.owner.isAccessibilityEnabled; }
+- (BOOL)isAccessibilitySelected { return self.kind != UI_A11Y_PART_COLUMN && self.owner.isAccessibilitySelected; }
+- (BOOL)isAccessibilityFocused { return self.speaks && self.owner.isAccessibilityFocused; }
+- (void)setAccessibilityFocused:(BOOL)focused { if (self.speaks) self.owner.accessibilityFocused = focused; }
+- (id)accessibilityParent {
+    if (self.kind == UI_A11Y_PART_CELL) return self.owner.rowElement;
+    return self.kind == UI_A11Y_PART_ROW ? self.owner.exposedParent : self.owner;
+}
+- (NSArray *)accessibilityChildren {
+    UiA11yElement *owner = self.owner;
+    if (!owner || self.kind == UI_A11Y_PART_COLUMN) return @[];
+    if (self.kind == UI_A11Y_PART_ROW) return @[[owner part:UI_A11Y_PART_CELL]];
+    return owner.isItemRow ? owner.exposedChildren : @[owner];
+}
+- (NSArray *)accessibilityVisibleChildren { return self.kind == UI_A11Y_PART_ROW ? self.accessibilityChildren : nil; }
+- (NSArray *)accessibilityRows {
+    if (self.kind != UI_A11Y_PART_COLUMN) return nil;
+    NSMutableArray *cells = [NSMutableArray array];
+    for (id row in self.owner.rowElements) [cells addObjectsFromArray:[row accessibilityChildren]];
+    return cells;
+}
+- (NSArray *)accessibilityVisibleRows { return self.accessibilityRows; }
+- (NSInteger)accessibilityIndex { return self.kind == UI_A11Y_PART_ROW ? self.owner.accessibilityIndex : 0; }
+- (NSRange)accessibilityRowIndexRange { return NSMakeRange((NSUInteger)self.owner.accessibilityIndex, 1); }
+- (NSRange)accessibilityColumnIndexRange { return NSMakeRange(0, 1); }
+- (NSArray<NSAccessibilityCustomAction *> *)accessibilityCustomActions {
+    return self.speaks ? self.owner.accessibilityCustomActions : nil;
+}
+- (BOOL)accessibilityPerformPress { return self.speaks && self.owner.accessibilityPerformPress; }
+- (BOOL)accessibilityPerformShowMenu { return self.speaks && self.owner.accessibilityPerformShowMenu; }
+- (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {
+    bool cell = self.kind == UI_A11Y_PART_CELL;
+    if (selector == @selector(accessibilityPerformPress)) return self.speaks && self.owner.presses;
+    if (selector == @selector(accessibilityPerformShowMenu)) return self.speaks && self.owner.hasMenu;
+    if (selector == @selector(accessibilityIndex)) return !cell;
+    if (selector == @selector(accessibilityRowIndexRange) || selector == @selector(accessibilityColumnIndexRange) ||
+        selector == @selector(isAccessibilityEnabled)) return cell;
+    if (selector == @selector(isAccessibilityFocused) || selector == @selector(setAccessibilityFocused:) ||
+        selector == @selector(accessibilityLabel) || selector == @selector(accessibilityValue) ||
+        selector == @selector(accessibilityHelp) || selector == @selector(accessibilityCustomActions)) {
+        return self.speaks;
+    }
+    if (selector == @selector(accessibilityRows) || selector == @selector(accessibilityVisibleRows)) {
+        return self.kind == UI_A11Y_PART_COLUMN;
+    }
+    if (selector == @selector(accessibilityVisibleChildren)) return self.kind == UI_A11Y_PART_ROW;
+    // AppKit would allow all the rest.
+    return selector == @selector(isAccessibilityElement) || selector == @selector(isAccessibilitySelected) ||
+        selector == @selector(accessibilityRole) || selector == @selector(accessibilitySubrole) ||
+        selector == @selector(accessibilityRoleDescription) || selector == @selector(accessibilityFrame) ||
+        selector == @selector(accessibilityActivationPoint) || selector == @selector(accessibilityParent) ||
+        selector == @selector(accessibilityWindow) || selector == @selector(accessibilityTopLevelUIElement) ||
+        selector == @selector(accessibilityChildren) || selector == @selector(accessibilityChildrenInNavigationOrder);
+}
+
+@end
+
 @implementation UiA11yElement
+
+- (UiA11yPart *)part:(UiA11yPartKind)kind {
+    if (!self.parts) self.parts = [NSMutableDictionary dictionary];
+    UiA11yPart *part = self.parts[@(kind)];
+    if (!part) {
+        part = [UiA11yPart new];
+        part.owner = self;
+        part.kind = kind;
+        self.parts[@(kind)] = part;
+    }
+    return part;
+}
+
+// A list with numbered rows is a table, which is where VoiceOver reads a row's place from.
+- (BOOL)isTable {
+    if (self.roleRaw != UI_A11Y_ROLE_LIST) return NO;
+    for (UiA11yElement *child in self.childList) {
+        if (child.roleRaw == UI_A11Y_ROLE_LIST_ITEM && child.hasPlace) return YES;
+    }
+    return NO;
+}
+- (BOOL)isRow {
+    if (!self.hasPlace || (self.roleRaw != UI_A11Y_ROLE_LIST_ITEM && self.roleRaw != UI_A11Y_ROLE_HEADING)) return NO;
+    return self.store.byId[@(self.parentId)].isTable;
+}
+// A row that leaves its words to its cell.
+- (BOOL)isItemRow { return self.roleRaw == UI_A11Y_ROLE_LIST_ITEM && self.isRow; }
+// A heading among the rows has a row around it.
+- (id)rowElement { return self.roleRaw == UI_A11Y_ROLE_HEADING ? [self part:UI_A11Y_PART_ROW] : self; }
+// Only the rows that are drawn. `accessibilityRowCount` and each row's index count the others too.
+- (NSArray *)rowElements {
+    NSMutableArray<UiA11yElement *> *rows = [NSMutableArray array];
+    for (UiA11yElement *child in self.childList) if (child.isRow) [rows addObject:child];
+    [rows sortUsingComparator:^NSComparisonResult(UiA11yElement *a, UiA11yElement *b) {
+        return [@(a.posInSet) compare:@(b.posInSet)];
+    }];
+    NSMutableArray *out = [NSMutableArray arrayWithCapacity:rows.count];
+    for (UiA11yElement *row in rows) [out addObject:row.rowElement];
+    return out;
+}
+- (NSArray *)accessibilityRows { return self.isTable ? self.rowElements : nil; }
+- (NSArray *)accessibilityVisibleRows { return self.accessibilityRows; }
+- (NSArray *)accessibilitySelectedRows {
+    NSMutableArray *rows = [NSMutableArray array];
+    for (id row in self.accessibilityRows) if ([row isAccessibilitySelected]) [rows addObject:row];
+    return self.isTable ? rows : nil;
+}
+- (NSArray *)accessibilityColumns { return self.isTable ? @[[self part:UI_A11Y_PART_COLUMN]] : nil; }
+- (NSArray *)accessibilityVisibleColumns { return self.accessibilityColumns; }
+- (NSArray *)accessibilitySelectedColumns { return self.isTable ? @[] : nil; }
+- (NSArray *)accessibilitySelectedCells {
+    NSMutableArray *cells = [NSMutableArray array];
+    for (id row in self.accessibilitySelectedRows) [cells addObjectsFromArray:[row accessibilityChildren]];
+    return self.isTable ? cells : nil;
+}
+- (id)accessibilityCellForColumn:(NSInteger)column row:(NSInteger)row {
+    if (column != 0) return nil;
+    for (id each in self.accessibilityRows) {
+        if ([each accessibilityIndex] == row) return [each accessibilityChildren].firstObject;
+    }
+    return nil;
+}
 
 - (instancetype)initWithNodeId:(uint64_t)nid store:(UiA11yStore *)store {
     self = [super init];
@@ -188,6 +349,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 }
 
 - (NSAccessibilityRole)accessibilityRole {
+    if (self.isTable) return NSAccessibilityTableRole;
     if (self.isPopUpButton) return NSAccessibilityPopUpButtonRole;
     if (self.roleRaw == UI_A11Y_ROLE_BUTTON && (self.flagsRaw & UI_A11Y_FLAG_MENU_BUTTON) != 0u) return NSAccessibilityMenuButtonRole;
     return ns_role_for(self.roleRaw);
@@ -229,7 +391,8 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 // Avoid duplicate VoiceOver speech: buttons speak via accessibilityTitle, static text
 // speaks via accessibilityValue when valueText is empty, and matching
 // labelText/valueText pairs are exposed only once.
-- (NSString *)accessibilityLabel {
+- (NSString *)accessibilityLabel { return self.isItemRow ? nil : self.spokenLabel; }
+- (NSString *)spokenLabel {
     if (self.labelText.length == 0) return nil;
     // The label of something to type in carries its placeholder on a second line.
     if (self.isText) return [self.labelText componentsSeparatedByString:@"\n"].firstObject;
@@ -271,13 +434,15 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 #pragma clang diagnostic pop
 
 // The place goes here when the value is taken.
-- (NSString *)accessibilityHelp {
+- (NSString *)accessibilityHelp { return self.isItemRow ? nil : self.spokenHelp; }
+- (NSString *)spokenHelp {
     NSString *place = self.ownValue ? self.placeText : nil;
     if (!place) return self.helpText;
     return self.helpText.length > 0 ? [NSString stringWithFormat:@"%@, %@", self.helpText, place] : place;
 }
 
-- (id)accessibilityValue {
+- (id)accessibilityValue { return self.isItemRow ? nil : self.spokenValue; }
+- (id)spokenValue {
     return self.ownValue ?: self.placeText;
 }
 
@@ -453,6 +618,13 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 }
 
 - (id)accessibilityParent {
+    if (self.isRow && self.roleRaw == UI_A11Y_ROLE_HEADING) return [self part:UI_A11Y_PART_CELL];
+    UiA11yElement *parent = self.exposedParent;
+    if (parent) return parent.isItemRow ? [parent part:UI_A11Y_PART_CELL] : parent;
+    return self.store.hostView;
+}
+
+- (UiA11yElement *)exposedParent {
     UiA11yStore *st = self.store;
     if (!st) return nil;
     UiA11yElement *el = self;
@@ -462,10 +634,21 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
         if (!p.isPlainGroup) return p;
         el = p;
     }
-    return st.hostView;
+    return nil;
 }
 
 - (NSArray *)accessibilityChildren {
+    if (self.isItemRow) return @[[self part:UI_A11Y_PART_CELL]];
+    if (!self.isTable) return self.exposedChildren;
+    NSMutableArray *out = [NSMutableArray array];
+    for (UiA11yElement *child in self.exposedChildren) [out addObject:child.isRow ? child.rowElement : child];
+    [out addObject:[self part:UI_A11Y_PART_COLUMN]];
+    return out;
+}
+
+- (NSArray *)accessibilityVisibleChildren { return self.isItemRow ? self.accessibilityChildren : nil; }
+
+- (NSArray *)exposedChildren {
     NSMutableArray<UiA11yElement *> *out = [NSMutableArray arrayWithCapacity:self.childList.count];
     for (UiA11yElement *child in self.childList) [child addExposedTo:out];
     return out;
@@ -544,7 +727,8 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     bool headings = rotor.type == NSAccessibilityCustomRotorTypeHeading;
     NSArray<UiA11yElement *> *stops = [self stopsOfRole:headings ? UI_A11Y_ROLE_HEADING : UI_A11Y_ROLE_LIST_ITEM];
     bool down = search.searchDirection == NSAccessibilityCustomRotorSearchDirectionNext;
-    UiA11yElement *from = (UiA11yElement *)search.currentItem.targetElement;
+    id at = search.currentItem.targetElement;
+    UiA11yElement *from = [at isKindOfClass:UiA11yPart.class] ? ((UiA11yPart *)at).owner : at;
     // From something between two stops the search goes by the order of the tree.
     bool known = [from isKindOfClass:UiA11yElement.class] && from.store == self.store;
     UiA11yElement *hit = nil;
@@ -555,7 +739,9 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
         hit = stop;
         break;
     }
-    return hit ? [[NSAccessibilityCustomRotorItemResult alloc] initWithTargetElement:(id<NSAccessibilityElement>)hit] : nil;
+    if (!hit) return nil;
+    id target = hit.isItemRow ? (id)[hit part:UI_A11Y_PART_CELL] : (id)hit;
+    return [[NSAccessibilityCustomRotorItemResult alloc] initWithTargetElement:target];
 }
 
 // Whether a right click here opens a menu: this element's own, or that of one around it.
@@ -586,13 +772,25 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     if (selector == @selector(isAccessibilitySelected)) {
         return self.roleRaw == UI_A11Y_ROLE_LIST_ITEM || self.hasPlace || self.isAccessibilitySelected;
     }
-    if (selector == @selector(accessibilitySelectedChildren)) return self.roleRaw == UI_A11Y_ROLE_LIST;
+    if (selector == @selector(accessibilitySelectedChildren)) return self.roleRaw == UI_A11Y_ROLE_LIST && !self.isTable;
+    if (selector == @selector(accessibilityRows) || selector == @selector(accessibilityVisibleRows) ||
+        selector == @selector(accessibilitySelectedRows) || selector == @selector(accessibilityColumns) ||
+        selector == @selector(accessibilityVisibleColumns) || selector == @selector(accessibilitySelectedColumns) ||
+        selector == @selector(accessibilitySelectedCells) ||
+        selector == @selector(accessibilityCellForColumn:row:)) return self.isTable;
+    if (selector == @selector(isAccessibilityEnabled)) return !self.isItemRow;
+    if (selector == @selector(accessibilityVisibleChildren)) return self.isItemRow;
+    // Of a cell.
+    if (selector == @selector(accessibilityRowIndexRange) ||
+        selector == @selector(accessibilityColumnIndexRange)) return NO;
     if (selector == @selector(accessibilityNumberOfCharacters) || selector == @selector(accessibilitySelectedText) ||
         selector == @selector(accessibilitySelectedTextRange) || selector == @selector(accessibilityVisibleCharacterRange) ||
         selector == @selector(accessibilityInsertionPointLineNumber)) return self.isText;
     if (selector == @selector(accessibilityPerformShowMenu)) return self.hasMenu;
     if (selector == @selector(isAccessibilityExpanded)) return self.opens;
-    if (selector == @selector(accessibilityIndex)) return self.hasPlace && self.roleRaw != UI_A11Y_ROLE_BUTTON;
+    if (selector == @selector(accessibilityIndex)) {
+        return self.hasPlace && self.roleRaw != UI_A11Y_ROLE_BUTTON && (!self.isRow || self.isItemRow);
+    }
     if (selector == @selector(accessibilityRowCount)) return self.roleRaw == UI_A11Y_ROLE_LIST;
     if (selector == @selector(setAccessibilityValue:) || selector == @selector(setAccessibilitySelectedText:) ||
         selector == @selector(setAccessibilitySelectedTextRange:)) return self.editor != nil;
@@ -614,7 +812,8 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
         id hit = [child accessibilityHitTest:point];
         if (hit) return hit;
     }
-    return !self.isPlainGroup && NSPointInRect(point, [self accessibilityFrame]) ? self : nil;
+    if (self.isPlainGroup || !NSPointInRect(point, [self accessibilityFrame])) return nil;
+    return self.isItemRow ? [self part:UI_A11Y_PART_CELL] : self;
 }
 
 @end
@@ -1141,14 +1340,17 @@ bool ui_mac_a11y_update(
                 NSAccessibilityPostNotification(tel, NSAccessibilityTitleChangedNotification);
             }
             for (UiA11yElement *vel in value_changed_els) {
-                NSAccessibilityPostNotification(vel, NSAccessibilityValueChangedNotification);
+                id teller = vel.isItemRow ? (id)[vel part:UI_A11Y_PART_CELL] : (id)vel;
+                NSAccessibilityPostNotification(teller, NSAccessibilityValueChangedNotification);
             }
             for (UiA11yElement *oel in opened_els) {
                 NSAccessibilityPostNotification(oel, opened_notification(oel));
             }
             // The arrow keys of a search move the selection of a list that doesn't have the focus.
             for (UiA11yElement *sel in selected_els) {
-                NSAccessibilityPostNotification(sel.accessibilityParent, NSAccessibilitySelectedChildrenChangedNotification);
+                NSAccessibilityNotificationName changed = NSAccessibilitySelectedChildrenChangedNotification;
+                if (sel.isRow) changed = NSAccessibilitySelectedRowsChangedNotification;
+                NSAccessibilityPostNotification(sel.accessibilityParent, changed);
             }
             if (did_focus_change) {
                 id target = next_focus_el ? (id)next_focus_el : (id)view;

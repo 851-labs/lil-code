@@ -4,9 +4,24 @@ static void heard(id element, NSAccessibilityNotificationName name);
 #define NSAccessibilityPostNotification heard
 #include "a11y_mac.m"
 
+// "2" for a node, and "2.cell" for what a table has around it.
+static NSString *id_of(id element) {
+    if ([element isKindOfClass:UiA11yElement.class]) return @(((UiA11yElement *)element).nodeId).stringValue;
+    if (![element isKindOfClass:UiA11yPart.class]) return NSStringFromClass([element class]);
+    static NSString *const kinds[] = {@"row", @"cell", @"column"};
+    UiA11yPart *part = element;
+    return [NSString stringWithFormat:@"%llu.%@", part.owner.nodeId, kinds[part.kind]];
+}
+
+static NSString *ids_of(NSArray *elements) {
+    NSMutableArray *ids = [NSMutableArray array];
+    for (id element in elements) [ids addObject:id_of(element)];
+    return ids.count > 0 ? [ids componentsJoinedByString:@","] : nil;
+}
+
 static void heard(id element, NSAccessibilityNotificationName name) {
-    if (![element isKindOfClass:UiA11yElement.class]) return;
-    printf("%llu heard %s\n", ((UiA11yElement *)element).nodeId, name.UTF8String);
+    if ([element isKindOfClass:NSView.class]) return;
+    printf("%s heard %s\n", id_of(element).UTF8String, name.UTF8String);
 }
 
 static uint8_t words[1024];
@@ -49,8 +64,8 @@ static void say(NSMutableString *line, NSString *name, id value) {
     if (value) [line appendFormat:@" %@=%@", name, value];
 }
 
-static void print_element(UiA11yElement *el) {
-    NSMutableString *line = [NSMutableString stringWithFormat:@"%llu: %@", el.nodeId, el.accessibilityRole];
+static void print_element(NSAccessibilityElement *el) {
+    NSMutableString *line = [NSMutableString stringWithFormat:@"%@: %@", id_of(el), el.accessibilityRole];
     say(line, @"sub", el.accessibilitySubrole);
     say(line, @"kind", el.accessibilityRoleDescription);
     say(line, @"title", el.accessibilityTitle);
@@ -73,16 +88,33 @@ static void print_element(UiA11yElement *el) {
     if ([el isAccessibilitySelectorAllowed:@selector(accessibilityNumberOfCharacters)]) [line appendString:@" text"];
     if ([el isAccessibilitySelectorAllowed:@selector(accessibilityPerformPress)]) [line appendString:@" press"];
     if ([el isAccessibilitySelectorAllowed:@selector(accessibilityPerformIncrement)]) [line appendString:@" step"];
-    NSArray<UiA11yElement *> *children = el.accessibilityChildren;
-    if (children.count > 0) say(line, @"holds", [[children valueForKey:@"nodeId"] componentsJoinedByString:@","]);
+    if ([el isAccessibilitySelectorAllowed:@selector(accessibilityRowIndexRange)]) {
+        say(line, @"at", NSStringFromRange(el.accessibilityRowIndexRange));
+    }
+    bool row = [el.accessibilityRole isEqualToString:NSAccessibilityRowRole];
+    if (row && [el isAccessibilitySelectorAllowed:@selector(isAccessibilityEnabled)]) [line appendString:@" enabled"];
+    say(line, @"holds", ids_of(el.accessibilityChildren));
+    if ([el isAccessibilitySelectorAllowed:@selector(accessibilityRows)]) {
+        say(line, @"has", ids_of(el.accessibilityRows));
+    }
+    if ([el isAccessibilitySelectorAllowed:@selector(accessibilitySelectedRows)]) {
+        say(line, @"selected", ids_of(el.accessibilitySelectedRows));
+    }
     puts(line.UTF8String);
+    for (id child in el.accessibilityChildren) {
+        if (el.isAccessibilityElement && [child accessibilityParent] != el) {
+            printf("%s has another parent\n", id_of(child).UTF8String);
+        }
+        if ([child isKindOfClass:UiA11yPart.class]) print_element(child);
+    }
 }
 
 int main(void) {
     @autoreleasepool {
         UiA11yNode nodes[] = {
             node(1, 0, UI_A11Y_ROLE_LIST, "Threads", "", 0),
-            placed(pressed(node(2, 1, UI_A11Y_ROLE_LIST_ITEM, "Fix the map", "", 0)), 3, 10),
+            placed(node(25, 1, UI_A11Y_ROLE_HEADING, "Pinned", "", 0), 2, 10),
+            placed(pressed(node(2, 1, UI_A11Y_ROLE_LIST_ITEM, "Fix the map", "", UI_A11Y_FLAG_SELECTED)), 3, 10),
             node(3, 0, UI_A11Y_ROLE_LIST, "Models", "", 0),
             placed(pressed(node(4, 3, UI_A11Y_ROLE_BUTTON, "Standard", "", UI_A11Y_FLAG_SELECTED)), 2, 4),
             placed(pressed(node(5, 3, UI_A11Y_ROLE_BUTTON, "Fast", "", UI_A11Y_FLAG_CHECKED)), 3, 4),
