@@ -9,6 +9,9 @@ scripts/style-allowance.json lets it have:
   uses     a package that uses another one without naming it in package.blood, or names one it doesn't
            use, or a folder that uses one above it or that
            isn't there. The order is in docs/STRUCTURE.md, and tests don't count.
+  layers   packages that use each other in a circle, a model that uses anything but other models, a screen that
+           names the live part, the live part that names a screen, or files, processes and the network anywhere
+           but in the live part, the apps and the replays. The compiler lets all of it pass. Tests don't count.
   cases    a place that hides a new case of an enum: `!(x is .A | .B)`, and in the model, the live part and the
            client a `_ =>` after cases, and in a package a list of all the cases of an enum of three or more
            without values: derive `std.Variants` and use `values()`. Tests don't count.
@@ -40,15 +43,38 @@ NOT_OURS = ("pkg/ui/", "pkg/abi/")
 WIDEST = 120
 MOST_PARAMS = 8
 # Here an enum is almost always one of ours. Other packages also match the engine's events and keys.
-NAMES_EVERY_CASE = ("pkg/model/", "pkg/live/", "pkg/client/")
+NAMES_EVERY_CASE = ("pkg/model/", "pkg/live/", "pkg/client/", "features/")
+TOPS = [top for top in ("apps", "pkg", "features") if (ROOT / top).is_dir()]
+# What a package is. A part of a feature is what its folder is called: features/NAME/{model,screens,live}.
+KINDS = {
+    "pkg/core": "model", "pkg/model": "model", "pkg/text": "model", "pkg/terminal": "model",
+    "pkg/client": "screens", "pkg/kit": "screens", "pkg/brand": "screens", "pkg/ui": "screens", "pkg/live": "live",
+}
+MAY_USE = {"model": {"model"}, "screens": {"model", "screens"}, "live": {"model", "live"}}
+OUTSIDE = re.compile(r"\bstd\.sys\.(?:Fs|Net|Process|Host|(?:read|write)_\w+)\b|\bstd\.process\b|\bhttp\.\w+")
 
 
 def ours(path):
-    return path.startswith(("apps/", "pkg/")) and not path.startswith(NOT_OURS)
+    return path.startswith(tuple(f"{top}/" for top in TOPS)) and not path.startswith(NOT_OURS)
 
 
 def package(path):
-    return "/".join(path.split("/")[:2])
+    return "/".join(path.split("/")[:3 if path.startswith("features/") else 2])
+
+
+def kind(where):
+    return where.split("/")[-1] if where.startswith("features/") else KINDS.get(where)
+
+
+def manifests():
+    """The package.blood of each package. The parts of ui count as ui."""
+    files = sorted(file for top in TOPS for file in (ROOT / top).rglob("package.blood"))
+    found = {file.parent.relative_to(ROOT).as_posix(): file for file in files}
+    return {where: file for where, file in found.items() if where == package(where)}
+
+
+def called(manifest):
+    return re.search(r'\bname: "([\w.]+)"', re.sub(r"//.*", "", manifest.read_text()))[1]
 
 
 def split(source):
@@ -207,7 +233,7 @@ def listed_cases(sources):
             if len(cases) > 2:
                 enums[cases] = m[1]
     for path, code in sources.items():
-        if not path.startswith("pkg/") or path.endswith("_tests.blood"):
+        if path.startswith("apps/") or path.endswith("_tests.blood"):
             continue
         for m in re.finditer(r"\[([\w.,\s]+)\]", code):
             cases = [name.split(".")[-1] for name in m[1].replace(",", " ").split()]
@@ -235,7 +261,7 @@ def table(heading):
 
 
 def names(cell):
-    return re.findall(r"`([\w-]+)`|\b(files)\b", cell)
+    return re.findall(r"`([\w.-]+)`|\b(files)\b", cell)
 
 
 def declared(manifest, field):
@@ -245,26 +271,45 @@ def declared(manifest, field):
     found = set()
     for dep in re.findall(r"Dep \{([^{}]*)\}", listed[0]) if listed else []:
         if "source:" not in dep:
-            found.add(re.search(r'name: "(\w+)', dep)[1])
+            name = re.search(r'name: "([\w.]+)', dep)[1]
+            found.add("ui" if name.startswith("ui.") else name)
     return found
 
 
+def circles(used):
+    """The packages that use each other, as lists of names."""
+    def reach(start):
+        seen, left = set(), [start]
+        while left:
+            for name in used.get(left.pop(), ()):
+                if name not in seen:
+                    seen.add(name)
+                    left.append(name)
+        return seen
+    far = {name: reach(name) for name in used}
+    return {tuple(sorted(n for n in far[name] if name in far.get(n, ()))) for name in far if name in far[name]}
+
+
 def uses():
-    """What is wrong with who uses whom, by package."""
+    """What is wrong with who uses whom, by package and rule."""
     asked = subprocess.run(
-        [ROOT / "b", "map", "pkg", "apps", "--deps", "--json", "--limit", "100000"], capture_output=True, text=True
+        [ROOT / "b", "map", *TOPS, "--deps", "--json", "--limit", "100000"], capture_output=True, text=True
     )
     if asked.returncode:
         sys.exit(f"style: blood map did not run\n{(asked.stdout + asked.stderr)[-2000:]}")
     wrong, used = collections.defaultdict(list), collections.defaultdict(set)
+    where_is = {called(file): where for where, file in manifests().items()}
+    name_of = {where: name for name, where in where_is.items()}
     order = {where: [a or b for a, b in names(cell)] for where, cell in table("Folders").items()}
     for edge in json.loads(asked.stdout)["deps"]:
         source, target = edge["from"], edge["to"]
-        if not ours(source + "/") or not target.startswith(("pkg/", "apps/")):
+        if not ours(source + "/") or package(target) not in name_of:
             continue
         where = package(source)
         if package(target) != where:
-            used[where].add(package(target).split("/")[1])
+            used[where].add(name_of[package(target)])
+            continue
+        if where.startswith("features/"):
             continue
         folders = [(path.split("/") + ["files"])[2] for path in (source, target)]
         missing = [f for f in folders if f not in order.get(where, [])]
@@ -277,8 +322,7 @@ def uses():
             if not list((ROOT / where).glob("*.blood" if folder == "files" else f"{folder}/**/*.blood")):
                 wrong[where].append(f"{where}: docs/STRUCTURE.md lists `{folder}`, which isn't there")
     listed = table("Uses")
-    for manifest in sorted(ROOT.glob("*/*/package.blood")):
-        where = package(manifest.relative_to(ROOT).as_posix())
+    for where, manifest in manifests().items():
         if not ours(where + "/"):
             continue
         deps, tests = (declared(manifest.read_text(), field) for field in ("deps", "test_deps"))
@@ -286,9 +330,27 @@ def uses():
             wrong[where].append(f"{where}/package.blood doesn't name `{name}`, which it uses")
         for name in sorted(deps - used[where]):
             wrong[where].append(f"{where}/package.blood names `{name}`, which only its tests use, if anything")
-        if {a for a, _ in names(listed.get(where, ""))} != deps | tests:
+        # The folder of a feature's package says what it may use.
+        if where.startswith("features/"):
+            if kind(where) not in MAY_USE:
+                wrong[where].append(f"{where}: a feature has `model`, `screens` and `live`")
+        elif {a for a, _ in names(listed.get(where, ""))} != deps | tests:
             wrong[where].append(f"{where}: docs/STRUCTURE.md and package.blood name different packages")
-    return wrong
+    crossed = collections.defaultdict(list)
+    for where, targets in used.items():
+        for name in sorted(targets):
+            if kind(where_is[name]) not in MAY_USE.get(kind(where), {kind(where_is[name])}):
+                crossed[where].append(f"{where} is a {kind(where)} package and uses `{name}`")
+    for circle in circles({name_of[where]: targets for where, targets in used.items()}):
+        crossed[where_is[circle[0]]].append(f"packages use each other: {', '.join(circle)}")
+    return wrong, crossed
+
+
+def outside(path, code):
+    """The lines that reach files, processes or the network from a model or a screen."""
+    if kind(package(path)) in ("model", "screens"):
+        for m in OUTSIDE.finditer(code):
+            yield f"{path}:{code.count(chr(10), 0, m.start()) + 1}: `{m[0]}` belongs to the live part"
 
 
 def docs():
@@ -309,7 +371,7 @@ def docs():
 
 def findings():
     found, sources = collections.defaultdict(list), {}
-    for top in ("apps", "pkg"):
+    for top in TOPS:
         for file in sorted((ROOT / top).rglob("*.blood")):
             path = file.relative_to(ROOT).as_posix()
             if not ours(path):
@@ -323,7 +385,8 @@ def findings():
                     found[package(path), "long"].append(f"{path}:{n}: {len(line)} characters")
             if not path.endswith("_tests.blood"):
                 found[package(path), "cases"] += hidden_cases(path, code)
-                if path.startswith("pkg/"):
+                found[package(path), "layers"] += outside(path, code)
+                if not path.startswith("apps/"):
                     found[package(path), "fields"] += bare_fields(path, code)
             for name, n, count in parameters(code):
                 if count > MOST_PARAMS:
@@ -340,8 +403,9 @@ def findings():
         m = re.match(r"([^\s:]+\.blood):\d+:\d+: warning lint\[", line)
         if m and ours(m[1]):
             found[package(m[1]), "lint"].append(line)
-    for where, all_ in uses().items():
-        found[where, "uses"] += sorted(set(all_))
+    for rule, wrong in zip(("uses", "layers"), uses()):
+        for where, all_ in wrong.items():
+            found[where, rule] += sorted(set(all_))
     found["docs", "docs"] += docs()
     for wrong in engine_files.differences(engine_files.upstream()):
         found["pkg/ui", "engine"].append(wrong)
