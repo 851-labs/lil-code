@@ -58,10 +58,11 @@ Blood, in `pkg/ui`:
 | `window/probe.blood` | times every frame, for the HUD, benches and replays |
 | `window/runner.blood` | the loop over all windows of the app |
 
-C, in `pkg/ui/mac`. An `.inc` is a part of `shell_mac.m`, `metal_mac.m` or another file, which includes it:
+C, in `pkg/ui/mac`. An `.inc` is a part of `shell_mac.m`, `metal_mac.m`, `a11y_mac.m` or another file, which includes it:
 
 | File | What it does |
 | --- | --- |
+| `a11y_parts_mac.h`, `a11y_actions_mac.inc`, `a11y_table_mac.inc`, `a11y_text_mac.inc` | what `a11y_mac.m` tells VoiceOver beyond upstream: actions and rotors, tables, and the text of fields |
 | `access_probe_mac.m` | a program that prints what VoiceOver is told, for `mac_access_tests.blood` |
 | `caret_mac.inc` | the caret in a layer that Core Animation blinks |
 | `cover_mac.inc` | leaves out the frames of a window that nobody can see |
