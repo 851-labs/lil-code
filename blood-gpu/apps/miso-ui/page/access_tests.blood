@@ -42,11 +42,17 @@ priv fn ringless(at: u64, mut seen: Vec<ui.Id>) -> Vec<str> {
             if turn.contains(stop) { break }
             turn.push(stop)
             if !stop.is_none() && !seen.contains(stop) { seen.push(stop) }
-            if kit.testing.ring_fault(w) is .Some(f) && !faults.contains(f) { faults.push(f.clone()) }
+            if kit.testing.ring_fault(w) is .Some(f) && !faults.contains(f) {
+                let has_sign = CARET_ONLY.any({ r => f.starts_with(r) }) && w.eph.caret is .Some(_)
+                if !has_sign { faults.push(f.clone()) }
+            }
         }
     }
     faults
 }
+/// The search at the top of a list needs no ring: it has no box of its own, and its caret shows that it has the
+/// keyboard, as in Spotlight. The test asks for that caret.
+priv const CARET_ONLY: [str; 1] = ["Search branches"]
 /// More than any section has.
 priv const TAB_STOPS: u64 = 80
 

@@ -1,7 +1,10 @@
 /// Pop-ups with a native menu, and combo boxes that can be searched.
 namespace miso_ui.combo
 
-pub enum Msg { Ask(u64), Access(u64), Branch(kit.ComboMsg), Bare(kit.ComboMsg), Labels(kit.ChipMsg) }
+pub enum Msg {
+    Ask(u64), Access(u64), Branch(kit.ComboMsg), Bare(kit.ComboMsg), Labels(kit.ChipMsg)
+    List(u64, kit.ComboPanelMsg)
+}
 
 pub struct State {
     access: u64 = 1
@@ -12,8 +15,12 @@ pub struct State {
     hide: bool = false
     labels: kit.ComboBox = kit.ComboBox.new()
     chosen_labels: Vec<str> = ["bug", "macos", "design"]
+    /// The lists that are part of the page, with a search each.
+    lists: Vec<kit.ComboState> = [kit.ComboState.searching("me"), kit.ComboState.searching("offline")]
 }
 
+priv const PROMPT: str = "Search branches…"
+priv const PANEL_H: f32 = 214.0
 const ACCESS: [str; 3] = ["Read Only", "Ask Before Edits", "Full Access"]
 
 priv fn branches(s: State) -> kit.ComboMenu {
@@ -114,11 +121,25 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.chips_field(mut v, "labels off", s.labels, marks, look, p) { move m => .Labels(move m) }
         }
     }
+    miso_ui.shelf(mut v, "Always open", 24.0, w, p) { mut v => panels(s, room, p, mut v) }
+}
+
+/// The list without its button. It keeps its size while the search leaves fewer.
+priv fn panels(s: State, room: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let menu = branches(s)
+    let look = kit.ComboPanel { prompt: PROMPT.clone() }
+    let size = ui.Size { h: PANEL_H, ..kit.combo_size(mut v, menu.options, look, p.m) }
+    let f = miso_ui.Flow { w: room, h: size.h, gap: 16.0 }
+    for i in 0..s.lists.len() {
+        f.slot(mut v, size.w) { mut v =>
+            kit.combo_panel(mut v, "panel", s.lists[i], menu, look, size, p) { move m => .List(i, move m) }
+        }
+    }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     kit.combo_menu(
-        mut v, "branch menu", s.branch, branches(s), kit.Combo { prompt: "Search branches…" }, p
+        mut v, "branch menu", s.branch, branches(s), kit.Combo { prompt: PROMPT.clone() }, p
     ) { move m =>
         .Branch(move m)
     }
@@ -145,6 +166,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Branch(m) => {
             let list = branches(s)
             if s.branch.on(move m, list, mut cmds) is .Some(pick) { s.chosen = pick.id.clone() }
+        }
+        .List(i, m) => {
+            let list = branches(s)
+            if s.lists[i].on(move m, list, mut cmds) is .Some(pick) { s.chosen = pick.id.clone() }
         }
         .Labels(m) => {
             let picked = kit.chips_on(mut s.labels, move m, labels(s), mut cmds)

@@ -1,10 +1,15 @@
-/// A formatted text with everything Markdown has, and the plain kinds: words and code.
+/// A formatted text with everything Markdown has, the plain kinds, and the finer points of each block by itself.
 namespace miso_ui.markdown
 
-pub enum Msg { Notes(kit.markdown.Msg), Words(kit.markdown.Msg), Source(kit.markdown.Msg) }
+pub enum Msg {
+    Notes(kit.markdown.Msg), Words(kit.markdown.Msg), Source(kit.markdown.Msg)
+    /// In the sample with this number.
+    Sample(u64, kit.markdown.Msg)
+}
 
 pub struct State {
-    notes: kit.markdown.State, words: kit.markdown.State, source: kit.markdown.State, said: str = ""
+    notes: kit.markdown.State, words: kit.markdown.State, source: kit.markdown.State
+    samples: Vec<kit.markdown.State>, said: str = ""
 }
 
 const NOTES: str = """
@@ -54,6 +59,56 @@ Back by noon.
 [^1]: Fifty metres up in all, by the *new* path.
 """
 
+/// What the document above has no room for, each with a name.
+const SAMPLES: [(str, str); 7] = [
+    ("Headings", """
+# First level
+
+## Second level
+
+### Third level
+
+#### Fourth level
+
+##### Fifth level
+
+###### Sixth level
+""")
+    ("Lines", """
+Lines that wrap in the source
+join in one paragraph.
+
+A backslash at the end\\
+starts a new line, with ***both*** kinds of emphasis.
+""")
+    ("Lists", """
+3. A list can start at three
+4. And hold others
+   - With bullets
+     - Two levels down
+   - And back
+5. Before it goes on
+""")
+    ("Links", """
+[A page](https://example.org) and [a reference][guide], with the address of each in a tip.
+
+https://example.org/river
+
+[guide]: https://example.org/guide
+""")
+    ("Missing image", """
+![A heron in the reeds](heron.jpg)
+""")
+    ("Escapes", """
+\\*Stars\\* &amp; \\_lines\\_ stay as they are, and so does <em>HTML</em>.
+""")
+    ("Indented code", """
+    Trail/
+      Route.swift
+      Notes.md
+""")
+]
+
 pub fn start() -> State {
     let assets = kit.markdown.Assets {}
     assets.images.insert("lake.png", kit.images.sample_landscapes()[0].clone())
@@ -61,6 +116,7 @@ pub fn start() -> State {
         notes: kit.markdown.State.with(NOTES, assets)
         words: kit.markdown.State.plain("Words as they are: **no** marks are read here.")
         source: kit.markdown.State.code("let stops = [\"Bridge\", \"Mill\"]\nprint(stops.count) // 2", "swift")
+        samples: [kit.markdown.State.new(text) for (_, text) in SAMPLES]
     }
 }
 
@@ -86,6 +142,14 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             let _ = s.source.draw(p, mut v, "Code", room)
         }
     }
+    for i in 0..SAMPLES.len {
+        let name = SAMPLES[i].0
+        miso_ui.shelf(mut v, name, 24.0, w, p) { mut v =>
+            v.scope("sample", |move m: kit.markdown.Msg| -> Msg { .Sample(i, move m) }) { mut v =>
+                let _ = s.samples[i].draw(p, mut v, name, room)
+            }
+        }
+    }
 }
 /// The tips belong over the whole window.
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -109,6 +173,12 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let _ = cmds.scope(|move m: kit.markdown.Msg| -> Msg { .Source(move m) }) { mut c =>
                 s.source.on(move m, mut c)
             }
+        }
+        .Sample(i, m) => {
+            let ask = cmds.scope(|move m: kit.markdown.Msg| -> Msg { .Sample(i, move m) }) { mut c =>
+                s.samples[i].on(move m, mut c)
+            }
+            if ask is .Some(.Open(page)) { s.said = "Would open $page" }
         }
     }
 }
