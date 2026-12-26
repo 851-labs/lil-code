@@ -4,8 +4,8 @@
 ///     let held = std.sync.Mutex.new(live.browser.FilesLink.new(line))
 ///     provide { live.browser.MacFolders(held), live.browser.MacJobs(held), .. } { .. }
 ///
-/// `live.browser.serve_unseen(way, .around(home, data, disks))` runs in the background meanwhile, and never leaves these
-/// folders. `data` is the app's own. `line.close(move way)` ends it. Another line is another world, with its own
+/// `live.browser.serve_unseen(way, .around(home, data, disks))` runs in the background meanwhile, and never leaves
+/// these folders. `data` is the app's own. `line.close(move way)` ends it. Another line is another world, with its own
 /// tickets.
 namespace live.browser
 
