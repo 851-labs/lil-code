@@ -9,24 +9,25 @@ priv const SAMPLES: [str; 12] = [
     "tree.blood", "shaders.metal", "package.json", "list.test.ts", "list.ts", "README.md", "AGENTS.md", "Cargo.lock"
     "LICENSE", ".gitignore", "gradlew", "unknown.xyz"
 ]
-priv const CELL_W: f32 = 118.0
+priv const LEAST: f32 = 118.0
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
+    let wide = miso_ui.column_width(room, LEAST, 8.0)
     miso_ui.shelf(mut v, "All", 26.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 26.0, gap: 8.0 }
         for icon in tree_icons.Icon.values() {
-            f.slot(mut v, CELL_W) { mut v => cell(mut v, icon, p) }
+            f.slot(mut v, wide) { mut v => cell(mut v, icon, wide, p) }
         }
     }
     miso_ui.shelf(mut v, "By name", 26.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 26.0, gap: 8.0 }
-        for name in SAMPLES { f.slot(mut v, CELL_W) { mut v => row(mut v, name, false, p) } }
+        for name in SAMPLES { f.slot(mut v, wide) { mut v => row(mut v, name, false, wide, p) } }
     }
     // The color of the words, or some of them would be lost on the blue.
     miso_ui.shelf(mut v, "Selected", 26.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 26.0, gap: 8.0 }
-        for name in SAMPLES { f.slot(mut v, CELL_W) { mut v => row(mut v, name, true, p) } }
+        for name in SAMPLES { f.slot(mut v, wide) { mut v => row(mut v, name, true, wide, p) } }
     }
     miso_ui.shelf(mut v, "Sizes", 60.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 60.0, gap: 10.0 }
@@ -43,26 +44,26 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 /// The icon in gray, in its colors, and what it is called.
-priv fn cell(mut v: ui.View<Msg>, icon: tree_icons.Icon, p: kit.Palette) {
-    v.stack("cell", ui.Box { w: .Fixed(CELL_W), h: .Fixed(26.0) }) { mut v =>
+priv fn cell(mut v: ui.View<Msg>, icon: tree_icons.Icon, wide: f32, p: kit.Palette) {
+    v.stack("cell", ui.Box { w: .Fixed(wide), h: .Fixed(26.0) }) { mut v =>
         let name = icon.name()
         v.describe_role(.Label)
         v.describe_name(name)
         let font = p.font(.Subheadline)
-        let words = kit.shorten(mut v, name, font, CELL_W - 46.0, .End)
+        let words = kit.shorten(mut v, name, font, wide - 46.0, .End)
         let line = p.line(.Subheadline)
-        let at = ui.Rect.new(46.0, std.f32.floor((26.0 - line) / 2.0), CELL_W - 46.0, line)
+        let at = ui.Rect.new(46.0, std.f32.floor((26.0 - line) / 2.0), wide - 46.0, line)
         kit.place_text(mut v, "name", words, at, font, p.secondary)
         kit.icon_at(mut v, "plain", icon.symbol(.Plain), kit.IconLook { x: 10.0, ink: p.secondary }, p)
         kit.icon_at(mut v, "colored", icon.symbol(.Colored), kit.IconLook { x: 32.0, ink: p.secondary }, p)
     }
 }
-priv fn row(mut v: ui.View<Msg>, name: str, chosen: bool, p: kit.Palette) {
+priv fn row(mut v: ui.View<Msg>, name: str, chosen: bool, wide: f32, p: kit.Palette) {
     let look = ui.Style { radius: p.m.radii.row, bg: if chosen { .Some(p.accent) } else { .None } }
-    v.stack("row", ui.Box { w: .Fixed(CELL_W), h: .Fixed(26.0), style: v.style(look) }) { mut v =>
+    v.stack("row", ui.Box { w: .Fixed(wide), h: .Fixed(26.0), style: v.style(look) }) { mut v =>
         let ink = if chosen { p.on_accent } else { p.label }
         let line = p.line(.Body)
-        let at = ui.Rect.new(26.0, std.f32.floor((26.0 - line) / 2.0), CELL_W - 26.0, line)
+        let at = ui.Rect.new(26.0, std.f32.floor((26.0 - line) / 2.0), wide - 26.0, line)
         kit.place_text(mut v, "name", name, at, p.font(.Body), ink)
         let icon = kit.IconLook { x: 13.0, ink, plain: chosen }
         kit.icon_at(mut v, "icon", tree_icons.symbol(name, .File, .Colored), icon, p)

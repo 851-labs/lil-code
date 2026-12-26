@@ -38,6 +38,12 @@ fn shelf<Msg>(mut v: ui.View<Msg>, name: str, h: f32, w: f32, p: kit.Palette, bo
     v.end(move outer)
 }
 
+/// How wide a cell is where as many as fit share a line of `w`, none narrower than `least`.
+fn column_width(w: f32, least: f32, gap: f32) -> f32 {
+    let n = std.f32.max(1.0, std.f32.floor((w + gap) / (least + gap)))
+    std.f32.floor((w + gap) / n) - gap
+}
+
 /// Places controls in lines that break where the next one doesn't fit. It belongs to an open stack, `w` wide.
 struct Flow { w: f32, h: f32, gap: f32 = 8.0, x: f32 = 0.0, y: f32 = 0.0, n: u64 = 0 }
 

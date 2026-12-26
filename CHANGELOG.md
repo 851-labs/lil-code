@@ -51,6 +51,7 @@
 - Drag selected text in the message field of the Metal prototype to move it, or copy it to other apps.
 - Use shortcuts on non-Latin keyboards, your own text key bindings, Emoji & Symbols and Globe keys in the Metal prototype.
 - Find commands by a few of their letters, with the ones you ran lately first, in the Metal prototype.
+- Show two sets of icons in Miso UI: calm ones for trees, in gray and in color, and over 300 colorful ones for files and folders.
 
 ## 0.2.0 · 2026-12-24
 

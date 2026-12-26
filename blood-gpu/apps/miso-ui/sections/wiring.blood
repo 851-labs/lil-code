@@ -376,10 +376,18 @@ fn catalog() -> Vec<Section> {
         }
         Section {
             group: "Content", id: "tree-icons", title: "Tree Icons", symbol: .Doc
-            note: "One for each kind of file, by its name: in colors, and in the color of the words."
+            note: "One for each kind of file, by its name: in gray and in color. Made for long lists."
             words: "folder tree explorer language pierre"
             draw: { l, w, p, mut v =>
                 v.scope("tree-icons", LiveMsg.TreeIcons) { mut v => tree_marks.draw(l.tree_marks, w, p, mut v) }
+            }
+        }
+        Section {
+            group: "Content", id: "file-icons", title: "File Icons", symbol: .Folder
+            note: "A larger set in many colors, with a folder for each purpose, open and closed."
+            words: "folder badge language material"
+            draw: { l, w, p, mut v =>
+                v.scope("file-icons", LiveMsg.FileIcons) { mut v => file_marks.draw(l.file_marks, w, p, mut v) }
             }
         }
         Section {
@@ -569,6 +577,7 @@ struct Live {
     tables: tables.State = tables.start()
     symbols: symbols.State = symbols.State {}
     tree_marks: tree_marks.State = tree_marks.State {}
+    file_marks: file_marks.State = file_marks.State {}
     images: images.State = images.State {}
     skeletons: skeletons.State = skeletons.State {}
     diff: diff.State = diff.start()
@@ -635,6 +644,7 @@ enum LiveMsg {
     Tables(tables.Msg)
     Symbols(symbols.Msg)
     TreeIcons(tree_marks.Msg)
+    FileIcons(file_marks.Msg)
     Images(images.Msg)
     Skeletons(skeletons.Msg)
     Diff(diff.Msg)
@@ -725,6 +735,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Tables(m) => cmds.scope(LiveMsg.Tables) { mut c => tables.on(mut l.tables, move m, mut c) }
         .Symbols(m) => cmds.scope(LiveMsg.Symbols) { mut c => symbols.on(mut l.symbols, move m, mut c) }
         .TreeIcons(m) => cmds.scope(LiveMsg.TreeIcons) { mut c => tree_marks.on(mut l.tree_marks, move m, mut c) }
+        .FileIcons(m) => cmds.scope(LiveMsg.FileIcons) { mut c => file_marks.on(mut l.file_marks, move m, mut c) }
         .Images(m) => cmds.scope(LiveMsg.Images) { mut c => images.on(mut l.images, move m, mut c) }
         .Skeletons(m) => cmds.scope(LiveMsg.Skeletons) { mut c => skeletons.on(mut l.skeletons, move m, mut c) }
         .Diff(m) => cmds.scope(LiveMsg.Diff) { mut c => diff.on(mut l.diff, move m, mut c) }

@@ -66,7 +66,9 @@ priv fn Desk.named(d: Desk, i: u64, name: str) -> ui.Rect {
 }
 
 /// Sections that only show something.
-priv fn only_shows(id: str) -> bool { id == "symbols" || id == "typography" || id == "colors" || id == "tree-icons" }
+priv fn only_shows(id: str) -> bool {
+    match id { "symbols" | "typography" | "colors" | "tree-icons" | "file-icons" => true, _ => false }
+}
 
 test "every section has controls, and all of them have names" {
     let d = Desk.make()
