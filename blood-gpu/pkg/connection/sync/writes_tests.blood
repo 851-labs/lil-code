@@ -1,0 +1,171 @@
+/// What each command sends, and that a real server takes it.
+namespace connection.sync
+
+/// A connection that offers every command and never sends one.
+priv fn offering() -> Api needs {
+    std.sys.Fs, connection.service.Secrets, std.sys.Env
+} fails { connection.service.Failure, std.sys.IoError } {
+    let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+    defer std.r#test.TempDir.close_quiet(move folder)
+    let a = connected(folder.path())?
+    a.hello.max_request_bytes = 1000
+    a.methods = [c.method() for c in Command.values()]
+    a
+}
+
+test "commands carry only what they mean" {
+    provide { std.sys.Host, connection.service.Secrets.Memory } {
+        let a = offering()?
+        assert a.start_thread(
+            core.RequestId.new("r"), ThreadStart { agent: "codex", account: .Some(.new("a")) }, .None, "hi"
+        )?.body
+            == r#"{"requestId":"r","location":{"kind":"local"},"agent":"codex","accountId":"a","access":"none","prompt":"hi"}"#
+        assert a.start_thread(
+            core.RequestId.new("r"), ThreadStart { project: .Some(.new("p")), worktree: .Some("main") }, .Ask, "hi"
+        )?.body
+            == r#"{"requestId":"r","projectId":"p","location":{"kind":"newWorktree","base":"main"},"access":"edit","prompt":"hi"}"#
+        let reply = a.reply(core.RequestId.new("r"), core.ThreadId.new("t"), core.TurnId.new("u"), .ReadOnly, "more")?
+        assert reply.body == r#"{"requestId":"r","threadId":"t","access":"read","expectedHeadTurnId":"u","prompt":"more"}"#
+        assert reply.authority == .Owner
+        // The end of the list has no `before`.
+        assert a.arrange(
+            core.RequestId.new("r"), .Reorder { id: .new("s"), before: .None }
+        )?.body == r#"{"requestId":"r","sectionId":"s"}"#
+        let place = a.arrange(
+            core.RequestId.new("r")
+            .Place { thread: .new("t"), destination: .Section { id: .new("s"), spot: .Before(.new("b")) } }
+        )?
+        assert place.body == r#"{"requestId":"r","threadId":"t","placement":{"kind":"section","sectionId":"s","beforeThreadId":"b"}}"#
+        assert place.authority == .Reader
+    }
+}
+
+test "each command names exactly its own fields" {
+    provide { std.sys.Host, connection.service.Secrets.Memory } {
+        let a = offering()?
+        let id = core.RequestId.new("r")
+        let turn = Receipt { thread_id: core.ThreadId.new("t"), turn_id: core.TurnId.new("u") }
+        assert a.steer(id, turn, "faster")?.body
+            == r#"{"requestId":"r","threadId":"t","turnId":"u","prompt":"faster"}"#
+        assert a.stop_turn(id, turn)?.body == r#"{"requestId":"r","threadId":"t","turnId":"u"}"#
+        let edits: Vec<(model.workspace.SidebarEdit, str)> = [
+            (.Group(.Host), r#""groupBy":"host""#)
+            (.Create { id: .new("temporary"), name: "Work" }, r#""name":"Work""#)
+            (.Rename { id: .new("s"), name: "Later" }, r#""sectionId":"s","name":"Later""#)
+            (.Reorder { id: .new("s"), before: .Some(.new("b")) }, r#""sectionId":"s","beforeSectionId":"b""#)
+            (.Remove(.new("s")), r#""sectionId":"s""#)
+            (.Title { thread: .new("t"), title: "Greeting" }, r#""threadId":"t","title":"Greeting""#)
+            // False is a value here, not a missing one.
+            (.Pin { thread: .new("t"), pinned: false }, r#""threadId":"t","pinned":false"#)
+            (.Archive { thread: .new("t"), archived: false }, r#""threadId":"t","archived":false"#)
+            (.Place { thread: .new("t"), destination: .Pinned(.End) }, r#""threadId":"t","placement":{"kind":"pinned"}"#)
+            (.Place { thread: .new("t"), destination: .Ungrouped }, r#""threadId":"t","placement":{"kind":"default"}"#)
+        ]
+        for (edit, fields) in edits { assert a.arrange(id, edit)?.body == "{\"requestId\":\"r\",$fields}" }
+    }
+}
+
+test "only a one-time approval can be allowed" {
+    provide { std.sys.Host, connection.service.Secrets.Memory } {
+        let a = offering()?
+        let shown = ApprovalRecord {
+            thread_id: core.ThreadId.new("t"), turn_id: core.TurnId.new("u"), approval_id: .new("a"), agent: "codex"
+            cwd: "/", action: "{}", scope: "once", choices: ["allowOnce", "deny"], expires_at: 0
+        }
+        assert a.decide(core.RequestId.new("r"), shown, true)?.body.contains(r#""decision":"allowOnce""#)
+        let lasting = ApprovalRecord { scope: "session", ..shown }
+        assert (try a.decide(core.RequestId.new("r"), lasting, true)) is .Err(_)
+        assert a.decide(core.RequestId.new("r"), lasting, false)?.body.contains(r#""decision":"deny""#)
+    }
+}
+
+/// Reads until the conversation's latest turn is in `state`.
+fn Api.wait(
+    a: Api, thread: core.ThreadId, state: Status
+) -> Transcript needs { Host } fails { connection.service.Failure } {
+    for _ in 0..2000 {
+        let page = a.transcript(thread, .None)?
+        if page.thread.state() == state { return page }
+    }
+    fail .Unconfirmed
+}
+
+test "real server: turns are steered, stopped, approved and never doubled" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.sync.Transport.Http } {
+        let program = connection.service.server_program()
+        if program.is_empty() { return }
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        provide { connection.service.Helper.Program(program), connection.service.Secrets.Memory } {
+            let p = connection.service.new_profile(folder)?
+            let e = p.ensure(connection.service.Launch {})?
+            defer { p.stop(e) ?? () }
+            let a = Api.connect(p, e, 0, connection.service.LocalFiles { folder: folder.path() })?
+            let start = a.start_thread(fresh_request()?, ThreadStart { agent: "fake" }, .None, "wait")?
+            let first = a.command<Receipt>(start)?
+            assert a.command<Receipt>(start)? == first
+
+            let thread = first.thread_id
+            let _ = a.wait(thread, .Running)?
+            let _ = a.send(a.steer(fresh_request()?, first, "faster")?)?
+            let done = a.wait(thread, .Completed)?
+            assert done.items.view_of().any({ i => i.text.contains("faster") })
+
+            // A reply to what the person saw. The same reply after someone else's is stale.
+            let next = a.command<Receipt>(a.reply(fresh_request()?, thread, first.turn_id, .None, "wait")?)?
+            let _ = a.send(a.stop_turn(fresh_request()?, next)?)?
+            let _ = a.wait(thread, .Cancelled)?
+            let late = try a.send(a.reply(fresh_request()?, thread, first.turn_id, .None, "again")?)
+            assert late is .Err(f) && f.is_code("stale_turn")
+            assert a.outbox.unresolved().is_empty()
+
+            let _ = a.send(a.reply(fresh_request()?, thread, next.turn_id, .None, "ask")?)?
+            let waiting = a.wait(thread, .Waiting)?
+            let _ = a.send(a.decide(fresh_request()?, waiting.pending[0], false)?)?
+            assert a.wait(thread, .Completed)?.items.view_of().any({ i => i.text == "denied" })
+        }
+    }
+}
+
+test "real server: the sidebar takes each kind of edit" {
+    provide { std.sys.Host, std.tasks.PoolTasks, connection.sync.Transport.Http } {
+        let program = connection.service.server_program()
+        if program.is_empty() { return }
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        provide { connection.service.Helper.Program(program), connection.service.Secrets.Memory } {
+            let p = connection.service.new_profile(folder)?
+            let e = p.ensure(connection.service.Launch {})?
+            defer { p.stop(e) ?? () }
+            let a = Api.connect(p, e, 0, connection.service.LocalFiles { folder: folder.path() })?
+            let thread = a.command<Receipt>(
+                a.start_thread(fresh_request()?, ThreadStart { agent: "fake" }, .None, "hi")?
+            )?.thread_id
+            let work = a.command<NewSection>(
+                a.arrange(fresh_request()?, .Create { id: .new(""), name: "Work" })?
+            )?.section_id
+            let home = a.command<NewSection>(
+                a.arrange(fresh_request()?, .Create { id: .new(""), name: "Home" })?
+            )?.section_id
+            let edits: Vec<model.workspace.SidebarEdit> = [
+                .Group(.Project)
+                .Rename { id: work.clone(), name: "Later" }
+                .Reorder { id: home.clone(), before: .Some(work) }
+                .Place { thread: thread.clone(), destination: .Section { id: home.clone(), spot: .End } }
+                .Title { thread: thread.clone(), title: "Greeting" }
+            ]
+            for edit in edits { let _ = a.send(a.arrange(fresh_request()?, edit)?)? }
+            let after = a.sidebar()?
+            assert after.group_by == "project" && [s.name.clone() for s in after.sections] == ["Home", "Later"]
+            assert after.sections[0].thread_ids == [thread.clone()] && a.threads()?[0].title == "Greeting"
+
+            let _ = a.wait(thread, .Completed)?
+            let more: Vec<model.workspace.SidebarEdit> = [
+                .Pin { thread: thread.clone(), pinned: true }, .Remove(home)
+                .Archive { thread: thread.clone(), archived: true }
+            ]
+            for edit in more { let _ = a.send(a.arrange(fresh_request()?, edit)?)? }
+            assert a.sidebar()?.sections.len() == 1 && a.threads()?[0].archived
+        }
+    }
+}

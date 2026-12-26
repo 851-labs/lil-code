@@ -1,0 +1,180 @@
+/// The accounts and projects this app has set up on its server, the programs it runs and the folder
+/// each project was. The server's port and instance change with every start. These records don't.
+namespace connection.service
+
+@derive(std.Json, Eq)
+struct LocalSettings {
+    /// The server these records belong to.
+    device: str
+    projects: Vec<SavedProject> = []
+    /// The newest connection comes first.
+    accounts: Vec<SavedAccount> = []
+    /// The server runs with one program for each provider.
+    tools: Vec<SavedTool> = []
+    /// Where a window went last. The first window opens there next time.
+    last: Place = Place {}
+}
+/// Where a window is.
+@derive(std.Json, Eq) pub struct Place {
+    pub project: Option<core.ProjectId> = .None
+    pub account: Option<core.AccountId> = .None
+}
+@derive(std.Json, Eq) pub struct SavedProject { pub id: core.ProjectId, pub folder: ProjectFolder }
+
+@derive(std.Json, Eq) pub struct SavedAccount {
+    pub id: core.AccountId
+    pub provider: str
+    pub key: bool
+    pub model: str = ""
+}
+@derive(std.Json, Eq) struct SavedTool { provider: str, path: str }
+
+/// Where this app keeps its own things, and the home folder of the person it works for.
+pub struct LocalFiles {
+    pub folder: str
+    pub home: str = "/"
+    /// The person's short name, for a provider's sign-in.
+    pub user: str = ""
+    /// Where to look for programs. Nothing finds none.
+    pub search: Option<ToolSearch> = .None
+}
+priv const SETTINGS_NAME: str = "Accounts.json"
+priv const SETTINGS_LIMIT: u64 = 65_536
+
+/// Nothing before the first save.
+fn LocalFiles.settings(f: LocalFiles) -> Option<LocalSettings> needs { std.sys.Fs } fails { Failure } {
+    let path = std.path.join(f.folder, SETTINGS_NAME)
+    let text = (read_private(path, SETTINGS_LIMIT) ?? fail setup(.Settings)) ?? return .None
+    let settings = std.json.decode<LocalSettings>(text) ?? fail setup(.Settings)
+    if !settings.is_valid() { fail setup(.Settings) }
+    .Some(settings)
+}
+/// Whether nothing was ever set up. Settings that can't be read once held something.
+/// Only tests call this until the app connects to the server.
+fn LocalFiles.is_new(f: LocalFiles) -> bool needs { std.sys.Fs } {
+    match try f.settings() {
+        .Ok(.Some(s)) => s.projects.is_empty() && s.accounts.is_empty()
+        .Ok(.None) => true
+        .Err(_) => false
+    }
+}
+/// The records for this server, empty at first. Another server's are never mixed in.
+fn LocalFiles.settings_for(f: LocalFiles, device: str) -> LocalSettings needs { std.sys.Fs } fails { Failure } {
+    let settings = f.settings()? ?? LocalSettings { device: device.clone() }
+    if settings.device != device { fail problem(.Changed) }
+    settings
+}
+fn LocalFiles.save(f: LocalFiles, settings: LocalSettings) needs { std.sys.Fs } fails { Failure } {
+    let text = std.json.encode(settings)
+    if !settings.is_valid() || text.len() > SETTINGS_LIMIT { fail setup(.Settings) }
+    write_private(f.folder, SETTINGS_NAME, text) ?? fail setup(.Settings)
+}
+
+priv fn LocalSettings.is_valid(s: LocalSettings) -> bool {
+    let ids: Vec<core.ProjectId> = []
+    let paths: Vec<str> = []
+    for p in s.projects {
+        if p.id.is_empty() || ids.contains(p.id) || paths.contains(p.folder.path) { return false }
+        ids.push(p.id.clone())
+        paths.push(p.folder.path.clone())
+    }
+    let seen: Vec<str> = []
+    for a in s.accounts {
+        // A provider's own program has one sign-in.
+        let same = if a.key { a.id.text.clone() } else { a.provider.clone() }
+        if a.id.is_empty() || model.accounts.LocalProvider.find(a.provider) is .None || seen.contains(same) {
+            return false
+        }
+        seen.push(same)
+    }
+    !s.device.is_empty()
+}
+
+fn LocalSettings.project(s: LocalSettings, id: core.ProjectId) -> Option<SavedProject> {
+    s.projects.find({ p => p.id == id })
+}
+/// The newest choice wins over an older record of the same project or the same path.
+fn LocalSettings.remember_project(mut s: LocalSettings, project: SavedProject) {
+    s.projects.retain { p => p.id != project.id && p.folder.path != project.folder.path }
+    s.projects.push(project.clone())
+}
+
+/// Records a connection that the server confirmed, and makes it the newest.
+fn LocalSettings.remember_account(
+    mut s: LocalSettings
+    id: core.AccountId
+    choice: model.accounts.AccountChoice
+) fails { Failure } {
+    let next = SavedAccount {
+        id: id.clone(), provider: choice.provider.id(), key: !choice.is_subscription(), model: choice.model.clone()
+    }
+    if s.accounts.find({ a => a.id == id }) is .Some(old) && (old.provider != next.provider || old.key != next.key) {
+        fail setup(.AccountChanged)
+    }
+    s.accounts.retain { a => a.id != next.id && (next.key || a.key || a.provider != next.provider) }
+    // The front is always there.
+    s.accounts.insert(0, next) ?? ()
+    s.use_tools(choice.tools)
+}
+fn LocalSettings.use_tools(mut s: LocalSettings, tools: Vec<model.accounts.ToolPath>) {
+    s.tools = [SavedTool { provider: t.provider.id(), path: t.path.clone() } for t in tools]
+}
+/// The newest connection as a choice in Settings.
+fn LocalSettings.choice(s: LocalSettings, tools: Vec<model.accounts.ToolPath>) -> Option<model.accounts.AccountChoice> {
+    let saved = s.accounts.get_cloned(0) ?? return .None
+    let provider = model.accounts.LocalProvider.find(saved.provider) ?? return .None
+    let choice = model.accounts.AccountChoice {
+        provider, executable: model.accounts.tool_path(tools, provider), tools: tools.clone()
+        key_account_id: if saved.key { .Some(saved.id.clone()) } else { .None }, model: saved.model.clone()
+    }
+    if choice.is_valid() { .Some(choice) } else { .None }
+}
+
+fn LocalFiles.detect(f: LocalFiles) -> Vec<model.accounts.ToolPath> needs { std.sys.Fs } {
+    if f.search is .Some(s) { s.detect() } else { [] }
+}
+/// The programs in use: exactly the ones of the last connection, or everything that is found. A
+/// server that started with one more would be in the way of that connection.
+fn LocalFiles.tools(f: LocalFiles) -> Vec<model.accounts.ToolPath> needs { std.sys.Fs } {
+    let saved = if (try f.settings()) is .Ok(.Some(s)) { s.tools.clone() } else { [] }
+    let tools: Vec<model.accounts.ToolPath> = []
+    for tool in saved {
+        let Option.Some(provider) = model.accounts.LocalProvider.find(tool.provider) else { continue }
+        if is_native_tool(tool.path) { tools.push(model.accounts.ToolPath { provider, path: tool.path.clone() }) }
+    }
+    if tools.is_empty() { f.detect() } else { tools }
+}
+/// How to start a new server. Without a search it runs no provider.
+fn LocalFiles.launch(f: LocalFiles) -> Launch needs { std.sys.Fs } {
+    if f.search is .None { Launch {} } else { Launch.of(f.tools()) }
+}
+
+/// What became of a project's folder since it was added.
+pub struct KnownFolder { pub project: core.ProjectId, pub binding: str, pub is_current: bool }
+/// What a snapshot takes from the settings.
+pub struct Known {
+    pub folders: Vec<KnownFolder> = []
+    pub accounts: Vec<SavedAccount> = []
+    pub last: Place = Place {}
+}
+
+/// Fails when the folder of a project was replaced. The server can't be asked: it only looks once
+/// a turn starts, and reports what it finds as a lost checkout.
+fn LocalFiles.verify_project(
+    f: LocalFiles
+    device: str
+    project: core.ProjectId
+) needs { std.sys.Fs } fails { Failure } {
+    if f.settings_for(device)?.project(project) is .Some(p) { p.folder.verify(f.home)? }
+}
+fn LocalFiles.known(f: LocalFiles, device: str) -> Known needs { std.sys.Fs } fails { Failure } {
+    let settings = f.settings_for(device)?
+    let folders = [
+        KnownFolder {
+            project: p.id.clone(), binding: p.folder.identity.text()
+            is_current: (try p.folder.verify(f.home)) is .Ok(_)
+        }
+        for p in settings.projects
+    ]
+    Known { folders, accounts: settings.accounts.clone(), last: settings.last.clone() }
+}

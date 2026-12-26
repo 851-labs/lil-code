@@ -1,0 +1,91 @@
+/// The way from the app's thread to the two tasks that set up accounts and sign in, for the accounts form and for the
+/// windows:
+///
+///     let (line, ways) = live.accounts.line()
+///     scope {
+///         let work = fork { live.accounts.serve(ways, config) }
+///         ..
+///     }
+///     line.close(move ways)
+namespace live.accounts
+
+/// What came of something, for the one who asked.
+pub struct Heard { pub asker: Asker, pub ticket: core.Ticket, pub news: News }
+pub enum News { Setup(SetupAnswer), SignIn(SignInEnd) }
+
+pub struct Line {
+    priv setups: connection.link.Line<SetupNote, Heard>
+    priv sign_ins: connection.link.Line<SignInNote, Heard>
+}
+/// The background end of a line, on its way to the task that serves it.
+pub linear struct Ways {
+    priv setups: std.sync.Channel<connection.link.Far<SetupNote, Heard>>
+    priv sign_ins: std.sync.Channel<connection.link.Far<SignInNote, Heard>>
+}
+pub fn line() -> (Line, std.sync.Channel<Ways>) {
+    let (setups, first) = connection.link.line<SetupNote, Heard>()
+    let (sign_ins, second) = connection.link.line<SignInNote, Heard>()
+    (Line { setups: move setups, sign_ins: move sign_ins }, pack(move first, move second))
+}
+fn pack(
+    move setups: std.sync.Channel<connection.link.Far<SetupNote, Heard>>
+    move sign_ins: std.sync.Channel<connection.link.Far<SignInNote, Heard>>
+) -> std.sync.Channel<Ways> {
+    let ways = std.sync.Channel.unbounded<Ways>()
+    match ways.try_send(Ways { setups: move setups, sign_ins: move sign_ins }) {
+        .Ok(_) => ()
+        .Err(.Full { item } | .Closed { item }) => end_ways(move item)
+    }
+    move ways
+}
+
+/// Works until the task is cancelled. A sign-in can take minutes, so it has a task of its own.
+pub fn serve(
+    line: std.sync.Channel<Ways>
+    config: connection.sync.LinkConfig
+) needs { connection.sync.Host, connection.link.Wake, Browser, std.tasks.Tasks } {
+    let ends = line.recv() ?? return
+    let Ways { setups, sign_ins } = move ends
+    scope {
+        let signer = fork { sign_in(sign_ins, config) }
+        arrange(setups, config)
+        std.tasks.Task.join_ok(move signer)
+    }
+    end_ways(Ways { setups: move setups, sign_ins: move sign_ins })
+}
+
+pub fn Line.arrange(l: Line, asker: Asker, ticket: core.Ticket, move job: SetupJob) {
+    l.setups.send(SetupNote { asker, ticket, job: move job })
+}
+/// Starts a provider's own sign-in, which opens the browser. Without a `program` it is the one in use.
+pub fn Line.sign_in(
+    l: Line, asker: Asker, ticket: core.Ticket, provider: model.accounts.LocalProvider, program: Option<str>
+) {
+    l.sign_ins.send(.Start { asker, ticket, provider, program: program.clone() })
+}
+/// Ends a sign-in. The answer still comes.
+pub fn Line.cancel_sign_in(l: Line, asker: Asker, ticket: core.Ticket) { l.sign_ins.send(.Cancel { asker, ticket }) }
+/// What happened since the last call, for one of those who ask.
+pub fn Line.take(l: Line, asker: Asker) -> Vec<Heard> {
+    let out = l.setups.take_if({ h => h.asker == asker })
+    out.append_move(l.sign_ins.take_if({ h => h.asker == asker }))
+    out
+}
+/// Ends the sign-ins, for an app that is about to quit. Gives up at `until`, in the clock's milliseconds.
+pub fn Line.settle(l: Line, until: u64) -> bool needs { std.sys.Clock } {
+    l.sign_ins.settle(until, { round => SignInNote.Settle { round } })
+}
+/// Ends the line, after its task was cancelled.
+pub fn Line.close(l: Line, move ways: std.sync.Channel<Ways>) {
+    l.setups.let_go()
+    l.sign_ins.let_go()
+    unpack(move ways)
+}
+fn unpack(move ways: std.sync.Channel<Ways>) {
+    std.sync.Channel.close_drain(move ways) { move ends => end_ways(move ends) }
+}
+priv fn end_ways(move ways: Ways) {
+    let Ways { setups, sign_ins } = move ways
+    connection.link.end_way<SetupNote, Heard>(move setups)
+    connection.link.end_way<SignInNote, Heard>(move sign_ins)
+}

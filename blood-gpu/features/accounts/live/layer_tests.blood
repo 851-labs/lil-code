@@ -1,0 +1,66 @@
+/// The accounts service over a whole link, with a server and a browser that the test plays.
+namespace live.accounts
+
+/// The person signs in at once, unless the sign-in is stopped first.
+layer QuickBrowser: live.accounts.Browser needs { connection.sync.Stage } {
+    fn sign_in(
+        l: live.accounts.Login, files: connection.service.LocalFiles, stop: () -> bool
+    ) -> live.accounts.SignInEnd {
+        if stop() { return .Cancelled }
+        connection.sync.Stage.set(connection.sync.Peer { status: "ready", ..connection.sync.Stage.look() })
+        .SignedIn
+    }
+}
+test "the live layer keeps the contract, and leaves the windows' answers to the windows" {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, connection.sync.NoServer, connection.service.Helper.Peer
+        connection.service.Secrets.Memory
+        QuickBrowser, connection.link.Doorbell
+    } {
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let config = connection.sync.new_setup(folder.path())?
+        connection.sync.Stage.set(connection.sync.Peer { status: "reauthenticationRequired", ..connection.sync.Stage.look() })
+        let (link, far) = connection.link.pair()
+        let (line, ways) = line()
+        let held = std.sync.Mutex.new(AccountsLink.new(link, line))
+        let tools = config.files.tools()
+        let choice = model.accounts.AccountChoice {
+            provider: .Codex, executable: model.accounts.tool_path(tools, .Codex), tools
+        }
+        let (shown, ends) = scope {
+            let work = fork { serve(ways, config) }
+            defer std.tasks.Task.cancel(move work)
+            // The same number as the first one of the service.
+            line.arrange(.Window, .new(1), .Survey)
+            provide { Accounts(held) } {
+                let shown = model.accounts.samples.first_connection() { => connection.link.Bell.wait() }
+                let ends = model.accounts.samples.cancelled_sign_in(choice) { => connection.link.Bell.wait() }
+                (shown, ends)
+            }
+        }
+        let desk = line.take(.Window)
+        line.close(move ways)
+        link.close(move far)
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert shown == ["opened", "sign in", "connected"]
+        assert ends.len() == 1
+        assert desk.len() == 1 && desk[0].news is .Setup(.Survey { .. }) && desk[0].ticket == .new(1)
+    }
+}
+
+test "a failure says what the form can do about it, and only then can the server be stopped" {
+    let (link, far) = connection.link.pair()
+    defer link.close(move far)
+    let (line, ways) = line()
+    defer line.close(move ways)
+    let a = AccountsLink.new(link, line)
+    let blocked = connection.service.problem(.Configuration)
+    assert a.event(.Failed { failure: blocked.clone(), stop: .None }) is .Failed(foreign)
+        && foreign.remedy is .Retry && foreign.message.contains("Ask its owner")
+    assert a.event(.Failed { failure: blocked, stop: .Some("one") }) is .Failed(own)
+        && own.remedy is .StopServer && a.stop == .Some("one")
+    assert setup_failed(connection.service.setup(.MissingTool(.Codex)), false) is .Failed(e) && e.remedy is .ChooseTool
+    assert setup_failed(connection.service.setup(.SignInRequired(.Codex)), false) is .SignInRequired
+    assert setup_failed(.Offline, false) is .Failed(e) && e.remedy is .Retry && e.message.starts_with("Couldn’t confirm")
+}

@@ -1,0 +1,9 @@
+/// Accounts with a server behind them: the service, and the jobs and sign-ins that it takes.
+Package {
+    name: "live.accounts"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "core" }, Dep { name: "model.accounts" }
+    ]
+}

@@ -1,0 +1,330 @@
+/// From what the server says to what one window shows.
+namespace connection.view
+
+/// What a window is looking at.
+@derive(Eq)
+pub struct WindowScope {
+    /// The project and account of a new conversation.
+    pub project: Option<core.ProjectId> = .None
+    pub account: Option<core.AccountId> = .None
+    /// The open conversation, which brings its own project and account.
+    pub selected: Option<core.ThreadId> = .None
+    /// The open draft was sent and never confirmed.
+    pub unconfirmed: bool = false
+}
+
+/// `now` is in Unix milliseconds.
+pub fn connection.link.Snapshot.show(
+    w: connection.link.Snapshot, scope: WindowScope, now: u64
+) -> model.workspace.ConnectedState {
+    let open: Option<view connection.sync.ThreadRecord> = if scope.selected is .Some(id) { w.thread(id) } else { .None }
+    let project = if open is .Some(t) { t.project_id.clone() } else { scope.project.clone() }
+    let account = if open is .Some(t) { t.account_id.clone() } else { scope.account.clone() }
+    let record: Option<view connection.sync.AccountRecord> = if account is .Some(id) { w.account(id) } else { .None }
+    let subscription = record is .Some(a) && a.billing() is .Subscription
+    let agent = if open is .Some(t) { t.agent.clone() } else if record is .Some(a) { a.agent.clone() } else { "" }
+    let folders = [
+        model.workspace.Project { id: p.project_id.clone(), name: p.name.clone(), path: p.path.clone() ?? "" }
+        for p in w.projects if w.can_use(p)
+    ]
+    let saved = w.known.accounts.find_index { a => account == .Some(a.id.clone()) }
+    let s = model.workspace.ConnectedState {
+        project: w.project_name(project), project_id: project.clone(), account_id: account.clone()
+        subscription
+        provider: if record is .Some(a) {
+            model.accounts.Provider.from_agent(a.agent)
+        } else {
+            model.accounts.Provider.from_agent(agent)
+        }
+        account_name: if record is .Some(a) { a.name.clone() } else { "" }
+        projects: folders
+        accounts: [w.connected(a) for a in w.accounts], harnesses: w.harnesses(), directory: .Some(w.directory())
+        selected: scope.selected.clone(), branches: w.branch_choices(project)
+        initial_model: if saved is .Some(i) { w.known.accounts[i].model.clone() } else { "" }
+        can_request_approval: project is .Some(_) && w.offers(.Approve), authorization_id: w.client_id.clone()
+    }
+    if project is .Some(id) && w.project(id) is .Some(p) {
+        s.project_path = p.path.clone() ?? ""
+        s.project_available = w.phase is .Ready && w.can_use(p)
+        s.project_binding = w.binding(project)
+    } else { s.project_available = project is .None }
+    for t in w.threads {
+        let hidden = t.archived && scope.selected != .Some(t.thread_id.clone())
+        let here = t.owner_id == w.device_id && t.project_id == project
+        let ours = t.account_id == account && t.agent == agent
+        if !hidden && here && ours { s.threads.push(w.row(t, scope.selected, subscription, now)) }
+    }
+    w.add_elsewhere(mut s, now)
+    // Never turn the draft of a missing conversation into a new prompt.
+    if scope.selected is .Some(open) && s.threads.find_index({ r => r.id == open }) is .None {
+        // The front is always there.
+        s.threads.insert(
+            0, model.workspace.ConversationRow { id: open.clone(), title: "Saved conversation", model: "Default" }
+        ) ?? ()
+    }
+    w.permit(mut s, scope, now)
+    s
+}
+
+/// `HEAD` is whatever the project's folder has checked out.
+priv fn connection.link.Snapshot.branch_choices(
+    w: connection.link.Snapshot, project: Option<core.ProjectId>
+) -> Vec<str> {
+    let .Some(id) = project else { return [] }
+    let out: Vec<str> = ["HEAD"]
+    if w.branches.get_view(id) is .Some(names) { out.append_move(names.to_owned()) }
+    out
+}
+
+/// Conversations of other projects and accounts: only a title and a destination. Selecting one
+/// moves the window there.
+priv fn connection.link.Snapshot.add_elsewhere(
+    w: connection.link.Snapshot, mut s: model.workspace.ConnectedState, now: u64
+) {
+    let here = s.threads.len()
+    for t in w.threads {
+        if s.threads.find_index({ r => r.id == t.thread_id }) is .Some(_) { continue }
+        let owner = if t.account_id is .Some(id) && w.account(id) is .Some(a) { w.connected(a) } else {
+            model.workspace.ConnectedAccount {
+                id: t.account_id.clone() ?? core.AccountId {}, name: "Unavailable account"
+                provider: model.accounts.Provider.from_agent(t.agent)
+            }
+        }
+        s.threads.push(model.workspace.ConversationRow {
+            id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
+            age: age(t.updated_at, now)
+            updated_at: t.updated_at, owner: .Some(owner), needs_review: t.state() is .Waiting
+            input: model.conversation.Input { worktree: t.location.checkout() is .NewWorktree }
+            status: if t.state() is .Running | .Stopping { .Working } else { .Idle }
+        })
+    }
+    if s.threads.len() == here { return }
+    s.threads.sort_by() { a, b =>
+        if a.updated_at == b.updated_at { a.id.text.cmp(b.id.text) } else { b.updated_at.cmp(a.updated_at) }
+    }
+}
+
+fn connection.link.Snapshot.project_name(w: connection.link.Snapshot, project: Option<core.ProjectId>) -> str {
+    let .Some(id) = project else { return "No project" }
+    if w.project(id) is .Some(p) { p.name.clone() } else { "Unavailable Project" }
+}
+
+/// Which providers' programs the server can run.
+fn connection.link.Snapshot.harnesses(w: connection.link.Snapshot) -> Vec<model.workspace.Harness> {
+    let out: Vec<model.workspace.Harness> = []
+    for provider in model.accounts.LocalProvider.values() {
+        let i = w.agents.find_index({ a => a.agent == provider.id() && a.requires_account }) ?? continue
+        let setup: model.workspace.HarnessSetup = if !w.agents[i].available {
+            .Install
+        } else if provider.supports_subscription() {
+            .Subscription
+        } else {
+            .Key
+        }
+        out.push(model.workspace.Harness { tool: provider, setup })
+    }
+    out
+}
+/// Whether the account is there and can answer.
+fn connection.link.Snapshot.has_connected(w: connection.link.Snapshot, account: core.AccountId) -> bool {
+    w.account(account) is .Some(a) && !w.connected(a).needs_connection
+}
+fn connection.link.Snapshot.connected(
+    w: connection.link.Snapshot, a: connection.sync.AccountRecord
+) -> model.workspace.ConnectedAccount {
+    let subscription = a.billing() is .Subscription
+    let missing = w.harnesses().any { h => h.tool.id() == a.agent && h.setup is .Install }
+    model.workspace.ConnectedAccount {
+        id: a.account_id.clone(), name: a.name.clone(), provider: model.accounts.Provider.from_agent(a.agent)
+        subscription
+        needs_connection: missing || a.credential() != (if subscription { .LocalLogin } else { .ApiKey })
+    }
+}
+
+priv fn connection.link.Snapshot.row(
+    w: connection.link.Snapshot
+    t: connection.sync.ThreadRecord
+    selected: Option<core.ThreadId>
+    subscription: bool
+    now: u64
+) -> model.workspace.ConversationRow {
+    let page = w.transcripts.get_view(t.thread_id)
+    let row = model.workspace.ConversationRow {
+        id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
+        age: age(t.updated_at, now)
+        updated_at: t.updated_at, head_turn_id: .Some(t.turn_id.clone())
+        input: model.conversation.Input {
+            worktree: t.location.checkout() is .NewWorktree, base: t.location.base.clone() ?? "HEAD"
+        }
+    }
+    match t.state() {
+        .Running | .Stopping => { row.status = .Working }
+        .Waiting => {
+            let shown = if page is .Some(p) {
+                p.review(subscription, now)
+            } else {
+                connection.sync.ApprovalReview { details: "Open the conversation to review it." }
+            }
+            let connection.sync.ApprovalReview { approval, summary, details, .. } = move shown
+            let (id, folder) = if move approval is .Some(a) {
+                (Option.Some(a.approval_id), a.cwd)
+            } else {
+                (Option<core.ApprovalId>.None, details.clone())
+            }
+            row.status = .Approval { id, summary, folder, details }
+        }
+        .Completed | .Failed | .Cancelled | .Interrupted | .Unknown => ()
+    }
+    if t.state() is .Waiting && w.questions.get_view(t.thread_id) is .Some(q) { row.status = .Question(q.shown()) }
+    if selected == .Some(t.thread_id.clone()) && page is .Some(p) { row.messages = p.messages() }
+    row.show_changes(w.changes.get_view(t.thread_id))
+    row
+}
+
+priv fn model.workspace.ConversationRow.show_changes(
+    mut row: model.workspace.ConversationRow, patch: Option<view connection.sync.PatchRecord>
+) {
+    row.review_notice = "Review unavailable"
+    let .Some(p) = patch else { return }
+    if !p.available { return }
+    row.review_notice = if p.omitted { "Some changes omitted" } else { "" }
+    let paths: Vec<str> = []
+    for f in p.files {
+        if paths.contains(f.path) { continue }
+        paths.push(f.path.clone())
+        let shown = if f.patch.is_empty() { "No patch · ${f.status}" } else { f.patch.clone() }
+        if f.truncated { shown.push("\n[Patch truncated]") }
+        row.files.push(model.workspace.RowFile { path: f.path.clone(), patch: shown })
+    }
+    paths = []
+    for path in p.preexisting {
+        if paths.contains(path) { continue }
+        paths.push(path.clone())
+        row.files.push(model.workspace.RowFile {
+            path: path.clone(), patch: "Present before this turn. No patch was saved.", before: true
+        })
+    }
+}
+
+/// What the window may do now, and the notice that explains why not.
+priv fn connection.link.Snapshot.permit(
+    w: connection.link.Snapshot, mut s: model.workspace.ConnectedState, scope: WindowScope, now: u64
+) {
+    let (text, recovery): (str, Option<model.workspace.Recovery>) = match w.phase {
+        .Connecting => ("Connecting to the local server…", .None)
+        // Connecting again can't help while this app's own records are damaged.
+        .Retrying { failure } if failure == connection.service.setup(.Settings) => (
+            "Check saved accounts in Settings", .Some(.Setup)
+        )
+        .Retrying { .. } => ("Connection interrupted · Reconnect", .Some(.Reconnect))
+        .Denied => ("Access denied · Check your account", .Some(.Setup))
+        .Failed { failure } => (failure.message(), .Some(.Reconnect))
+        .Ready => {
+            if !s.project_available { ("Project unavailable · Review setup", .Some(.Setup)) }
+            else if scope.selected is .Some(id) { w.permit_open(mut s, id, now) } else {
+                if s.account_id is .Some(_) && w.offers(.StartThread) { s.mode = .Open(.Send) }
+                if s.account_id is .None {
+                    ("Add an account to start a conversation", .Some(.Setup))
+                } else {
+                    ("", .None)
+                }
+            }
+        }
+    }
+    s.notice = text.clone()
+    s.recovery = recovery
+    if s.notice.is_empty() && scope.unconfirmed {
+        s.notice = "Message unconfirmed · Retry the same request"
+        s.recovery = .Some(.Retry)
+        if s.can_send() { s.mode = .Open(.Nothing) }
+    }
+}
+
+priv fn connection.link.Snapshot.permit_open(
+    w: connection.link.Snapshot
+    mut s: model.workspace.ConnectedState
+    id: core.ThreadId
+    now: u64
+) -> (str, Option<model.workspace.Recovery>) {
+    let .Some(t) = w.thread(id) else { return ("Conversation unavailable · Refresh", .Some(.Refresh)) }
+    let .Some(page) = w.transcripts.get_view(id) else { return ("Loading messages…", .Some(.Refresh)) }
+    s.has_older = page.before.is_some()
+    if t.archived {
+        s.show_archived_conversation()
+        return (s.notice.clone(), .None)
+    }
+    if t.owner_id != w.device_id || t.is_imported() {
+        s.mode = .Reading
+        return ("This conversation is read-only", .None)
+    }
+    // The list and the page were read at different moments. Act only on a state both agree on.
+    if page.thread.turn_id != t.turn_id || page.thread.status != t.status {
+        return ("Loading messages…", .Some(.Refresh))
+    }
+    match t.state() {
+        .Running => { s.mode = .Open(.Turn { stop: w.offers(.Stop), decide: false }) }
+        .Stopping => return ("Stopping…", .None)
+        .Unknown => return ("Unrecognized server state", .Some(.Refresh))
+        .Waiting => {
+            let stop = w.offers(.Stop)
+            s.mode = .Open(.Turn { stop, decide: false })
+            if w.questions.get_view(id) is .Some(q) {
+                let refusal = q.refusal(page.thread, now)
+                if !refusal.is_empty() { return (refusal, .Some(.Refresh)) }
+                s.mode = .Open(.Turn { stop, decide: w.offers(.Answer) && w.offers(.Skip) })
+                return ("", .None)
+            }
+            let shown = page.review(s.subscription, now)
+            if !shown.refusal.is_empty() { return (shown.refusal.clone(), .Some(.Refresh)) }
+            s.mode = .Open(.Turn { stop, decide: s.can_request_approval })
+        }
+        .Completed | .Failed | .Cancelled | .Interrupted => { if w.offers(.StartTurn) { s.mode = .Open(.Send) } }
+    }
+    ("", .None)
+}
+
+/// The transcript as messages, with how each turn ended.
+priv fn connection.sync.Transcript.messages(p: connection.sync.Transcript) -> Vec<model.workspace.Message> {
+    let out: Vec<model.workspace.Message> = []
+    for turn in p.turns {
+        for item in p.items {
+            if item.turn_id != turn.turn_id { continue }
+            let text = item.text.clone()
+            for file in item.attachments { text.push("\nAttachment · ${file.name}") }
+            let id = item.item_id.clone()
+            out.push(match item.role {
+                "user" => model.workspace.Message.Prompt { id, text }
+                "assistant" => .Reply { id, text }
+                "tool" => .Tool { id, text }
+                _ => .Notice { id: "item/$id", text: "Unsupported message" }
+            })
+        }
+        let outcome = match turn.state() {
+            .Cancelled => "Stopped"
+            .Interrupted => "Interrupted"
+            .Failed => "The turn failed. Send a follow-up to continue."
+            .Unknown => "Unknown turn status"
+            .Running | .Waiting | .Stopping | .Completed => ""
+        }
+        if !outcome.is_empty() { out.push(.Notice { id: "turn/${turn.turn_id.text}", text: outcome }) }
+    }
+    out
+}
+
+fn age(then: u64, now: u64) -> str {
+    let seconds = if now > then { (now - then) / 1000 } else { 0 }
+    if seconds < 60 { return "now" }
+    if seconds < 3600 { return "${seconds / 60}m" }
+    if seconds < 86400 { "${seconds / 3600}h" } else { "${seconds / 86400}d" }
+}
+
+/// The account used last, then the newest connection, then any that works.
+pub fn connection.link.Snapshot.first_account(w: connection.link.Snapshot) -> Option<core.AccountId> {
+    let wanted: Vec<core.AccountId> = if w.known.last.account is .Some(id) { [id.clone()] } else { [] }
+    for a in w.known.accounts { wanted.push(a.id.clone()) }
+    for a in w.accounts { wanted.push(a.account_id.clone()) }
+    for id in move wanted {
+        if w.has_connected(id) { return .Some(id) }
+    }
+    if w.accounts.is_empty() { .None } else { .Some(w.accounts[0].account_id.clone()) }
+}

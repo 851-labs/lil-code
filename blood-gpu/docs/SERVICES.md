@@ -22,7 +22,7 @@ To see one whole path, read these in order: `accounts/model/service.blood` (the 
 
 | Layer | Where | What it does |
 |---|---|---|
-| Live | `pkg/live/layers`, one file per service | Turns calls into jobs of the link, and its answers into the app's events. Only `pkg/live` knows the server's protocol |
+| Live | `layer.blood` in the feature's `live` | Turns calls into jobs for a worker of its own, and the answers into the app's events. Only live packages know the server's protocol |
 | Mock | `samples` in the feature's `model` | A small believable world, for the galleries |
 | Test | `samples` in the feature's `model` | Notes each call, and answers what the test says |
 
@@ -36,7 +36,7 @@ A feature has one folder, with a small package for each thing that may do someth
 
 - `features/accounts/model`: state, rules, the service, and its mock, test layer and contract
 - `features/accounts/screens`: the screens
-- `live/accounts` and `live/layers`: the server's side, which moves there too
+- `features/accounts/live`: the server's side, with the live layer
 
 That the model doesn't draw and doesn't use what is above it is checked by `./b style`, from each `package.blood` and the tables in STRUCTURE.md. The compiler alone lets most of it pass. Files, processes and the network show in a function's `needs` row, wherever it is.
 
@@ -64,7 +64,7 @@ Accounts and server access exist. The others are a plan. A service of a list giv
 4. **Workspace.** Sidebar edits leave `live/desk`.
 5. **Conversations and sending, together.** The largest step. `model.window.Effect`, `client/samples/driver.blood` and most of `live/desk` go. Do it after the server's new protocol is settled.
 
-When it is done, `pkg/live` holds only layers and what they need, and an app chooses between live and mock where it starts.
+When it is done, `pkg/connection` holds only what several features need, and an app chooses between live and mock where it starts.
 
 ## What the language doesn't allow
 

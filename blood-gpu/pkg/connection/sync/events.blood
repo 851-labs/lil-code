@@ -1,0 +1,77 @@
+/// Following refresh hints. The stream carries no state and is never replayed.
+namespace connection.sync
+
+@derive(Eq)
+enum Pulse {
+    /// Connected or reconnected. Read everything that is visible again.
+    Ready
+    /// One project changed, or anything when none is named.
+    Changed { project: Option<core.ProjectId> }
+    /// Disconnected. What is shown may be out of date until the next `Ready`.
+    Lost { failure: connection.service.Failure }
+    /// This app's own server runs again as another instance. Nothing more arrives.
+    Moved
+}
+
+priv const FIRST_WAIT_MS: i64 = 250
+priv const LONGEST_WAIT_MS: i64 = 8000
+
+/// Subscribes again until the token is refused, the server moves or the task is cancelled.
+fn Api.follow(a: Api, tell: |Pulse| -> () from { tell }) needs { Host, std.tasks.Tasks } {
+    scope { a.follow_until(std.tasks.scope_token(), tell) }
+}
+priv fn Api.follow_until(
+    a: Api
+    stop: std.tasks.CancelToken
+    tell: |Pulse| -> () from { tell }
+) needs { Host, std.tasks.Tasks } {
+    let wait = FIRST_WAIT_MS
+    while !stop.is_cancelled() {
+        let (heard, why) = a.listen(stop, tell)
+        if stop.is_cancelled() { return }
+        a.doubt()
+        let refused = why.denied()
+        tell(.Lost(why))
+        if refused { return }
+        if a.moved() {
+            tell(.Moved)
+            return
+        }
+        if heard { wait = FIRST_WAIT_MS }
+        std.tasks.sleep(std.time.millis(wait)) ?? return
+        wait = std.num.min(wait * 2, LONGEST_WAIT_MS)
+    }
+}
+
+/// One subscription: whether the server ever said it was ready, and why it ended.
+priv fn Api.listen(
+    a: Api
+    stop: std.tasks.CancelToken
+    tell: |Pulse| -> () from { tell }
+) -> (bool, connection.service.Failure) needs { Host } {
+    let heard = false
+    let ended = try {
+        a.assure()?
+        Transport.follow(a.reader, stop) { pulse => {
+            if pulse is .Ready { heard = true }
+            tell(pulse)
+        } }?
+    }
+    (heard, if ended is .Err(f) { f.clone() } else { .Offline })
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Hint { project_id: Option<core.ProjectId> }
+
+/// A later server may send other events. They mean nothing here.
+fn read_pulse(event: http.SseEvent) -> Option<Pulse> {
+    match event.event {
+        "ready" => .Some(.Ready)
+        // An unreadable hint could be about anything.
+        "changed" => .Some(
+            .Changed(if (try std.json.decode<Hint>(event.data)) is .Ok(h) { h.project_id.clone() } else { .None })
+        )
+        _ => .None
+    }
+}

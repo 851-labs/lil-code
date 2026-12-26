@@ -43,12 +43,12 @@ NOT_OURS = ("pkg/ui/", "pkg/abi/")
 WIDEST = 120
 MOST_PARAMS = 8
 # Here an enum is almost always one of ours. Other packages also match the engine's events and keys.
-NAMES_EVERY_CASE = ("pkg/model/", "pkg/live/", "pkg/client/", "features/")
+NAMES_EVERY_CASE = ("pkg/model/", "pkg/connection/", "pkg/desk/", "pkg/client/", "features/")
 TOPS = [top for top in ("apps", "pkg", "features") if (ROOT / top).is_dir()]
 # What a package is. A part of a feature is what its folder is called: features/NAME/{model,screens,live}.
 KINDS = {
     "pkg/core": "model", "pkg/model": "model", "pkg/protocol": "model", "pkg/text": "model", "pkg/terminal": "model",
-    "pkg/client": "screens", "pkg/chrome": "screens", "pkg/kit": "screens", "pkg/brand": "screens", "pkg/ui": "screens", "pkg/live": "live",
+    "pkg/client": "screens", "pkg/chrome": "screens", "pkg/kit": "screens", "pkg/brand": "screens", "pkg/ui": "screens", "pkg/connection": "live", "pkg/desk": "live",
 }
 MAY_USE = {"model": {"model"}, "screens": {"model", "screens"}, "live": {"model", "live"}}
 OUTSIDE = re.compile(r"\bstd\.sys\.(?:Fs|Net|Process|Host|(?:read|write)_\w+)\b|\bstd\.process\b|\bhttp\.\w+")

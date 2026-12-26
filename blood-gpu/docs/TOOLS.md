@@ -13,7 +13,7 @@ python3 scripts/measure.py   # time clean and incremental builds, about a minute
 ./b style                    # line lengths, parameter counts, lint warnings and the order of packages
 ```
 
-`scripts/test-live.sh ../server/target/debug/miso` runs the tests of `pkg/live` that need a server, on disposable profiles. `./b test` alone passes them without running them. Build the server first, in `../server`.
+`scripts/test-live.sh ../server/target/debug/miso` runs the tests that need a server, on disposable profiles. `./b test` alone passes them without running them. Build the server first, in `../server`.
 
 `./b style` fails when a package has more long lines, functions with over 8 parameters or lint warnings than `scripts/style-allowance.json` lets it have. After a cleanup, `./b style --shrink` lowers the allowance. Never raise it by hand. It also fails when a package or a folder uses one that [STRUCTURE.md](STRUCTURE.md) puts above it, or when a package names one it doesn't use, and when the tables of our own files in [ENGINE.md](ENGINE.md) are out of date. Of `pkg/ui` and `pkg/abi` it checks only that; they and generated bindings are left out of the rest, and so are lines that only a string makes long.
 

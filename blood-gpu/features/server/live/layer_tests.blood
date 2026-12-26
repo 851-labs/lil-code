@@ -1,0 +1,94 @@
+/// The server access service over a whole link, with a server that the test plays.
+namespace live.server
+
+/// A server that is too old for this app, with one turn that waits for an approval. Each start brings a new one.
+struct OldServer { instance: u64 = 0, running: bool = false, waits: bool = true, answered: Vec<str> = [] }
+shareable service OldServerStage { fn look() -> OldServer }
+
+layer PlayedServer: connection.service.Helper, OldServerStage {
+    let held: Shared<Mutex<OldServer>> = Shared.new_mutex<OldServer>(OldServer {})
+    fn look() -> OldServer { held.with_mutex() { s => s.clone() } }
+    fn invoke(args: Vec<str>, input: str) -> str fails { connection.service.Failure } {
+        let answer = held.with_mutex() { s => try s.answer(args, input) }
+        match answer { .Ok(text) => text.clone(), .Err(f) => fail f.clone() }
+    }
+}
+priv fn OldServer.answer(mut s: OldServer, args: Vec<str>, input: str) -> str fails { connection.service.Failure } {
+    let instance = args.find_index({ a => a == "--instance" })
+    if instance is .Some(i) && args[i + 1] != "i${s.instance}" { fail connection.service.problem(.Changed) }
+    match args[0] {
+        "discover" => if s.running { s.ready(false) } else { "{\"state\":\"vacant\"}" }
+        "ensure" => {
+            let starts = !s.running
+            if starts { s.instance += 1 }
+            s.running = true
+            s.ready(starts)
+        }
+        "stop" => {
+            if s.waits { fail connection.service.problem(.Busy) }
+            s.running = false
+            "{\"state\":\"stopped\"}"
+        }
+        _ => s.call(args[6], input.lines().get_cloned(1) ?? "")?
+    }
+}
+priv fn OldServer.ready(s: OldServer, started: bool) -> str {
+    "{\"state\":\"ready\",\"deviceId\":\"${connection.service.DEVICE}\",\"instanceId\":\"i${s.instance}\",\"url\":\"http://127.0.0.1:4000\",\"version\":1,\"started\":$started}"
+}
+priv fn OldServer.call(mut s: OldServer, method: str, body: str) -> str fails { connection.service.Failure } {
+    let page = connection.sync.waiting(connection.sync.command("make test", "")) ?? fail .Unreadable
+    page.pending[0].expires_at = 9_000_000_000_000
+    if !s.waits { page.thread.status = "completed" }
+    match method {
+        "server.hello" => {
+            let newer = if s.instance > 1 { ",\"conversationAccess\"" } else { "" }
+            "{\"version\":1,\"deviceId\":\"${connection.service.DEVICE}\",\"capabilities\":[\"turnSteer\",\"attachments\"$newer],\"maxRequestBytes\":100000}"
+        }
+        "api.list" => {
+            let methods = [connection.sync.read(name) for name in ["thread.list", "thread.read"]]
+            methods.push(connection.sync.Method { name: "client.current", grant: "discover", mutation: false })
+            for c in connection.sync.Command.values() { methods.push(c.method()) }
+            std.json.encode(connection.sync.Catalog { methods })
+        }
+        "client.current" => "{\"clientId\":\"owner\",\"scopes\":[\"admin\"],\"projectId\":null,\"accountId\":null}"
+        "account.list" => "{\"accounts\":[]}"
+        "thread.list" => std.json.encode(connection.sync.Threads { threads: [page.thread.clone()] })
+        "thread.read" => std.json.encode(page)
+        "approval.respond" => {
+            s.answered.push(body.clone())
+            s.waits = false
+            "{}"
+        }
+        _ => fail .Missing(method.clone())
+    }
+}
+
+test "the live layer of server access keeps the contract" {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, connection.sync.NoServer, PlayedServer, connection.service.Secrets.Memory
+        connection.link.Doorbell
+    } {
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let config = connection.sync.new_setup(folder.path())?
+        let profile = connection.service.Profile.new(config.profile)?
+        let _ = profile.attach(connection.service.Launch {})?
+        // The server's own data. Without it the profile would count as deleted once the server stopped.
+        std.sys.Fs.make_dir_all(config.profile)?
+        std.sys.Fs.write("${config.profile}/data", std.bytes.of_str(""))?
+        let (link, far) = connection.link.pair()
+        let (line, way) = line()
+        let held = std.sync.Mutex.new(ServerLink.new(link, line))
+        let told = scope {
+            let work = fork { serve(way, config) }
+            defer std.tasks.Task.cancel(move work)
+            provide { ServerAccess(held) } { model.server.samples.server_story() { => connection.link.Bell.wait() } }
+        }
+        line.close(move way)
+        link.close(move far)
+        let _ = std.sync.Mutex.into_inner(move held)
+        assert told == [s.clone() for s in model.server.samples.SERVER_STORY]
+        let answered = OldServerStage.look().answered
+        assert answered.len() == 1 && answered[0].contains("\"decision\":\"allowOnce\"")
+    }
+}

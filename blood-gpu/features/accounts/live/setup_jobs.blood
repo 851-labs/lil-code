@@ -1,0 +1,138 @@
+/// Setting up accounts. One task does it, apart from the one that sends messages, so that a slow sign-in check never
+/// holds back a conversation.
+namespace live.accounts
+
+/// The accounts form and the windows use one worker, so that nothing is set up twice at once. Each takes its own
+/// answers.
+@derive(Copy, Eq) pub enum Asker { Form, Window }
+
+pub enum SetupJob {
+    /// What the accounts panel starts with.
+    Survey
+    /// Looks for one provider's program again.
+    Detect { provider: model.accounts.LocalProvider }
+    LoadKeys { provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath> }
+    /// A name for the account of a new key.
+    NameKey { provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath> }
+    SaveKey { provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>, name: str, key: str }
+    Connect { choice: model.accounts.AccountChoice }
+    /// Connects the sign-in of a provider's program, with the programs in use.
+    ConnectTool { provider: model.accounts.LocalProvider }
+    /// Stops the server so that the next one starts with these programs.
+    StopServer { instance: str, tools: Vec<model.accounts.ToolPath> }
+}
+pub enum SetupAnswer {
+    Survey { tools: Vec<model.accounts.ToolPath>, choice: Option<model.accounts.AccountChoice>, readable: bool }
+    /// An empty path means that it isn't there.
+    Found { provider: model.accounts.LocalProvider, path: str }
+    Keys(Vec<model.accounts.LocalKeyAccount>)
+    KeyName(str)
+    Connected { account: core.AccountId }
+    Stopped
+    /// `stop` is the instance in the way, if this app started it and may stop it.
+    Failed { failure: connection.service.Failure, stop: Option<str> }
+}
+struct SetupNote { asker: Asker, ticket: core.Ticket, job: SetupJob }
+
+/// Does jobs in their order until the line is closed.
+fn arrange(
+    way: std.sync.Channel<connection.link.Far<SetupNote, Heard>>
+    s: connection.sync.LinkConfig
+) needs { connection.sync.Host, connection.link.Wake } {
+    let far = way.recv() ?? return
+    while far.next() is .Some(note) {
+        let answer = match try perform(s, note.job) {
+            .Ok(done) => done.clone()
+            .Err(f) => SetupAnswer.Failed { failure: f.clone(), stop: stoppable(s, f) }
+        }
+        far.post(Heard { asker: note.asker, ticket: note.ticket, news: .Setup(answer) })
+    }
+    connection.link.Far.hang_up<SetupNote, Heard>(move far)
+}
+priv fn perform(
+    s: connection.sync.LinkConfig
+    job: SetupJob
+) -> SetupAnswer needs { connection.sync.Host } fails { connection.service.Failure } {
+    match job {
+        .Survey => survey(s)
+        .Detect(provider) => .Found { provider, path: model.accounts.tool_path(s.files.detect(), provider) }
+        .LoadKeys { provider, tools } => .Keys(key_accounts(s.owner_with(provider, tools)?, provider)?)
+        .NameKey { provider, tools } => .KeyName(key_name(s.owner_with(provider, tools)?, provider)?)
+        .SaveKey { provider, tools, name, key } => {
+            let o = s.owner_with(provider, tools)?
+            save_key(o, provider, name, key) ?? fail connection.service.setup(.KeyNotSaved)
+            .Keys(key_accounts(o, provider)?)
+        }
+        .Connect(choice) => .Connected(connect(s, choice)?)
+        .ConnectTool(provider) => {
+            let tools = s.files.tools()
+            let executable = model.accounts.tool_path(tools, provider)
+            .Connected(connect(s, model.accounts.AccountChoice { provider, executable, tools })?)
+        }
+        .StopServer { instance, tools } => {
+            stop_server(s, instance, tools)?
+            .Stopped
+        }
+    }
+}
+
+priv fn survey(s: connection.sync.LinkConfig) -> SetupAnswer needs { connection.sync.Host } {
+    let tools = s.files.detect()
+    match try s.files.settings() {
+        .Ok(.Some(settings)) => .Survey { tools, choice: settings.choice(s.files.tools()), readable: true }
+        .Ok(.None) => .Survey { tools, choice: .None, readable: true }
+        .Err(_) => .Survey { tools, choice: .None, readable: false }
+    }
+}
+
+/// Connects an account and checks that its program can work with it. Only a person's choice comes
+/// here, so it may bind a sign-in again that was withdrawn.
+fn connect(
+    s: connection.sync.LinkConfig
+    choice: model.accounts.AccountChoice
+) -> core.AccountId needs { connection.sync.Host } fails { connection.service.Failure } {
+    if choice.executable.is_empty() { fail connection.service.setup(.MissingTool(choice.provider)) }
+    if !choice.is_valid() { fail connection.service.setup(.KeyAccount) }
+    let o = s.owner_with(choice.provider, choice.tools)?
+    let device = o.endpoint.device_id.clone()
+    let known = s.files.settings_for(device)?.accounts.find({ a => a.provider == choice.provider.id() && !a.key })
+    let account = bind(o, choice, if known is .Some(a) { .Some(a.id) } else { .None })?
+    inspect(o, choice.provider, account, !choice.is_subscription())?
+    s.edit_settings(device) { mut settings => try settings.remember_account(account, choice) }?
+    account
+}
+
+/// Only an instance that this app started, that still runs and that stands in the way.
+fn stoppable(
+    s: connection.sync.LinkConfig
+    f: connection.service.Failure
+) -> Option<str> needs { connection.sync.Host } {
+    if f != connection.service.problem(.Configuration) && f != connection.service.setup(.OldServer) { return .None }
+    let found = try {
+        let p = connection.service.Profile.new(s.profile)?
+        let running: Option<str> = if p.discover()? is .Ready(e) && p.owns(e)? {
+            .Some(e.instance_id.clone())
+        } else {
+            .None
+        }
+        running
+    }
+    if found is .Ok(id) { id } else { .None }
+}
+fn stop_server(
+    s: connection.sync.LinkConfig
+    instance: str
+    tools: Vec<model.accounts.ToolPath>
+) needs { connection.sync.Host } fails { connection.service.Failure } {
+    let p = connection.service.Profile.new(s.profile)?
+    let .Ready(e) = p.discover()? else { fail connection.service.problem(.Changed) }
+    if e.instance_id != instance { fail connection.service.problem(.Changed) }
+    let before = s.files.settings_for(e.device_id)?.tools
+    s.door.with_permit(1) { =>
+        s.edit_settings(e.device_id) { mut settings => .Ok(settings.use_tools(tools)) }?
+        if (try p.stop(e)) is .Err(f) {
+            s.edit_settings(e.device_id) { mut settings => .Ok(settings.tools = before.clone()) }?
+            fail f.clone()
+        }
+    }
+}

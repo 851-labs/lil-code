@@ -1,0 +1,22 @@
+namespace connection
+
+@derive(std.Json) priv struct Sent {
+    thread: core.ThreadId
+    project: Option<core.ProjectId>
+    pinned: Vec<core.ThreadId>
+}
+
+test "an ID is a plain string in JSON, so files and requests stay as they were" {
+    let text = r#"{"thread":"t","project":null,"pinned":["a","b"]}"#
+    let sent = std.json.decode<Sent>(text)?
+    assert sent.thread == core.ThreadId.new("t") && sent.project is .None && sent.pinned.len() == 2
+    assert std.json.encode(sent) == text
+    assert std.json.encode(connection.service.Place {}) == r#"{"project":null,"account":null}"#
+}
+
+test "a folder that isn’t registered yet is sent without a project" {
+    let new = connection.sync.Trust { request_id: core.RequestId.new("r"), project_id: .None, path: "/code", trusted: true }
+    assert std.json.encode(new) == r#"{"requestId":"r","path":"/code","trusted":true}"#
+    let known = connection.sync.Trust { project_id: .Some(core.ProjectId.new("p")), ..new }
+    assert std.json.encode(known) == r#"{"requestId":"r","projectId":"p","path":"/code","trusted":true}"#
+}

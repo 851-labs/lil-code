@@ -1,0 +1,83 @@
+/// Each command is frozen before it is sent, and kept until the server confirms or refuses it.
+/// A retry is therefore always the same request.
+namespace connection.sync
+
+@derive(std.Json, Eq)
+struct Prepared {
+    method: Method
+    request_id: core.RequestId
+    /// What the person asked for, in their words. Never holds a secret.
+    label: str
+    authority: Authority
+    /// The exact JSON every attempt sends.
+    body: str
+    /// Which client sent it, as the server sees it. Only the same one can repeat a request.
+    issue: str
+}
+
+/// A new ID for a new intention. Never reuse one for changed input.
+pub fn fresh_id() -> str needs { std.sys.Random } fails { connection.service.Failure } {
+    "blood-${(std.Uuid.v4() ?? fail .Invalid("This action can’t be prepared.")).text()}"
+}
+
+/// The same, as the ID of a command.
+pub fn fresh_request() -> core.RequestId needs { std.sys.Random } fails { connection.service.Failure } {
+    core.RequestId { text: fresh_id()? }
+}
+
+/// More than any server accepts in one request.
+priv const COMMAND_LIMIT: u64 = 67_108_864
+
+/// Unresolved commands for one server and one client identity.
+struct Outbox { priv folder: str }
+
+/// `scope` names the device and client. Another identity never sees these commands.
+fn Outbox.open(root: str, scope: str) -> Outbox needs { std.sys.Fs } fails { connection.service.Failure } {
+    let folder = std.path.join(std.path.join(root, "outbox"), connection.service.sha256_hex(scope))
+    connection.service.private_folder(folder) ?? fail .Invalid("Can’t save actions before sending them.")
+    Outbox { folder }
+}
+
+fn Outbox.save(o: Outbox, p: Prepared) needs { std.sys.Fs } fails { connection.service.Failure } {
+    if p.method.is_private() { return }
+    connection.service.write_private(
+        o.folder, connection.service.sha256_hex(p.request_id.text), std.json.encode(p)
+    ) ?? fail .Invalid("Can’t save this action, so it wasn’t sent.")
+}
+
+fn Outbox.holds(o: Outbox, request_id: core.RequestId) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(o.path(request_id)) ?? false
+}
+
+fn Outbox.find(o: Outbox, request_id: core.RequestId) -> Option<Prepared> needs { std.sys.Fs } {
+    read_saved(o.path(request_id))
+}
+
+/// The outcome is known, or the person chose to stop tracking it. A file that can't be removed is offered again
+/// later, and the server knows its request ID.
+fn Outbox.resolve(o: Outbox, request_id: core.RequestId) needs { std.sys.Fs } {
+    std.sys.Fs.remove(o.path(request_id)) ?? ()
+}
+
+/// Commands left by a lost reply or an earlier launch, oldest first.
+/// Only tests call this until the app connects to the server.
+fn Outbox.unresolved(o: Outbox) -> Vec<Prepared> needs { std.sys.Fs } {
+    let found: Vec<(std.time.Timestamp, Prepared)> = []
+    for entry in std.sys.Fs.list(o.folder) ?? [] {
+        if entry.name.contains(".") { continue }
+        let path = std.path.join(o.folder, entry.name)
+        let .Some(item) = read_saved(path) else { continue }
+        let .Ok(file) = try std.sys.Fs.stat(path) else { continue }
+        found.push((file.modified, move item))
+    }
+    found.sort_by_key() { f => f.0 }
+    found.map() { f => f.1.clone() }
+}
+
+priv fn read_saved(path: str) -> Option<Prepared> needs { std.sys.Fs } {
+    let text = (connection.service.read_private(path, COMMAND_LIMIT) ?? return .None) ?? return .None
+    try std.json.decode<Prepared>(text)
+}
+priv fn Outbox.path(o: Outbox, request_id: core.RequestId) -> str {
+    std.path.join(o.folder, connection.service.sha256_hex(request_id.text))
+}

@@ -1,0 +1,10 @@
+/// All windows on one server: what each shows, and where each goes.
+Package {
+    name: "live.desk"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "connection", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "live.accounts", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "core" }, Dep { name: "model" }, Dep { name: "model.accounts" }
+    ]
+}

@@ -1,0 +1,113 @@
+namespace connection.view
+
+/// What a server offers, for a snapshot.
+fn offering(commands: Vec<connection.sync.Command>) -> Set<connection.sync.Command> {
+    let offered: Set<connection.sync.Command> = Set.new()
+    for c in commands { let _ = offered.insert(c) }
+    offered
+}
+
+/// A ready workspace with one conversation, `t`, open on a page.
+priv fn in_state(status: str) -> connection.link.Snapshot fails { std.json.Bad } {
+    let p = connection.sync.page(1, 2, .Some(1), "a")?
+    p.thread.status = status.clone()
+    p.thread.turn_id = core.TurnId.new("u2")
+    p.turns[1].status = status.clone()
+    let w = connection.link.Snapshot {
+        phase: .Ready, device_id: "d", client_id: "c", commands: offering([.StartThread, .StartTurn, .Stop, .Approve])
+        threads: [p.thread.clone()]
+    }
+    w.transcripts.insert(core.ThreadId.new("t"), move p)
+    w
+}
+priv fn open() -> WindowScope { WindowScope { selected: .Some(.new("t")) } }
+
+test "a finished conversation can be continued, a running one stopped" {
+    let done = in_state("completed")?.show(open(), 65_000)
+    assert done.can_send() && !done.can_stop() && done.has_older && done.notice.is_empty()
+    assert done.threads[0].messages.len() == 2 && done.threads[0].head_turn_id == Option.Some(core.TurnId.new("u2"))
+        && done.threads[0].age == "1m"
+    let running = in_state("running")?.show(open(), 0)
+    assert !running.can_send() && running.can_stop() && running.threads[0].status is .Working
+    let failed = in_state("failed")?.show(open(), 0)
+    assert failed.can_send() && failed.threads[0].messages[2] is .Notice { id, .. } && id == "turn/u2"
+}
+
+test "an unknown state allows nothing" {
+    let s = in_state("dreaming")?.show(open(), 0)
+    assert !s.can_send() && !s.can_stop() && !s.can_decide() && s.notice == "Unrecognized server state"
+}
+
+test "nothing can be sent on what is out of date" {
+    let w = in_state("completed")?
+    w.threads[0].turn_id = core.TurnId.new("u3")
+    assert !w.show(open(), 0).can_send()
+    w = in_state("completed")?
+    w.phase = .Retrying { failure: .Offline }
+    let s = w.show(open(), 0)
+    assert !s.can_send() && s.recovery == .Some(.Reconnect) && s.threads[0].messages.len() == 2
+    w.phase = .Retrying { failure: connection.service.setup(.Settings) }
+    assert w.show(open(), 0).recovery == .Some(.Setup)
+}
+
+test "a draft of a missing conversation never becomes a new prompt" {
+    let s = in_state("completed")?.show(WindowScope { selected: .Some(.new("gone")) }, 0)
+    assert s.threads[0].id.text == "gone" && !s.can_send() && s.recovery == .Some(.Refresh)
+}
+
+test "an unconfirmed message can only be retried" {
+    let s = in_state("completed")?.show(WindowScope { unconfirmed: true, ..open() }, 0)
+    assert !s.can_send() && s.recovery == .Some(.Retry)
+}
+
+test "a new conversation needs an account" {
+    let w = in_state("completed")?
+    assert !w.show(WindowScope {}, 0).can_send()
+    w.accounts = [connection.sync.AccountRecord {
+        account_id: core.AccountId.new("a"), name: "Work", agent: "codex", provider: "openai", auth: "subscription"
+        credential_status: "localLogin"
+    }]
+    let s = w.show(WindowScope { account: .Some(.new("a")) }, 0)
+    assert s.can_send() && s.provider == .Tool(.Codex) && s.subscription && !s.accounts[0].needs_connection
+    // Another account's conversation is only a title until the window moves there.
+    assert s.threads[0].owner is .Some(_) && s.threads[0].messages.is_empty() && s.directory is .Some(d)
+        && d.entries.len() == 1
+}
+
+test "conversations of other devices are readable only" {
+    let w = in_state("completed")?
+    w.device_id = "here"
+    let s = w.show(open(), 0)
+    assert !s.can_send() && s.browsing()
+    assert w.directory().entries[0].host == "Host 1" && !w.directory().entries[0].can_resume
+}
+
+test "changed files come with what is known about them" {
+    let w = in_state("completed")?
+    let patch = connection.sync.PatchRecord {
+        thread_id: core.ThreadId.new("t"), turn_id: core.TurnId.new("u2"), owner_id: "d", preexisting: ["c", "c"]
+        omitted: true, available: true
+        files: [
+            connection.sync.FilePatch { path: "a", status: "modified", patch: "+x", truncated: true }
+            connection.sync.FilePatch { path: "b", status: "deleted", patch: "", truncated: false }
+            connection.sync.FilePatch { path: "a", status: "", patch: "", truncated: false }
+        ]
+    }
+    assert w.show(open(), 0).threads[0].review_notice == "Review unavailable"
+    w.changes.insert(core.ThreadId.new("t"), patch.clone())
+    let row = w.show(open(), 0).threads[0].clone()
+    assert row.review_notice == "Some changes omitted" && row.files.len() == 3 && row.files[2].before
+    assert row.files[0].patch == "+x\n[Patch truncated]" && row.files[1].patch == "No patch · deleted"
+    w.changes.insert(core.ThreadId.new("t"), connection.sync.PatchRecord { available: false, ..patch })
+    assert w.show(open(), 0).threads[0].files.is_empty()
+}
+
+test "a new conversation starts with the branches of its project and the model of its account" {
+    let w = in_state("completed")?
+    w.branches.insert(core.ProjectId.new("p"), ["main"])
+    w.known.accounts = [connection.service.SavedAccount {
+        id: core.AccountId.new("a"), provider: "opencode", key: true, model: "openai/example"
+    }]
+    let s = w.show(WindowScope { project: .Some(.new("p")), account: .Some(.new("a")) }, 0)
+    assert s.branches == ["HEAD", "main"] && s.initial_model == "openai/example" && w.show(WindowScope {}, 0).branches.is_empty()
+}

@@ -1,0 +1,45 @@
+/// The server access service with a server behind it. Provide it on the thread that has the link:
+///
+///     let (line, way) = live.server.line()
+///     let held = std.sync.Mutex.new(live.server.ServerLink.new(link, line))
+///     provide { live.server.ServerAccess(held) } { .. }
+///
+/// `live.server.serve(way, config)` runs in the background meanwhile. `line.close(move way)` ends it.
+namespace live.server
+
+pub fn line() -> (
+    connection.link.Line<Asked, model.server.Heard>, std.sync.Channel<connection.link.Far<Asked, model.server.Heard>>
+) { connection.link.line<Asked, model.server.Heard>() }
+
+pub struct ServerLink {
+    /// Shows in its next snapshot what changed here.
+    priv link: connection.link.Link
+    priv line: connection.link.Line<Asked, model.server.Heard>
+    priv made: u64 = 0
+}
+pub fn ServerLink.new(
+    link: connection.link.Link, line: connection.link.Line<Asked, model.server.Heard>
+) -> ServerLink { ServerLink { link, line: line.clone() } }
+
+priv fn ServerLink.ask(mut a: ServerLink, move job: Job) -> core.Ticket {
+    a.made += 1
+    let ticket = core.Ticket.new(a.made)
+    a.line.send(Asked { ticket, job: move job })
+    ticket
+}
+
+pub layer ServerAccess(held: view Mutex<ServerLink>): model.server.Service {
+    fn review(host: model.accounts.Host) -> core.Ticket { held.with { mut a => a.ask(.Review(host)) } }
+    fn update(instance: str) -> core.Ticket { held.with { mut a => a.ask(.Update(instance.clone())) } }
+    fn decide(approval: model.conversation.Approval, allow: bool) -> core.Ticket {
+        held.with { mut a => a.ask(.Decide { approval: approval.clone(), allow }) }
+    }
+    fn stop(instance: str) -> core.Ticket { held.with { mut a => a.ask(.Stop(instance.clone())) } }
+    fn take() -> Vec<model.server.Heard> {
+        held.with { mut a =>
+            let out = a.line.take()
+            if !out.is_empty() { a.link.refresh() }
+            out
+        }
+    }
+}

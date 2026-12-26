@@ -1,0 +1,54 @@
+/// The methods this client uses, as this build expects the server to describe them.
+namespace connection.sync
+
+/// What this client can ask a server to do.
+@derive(Copy, Eq, Hash, std.Variants) pub enum Command {
+    StartThread, StartTurn, Steer, Stop, Approve, Answer, Skip
+    GroupSidebar, CreateSection, RenameSection, MoveSection, DeleteSection, UpdateThread
+}
+/// The server's name for it, with the grant it takes.
+fn Command.method(c: Command) -> Method {
+    let (name, grant) = match c {
+        .StartThread => ("thread.start", "run")
+        .StartTurn => ("turn.start", "run")
+        .Steer => ("turn.steer", "run")
+        .Stop => ("turn.cancel", "run")
+        .Approve => ("approval.respond", "approve")
+        .Answer => ("question.respond", "run")
+        .Skip => ("question.dismiss", "run")
+        .GroupSidebar => ("sidebar.group", "organize")
+        .CreateSection => ("section.create", "organize")
+        .RenameSection => ("section.rename", "organize")
+        .MoveSection => ("section.move", "organize")
+        .DeleteSection => ("section.delete", "organize")
+        .UpdateThread => ("thread.update", "organize")
+    }
+    Method { name, grant, mutation: true }
+}
+
+@derive(std.Json, Eq)
+pub struct Method { pub name: str, pub grant: str, pub mutation: bool }
+
+pub fn read(name: str) -> Method { Method { name: name.clone(), grant: "read", mutation: false } }
+
+/// Who a call speaks for. A rejected call is never repeated with more authority.
+@derive(std.Json, Copy, Eq, Show)
+enum Authority {
+    /// The narrow token this app issued itself. It reads and organizes.
+    Reader
+    /// The person using this app, acting as the server's owner.
+    Owner
+}
+
+/// The narrowest authority for a method. Turns and approvals act as the owner, because an
+/// issued token can't spend a subscription or change a thread's access.
+fn Method.authority(m: Method) -> Authority {
+    // The server asks for more than `read` to show prompts that wait in an account's conversation.
+    if m.name == "queue.list" { return .Owner }
+    match m.grant { "discover" | "read" | "organize" => .Reader, _ => .Owner }
+}
+
+/// Input is a secret or raw keystrokes: repeated from memory only and never written to disk.
+fn Method.is_private(m: Method) -> bool {
+    match m.name { "account.save" | "device.join" | "terminal.input" | "terminal.resize" => true, _ => false }
+}

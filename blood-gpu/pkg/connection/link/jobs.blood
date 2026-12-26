@@ -1,0 +1,195 @@
+/// What a window asks the server to do. Before it goes out, the server is asked once more whether
+/// it still fits what the person saw.
+namespace connection.link
+
+/// `ticket` is the window's own number for the request. It comes back with the answer.
+pub enum Job {
+    Start {
+        ticket: core.Ticket
+        id: core.RequestId
+        start: connection.sync.ThreadStart
+        access: model.conversation.Access
+        prompt: str
+    }
+    Reply {
+        ticket: core.Ticket
+        id: core.RequestId
+        project: Option<core.ProjectId>
+        thread: core.ThreadId
+        head: core.TurnId
+        access: model.conversation.Access
+        prompt: str
+    }
+    Stop { ticket: core.Ticket, turn: connection.sync.Receipt }
+    Decide { ticket: core.Ticket, thread: core.ThreadId, details: str, allow: bool, subscription: bool }
+    /// Without answers the question is skipped.
+    Answer { ticket: core.Ticket, thread: core.ThreadId, question: core.QuestionId, answers: Vec<str> }
+    Arrange { ticket: core.Ticket, edit: model.workspace.SidebarEdit }
+}
+
+pub enum Answer {
+    Conversation {
+        ticket: core.Ticket, result: Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure>
+    }
+    /// `section` is the server's ID for a section this edit made.
+    Sidebar {
+        ticket: core.Ticket
+        section: Option<core.SectionId> = .None
+        /// How many reads had begun by then. Only a later one is sure to have the edit.
+        begun: u64 = 0
+        failure: Option<connection.service.Failure> = .None
+    }
+}
+
+/// Runs one job to its end.
+fn connection.sync.Api.perform(a: connection.sync.Api, job: Job) -> Answer needs { connection.sync.Host } {
+    match job {
+        .Start { ticket, id, start, access, prompt } => answer(
+            ticket, try a.deliver(id, start.project, try a.start_thread(id, start, access, prompt))
+        )
+        .Reply { ticket, id, project, thread, head, access, prompt } => answer(
+            ticket, try a.deliver(id, project, try a.reply(id, thread, head, access, prompt))
+        )
+        .Stop { ticket, turn } => answer(ticket, try a.stop_now(turn))
+        .Decide { ticket, thread, details, allow, subscription } => answer(
+            ticket, try a.decide_now(thread, details, allow, subscription)
+        )
+        .Answer { ticket, thread, question, answers } => answer(ticket, try a.answer_now(thread, question, answers))
+        .Arrange { ticket, edit } => match try a.arrange_now(edit) {
+            .Ok(section) => .Sidebar { ticket, section: section.clone() }
+            .Err(f) => .Sidebar { ticket, failure: .Some(f.clone()) }
+        }
+    }
+}
+
+/// The same answer, given after this many reads had begun.
+fn Answer.after(move answer: Answer, reads: u64) -> Answer {
+    match move answer {
+        .Sidebar { ticket, section, failure, .. } => .Sidebar { ticket, section, begun: reads, failure }
+        other => other
+    }
+}
+
+/// The answer to a job that never left this app.
+fn Job.unsent(job: Job) -> Answer {
+    match job {
+        .Start { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Reply { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Stop { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Decide { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Answer { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Arrange { ticket, .. } => .Sidebar { ticket, failure: .Some(.Offline) }
+    }
+}
+
+priv fn answer(ticket: core.Ticket, result: Result<connection.sync.Receipt, connection.service.Failure>) -> Answer {
+    .Conversation { ticket, result: match result {
+        .Ok(r) => .Ok(model.workspace.ConversationReceipt { thread: r.thread_id.clone() })
+        .Err(f) => .Err(f.conversation())
+    } }
+}
+
+/// What an unconfirmed message left in the outbox goes again as it was. A draft is never
+/// encoded a second time under the same ID. A new one checks the project's folder first.
+priv fn connection.sync.Api.deliver(
+    a: connection.sync.Api
+    id: core.RequestId
+    project: Option<core.ProjectId>
+    fresh: Result<connection.sync.Prepared, connection.service.Failure>
+) -> connection.sync.Receipt needs { connection.sync.Host } fails { connection.service.Failure } {
+    let saved = a.outbox.find(id)
+    if saved is .None && project is .Some(p) { a.files.verify_project(a.endpoint.device_id, p)? }
+    let p = if saved is .Some(s) { s.clone() } else { fresh.clone()? }
+    a.command<connection.sync.Receipt>(p)?
+}
+
+/// For a command whose outcome the next snapshot shows. Nobody retries it later.
+priv fn connection.sync.Api.settle(
+    a: connection.sync.Api
+    p: connection.sync.Prepared
+) -> str needs { connection.sync.Host } fails { connection.service.Failure } {
+    defer a.outbox.resolve(p.request_id)
+    a.send(p)?
+}
+
+priv fn connection.sync.Api.stop_now(
+    a: connection.sync.Api
+    turn: connection.sync.Receipt
+) -> connection.sync.Receipt needs { connection.sync.Host } fails { connection.service.Failure } {
+    let _ = a.settle(a.stop_turn(connection.sync.fresh_request()?, turn)?)?
+    turn.clone()
+}
+
+/// Reads the action once more, and answers only if it is still exactly what the person saw.
+priv fn connection.sync.Api.decide_now(
+    a: connection.sync.Api
+    thread: core.ThreadId
+    details: str
+    allow: bool
+    subscription: bool
+) -> connection.sync.Receipt needs { connection.sync.Host } fails { connection.service.Failure } {
+    let page = a.transcript(thread, .None)?
+    let now = unix_millis()
+    let review = page.review(subscription, now)
+    let .Some(shown) = review.approval else { fail connection.service.problem(.Changed) }
+    if !review.still_shows(details, now) { fail connection.service.problem(.Changed) }
+    let _ = a.settle(a.decide(connection.sync.fresh_request()?, shown, allow)?)?
+    connection.sync.Receipt { thread_id: shown.thread_id.clone(), turn_id: shown.turn_id.clone() }
+}
+
+/// Reads the question once more, and answers only if the turn still waits for exactly that one.
+priv fn connection.sync.Api.answer_now(
+    a: connection.sync.Api
+    thread: core.ThreadId
+    question: core.QuestionId
+    answers: Vec<str>
+) -> connection.sync.Receipt needs { connection.sync.Host } fails { connection.service.Failure } {
+    let page = a.transcript(thread, .None)?
+    let .Some(asked) = a.question(thread, page.thread.turn_id)? else { fail connection.service.problem(.Changed) }
+    if asked.question_id != question || !asked.belongs_to(page.thread) || asked.expires_at <= unix_millis() {
+        fail connection.service.problem(.Changed)
+    }
+    let _ = a.settle(a.respond(connection.sync.fresh_request()?, asked, answers)?)?
+    connection.sync.Receipt { thread_id: thread.clone(), turn_id: asked.turn_id.clone() }
+}
+
+/// The ID of a new section, or nothing. A lost reply is asked for once more with the same ID.
+priv fn connection.sync.Api.arrange_now(
+    a: connection.sync.Api
+    edit: model.workspace.SidebarEdit
+) -> Option<core.SectionId> needs { connection.sync.Host } fails { connection.service.Failure } {
+    let p = a.arrange(connection.sync.fresh_request()?, edit)?
+    let first = try a.send(p)
+    let text = if first is .Err(f) && f.uncertain() { a.settle(p)? } else { first? }
+    if edit is .Create { .. } {
+        .Some(connection.sync.decode<connection.sync.NewSection>(text)?.section_id)
+    } else { .None }
+}
+
+/// How the window's model names a failure. Anything that may have reached the server, now or in
+/// an earlier attempt, keeps the message's request ID.
+pub fn connection.service.Failure.conversation(f: connection.service.Failure) -> model.workspace.ConversationFailure {
+    if f.is_code("stale_turn") { return .StaleTurn }
+    match f {
+        .Rejected { status, .. } => if status == 401 || status == 403 {
+            .Denied
+        } else if f.uncertain() {
+            .Unconfirmed
+        } else if status == 409 {
+            .Conflict
+        } else if f.recovery() is .Edit {
+            .Invalid
+        } else {
+            .Changed
+        }
+        .Offline | .Unconfirmed | .Unreadable => .Unconfirmed
+        .Unsupported(_) | .Missing(_) => .Unsupported
+        .NotPermitted(_) => .Denied
+        .Service(p) => if p is .Changed { .Changed } else if p is .Incompatible { .Unsupported } else { .Denied }
+        .Superseded => .Changed
+        .Invalid(_) => .Invalid
+        .Setup(p) => if p is .TrustRequired { .TrustRequired } else { .Denied }
+    }
+}
+
+priv fn unix_millis() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }

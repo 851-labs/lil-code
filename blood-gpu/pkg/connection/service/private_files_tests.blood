@@ -1,0 +1,47 @@
+namespace connection.service
+
+fn restrict(mode: str, path: str) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let _ = std.sys.Process.run(std.sys.Command { args: [mode.clone(), path.clone()], ..std.sys.command("/bin/chmod") })?
+}
+
+priv fn is_refused(path: str, limit: u64) -> bool needs { std.sys.Fs } {
+    try { read_private(path, limit)?.is_none() } catch { std.sys.IoError { .. } | std.Malformed { .. } => true }
+}
+
+test "a private file is replaced whole, and one that others could reach isn’t trusted" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let dir = "${std.sys.Fs.resolve(folder.path())?}/private"
+        assert read_private("$dir/note", 100)?.is_none()
+        write_private(dir, "note", "first")?
+        write_private(dir, "note", "second")?
+        assert read_private("$dir/note", 100)? == .Some("second") && std.sys.Fs.list(dir)?.len() == 1
+        assert is_refused("$dir/note", 3)
+
+        std.sys.Fs.symlink("$dir/note", "$dir/link")?
+        assert is_refused("$dir/link", 100)
+        restrict("0644", "$dir/note")?
+        assert is_refused("$dir/note", 100)
+    }
+}
+
+test "a folder where others can write is no place for private files" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("miso-connection")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let root = std.sys.Fs.resolve(folder.path())?
+        private_folder("$root/shared/deep")?
+        std.sys.Fs.symlink("$root/shared", "$root/link")?
+        assert (try write_private("$root/link", "note", "text")) is .Err(_)
+        restrict("0777", "$root/shared")?
+        assert (try write_private("$root/shared", "note", "text")) is .Err(_)
+        // A secret that can't be trusted isn't missing. Otherwise a new one would take its place.
+        provide { Secrets.Folder("$root/secrets") } {
+            Secrets.save("key", "value")?
+            assert Secrets.load("key")? == .Some("value") && Secrets.load("other")?.is_none()
+            restrict("0644", "$root/secrets/key")?
+            assert (try Secrets.load("key")) == .Err(problem(.Credentials))
+        }
+    }
+}

@@ -1,0 +1,87 @@
+/// The questions this client asks. None of them changes anything.
+namespace connection.sync
+
+@derive(std.Json) pub struct Threads { pub threads: Vec<ThreadRecord> }
+@derive(std.Json) struct Projects { projects: Vec<ProjectRecord> }
+@derive(std.Json) pub struct Accounts { pub accounts: Vec<AccountRecord> }
+@derive(std.Json) struct Agents { agents: Vec<AgentRecord> }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct TranscriptQuery { pub thread_id: core.ThreadId, @std.Json(omit_empty: true) before: Option<u64> }
+
+/// Who this app is to the server, which may have narrowed or withdrawn its access.
+fn Api.current(a: Api) -> ClientRecord needs { Host } fails { connection.service.Failure } {
+    a.read<ClientRecord>(Method { name: "client.current", grant: "discover", mutation: false }, "{}")?
+}
+/// Every conversation, archived ones too.
+fn Api.threads(a: Api) -> Vec<ThreadRecord> needs { Host } fails { connection.service.Failure } {
+    a.read<Threads>(read("thread.list"), "{\"includeArchived\":true}")?.threads
+}
+fn Api.projects(a: Api) -> Vec<ProjectRecord> needs { Host } fails { connection.service.Failure } {
+    a.read<Projects>(read("project.list"), "{}")?.projects
+}
+fn Api.accounts(a: Api) -> Vec<AccountRecord> needs { Host } fails { connection.service.Failure } {
+    a.read<Accounts>(read("account.list"), "{}")?.accounts
+}
+/// The agents the server knows. It doesn't ask them whether they are signed in.
+fn Api.agents(a: Api) -> Vec<AgentRecord> needs { Host } fails { connection.service.Failure } {
+    a.read<Agents>(read("agent.list"), "{}")?.agents
+}
+fn Api.sidebar(a: Api) -> SidebarRecord needs { Host } fails { connection.service.Failure } {
+    a.read<SidebarRecord>(read("sidebar.read"), "{}")?
+}
+
+@derive(std.Json) struct Interaction { pending: Option<QuestionRecord> }
+/// What the turn asks, or nothing.
+fn Api.question(
+    a: Api
+    thread: core.ThreadId
+    turn: core.TurnId
+) -> Option<QuestionRecord> needs { Host } fails { connection.service.Failure } {
+    let m = read("interaction.read")
+    if !a.permits(m) { return .None }
+    a.read<Interaction>(m, std.json.encode(TurnQuery { thread_id: thread.clone(), turn_id: turn.clone() }))?.pending
+}
+
+@derive(std.Json) struct Branches { branches: Vec<BranchRecord> }
+@derive(std.Json) struct BranchRecord { name: str }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct BranchQuery { project_id: core.ProjectId }
+/// The local branches of a project, or none when its folder has no repository. That must not hide
+/// the conversations, so nothing here counts as a failure.
+fn Api.branches(a: Api, project: core.ProjectId) -> Vec<str> needs { Host } {
+    let found = try a.read<Branches>(
+        Method { name: "git.branch.list", grant: "git", mutation: false }
+        std.json.encode(BranchQuery { project_id: project.clone() })
+    )
+    if found is .Ok(list) { [b.name.clone() for b in list.branches] } else { [] }
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct TurnQuery { thread_id: core.ThreadId, turn_id: core.TurnId }
+/// The files a finished turn changed, or nothing when the server can't say.
+fn Api.changes(a: Api, thread: ThreadRecord) -> Option<PatchRecord> needs { Host } {
+    let found = try a.read<PatchRecord>(
+        read("changes.diff")
+        std.json.encode(TurnQuery { thread_id: thread.thread_id.clone(), turn_id: thread.turn_id.clone() })
+    )
+    let .Ok(p) = found else { return .None }
+    let same = p.thread_id == thread.thread_id && p.turn_id == thread.turn_id && p.owner_id == thread.owner_id
+    if same { .Some(p.clone()) } else { .None }
+}
+
+/// The newest page of a conversation, or the one that ends at `before`.
+fn Api.transcript(
+    a: Api
+    thread: core.ThreadId
+    before: Option<u64>
+) -> Transcript needs { Host } fails { connection.service.Failure } {
+    let page = a.read<Transcript>(
+        read("thread.read"), std.json.encode(TranscriptQuery { thread_id: thread.clone(), before })
+    )?
+    if page.thread.thread_id != thread { fail .Unreadable }
+    page
+}

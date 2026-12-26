@@ -1,0 +1,61 @@
+/// Adding a folder as a project, and remembering where a window went. One task does it, apart from the one that sends
+/// messages.
+namespace live.desk
+
+pub enum FolderJob {
+    /// Accepting the folder picker is what trusts the folder.
+    Add { path: str }
+    /// Where a window went, for the next start. Nobody waits for the answer.
+    Remember { device: str, place: connection.service.Place }
+}
+struct FolderNote { ticket: core.Ticket, job: FolderJob }
+/// Whether a folder was added.
+pub struct Added { pub ticket: core.Ticket, pub result: Result<core.ProjectId, connection.service.Failure> }
+
+pub fn folder_line() -> (
+    connection.link.Line<FolderNote, Added>, std.sync.Channel<connection.link.Far<FolderNote, Added>>
+) { connection.link.line<FolderNote, Added>() }
+
+/// Does jobs in their order until the line is closed.
+pub fn serve(
+    way: std.sync.Channel<connection.link.Far<FolderNote, Added>>
+    config: connection.sync.LinkConfig
+) needs { connection.sync.Host, connection.link.Wake } {
+    let far = way.recv() ?? return
+    while far.next() is .Some(note) {
+        match note.job {
+            .Add(path) => {
+                let added = try add_project(config, path)
+                far.post(Added { ticket: note.ticket, result: added.clone() })
+            }
+            // The next start opens somewhere else then.
+            .Remember { device, place } => { let _ = try remember(config, device, place) }
+        }
+    }
+    connection.link.Far.hang_up<FolderNote, Added>(move far)
+}
+
+/// The folder is looked at before the server is asked and again right before it is trusted.
+priv fn add_project(
+    s: connection.sync.LinkConfig
+    path: str
+) -> core.ProjectId needs { connection.sync.Host } fails { connection.service.Failure } {
+    let o = s.owner()?
+    let folder = connection.service.project_folder(path, s.files.home)?
+    let known = o.project(folder.path)?
+    folder.verify(s.files.home)?
+    let id = o.trust(folder.path, known)?
+    if o.project(folder.path)? != Option.Some(id.clone()) { fail connection.service.setup(.TrustRequired) }
+    folder.verify(s.files.home)?
+    s.edit_settings(o.endpoint.device_id) { mut settings =>
+        .Ok(settings.remember_project(connection.service.SavedProject { id: id.clone(), folder: folder.clone() }))
+    }?
+    id
+}
+priv fn remember(
+    s: connection.sync.LinkConfig
+    device: str
+    place: connection.service.Place
+) needs { connection.sync.Host } fails { connection.service.Failure } {
+    s.edit_settings(device) { mut settings => .Ok(settings.last = place.clone()) }?
+}

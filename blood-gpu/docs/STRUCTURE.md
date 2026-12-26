@@ -13,7 +13,8 @@ Each package uses only those below it. `./b style` compares both tables here wit
 | `pkg/replay` | The frame HUD, replays, captures, the picture check and the bench report | `kit`, `ui` |
 | `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
 | `pkg/kit` | Our tokens and controls | `terminal`, `text`, `ui`, and `appkit` in tests |
-| `pkg/live` | The server connection. No app uses it yet | `model`, `core`, `model.accounts`, `model.server` |
+| `pkg/desk` | All windows on one server: what each shows, and where each goes. No app uses it yet | `connection`, `live.accounts`, `model`, `core`, `model.accounts` |
+| `pkg/connection` | The connection to the server, and a queue with a worker for each feature | `model`, `core`, `model.accounts` |
 | `pkg/protocol` | A conversation's history as the server writes it, and its transcript. No app uses it yet | `model`, `core` |
 | `pkg/model` | State and rules, without drawing | `core`, `model.accounts` |
 | `pkg/core` | The names that every feature shares: the server's IDs, and tickets for answers | nothing |
@@ -60,7 +61,7 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 | `pkg/kit` | `reorder` |
 | `pkg/kit` | `cells` |
 | `pkg/kit` | files |
-| `pkg/live` | `layers`, `desk`, `link`, `accounts`, `server`, `sync`, `service`, files |
+| `pkg/connection` | `view`, `link`, `sync`, `service`, files |
 | `pkg/model` | `samples`, `window`, `workspace`, `conversation`, `words` |
 
 In the model each folder is also a namespace, such as `model.conversation` or `model.window`, so a name says which part it comes from:
@@ -98,7 +99,7 @@ The owner joins a part with `v.scope(key, OwnerMsg.Part)` for drawing and `cmds.
 ## Where new code goes
 
 - A control or a token that two screens need: `pkg/kit`, with a section in Miso UI.
-- What belongs to one feature: `features/NAME`, with its rules in `model` and its screens in `screens`. Accounts and server access are there. `model.accounts` is the package of `features/accounts/model`, and `client.accounts` that of its `screens`.
+- What belongs to one feature: `features/NAME`, with its rules in `model`, its screens in `screens` and the server's side in `live`. Accounts and server access are there. Their packages are called `model.accounts`, `client.accounts` and `live.accounts`.
 - A screen or a part of the app that isn't there yet: `pkg/client`, with a story in Pixelbook.
 - State and rules without drawing: `pkg/model`.
 - A call into AppKit: a small `.m` file in the package that needs it, behind an `extern service`.
@@ -122,14 +123,14 @@ In `client` a part's state is `State`, or has a name of its own where the window
 ### A service
 
 1. Write what can be asked and what comes back in `service.blood` in the feature's `model`.
-2. Add its mock and its test layer to `samples` there, and its live layer to `live/layers`.
+2. Add its mock and its test layer to `samples` there, and its live layer to the feature's `live`, with a `connection.link.Line` for its jobs.
 3. Run one contract on the live layer and on the mock. [SERVICES.md](SERVICES.md) says why, and which feature is next.
 
 ### A server command
 
-1. Add it to `Command` in `live/sync/method.blood`, with the server's method and grant.
-2. Build its body in `live/sync/writes.blood`, with `Api.prepare`, and test the bytes in `writes_tests.blood`.
-3. What a person asks for is a `RequestAction` or a `SidebarEdit` in `model/workspace`. `live/desk/requests.blood` checks a `RequestAction` against what that person saw and makes a `Job` of it, which `live/link/jobs.blood` runs.
+1. Add it to `Command` in `connection/sync/method.blood`, with the server's method and grant.
+2. Build its body in `connection/sync/writes.blood`, with `Api.prepare`, and test the bytes in `writes_tests.blood`.
+3. What a person asks for is a `RequestAction` or a `SidebarEdit` in `model/workspace`. `connection/view/requests.blood` checks a `RequestAction` against what that person saw and makes a `Job` of it, which `connection/link/jobs.blood` runs.
 
 ### A host function
 

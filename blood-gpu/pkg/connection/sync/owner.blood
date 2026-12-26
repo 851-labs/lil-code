@@ -1,0 +1,51 @@
+/// What only the server's owner may do: trusting folders and connecting accounts. Every step reads
+/// what is there first, so that an attempt that broke off is continued and not repeated.
+namespace connection.sync
+
+pub struct Owner { pub profile: connection.service.Profile, pub endpoint: connection.service.Endpoint }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct ProjectReceipt { project_id: core.ProjectId }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Trust {
+    request_id: core.RequestId
+    @std.Json(omit_empty: true) project_id: Option<core.ProjectId>
+    path: str
+    trusted: bool
+}
+
+fn Owner.call<T: std.Json>(o: Owner, method: str, body: str) -> T needs { Host } fails { connection.service.Failure } {
+    decode<T>(o.profile.call(o.endpoint, method, body)?)?
+}
+
+/// Before anything is registered with a server that is too old.
+fn Owner.check(o: Owner) needs { Host } fails { connection.service.Failure } {
+    let hello = o.call<Hello>("server.hello", "{}")?
+    if hello.device_id != o.endpoint.device_id || hello.version != 1 { fail connection.service.problem(.Changed) }
+    if hello.is_old() { fail connection.service.setup(.OldServer) }
+}
+
+/// The server's ID for the folder at `path`, if it knows that.
+fn Owner.project(o: Owner, path: str) -> Option<core.ProjectId> needs { Host } fails { connection.service.Failure } {
+    let list = o.call<Projects>("project.list", "{}")?.projects
+    let found = [p.clone() for p in list if p.path == .Some(path.clone())]
+    if found.len() > 1 { fail connection.service.setup(.TrustRequired) }
+    if found.is_empty() { .None } else { .Some(found[0].project_id.clone()) }
+}
+
+/// Registers the folder, or trusts the one the server knows already. It gives no agent access to
+/// files. Each message chooses that.
+fn Owner.trust(
+    o: Owner
+    path: str
+    known: Option<core.ProjectId>
+) -> core.ProjectId needs { Host } fails { connection.service.Failure } {
+    let body = Trust { request_id: fresh_request()?, project_id: known.clone(), path: path.clone(), trusted: true }
+    let made = o.call<ProjectReceipt>(
+        if known is .None { "project.register" } else { "project.bind" }, std.json.encode(body)
+    )?
+    if made.project_id.is_empty() || known is .Some(id) && made.project_id != id { fail .Unreadable }
+    made.project_id
+}
