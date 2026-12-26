@@ -24,13 +24,13 @@ pub fn Listing.hear(mut l: Listing, h: Heard) -> bool {
     if h.ticket != .Some(l.ticket) { return false }
     match h.event {
         .Listed { items, whole, rows } => {
-            for i in items { l.put(i) }
+            for i in items { l.put(i.clone()) }
             l.rows = rows.clone()
             if whole { l.stage = .Whole }
         }
         .Changed { gone, now, rows } => {
             for path in gone { l.drop(path) }
-            for i in now { l.put(i) }
+            for i in now { l.put(i.clone()) }
             l.rows = rows.clone()
         }
         .Arranged(rows) => l.rows = rows.clone()
@@ -55,13 +55,13 @@ pub fn Listing.hear(mut l: Listing, h: Heard) -> bool {
     true
 }
 /// For a layer, which keeps the same listing to sort it.
-pub fn Listing.put(mut l: Listing, item: Item) {
+pub fn Listing.put(mut l: Listing, move item: Item) {
     if l.find(item.path) is .Some(i) {
-        l.items[i] = item.clone()
+        l.items[i] = move item
         return
     }
     l.at.insert(item.path.clone(), l.items.len())
-    l.items.push(item.clone())
+    l.items.push(move item)
 }
 /// The last item takes its place, so that many can go at once.
 pub fn Listing.drop(mut l: Listing, path: str) {

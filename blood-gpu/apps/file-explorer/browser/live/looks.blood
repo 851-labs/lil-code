@@ -214,21 +214,21 @@ priv fn take_path(mut all: Vec<(core.Ticket, str)>, ticket: core.Ticket) -> Opti
 }
 
 priv fn Look.take(
-    mut l: Look, items: Vec<file_explorer.browser.Item>, is_last: bool
+    mut l: Look, move items: Vec<file_explorer.browser.Item>, is_last: bool
 ) -> Option<Vec<file_explorer.browser.Heard>> needs { Person } {
-    l.held.append_cloned(items)
+    l.held.append_move(items)
     if !is_last && l.held.len() < std.num.max(file_explorer.browser.PIECE, l.listing.items.len()) { return .None }
     let news = std.mem.replace(mut l.held, [])
-    for i in news { l.listing.put(i) }
+    for i in news { l.listing.put(i.clone()) }
     if is_last { l.listing.stage = .Whole }
     l.listing.rows = l.order.arrange(l.listing.items, Person.clock())
     .Some([heard(l.listing.ticket, .Listed { items: news, whole: is_last, rows: l.listing.rows.clone() })])
 }
 /// The folder was read once more: what is different is news.
 priv fn Look.take_again(
-    mut l: Look, items: Vec<file_explorer.browser.Item>, is_last: bool
+    mut l: Look, move items: Vec<file_explorer.browser.Item>, is_last: bool
 ) -> Option<Vec<file_explorer.browser.Heard>> needs { Person } {
-    l.again.append_cloned(items)
+    l.again.append_move(items)
     if !is_last { return .None }
     let all = std.mem.replace(mut l.again, [])
     let there = std.Set.new<str>()
@@ -237,7 +237,7 @@ priv fn Look.take_again(
 }
 /// Nothing if it is all known already.
 priv fn Look.change(
-    mut l: Look, gone: Vec<str>, now: Vec<file_explorer.browser.Item>
+    mut l: Look, gone: Vec<str>, move now: Vec<file_explorer.browser.Item>
 ) -> Option<Vec<file_explorer.browser.Heard>> needs { Person } {
     let lost = [path.clone() for path in gone if l.listing.find(path) is .Some(_)]
     let other = [
@@ -245,7 +245,7 @@ priv fn Look.change(
     ]
     if lost.is_empty() && other.is_empty() { return .None }
     for path in lost { l.listing.drop(path) }
-    for i in other { l.listing.put(i) }
+    for i in other { l.listing.put(i.clone()) }
     l.listing.rows = l.order.arrange(l.listing.items, Person.clock())
     .Some([heard(l.listing.ticket, .Changed { gone: lost, now: other, rows: l.listing.rows.clone() })])
 }
@@ -257,7 +257,8 @@ priv fn Looks.tell_disks(mut l: Looks) -> Vec<file_explorer.browser.Heard> needs
     let out: Vec<file_explorer.browser.Heard> = []
     for look in mut l.all {
         if !(look.at is .Computer) { continue }
-        let news = if look.listing.stage is .Coming { look.take(items, true) } else { look.take_again(items, true) }
+        let is_new = look.listing.stage is .Coming
+        let news = if is_new { look.take(items.clone(), true) } else { look.take_again(items.clone(), true) }
         out.append_move(news ?? [])
     }
     out

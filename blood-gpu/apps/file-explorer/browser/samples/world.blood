@@ -262,7 +262,7 @@ fn BrowserWorld.tell(mut w: BrowserWorld) {
         ]
         if !gone.is_empty() || !now.is_empty() {
             for path in gone { l.listing.drop(path) }
-            for i in now { l.listing.put(i) }
+            for i in now { l.listing.put(i.clone()) }
             let rows = l.order.arrange(l.listing.items, w.clock)
             w.say(l.listing.ticket, .Changed { gone, now, rows })
         }
@@ -285,7 +285,7 @@ fn BrowserWorld.look(
     loop {
         let end = std.num.min(all.len(), from + std.num.max(from, file_explorer.browser.PIECE))
         let items = [all[i].clone() for i in from..end]
-        for i in items { l.listing.put(i) }
+        for i in items { l.listing.put(i.clone()) }
         w.say(ticket, .Listed { items, whole: end == all.len(), rows: order.arrange(l.listing.items, w.clock) })
         from = end
         if from == all.len() { break }
