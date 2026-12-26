@@ -40,9 +40,7 @@ fn Desk.play(mut d: Desk, window: live.WindowId, mut p: Played, drafts: Vec<mode
             if errand is .Load { ticket, scope } {
                 let (found, _) = d.hear(.Drafts {
                     ticket
-                    drafts: live.sync.LoadedDrafts {
-                        scope: scope.clone(), windows: drafts.clone(), session: "s${ticket.number}-"
-                    }
+                    drafts: live.sync.LoadedDrafts.played(scope, drafts, [], "s${ticket.number}-")
                 })
                 if found.len() == 1 && found[0] is .Drafts { drafts: loaded, .. } {
                     p.errands.append_move(d.bind(window, mut p.app, loaded))
@@ -122,6 +120,24 @@ test "text typed before the first account moves to it, and is on the disk before
     assert p.app.state.account_id is .Some(_) && p.app.draft().text == "hello there"
     assert p.errands[0] is .Save { scope, window: saved, .. } && scope.account is .None
         && saved.fresh.text == "hello there"
+}
+
+test "text typed without an account, in a window that was closed, opens with the first account" {
+    let d = Desk {}
+    let window = d.open(.None)
+    let _ = d.hear(.Snapshot(snapshot()?))
+    let p = Played { app: new_app() }
+    let (_, errands) = d.show(window, p.app, 0)
+    let .Some(.Load { ticket, scope }) = errands.get_cloned(0) else { fail NotFound {} }
+    let early = model.workspace.SavedWindow { id: "w", fresh: model.workspace.SavedDraft { text: "hello there" } }
+    let drafts = live.sync.LoadedDrafts.played(scope, [], [early], "s-")
+    let (found, _) = d.hear(.Drafts { ticket, drafts })
+    let .Drafts { drafts: loaded, .. } = found[0] else { fail NotFound {} }
+    let saves = d.bind(window, mut p.app, loaded)
+    assert p.app.drafts.input(.None).text == "hello there"
+    // It is in its new place before it leaves the old one.
+    assert saves[0] is .Save { scope: to, window: w, .. } && to == scope && w.fresh.text == "hello there"
+    assert saves[1] is .Save { scope: from, window: w, .. } && from.account is .None && w.fresh.text.is_empty()
 }
 
 /// The same workspace with a trusted project.
@@ -217,11 +233,11 @@ test "drafts that were read for another client are not shown" {
         let old = model.workspace.SavedWindow {
             id: "w", fresh: model.workspace.SavedDraft { text: scope.client.clone() }
         }
-        let drafts = live.sync.LoadedDrafts { scope: scope.clone(), windows: [old], session: "s-" }
+        let drafts = live.sync.LoadedDrafts.played(scope, [old], [], "s-")
         let (found, _) = d.hear(.Drafts { ticket, drafts })
-        assert found.len() == 1
-        let .Drafts { drafts: loaded, .. } = found[0] else { fail NotFound {} }
-        let _ = d.bind(window, mut p.app, loaded)
+        // Nobody waits for the first read any more.
+        assert found.len() == (if scope.client == "c" { 0 } else { 1 })
+        for f in found { if f is .Drafts { drafts: loaded, .. } { let _ = d.bind(window, mut p.app, loaded) } }
         let (state, _) = d.show(window, p.app, 0)
         let _ = p.app.apply(move state)
         assert p.app.state.locked() == (scope.client == "c")

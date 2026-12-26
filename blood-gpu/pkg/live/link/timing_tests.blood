@@ -317,7 +317,10 @@ test "quitting ends a sign-in, keeps every draft and starts no command that stil
         for i in 0..5 {
             assert updates.view_of().any({ u => u is .Saved { ticket, ok: true } && ticket == .new(20 + i) })
         }
-        assert live.sync.load_drafts("/app/drafts", nowhere()).windows[0].fresh.text == "draft 4"
+        let (order, reader) = (live.sync.DraftOrder.new(), live.WindowId.new(1))
+        order.read(reader, nowhere())
+        let now = order.arrive(reader, live.sync.load_drafts("/app/drafts", nowhere())) ?? fail NotFound {}
+        assert now.windows[0].fresh.text == "draft 4"
         // The one under way is asked for once more, as always when an answer is lost.
         assert Play.look().made == 2
     }

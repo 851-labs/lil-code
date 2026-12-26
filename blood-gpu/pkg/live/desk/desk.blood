@@ -12,7 +12,12 @@ pub enum Errand {
     Refresh
     Send(live.link.Job)
     Load { ticket: live.Ticket, scope: live.sync.DraftScope }
-    Save { ticket: live.Ticket, scope: live.sync.DraftScope, window: model.workspace.SavedWindow }
+    Save {
+        ticket: live.Ticket
+        scope: live.sync.DraftScope
+        window: model.workspace.SavedWindow
+        order: live.sync.InOrder
+    }
     Arrange { ticket: live.Ticket, job: live.accounts.SetupJob }
     /// Without a path it is the program in use.
     SignIn { ticket: live.Ticket, provider: model.accounts.LocalProvider, program: Option<str> }
@@ -27,7 +32,7 @@ pub fn live.link.Link.run(l: live.link.Link, move errands: Vec<Errand>) {
             .Refresh => l.refresh()
             .Send(job) => l.send(move job)
             .Load { ticket, scope } => l.load_drafts(ticket, scope)
-            .Save { ticket, scope, window } => l.save_draft(ticket, scope, window)
+            .Save { ticket, scope, window, .. } => l.save_draft(ticket, scope, window)
             .Arrange { ticket, job } => l.arrange(ticket, move job)
             .SignIn { ticket, provider, program } => l.sign_in(ticket, provider, program)
             .CancelSignIn { ticket } => l.cancel_sign_in(ticket)
@@ -54,6 +59,7 @@ pub struct Desk {
     priv windows: Vec<Seat> = []
     priv waiting: Vec<Waiting> = []
     priv edits: Vec<PendingEdit> = []
+    priv order: live.sync.DraftOrder = live.sync.DraftOrder.new()
     /// What the accounts panel is doing, while it is open.
     priv accounts: Option<AccountsFlow> = .None
     priv opened: live.link.Shown = live.link.Shown {}
@@ -129,6 +135,7 @@ pub fn Desk.close(mut d: Desk, window: live.WindowId, app: model.window.App) -> 
     let left = d.windows[i].clone()
     d.windows.retain { s => s.id != window }
     d.waiting.retain { w => w.window != .Some(window) }
+    d.order.forget(window)
     if app.drafts.value.reopening_draft() is .Some(_) {
         for seat in mut d.windows {
             if seat.bound == left.bound && !left.is_moving() && left.saved is .Some(id) {
@@ -196,7 +203,7 @@ pub fn Desk.handle(
             // save is refused then, and what is older must not come after them.
             let latest = if d.windows[i].is_moving() { app.drafts.value.clone() } else { drafts.clone() }
             let ticket = d.wait(window, .Save)
-            Handled { errands: [.Save { ticket, scope, window: latest }] }
+            Handled { errands: [d.save(ticket, scope, latest)] }
         }
         .Request { ticket, request } => {
             let own = d.wait(window, .Request(ticket))
@@ -286,5 +293,11 @@ priv fn Desk.home(
 pub fn Desk.save_before_leaving(mut d: Desk, window: live.WindowId, app: model.window.App) -> Vec<Errand> {
     let i = d.index(window) ?? return []
     let .Some(scope) = d.windows[i].bound.clone() else { return [] }
-    [.Save { ticket: d.ticket(), scope, window: app.drafts.value.clone() }]
+    [d.save(d.ticket(), scope, app.drafts.value)]
+}
+/// The only way to a save, so that every read under way hears of it.
+fn Desk.save(
+    mut d: Desk, ticket: live.Ticket, scope: live.sync.DraftScope, window: model.workspace.SavedWindow
+) -> Errand {
+    .Save { ticket, scope: scope.clone(), window: window.clone(), order: d.order.save(scope, window) }
 }

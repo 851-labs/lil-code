@@ -34,8 +34,6 @@ struct Floor {
     begun: u64 = 0
     /// Whether the server has accounts yet.
     has_accounts: bool = false
-    /// Texts in windows that were closed before there was an account. Only the disk has them.
-    closed_early: Vec<str> = []
     /// Whether the server has the first conversation pinned, and each change of that which wasn't refused.
     pinned: bool = false
     pins: Vec<(live.Ticket, bool)> = []
@@ -132,7 +130,7 @@ priv fn Floor.act(mut f: Floor, window: live.WindowId, move action: model.window
 priv fn Floor.turn_disk(mut f: Floor) {
     let .Some(errand) = f.disk_queue.try_remove(0) else { return }
     match errand {
-        .Save { ticket, scope, window } => {
+        .Save { ticket, scope, window, .. } => {
             f.disk.retain { d => d.0 != scope || d.1.id != window.id }
             let drafts = window.threads.values()
             drafts.push(window.fresh.clone())
@@ -143,7 +141,12 @@ priv fn Floor.turn_disk(mut f: Floor) {
         .Load { ticket, scope } => {
             let windows = [d.1.for_recovery() for d in f.disk if d.0 == scope]
             let session = "s${f.next()}-"
-            f.news.push(.Drafts { ticket, drafts: live.sync.LoadedDrafts { scope: scope.clone(), windows, session } })
+            let early: Vec<model.workspace.SavedWindow> = if scope.account is .Some(_) {
+                [d.1.clone() for d in f.disk if d.0 == scope.without_account()]
+            } else {
+                []
+            }
+            f.news.push(.Drafts { ticket, drafts: live.sync.LoadedDrafts.played(scope, windows, early, session) })
         }
         _ => {}
     }
@@ -266,6 +269,8 @@ priv fn Floor.work(mut f: Floor) fails { std.json.Bad } {
 }
 /// The person waits until nothing is under way.
 priv fn Floor.rest(mut f: Floor) fails { std.json.Bad } {
+    // What the person did last may have to be asked for first.
+    f.draw()
     for _ in 0..500 {
         if f.is_quiet() && f.reading is .None && f.view.phase is .Ready { return }
         f.work()?
@@ -360,9 +365,6 @@ priv fn Floor.open(mut f: Floor) {
 }
 priv fn Floor.close(mut f: Floor, i: u64) {
     let id = f.windows[i].id
-    if f.desk.index(id) is .Some(k) && f.desk.windows[k].bound is .Some(scope) && scope.account is .None {
-        f.closed_early.push(f.windows[i].app.drafts.value.fresh.text.clone())
-    }
     let errands = f.desk.save_before_leaving(id, f.windows[i].app)
     errands.append_move(f.desk.close(id, f.windows[i].app))
     f.run(move errands)
@@ -373,14 +375,45 @@ priv fn Floor.is_quiet(f: Floor) -> bool {
     f.disk_queue.is_empty() && f.jobs.is_empty() && f.news.is_empty() && f.edits.is_empty()
 }
 priv fn Floor.keeps(f: Floor, text: str) -> bool {
-    // No window goes back to the drafts without an account once there is one.
-    let first = !f.has_accounts || f.closed_early.contains(text)
-    f.taken.values().contains(text)
-        || f.disk.view_of().any({ d => (first || d.0.account is .Some(_)) && holds(d.1, text) })
+    f.taken.values().contains(text) || f.disk.view_of().any({ d => holds(d.1, text) })
         || f.windows.view_of().any({ w => holds(w.app.drafts.value, text) })
 }
 priv fn holds(w: model.workspace.SavedWindow, text: str) -> bool {
     w.fresh.text == text || w.threads.values().view_of().any({ d => d.text == text })
+}
+
+/// Closes every window, then goes to each project and account and reopens all there is. Whatever text
+/// isn't in a window by then is lost for the person, even if the disk has it.
+priv fn Floor.find_again(mut f: Floor) -> Vec<str> fails { std.json.Bad } {
+    while !f.windows.is_empty() { f.close(0) }
+    f.rest()?
+    let found: Vec<str> = []
+    let projects: Vec<Option<model.ProjectId>> = [.None, .Some(.new("p"))]
+    for project in projects {
+        for account in ["work", "home"] {
+            f.open()
+            f.rest()?
+            f.act(f.windows[0].id, .Choose(.NewThread))
+            f.rest()?
+            f.act(f.windows[0].id, .Choose(.Project(project.clone())))
+            f.rest()?
+            f.act(f.windows[0].id, .Choose(.Account(.new(account))))
+            f.rest()?
+            for _ in 0..200 {
+                if !f.desk.can_reopen(f.windows[0].id) { break }
+                f.open()
+                f.rest()?
+            }
+            for w in f.windows {
+                let drafts = w.app.drafts.value.threads.values()
+                drafts.push(w.app.drafts.value.fresh.clone())
+                for d in drafts { found.push(d.text.clone()) }
+            }
+            while !f.windows.is_empty() { f.close(0) }
+            f.rest()?
+        }
+    }
+    found
 }
 
 test "whatever order the answers come in, no text is lost, sent twice or left waiting" (seed: u64) {
@@ -413,4 +446,7 @@ test "whatever order the answers come in, no text is lost, sent twice or left wa
     assert !(f.desk.edits.any { e => e.accepted is .None })
     for text in f.texts { assert f.keeps(text) }
     for w in f.windows { assert !w.app.busy() && !w.app.state.locked() && !w.app.drafts.busy() }
+    let found = f.find_again()?
+    assert f.wrong == ""
+    for text in f.texts { assert found.contains(text) || f.taken.values().contains(text) }
 }

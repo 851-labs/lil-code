@@ -104,3 +104,37 @@ test "real server: a message that was saved but never sent goes out later as it 
         }
     }
 }
+
+priv fn holding(id: str, text: str) -> model.workspace.SavedWindow {
+    model.workspace.SavedWindow { id: id.clone(), fresh: model.workspace.SavedDraft { text: text.clone() } }
+}
+
+test "a read gets what was saved while it was under way, by whoever saved it" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        save_draft(folder.path(), HERE, holding("one", "old"))?
+        let (o, reader) = (DraftOrder.new(), live.WindowId.new(2))
+        o.read(reader, HERE)
+        let loaded = load_drafts(folder.path(), HERE)
+        let _ = o.save(HERE, holding("one", "new"))
+        let _ = o.save(HERE, holding("two", "more"))
+        let _ = o.save(HERE.without_account(), holding("three", "early"))
+        let _ = o.save(DraftScope { client: "other", ..HERE.clone() }, holding("one", "elsewhere"))
+        let now = o.arrive(reader, loaded) ?? fail NotFound {}
+        assert [w.fresh.text.clone() for w in now.windows] == ["new", "more"]
+        assert [w.fresh.text.clone() for w in now.early] == ["early"]
+        // Each read counts once.
+        assert o.arrive(reader, loaded) is .None
+    }
+}
+
+test "what was typed before there was an account is read with the drafts of the first one" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        save_draft(folder.path(), HERE.without_account(), holding("one", "early"))?
+        assert load_drafts(folder.path(), HERE).early[0].fresh.text == "early"
+        assert load_drafts(folder.path(), HERE.without_account()).early.is_empty()
+    }
+}

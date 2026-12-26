@@ -144,6 +144,9 @@ priv fn Desk.settle_in(mut d: Desk, i: u64, app: model.window.App) -> Vec<Errand
     next.asked = .Some(scope.clone())
     d.windows[i].moving = .Some(move next)
     let window = d.windows[i].id
+    // An older read is of no use any more, even one of the same drafts.
+    d.waiting.retain { w => w.window != .Some(window) || !(w.purpose is .Load) }
+    d.order.read(window, scope)
     errands.push(.Load { ticket: d.wait(window, .Load), scope })
     errands
 }
@@ -165,32 +168,45 @@ pub fn Desk.bind(
 ) -> Vec<Errand> {
     let .Some(i) = d.index(window) else { return [] }
     let .Some(next) = d.windows[i].moving.clone() else { return [] }
-    if next.asked != .Some(loaded.scope.clone()) { return [] }
+    let .Some(now) = d.order.arrive(window, loaded) else { return [] }
     // A save that is still on its way belongs to the old drafts.
     d.waiting.retain { w => w.window != .Some(window) || !(w.purpose is .Save) }
 
     let taken = [s.saved.clone() for s in d.windows if s.id != window]
-    let free = [w.clone() for w in loaded.windows if !taken.contains(.Some(w.id.clone()))]
-    let value = d.windows[i].restore(free, loaded.session)
+    let free = [w.clone() for w in now.windows if !taken.contains(.Some(w.id.clone()))]
+    // Drafts that can't be read can't be saved either. Then the early ones stay where they are.
+    let early = [w.clone() for w in now.early if !loaded.unreadable && !taken.contains(.Some(w.id.clone()))]
     let errands: Vec<Errand> = []
+    for w in early {
+        // A message that was typed before there was an account comes along like any other. The same ID
+        // each time, so that a crash in between leaves no second copy.
+        let kept = model.workspace.SavedWindow {
+            id: "${w.id}-early", fresh: model.workspace.SavedDraft { text: w.fresh.text.clone() }
+        }
+        errands.push(d.save(d.ticket(), loaded.scope, kept))
+        let emptied = model.workspace.SavedWindow { id: w.id.clone() }
+        errands.push(d.save(d.ticket(), loaded.scope.without_account(), emptied))
+        live.sync.put(mut free, move kept)
+    }
+    let value = d.windows[i].restore(free, loaded.session)
     if next.carried is .Some(carried) && carried.from == loaded.scope {
         // An account that is chosen again leads back to the same drafts. They have the message, unless
         // saving it failed.
         value.selected = .None
         if value.fresh.text != carried.draft.text {
             value.fresh = carried.draft.clone()
-            errands.push(.Save { ticket: d.ticket(), scope: loaded.scope.clone(), window: value.clone() })
+            errands.push(d.save(d.ticket(), loaded.scope, value))
         }
     } else if next.carried is .Some(carried) {
         let displaced = value.adopt(carried.draft.clone())
-        errands.push(.Save { ticket: d.ticket(), scope: loaded.scope.clone(), window: value.clone() })
+        errands.push(d.save(d.ticket(), loaded.scope, value))
         if displaced is .Some(old) {
             let kept = model.workspace.SavedWindow { id: "${new_window_id(loaded.session)}displaced", ..old.clone() }
             d.windows[i].others.push(kept.id.clone())
-            errands.push(.Save { ticket: d.ticket(), scope: loaded.scope.clone(), window: move kept })
+            errands.push(d.save(d.ticket(), loaded.scope, kept))
         }
         // Last, so that a crash leaves the message in both places and not in none.
-        errands.push(.Save { ticket: d.ticket(), scope: carried.from.clone(), window: carried.left.clone() })
+        errands.push(d.save(d.ticket(), carried.from, carried.left))
     } else if next.thread is .Some(_) || d.windows[i].bound is .Some(_) {
         value.selected = next.thread.clone()
     }
