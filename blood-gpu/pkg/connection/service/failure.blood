@@ -200,6 +200,8 @@ pub enum Meaning {
     /// The server is too old for it.
     Unsupported
     Conflict
+    /// The running server has other provider settings than this app would start it with.
+    Configuration
     /// The server is busy, or can't be used from here now. The account has nothing to do with it.
     Unavailable
     /// The server may have it, from now or from an earlier attempt.
@@ -224,7 +226,8 @@ pub fn Failure.meaning(f: Failure) -> Meaning {
         .NotPermitted(_) => .Denied
         .Service(p) => match p {
             .Changed => .Changed
-            .Incompatible | .Configuration => .Unsupported
+            .Incompatible => .Unsupported
+            .Configuration => .Configuration
             .Denied | .Credentials => .Denied
             .Busy | .Helper | .Occupied => .Unavailable
         }

@@ -302,3 +302,9 @@ test "an answer goes only to the question on show" {
         thread: .new("t"), question, answers: []
     }).view_of().any({ e => e is .Decide { .. } })
 }
+
+test "only a server that is too old is said to need an update" {
+    let other = notice_about(.Configuration)
+    assert other.text.contains("other provider settings") && !other.text.contains("update") && other.action == .Some(.Setup)
+    assert notice_about(.Unsupported).text.contains("needs an update")
+}

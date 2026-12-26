@@ -193,6 +193,7 @@ fn notice_about(why: model.sending.Refusal) -> model.workspace.WindowNotice {
         .TrustRequired => ("Project changed · Add the folder again on New Thread", .None)
         .Unsupported => ("This server needs an update · Review setup", .Some(.Setup))
         .Conflict => ("The server state changed · Refresh", .Some(.Refresh))
+        .Configuration => ("The local server runs with other provider settings · Review setup", .Some(.Setup))
         .Unavailable => ("The local server can’t take this now · Try again in a moment", .Some(.Refresh))
         .Unconfirmed => ("Couldn’t confirm the result · Refresh", .Some(.Refresh))
     }

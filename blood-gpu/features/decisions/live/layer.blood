@@ -57,6 +57,7 @@ priv fn refusal(f: connection.service.Failure) -> model.decisions.Refusal {
         .Denied => .Denied
         .Unsupported => .Unsupported
         .Conflict => .Conflict
+        .Configuration => .Configuration
         .Unavailable => .Unavailable
         .Unconfirmed => .Unconfirmed
         .Changed | .Invalid | .StaleTurn | .TrustRequired => .Changed

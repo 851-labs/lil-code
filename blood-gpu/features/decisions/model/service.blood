@@ -18,6 +18,8 @@ pub service Service {
     /// The server is too old for it.
     Unsupported
     Conflict
+    /// The running server has other provider settings.
+    Configuration
     /// The server is busy, or can't be used from here now.
     Unavailable
     /// No answer. The server may have it.

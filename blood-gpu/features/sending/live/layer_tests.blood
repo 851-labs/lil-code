@@ -94,3 +94,8 @@ test "a server that is busy doesn’t deny the account" {
     link.hear(.Answer(.Conversation { ticket: .new(1), result: .Err(connection.service.problem(.Busy)) }))
     assert link.coming[0].outcome == .Refused(.Unavailable)
 }
+test "a server with other settings isn't called too old" {
+    let link = SendingLink.new()
+    link.hear(.Answer(.Conversation { ticket: .new(1), result: .Err(connection.service.problem(.Configuration)) }))
+    assert link.coming[0].outcome == .Refused(.Configuration)
+}

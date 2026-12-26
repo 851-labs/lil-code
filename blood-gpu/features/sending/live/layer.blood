@@ -38,6 +38,7 @@ priv fn refusal(f: connection.service.Failure) -> model.sending.Refusal {
         .TrustRequired => .TrustRequired
         .Unsupported => .Unsupported
         .Conflict => .Conflict
+        .Configuration => .Configuration
         .Unavailable => .Unavailable
         .Unconfirmed => .Unconfirmed
     }
