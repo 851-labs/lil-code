@@ -33,7 +33,7 @@ fn directory_state(grouping: model.sidebar.Grouping) -> ConnectedState {
     state
 }
 test "grouping keeps the server's order and tells projects and hosts apart" {
-    let app = model.window.App.connect(directory_state(.Project), model.window.WindowDrafts.new(SavedWindow {}, false))
+    let app = model.window.App.connect(directory_state(.Project), model.drafts.WindowDrafts.empty())
     let layout = model.window.SidebarLayout { grouping: .Project }
     let titles = std.text.join(model.window.row_titles(layout, app), ", ")
     assert titles.starts_with("Pinned, Thread 4, Thread 1, Side Projects, Thread 3, Thread 2, Icebox, Projects, ")
@@ -64,7 +64,7 @@ test "a directory edit fits or changes nothing" {
 }
 
 test "a move goes to the server only when the directory shown allows it" {
-    let app = model.window.App.connect(directory_state(.None), model.window.WindowDrafts.new(SavedWindow {}, false))
+    let app = model.window.App.connect(directory_state(.None), model.drafts.WindowDrafts.empty())
     let effects = app.perform(.Choose(.Organize(.Create {
         section: model.sidebar.SectionName { id: .new("new-1"), name: " Next " }, moving: .Some(.new("t5"))
     })))
@@ -130,7 +130,7 @@ test "after any edits each conversation has one place, in the order the director
         }
         let app = model.window.App.connect(
             ConnectedState { directory: .Some(d.clone()), ..state.clone() }
-            model.window.WindowDrafts.new(SavedWindow {}, false)
+            model.drafts.WindowDrafts.empty()
         )
         let layout = model.window.SidebarLayout { collapsed: [] }
         let rows = layout.rows(app, false)

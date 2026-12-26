@@ -2,7 +2,7 @@
 namespace client.composer
 
 fn workspace() -> model.window.App {
-    model.window.App.connect(workspace_state(), model.window.WindowDrafts.new(model.workspace.SavedWindow {}, false))
+    model.window.App.connect(workspace_state(), model.drafts.WindowDrafts.empty())
 }
 fn workspace_state() -> model.workspace.ConnectedState {
     model.workspace.ConnectedState {

@@ -37,7 +37,7 @@ pub struct ConversationRow {
     /// Set for a conversation that belongs to another account.
     pub owner: Option<ConnectedAccount> = .None
     pub needs_review: bool = false
-    pub input: model.conversation.Input = model.conversation.Input {}
+    pub input: model.drafts.Input = model.drafts.Input {}
     /// Only of the conversation that is open.
     pub entries: Vec<model.conversation.Entry> = []
     pub status: RowStatus = RowStatus.Idle
@@ -91,7 +91,7 @@ pub struct ConnectedState {
     pub can_request_approval: bool = false
     pub threads: Vec<ConversationRow> = []
     pub selected: Option<core.ThreadId> = .None
-    pub fresh: model.conversation.Input = model.conversation.Input {}
+    pub fresh: model.drafts.Input = model.drafts.Input {}
     /// Shared only across an explicit move of the same unsent draft.
     pub fresh_identity: str = ""
     pub branches: Vec<str> = []

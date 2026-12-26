@@ -38,7 +38,7 @@ pub struct App {
     pub connected: bool = false
     pub state: model.workspace.ConnectedState = model.workspace.ConnectedState {}
     /// The connected editor's unsent text. Samples keep theirs with the thread.
-    pub drafts: WindowDrafts = WindowDrafts {}
+    pub drafts: model.drafts.WindowDrafts = model.drafts.WindowDrafts.empty()
     /// Set while an input method composes. A receipt must not move the editor then.
     pub composing: bool = false
     /// What this window said to an approval or a question. The owner settles it, see `Effect.Decide`.
@@ -68,8 +68,6 @@ pub struct ProjectBranches { pub project: str, pub branches: Vec<str> }
 
 /// Brings the answer to a `Request` back to what asked for it.
 @derive(Copy, Eq) pub struct Ticket { pub number: u64 }
-/// Which edit of the drafts this is.
-@derive(Copy, Eq) pub struct Revision { pub number: u64 = 0 }
 
 /// What a person or the window asks for. Buttons, shortcuts and the
 /// simulation all come through the same checks.
@@ -81,7 +79,7 @@ pub enum Action {
     Choose(Choice)
     Location(model.conversation.Location)
     Branch(str)
-    Access(model.conversation.Access)
+    Access(model.drafts.Access)
     Send
     Stop
     /// Sends the unconfirmed message again, exactly as it was.
@@ -100,7 +98,7 @@ pub enum Action {
     /// Answers `Request`.
     Reply { ticket: Ticket, result: Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure> }
     /// Answers `SaveSoon`.
-    SaveDue { revision: Revision }
+    SaveDue { revision: model.drafts.Revision }
     /// Answers `Save`.
     Saved { ok: bool }
 }
@@ -139,11 +137,12 @@ pub enum Effect {
     Decide { thread: core.ThreadId, reply: model.decisions.Reply }
     /// Send this to the server, then report `Reply`.
     Request { ticket: Ticket, request: model.workspace.ConversationRequest }
-    /// Wait 250 ms, then report `SaveDue`.
-    SaveSoon { revision: Revision }
-    /// Write the drafts, and with `flush` wait for the disk. Then report `Saved`.
-    Save { window: model.workspace.SavedWindow, flush: bool }
+    /// The drafts want this from the owner of the disk.
+    Keep(model.drafts.Wish)
 }
+
+/// What the drafts of a window want, among its effects.
+pub fn keep(wishes: Vec<model.drafts.Wish>) -> Vec<Effect> { [.Keep(w.clone()) for w in wishes] }
 
 /// A window that keeps its conversations to itself.
 pub fn App.alone(
@@ -201,15 +200,15 @@ pub fn App.browsing(app: App) -> bool {
 pub fn App.can_choose_access(app: App) -> bool {
     if app.connected { app.state.can_choose_access() } else { app.has_project() && !app.browsing() }
 }
-pub fn App.access_options(app: App) -> Vec<model.conversation.Access> {
-    if !app.connected { return model.conversation.Access.values() }
+pub fn App.access_options(app: App) -> Vec<model.drafts.Access> {
+    if !app.connected { return model.drafts.Access.values() }
     if app.state.project_id is .None { return [.None] }
-    if app.state.can_request_approval { model.conversation.Access.values() } else { [.None, .ReadOnly] }
+    if app.state.can_request_approval { model.drafts.Access.values() } else { [.None, .ReadOnly] }
 }
 pub fn App.can_choose_location(app: App) -> bool {
     // A sample can preview a branch without access to the project.
     app.selected is .None && app.can_choose_access() && (
-        !app.connected || app.draft().access != model.conversation.Access.None
+        !app.connected || app.draft().access != model.drafts.Access.None
     )
 }
 
@@ -264,8 +263,8 @@ pub fn App.is_running(app: App, thread: core.ThreadId, run: model.conversation.R
 pub fn App.permits(app: App, draft: model.conversation.Draft) -> bool {
     draft.input().is_allowed(app.selected is .Some(_), app.grant())
 }
-fn App.grant(app: App) -> model.conversation.Grant {
-    model.conversation.Grant { project: app.has_project(), approvals: !app.connected || app.state.can_request_approval }
+fn App.grant(app: App) -> model.drafts.Grant {
+    model.drafts.Grant { project: app.has_project(), approvals: !app.connected || app.state.can_request_approval }
 }
 
 /// Whether the open draft can have files. They belong to a project, and only a sample keeps them so far.

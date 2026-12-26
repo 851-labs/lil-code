@@ -1,0 +1,65 @@
+/// The way from the desk to the one task that touches the drafts, so that two windows can't write one file at once. It
+/// needs no server:
+///
+///     let (line, way) = live.drafts.line()
+///     let work = fork { live.drafts.serve(way, folder) }
+///
+/// The desk is the only one that asks, and gives out the tickets. So this is no service: a gallery has no disk.
+namespace live.drafts
+
+pub enum Job {
+    Load(DraftScope), Save { scope: DraftScope, window: model.drafts.SavedWindow }
+    /// The app quits: says when everything before this is done.
+    Settle { round: u64 }
+}
+pub struct Asked { priv ticket: core.Ticket, priv job: Job }
+
+pub struct Heard { pub ticket: core.Ticket, pub news: News }
+pub enum News { Loaded(LoadedDrafts), Saved { ok: bool } }
+
+pub struct Line { priv ends: connection.link.Line<Asked, Heard> }
+pub fn line() -> (Line, std.sync.Channel<connection.link.Far<Asked, Heard>>) {
+    let (ends, way) = connection.link.line<Asked, Heard>()
+    (Line { ends: move ends }, move way)
+}
+pub fn Line.load(l: Line, ticket: core.Ticket, scope: DraftScope) {
+    l.ends.send(Asked { ticket, job: .Load(scope.clone()) })
+}
+/// Saves one window's drafts. Saves happen in the order of the calls. `order` is from `DraftOrder.save`.
+pub fn Line.save(
+    l: Line, ticket: core.Ticket, scope: DraftScope, window: model.drafts.SavedWindow, order: InOrder
+) {
+    let _ = order
+    l.ends.send(Asked { ticket, job: .Save { scope: scope.clone(), window: window.clone() } })
+}
+/// Every answer since the last call.
+pub fn Line.take(l: Line) -> Vec<Heard> { l.ends.take() }
+/// Waits until every save so far is on the disk, for an app that is about to quit, but not after `until`, in the
+/// clock's milliseconds. Returns whether they are.
+pub fn Line.settle(l: Line, until: u64) -> bool needs { std.sys.Clock } {
+    l.ends.settle(until, { round => last(round) })
+}
+fn last(round: u64) -> Asked { Asked { ticket: .new(0), job: .Settle { round } } }
+/// Ends the line, after its task was cancelled.
+pub fn Line.close(l: Line, move way: std.sync.Channel<connection.link.Far<Asked, Heard>>) { l.ends.close(move way) }
+
+/// Does jobs in their order until the line is closed. `folder` is the app's own.
+pub fn serve(
+    way: std.sync.Channel<connection.link.Far<Asked, Heard>>
+    folder: str
+) needs { std.sys.Fs, std.sys.Random, std.sys.Clock, connection.link.Wake } {
+    let far = way.recv() ?? return
+    let place = std.path.join(folder, "drafts")
+    while far.next() is .Some(asked) {
+        let news: News = match asked.job {
+            .Load(scope) => .Loaded(load_drafts(place, scope))
+            .Save { scope, window } => .Saved { ok: (try save_draft(place, scope, window)) is .Ok(_) }
+            .Settle { round } => {
+                far.settle(round)
+                continue
+            }
+        }
+        far.post(Heard { ticket: asked.ticket, news })
+    }
+    connection.link.Far.hang_up<Asked, Heard>(move far)
+}

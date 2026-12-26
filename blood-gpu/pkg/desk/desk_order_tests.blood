@@ -10,15 +10,15 @@ struct Floor {
     windows: Vec<OpenWindow> = []
     /// What the disk was asked, in its order. It answers in this order too.
     disk_queue: Vec<Errand> = []
-    disk: Vec<(connection.sync.DraftScope, model.workspace.SavedWindow)> = []
+    disk: Vec<(live.drafts.DraftScope, model.drafts.SavedWindow)> = []
     /// The messages that were on the disk at some time, by request. The person may type on after that.
     kept: Map<str, str> = Map.new()
     /// What the server was asked. It answers in any order.
     jobs: Vec<connection.link.Job> = []
     /// Answers that wait to be heard, in any order.
-    news: Vec<connection.link.Update> = []
+    news: Vec<News> = []
     /// Edits that wait for their time to be saved.
-    edits: Vec<(connection.WindowId, model.window.Revision)> = []
+    edits: Vec<(connection.WindowId, model.drafts.Revision)> = []
     /// What the server took, by request.
     taken: Map<str, str> = Map.new()
     /// Messages without an answer whose access or place the person changed. Each goes as a new one then.
@@ -104,7 +104,7 @@ priv fn Floor.act(mut f: Floor, window: connection.WindowId, move action: model.
     let todo = f.windows[i].app.perform(move action)
     while !todo.is_empty() {
         let .Some(effect) = todo.try_remove(0) else { break }
-        if effect is .SaveSoon { revision } {
+        if effect is .Keep(.SaveSoon { revision }) {
             f.edits.push((window, revision))
             continue
         }
@@ -129,17 +129,18 @@ priv fn Floor.turn_disk(mut f: Floor) {
             drafts.push(window.fresh.clone())
             for d in drafts { if d.request is .Some(r) { f.kept.insert(r.id.text.clone(), d.text.clone()) } }
             f.disk.push((scope.clone(), window.for_recovery()))
-            f.news.push(.Saved { ticket, ok: true })
+            f.news.push(.Drafts(live.drafts.Heard { ticket, news: .Saved { ok: true } }))
         }
         .Load { ticket, scope } => {
             let windows = [d.1.for_recovery() for d in f.disk if d.0 == scope]
             let session = "s${f.next()}-"
-            let early: Vec<model.workspace.SavedWindow> = if scope.account is .Some(_) {
+            let early: Vec<model.drafts.SavedWindow> = if scope.account is .Some(_) {
                 [d.1.clone() for d in f.disk if d.0 == scope.without_account()]
             } else {
                 []
             }
-            f.news.push(.Drafts { ticket, drafts: connection.sync.LoadedDrafts.played(scope, windows, early, session) })
+            let drafts = live.drafts.LoadedDrafts.played(scope, windows, early, session)
+            f.news.push(.Drafts(live.drafts.Heard { ticket, news: .Loaded(drafts) }))
         }
         _ => {}
     }
@@ -158,11 +159,11 @@ priv fn Floor.turn_server(mut f: Floor) fails { std.json.Bad } {
     let known = f.taken.get_cloned(id)
     if known is .None && luck == 0 {
         let refused: model.workspace.ConversationFailure = if f.rng.below(2) == 0 { .Invalid } else { .StaleTurn }
-        f.news.push(.Answer(.Conversation { ticket, result: .Err(refused) }))
+        f.news.push(.Link(.Answer(.Conversation { ticket, result: .Err(refused) })))
         return
     }
     if known is .None && luck == 1 {
-        f.news.push(.Answer(.Conversation { ticket, result: .Err(.Unconfirmed) }))
+        f.news.push(.Link(.Answer(.Conversation { ticket, result: .Err(.Unconfirmed) })))
         return
     }
     if known is .Some(text) { f.check(text == prompt, "two messages share a request") }
@@ -185,16 +186,17 @@ priv fn Floor.turn_server(mut f: Floor) fails { std.json.Bad } {
         })
     }
     if luck == 2 {
-        f.news.push(.Answer(.Conversation { ticket, result: .Err(.Unconfirmed) }))
+        f.news.push(.Link(.Answer(.Conversation { ticket, result: .Err(.Unconfirmed) })))
     } else {
-        f.news.push(.Answer(.Conversation { ticket, result: .Ok(model.workspace.ConversationReceipt { thread }) }))
+        let receipt = model.workspace.ConversationReceipt { thread }
+        f.news.push(.Link(.Answer(.Conversation { ticket, result: .Ok(receipt) })))
     }
 }
 /// The desk hears one of the answers.
 priv fn Floor.hear(mut f: Floor) {
     if f.news.is_empty() { return }
     let .Some(update) = f.news.try_remove(f.rng.below(f.news.len())) else { return }
-    let (deliveries, errands) = f.desk.hear_link(move update)
+    let (deliveries, errands) = f.desk.hear(move update)
     f.run(move errands)
     f.deliver(move deliveries)
 }
@@ -267,7 +269,7 @@ priv fn Floor.person(mut f: Floor) fails { std.json.Bad } {
     let window = f.windows[i].id
     match f.rng.below(12) {
         0 | 1 | 2 => f.write(i)
-        9 => f.change(i, .Access(model.conversation.Access.values()[f.rng.below(3)]))
+        9 => f.change(i, .Access(model.drafts.Access.values()[f.rng.below(3)]))
         3 | 4 => f.send(i)
         10 => f.act(window, .Choose(.Project(if f.rng.below(4) == 0 { .None } else { .Some(.new("p")) })))
         11 => {
@@ -354,7 +356,7 @@ priv fn Floor.keeps(f: Floor, text: str) -> bool {
     f.taken.values().contains(text) || f.disk.view_of().any({ d => holds(d.1, text) })
         || f.windows.view_of().any({ w => holds(w.app.drafts.value, text) })
 }
-priv fn holds(w: model.workspace.SavedWindow, text: str) -> bool {
+priv fn holds(w: model.drafts.SavedWindow, text: str) -> bool {
     w.fresh.text == text || w.threads.values().view_of().any({ d => d.text == text })
 }
 

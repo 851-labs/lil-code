@@ -6,7 +6,7 @@ priv fn answered(
     asked: model.decisions.samples.Asking, job: connection.link.Job, mut done: Vec<str>
 ) -> connection.link.Update {
     let changed = connection.service.problem(.Changed)
-    let .Settle { ticket, thread, reply, subscription } = job else { return .Saved { ticket: .new(0), ok: false } }
+    let .Settle { ticket, thread, reply, subscription } = job else { return .Answer(.Sidebar { ticket: .new(0) }) }
     let fits = match reply {
         .Approval(d) => thread.text == "a" && d.approval == asked.approval && subscription
         .Question { question, .. } => thread.text == "q" && question == asked.question.id

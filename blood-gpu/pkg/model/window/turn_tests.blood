@@ -104,7 +104,7 @@ test "a decision doesn't send the draft or repeat old consent" {
     let _ = app.perform(.Choose(.Connection { account: .new("work"), host: .Mac, enabled: true }))
     let declined = started(app.perform(.Respond { thread: id.clone(), approval: old.clone(), allow: false }))
     assert app.perform(.Respond { thread: id.clone(), approval: old.clone(), allow: true }).is_empty()
-    assert declined.input.text == "" && declined.input.access == model.conversation.Access.Ask
+    assert declined.input.text == "" && declined.input.access == model.drafts.Access.Ask
     assert declined.decision is .Some(d) && !d.allow
     let next = model.decisions.Approval { id: "two", ..old.clone() }
     let _ = hear(mut app, declined, .Request(next.clone()))
@@ -112,7 +112,7 @@ test "a decision doesn't send the draft or repeat old consent" {
     assert started(app.perform(.Respond {
         thread: id.clone(), approval: next, allow: true
     })).run.number > declined.run.number
-    assert app.draft().text == "private next draft" && app.draft().access == model.conversation.Access.ReadOnly
+    assert app.draft().text == "private next draft" && app.draft().access == model.drafts.Access.ReadOnly
 }
 
 test "a retry uses what was submitted" {

@@ -8,7 +8,7 @@ pub struct ConversationRequest {
     pub action: RequestAction
 }
 pub enum RequestAction {
-    Submit(SavedDraft)
+    Submit(model.drafts.SavedDraft)
     Stop
 }
 

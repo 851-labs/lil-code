@@ -43,7 +43,7 @@ pub fn SidebarLink.hear(mut s: SidebarLink, update: connection.link.Update) {
         }
         .Answer(.Sidebar { ticket, failure: .Some(_), .. }) => s.refused(ticket)
         .Answer(.Sidebar { ticket, section, begun, .. }) => s.took(ticket, section, begun)
-        .Answer(.Conversation { .. } | .Decision { .. }) | .Drafts { .. } | .Saved { .. } => ()
+        .Answer(.Conversation { .. } | .Decision { .. }) => ()
     }
 }
 

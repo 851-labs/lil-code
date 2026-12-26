@@ -24,23 +24,23 @@ fn snapshot() -> connection.link.Snapshot fails { std.json.Bad } {
     w.transcripts.insert(core.ThreadId.new("t"), move p)
     w
 }
-priv fn at(account: str) -> connection.sync.DraftScope {
-    connection.sync.DraftScope { device: "d", client: "c", account: .Some(.new(account)) }
+priv fn at(account: str) -> live.drafts.DraftScope {
+    live.drafts.DraftScope { device: "d", client: "c", account: .Some(.new(account)) }
 }
 
 struct Played { app: model.window.App, errands: Vec<Errand> = [] }
 
 /// Shows the window, and gives it `drafts` if it asks for any.
-fn Desk.play(mut d: Desk, window: connection.WindowId, mut p: Played, drafts: Vec<model.workspace.SavedWindow>) {
+fn Desk.play(mut d: Desk, window: connection.WindowId, mut p: Played, drafts: Vec<model.drafts.SavedWindow>) {
     for _ in 0..2 {
         let (state, errands) = d.show(window, p.app, .new(), 0)
         let _ = p.app.apply(move state)
         for errand in errands {
             p.errands.push(errand.clone())
             if errand is .Load { ticket, scope } {
-                let (found, _) = d.hear_link(.Drafts {
+                let found = d.hear_drafts(live.drafts.Heard {
                     ticket
-                    drafts: connection.sync.LoadedDrafts.played(scope, drafts, [], "s${ticket.number}-")
+                    news: .Loaded(live.drafts.LoadedDrafts.played(scope, drafts, [], "s${ticket.number}-"))
                 })
                 if found.len() == 1 && found[0] is .Drafts { drafts: loaded, .. } {
                     p.errands.append_move(d.bind(window, mut p.app, loaded))
@@ -63,7 +63,7 @@ fn Desk.act(
             p.errands.push(errand.clone())
             if errand is .Send(job) { jobs.push(job.clone()) }
             if errand is .Save { ticket, .. } {
-                for delivery in d.hear_link(.Saved { ticket, ok: true }).0 {
+                for delivery in d.hear_drafts(live.drafts.Heard { ticket, news: .Saved { ok: true } }) {
                     if delivery is .Act { action: next, .. } { todo.append_move(p.app.perform(next.clone())) }
                 }
             }
@@ -74,7 +74,7 @@ fn Desk.act(
     }
     jobs
 }
-fn seated(drafts: Vec<model.workspace.SavedWindow>) -> (Desk, connection.WindowId, Played) fails { std.json.Bad } {
+fn seated(drafts: Vec<model.drafts.SavedWindow>) -> (Desk, connection.WindowId, Played) fails { std.json.Bad } {
     let d = Desk {}
     let window = d.open(.None)
     let _ = d.hear_link(.Snapshot(snapshot()?))
@@ -131,9 +131,9 @@ test "text typed without an account, in a window that was closed, opens with the
     let p = Played { app: new_app() }
     let (_, errands) = d.show(window, p.app, .new(), 0)
     let .Some(.Load { ticket, scope }) = errands.get_cloned(0) else { fail NotFound {} }
-    let early = model.workspace.SavedWindow { id: "w", fresh: model.workspace.SavedDraft { text: "hello there" } }
-    let drafts = connection.sync.LoadedDrafts.played(scope, [], [early], "s-")
-    let (found, _) = d.hear_link(.Drafts { ticket, drafts })
+    let early = model.drafts.SavedWindow { id: "w", fresh: model.drafts.SavedDraft { text: "hello there" } }
+    let drafts = live.drafts.LoadedDrafts.played(scope, [], [early], "s-")
+    let found = d.hear_drafts(live.drafts.Heard { ticket, news: .Loaded(drafts) })
     let .Drafts { drafts: loaded, .. } = found[0] else { fail NotFound {} }
     let saves = d.bind(window, mut p.app, loaded)
     assert p.app.drafts.input(.None).text == "hello there"
@@ -222,7 +222,7 @@ test "drafts that were read for another client are not shown" {
     let d = Desk {}
     let window = d.open(.None)
     let p = Played { app: new_app() }
-    let asked: Vec<(core.Ticket, connection.sync.DraftScope)> = []
+    let asked: Vec<(core.Ticket, live.drafts.DraftScope)> = []
     // The window is still waiting for its drafts when the server knows this Mac under a new name.
     for client in ["c", "d"] {
         let _ = d.hear_link(.Snapshot(connection.link.Snapshot { client_id: client.clone(), ..snapshot()? }))
@@ -232,11 +232,11 @@ test "drafts that were read for another client are not shown" {
     }
     assert asked.len() == 2 && asked[0].1.client == "c" && asked[1].1.client == "d"
     for (ticket, scope) in asked {
-        let old = model.workspace.SavedWindow {
-            id: "w", fresh: model.workspace.SavedDraft { text: scope.client.clone() }
+        let old = model.drafts.SavedWindow {
+            id: "w", fresh: model.drafts.SavedDraft { text: scope.client.clone() }
         }
-        let drafts = connection.sync.LoadedDrafts.played(scope, [old], [], "s-")
-        let (found, _) = d.hear_link(.Drafts { ticket, drafts })
+        let drafts = live.drafts.LoadedDrafts.played(scope, [old], [], "s-")
+        let found = d.hear_drafts(live.drafts.Heard { ticket, news: .Loaded(drafts) })
         // Nobody waits for the first read any more.
         assert found.len() == (if scope.client == "c" { 0 } else { 1 })
         for f in found { if f is .Drafts { drafts: loaded, .. } { let _ = d.bind(window, mut p.app, loaded) } }
@@ -281,10 +281,10 @@ test "a message is saved before it is sent, and no two windows share a request I
 }
 
 test "a message the last launch couldn’t confirm is offered again under its old ID" {
-    let draft = model.workspace.SavedDraft {
-        text: "hello", request: .Some(model.workspace.SavedRequest { id: .new("old-1"), model: "gpt" })
+    let draft = model.drafts.SavedDraft {
+        text: "hello", request: .Some(model.drafts.SavedRequest { id: .new("old-1"), model: "gpt" })
     }
-    let (d, window, p) = seated([model.workspace.SavedWindow { id: "w", fresh: draft }])?
+    let (d, window, p) = seated([model.drafts.SavedWindow { id: "w", fresh: draft }])?
     assert p.app.state.recovery == .Some(.Retry) && !p.app.can_send("hello")
     let jobs = d.act(window, mut p, .RetryPending)
     assert jobs.len() == 1 && jobs[0] is .Start { id, prompt, start, .. } && id.text == "old-1" && prompt == "hello"
@@ -312,8 +312,8 @@ test "changing the account of a new conversation brings its text, without its ac
     let _ = d.act(window, mut p, .Choose(.Account(.new("home"))))
     d.play(
         window, mut p
-        [model.workspace.SavedWindow {
-            id: p.app.drafts.value.id.clone(), fresh: model.workspace.SavedDraft { text: "older" }
+        [model.drafts.SavedWindow {
+            id: p.app.drafts.value.id.clone(), fresh: model.drafts.SavedDraft { text: "older" }
         }]
     )
     assert p.app.drafts.input(.None).text == "unsent" && p.app.state.account_id == .Some(.new("home"))
@@ -497,7 +497,7 @@ test "a failed save is offered again, and a second press doesn’t repeat it" {
     let (state, _) = d.show(window, p.app, .new(), 0)
     assert state.notice.starts_with("Draft not saved") && state.recovery == .Some(.Refresh)
     let again = d.handle(window, mut p.app, .Send(.Recover(.Refresh)), 0)
-    assert again.effects.len() == 1 && again.effects[0] is .Save { .. } && again.errands.is_empty()
+    assert again.effects.len() == 1 && again.effects[0] is .Keep(.Save { .. }) && again.errands.is_empty()
     assert d.handle(window, mut p.app, .Send(.Recover(.Refresh)), 0).effects.is_empty()
 }
 

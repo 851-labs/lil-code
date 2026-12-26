@@ -94,7 +94,7 @@ priv fn connection.link.Snapshot.add_elsewhere(
             id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
             age: age(t.updated_at, now)
             updated_at: t.updated_at, owner: .Some(owner), needs_review: t.state() is .Waiting
-            input: model.conversation.Input { worktree: t.location.checkout() is .NewWorktree }
+            input: model.drafts.Input { worktree: t.location.checkout() is .NewWorktree }
             status: if t.state() is .Running | .Stopping { .Working } else { .Idle }
         })
     }
@@ -153,7 +153,7 @@ priv fn connection.link.Snapshot.row(
         id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
         age: age(t.updated_at, now)
         updated_at: t.updated_at, head_turn_id: .Some(t.turn_id.clone())
-        input: model.conversation.Input {
+        input: model.drafts.Input {
             worktree: t.location.checkout() is .NewWorktree, base: t.location.base.clone() ?? "HEAD"
         }
     }

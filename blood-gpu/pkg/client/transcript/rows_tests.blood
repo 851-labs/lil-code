@@ -5,7 +5,7 @@ fn stories() -> Vec<model.conversation.Conversation> {
     let out = model.samples.sample_history()
     for c in (model.samples.MockClient {}).history { out.push(c.clone()) }
     for provider in [model.accounts.Provider.Tool(.Codex), .Claude] {
-        for access in [model.conversation.Access.ReadOnly, .Ask] {
+        for access in [model.drafts.Access.ReadOnly, .Ask] {
             for allow in [true, false] { for c in play(provider, access, allow) { out.push(c.clone()) } }
         }
     }
@@ -13,7 +13,7 @@ fn stories() -> Vec<model.conversation.Conversation> {
 }
 /// A turn of the simulated client, as it is after each event.
 fn play(
-    provider: model.accounts.Provider, access: model.conversation.Access, allow: bool
+    provider: model.accounts.Provider, access: model.drafts.Access, allow: bool
 ) -> Vec<model.conversation.Conversation> {
     let c = model.samples.sample_history()[0].clone()
     c.id = .new("played")

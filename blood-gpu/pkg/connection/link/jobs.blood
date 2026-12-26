@@ -8,7 +8,7 @@ pub enum Job {
         ticket: core.Ticket
         id: core.RequestId
         start: connection.sync.ThreadStart
-        access: model.conversation.Access
+        access: model.drafts.Access
         prompt: str
     }
     Reply {
@@ -17,7 +17,7 @@ pub enum Job {
         project: Option<core.ProjectId>
         thread: core.ThreadId
         head: core.TurnId
-        access: model.conversation.Access
+        access: model.drafts.Access
         prompt: str
     }
     Stop { ticket: core.Ticket, turn: connection.sync.Receipt }

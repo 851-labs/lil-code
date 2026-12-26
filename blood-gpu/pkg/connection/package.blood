@@ -5,6 +5,6 @@ Package {
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "core" }, Dep { name: "protocol" }, Dep { name: "model" }, Dep { name: "model.decisions" }, Dep { name: "model.accounts" }
-        Dep { name: "model.words" }, Dep { name: "model.sidebar" }
+        Dep { name: "model.drafts" }, Dep { name: "model.words" }, Dep { name: "model.sidebar" }
     ]
 }

@@ -9,7 +9,7 @@ namespace client.composer
     /// Keeps a project out of the picker, or brings it back.
     ShowOrHide(core.ProjectId)
     AddProject, ManageProjects
-    Access(model.conversation.Access), Model(str)
+    Access(model.drafts.Access), Model(str)
     Account(core.AccountId), Harness(model.accounts.LocalProvider), ManageAccounts
 }
 /// Its id in the menu.

@@ -28,9 +28,6 @@ pub enum Update {
     /// Replaces the last one. Snapshots nobody took yet are skipped.
     Snapshot(Snapshot)
     Answer { answer: Answer }
-    /// What `load_drafts` asked for.
-    Drafts { ticket: core.Ticket, drafts: connection.sync.LoadedDrafts }
-    Saved { ticket: core.Ticket, ok: bool }
 }
 
 /// How long an app that quits waits for the last saves.
@@ -41,10 +38,6 @@ pub const LAST_SAVES_MS: u64 = 2000
 linear struct Ends {
     notes: std.sync.Sink<Note>
     jobs: std.sync.Sink<Job>
-    drafts: std.sync.Sink<connection.sync.DraftNote>
-    settled: std.sync.Channel<u64>
-    /// How often `settle` was called.
-    rounds: u64
     inbox: Shared<Mutex<Vec<Update>>>
 }
 
@@ -53,8 +46,6 @@ linear struct Ends {
 pub linear struct FarEnds {
     priv notes: std.sync.Channel<Note>
     priv jobs: std.sync.Channel<Job>
-    priv drafts: std.sync.Channel<connection.sync.DraftNote>
-    priv settled: std.sync.Sink<u64>
     priv inbox: Shared<Mutex<Vec<Update>>>
 }
 
@@ -67,18 +58,9 @@ fn open_ends() -> (Ends, std.sync.Channel<FarEnds>) {
     let notes = std.sync.Channel.unbounded<Note>()
     let jobs = std.sync.Channel.unbounded<Job>()
     let inbox: Shared<Mutex<Vec<Update>>> = Shared.new_mutex<Vec<Update>>(Vec.new())
-    let drafts = std.sync.Channel.unbounded<connection.sync.DraftNote>()
-    let settled = std.sync.Channel.unbounded<u64>()
-    let done = settled.sink()
-    let near = Ends {
-        notes: notes.sink(), jobs: jobs.sink(), drafts: drafts.sink(), settled: move settled
-        rounds: 0, inbox: inbox.share()
-    }
+    let near = Ends { notes: notes.sink(), jobs: jobs.sink(), inbox: inbox.share() }
     let line = std.sync.Channel.unbounded<FarEnds>()
-    let far = FarEnds {
-        notes: move notes, jobs: move jobs, drafts: move drafts, settled: move done
-        inbox: move inbox
-    }
+    let far = FarEnds { notes: move notes, jobs: move jobs, inbox: move inbox }
     match line.try_send(move far) {
         .Ok(_) => ()
         .Err(.Full { item } | .Closed { item }) => hang_up(move item)
@@ -94,24 +76,14 @@ pub fn serve(
     config: connection.sync.LinkConfig
 ) needs { connection.sync.Host, Wake, std.tasks.Tasks } {
     let ends = line.recv() ?? return
-    let FarEnds { notes, jobs, drafts, settled, inbox } = move ends
-    scope {
-        // Drafts are kept even while there is no server.
-        let keeper = fork { keep_drafts(config.files.folder, drafts, settled, inbox) }
-        keep(config, notes, jobs, inbox)
-        std.tasks.Task.join_ok(move keeper)
-    }
-    hang_up(FarEnds {
-        notes: move notes, jobs: move jobs, drafts: move drafts, settled: move settled
-        inbox: move inbox
-    })
+    let FarEnds { notes, jobs, inbox } = move ends
+    keep(config, notes, jobs, inbox)
+    hang_up(FarEnds { notes: move notes, jobs: move jobs, inbox: move inbox })
 }
 priv fn hang_up(move ends: FarEnds) {
-    let FarEnds { notes, jobs, drafts, settled, inbox } = move ends
+    let FarEnds { notes, jobs, inbox } = move ends
     std.sync.Channel.release(move notes)
     std.sync.Channel.release(move jobs)
-    std.sync.Channel.release(move drafts)
-    std.sync.Sink.release(move settled)
     Shared.release_mutex(move inbox)
 }
 
@@ -135,26 +107,6 @@ pub fn Link.refresh(l: Link) { l.note(.Refresh) }
 pub fn Link.send(l: Link, move job: Job) {
     std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.jobs, move job) }
 }
-/// Reads the drafts of a scope. They come back as an `Update` with this ticket.
-pub fn Link.load_drafts(l: Link, ticket: core.Ticket, scope: connection.sync.DraftScope) {
-    l.draft(.Load { ticket, scope: scope.clone() })
-}
-/// Saves one window's drafts. Saves happen in the order of the calls.
-pub fn Link.save_draft(
-    l: Link, ticket: core.Ticket, scope: connection.sync.DraftScope, window: model.workspace.SavedWindow
-) {
-    l.draft(.Save { ticket, scope: scope.clone(), window: window.clone() })
-}
-/// Waits until every save so far is on the disk, for an app that is about to quit, but not after `until`, in the
-/// clock's milliseconds. Returns whether they are.
-pub fn Link.settle(l: Link, until: u64) -> bool needs { std.sys.Clock } {
-    std.hot.with_box_mut<Ends, bool>(l.ends) { ends => ends.settle(until) }
-}
-fn Ends.settle(mut ends: Ends, until: u64) -> bool needs { std.sys.Clock } {
-    ends.rounds += 1
-    tell(ends.drafts, connection.sync.DraftNote.Settle { round: ends.rounds })
-    wait_for(ends.settled, ends.rounds, until)
-}
 /// Everything that happened since the last call.
 pub fn Link.take(l: Link) -> Vec<Update> {
     std.hot.with_box_mut<Ends, Vec<Update>>(l.ends) { ends => ends.take() }
@@ -165,9 +117,6 @@ fn Ends.take(ends: Ends) -> Vec<Update> { ends.inbox.with_mutex() { q => std.mem
 fn tell<T>(line: std.sync.Sink<T>, move note: T) { let _ = line.try_send(move note) }
 priv fn Link.note(l: Link, move note: Note) {
     std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.notes, move note) }
-}
-priv fn Link.draft(l: Link, move note: connection.sync.DraftNote) {
-    std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.drafts, move note) }
 }
 /// `box_new` refuses a value that has to be closed. `try_box_new` takes one, and hands it back
 /// when there is no room. The first use of the link then traps.
@@ -181,11 +130,9 @@ priv fn Link.hold(move ends: Ends) -> Link {
     }
 }
 priv fn let_go(move ends: Ends) {
-    let Ends { notes, jobs, drafts, settled, rounds: _, inbox } = move ends
+    let Ends { notes, jobs, inbox } = move ends
     std.sync.Sink.release(move notes)
     std.sync.Sink.release(move jobs)
-    std.sync.Sink.release(move drafts)
-    std.sync.Channel.release(move settled)
     Shared.release_mutex(move inbox)
 }
 
@@ -196,28 +143,6 @@ fn post(inbox: Shared<Mutex<Vec<Update>>>, move update: Update) needs { Wake } {
         q.push(move update)
     }
     Wake.ring()
-}
-
-/// The only task that touches the drafts, so that two windows can't write one file at once.
-priv fn keep_drafts(
-    folder: str
-    drafts: std.sync.Channel<connection.sync.DraftNote>
-    settled: std.sync.Sink<u64>
-    inbox: Shared<Mutex<Vec<Update>>>
-) needs { connection.sync.Host, Wake } {
-    let place = std.path.join(folder, "drafts")
-    while (try drafts.recv()) is .Ok(note) {
-        match note {
-            .Load { ticket, scope } => {
-                post(inbox, .Drafts { ticket, drafts: connection.sync.load_drafts(place, scope) })
-            }
-            .Save { ticket, scope, window } => {
-                let ok = (try connection.sync.save_draft(place, scope, window)) is .Ok(_)
-                post(inbox, .Saved { ticket, ok })
-            }
-            .Settle { round } => tell(settled, round)
-        }
-    }
 }
 
 priv fn keep(

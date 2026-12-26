@@ -53,7 +53,7 @@ fn connected() -> model.window.App {
         ]
         directory: .Some(model.sidebar.Directory { device_id: "mac", reader_id: "me", entries })
     }
-    model.window.App.connect(state, model.window.WindowDrafts.new(model.workspace.SavedWindow {}, false))
+    model.window.App.connect(state, model.drafts.WindowDrafts.empty())
 }
 
 fn desk(move app: model.window.App, w: f32 = 700.0) -> kit.testing.Desk<Page, Msg> {

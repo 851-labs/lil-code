@@ -18,10 +18,10 @@ pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
         .Receive { thread, run, event } => app.hear(thread, run, move event)
         .Decided(heard) => app.decided(heard)
         .Reply { ticket, result } => app.reply(ticket, move result)
-        .SaveDue { revision } => app.drafts.save_due(revision)
+        .SaveDue { revision } => keep(app.drafts.save_due(revision))
         .Saved { ok } => app.saved(ok)
         .Write(text) => app.write(text)
-        .RetrySave => if app.busy() || !app.drafts.problem { [] } else { app.drafts.flush() }
+        .RetrySave => if app.busy() || !app.drafts.problem { [] } else { keep(app.drafts.flush()) }
         .Branch(value) => {
             if !app.can_choose_location() || !app.branches().contains(value) { return [] }
             app.set_draft(model.conversation.Draft { branch: move value, ..app.draft().to_owned() })
@@ -37,7 +37,7 @@ pub fn App.perform(mut app: App, move action: Action) -> Vec<Effect> {
         .Access(value) => {
             if !app.can_choose_access() || !app.access_options().contains(value) { return [] }
             let next = model.conversation.Draft { access: value, ..app.draft().to_owned() }
-            if value == model.conversation.Access.None && app.selected is .None {
+            if value == model.drafts.Access.None && app.selected is .None {
                 next.location = .Local
                 next.branch = if app.connected { "HEAD" } else { "main" }
             }
@@ -154,7 +154,7 @@ priv fn App.set_draft(mut app: App, move draft: model.conversation.Draft) -> Vec
                 }
             }
         }
-        effects.append_move(app.drafts.save_soon())
+        effects.append_move(keep(app.drafts.save_soon()))
     }
     if app.current_index() is .Some(i) { app.threads[i].draft = move draft } else { app.fresh = move draft }
     effects

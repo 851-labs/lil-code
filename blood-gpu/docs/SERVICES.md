@@ -32,7 +32,7 @@ Live and Mock run the same contract, such as `accounts/model/samples/contract.bl
 
 ## The services
 
-Those with a full name exist. The others are a plan. A service of a list gives the whole state once, and then typed changes. The connection reads the workspace once and follows the server's stream of changes for every feature, so the live layers of the sidebar and of decisions have no worker of their own.
+Those with a full name exist. The others are a plan. A service of a list gives the whole state once, and then typed changes. The connection reads the workspace once and follows the server's stream of changes for every feature, so the live layers of the sidebar and of decisions have no worker of their own. Drafts have a worker, `live.drafts`, but no service: only the desk asks for them, and a gallery has no disk.
 
 | Service | Asks | Hears |
 |---|---|---|
@@ -42,7 +42,7 @@ Those with a full name exist. The others are a plan. A service of a list gives t
 | `model.server.Service` | review, update or stop a server, answer its request | the report, or why not and the report |
 | `model.sidebar.Service` | pin, rename, order and archive conversations, make sections | the lists whenever they change, and whether an edit was taken |
 | Conversations | open, older, close | the conversation once, then new text and activity in order |
-| Sending | send, stop, keep drafts | accepted with its conversation, refused with a reason, saved |
+| Sending | send, stop | accepted with its conversation, or refused with a reason |
 | `model.decisions.Service` | answer an approval or a question | settled, or why not. What waits comes with its conversation |
 | Changes | open a conversation's changes | files and their lines |
 

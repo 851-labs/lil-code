@@ -19,7 +19,7 @@ priv fn crowded() -> model.window.App {
             ]
         })
     }
-    model.window.App.connect(state, model.window.WindowDrafts.new(model.workspace.SavedWindow {}, false))
+    model.window.App.connect(state, model.drafts.WindowDrafts.empty())
 }
 
 /// What is wrong with it, or "".

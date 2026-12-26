@@ -3,6 +3,6 @@ Package {
     name: "model"
     deps: [
         Dep { name: "core" }, Dep { name: "model.words" }, Dep { name: "model.accounts" }, Dep { name: "model.sidebar" }
-        Dep { name: "model.decisions" }
+        Dep { name: "model.decisions" }, Dep { name: "model.drafts" }
     ]
 }

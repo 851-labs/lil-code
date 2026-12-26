@@ -7,7 +7,7 @@ struct Pending {
     stage: PendingStage
     request: model.workspace.ConversationRequest
     /// What a receipt may clear. Only messages have one.
-    draft: Option<model.workspace.SavedDraft>
+    draft: Option<model.drafts.SavedDraft>
     navigation: u64
     scope: model.workspace.EditorScope
 }
@@ -15,7 +15,7 @@ struct Pending {
 
 /// The parts of a request, before it's known how it will be sent.
 struct Asked {
-    action: model.workspace.RequestAction, draft: Option<model.workspace.SavedDraft> = .None
+    action: model.workspace.RequestAction, draft: Option<model.drafts.SavedDraft> = .None
 }
 
 /// Why a message stays here.
@@ -45,7 +45,7 @@ fn App.explain(mut app: App, o: Obstacle) -> Vec<Effect> {
     if o == Obstacle.Changed {
         // What the composer shows is what the next press sends.
         let _ = app.drafts.edit(app.draft().input(), app.selected, app.grant())
-        effects.append_move(app.drafts.save_soon())
+        effects.append_move(keep(app.drafts.save_soon()))
     }
     effects
 }
@@ -94,7 +94,7 @@ fn App.mismatch(app: App, input: model.conversation.Draft, retries: bool) -> Opt
 /// The draft with its request ID.
 priv fn App.message(
     mut app: App, thread: Option<core.ThreadId>, input: model.conversation.Draft, retries: bool
-) -> Result<model.workspace.SavedDraft, Obstacle> {
+) -> Result<model.drafts.SavedDraft, Obstacle> {
     if app.mismatch(input, retries) is .Some(o) { return .Err(o) }
     let head: Option<core.TurnId> = if thread is .Some(open) && app.row(open) is .Some(row) {
         row.head_turn_id.clone()
@@ -110,7 +110,7 @@ priv fn App.message(
 /// Saves the draft first, so that a crash can't lose what was sent.
 priv fn App.send_pending(mut app: App) -> Vec<Effect> {
     let .Some(p) = app.pending.clone() else { return [] }
-    if p.stage == PendingStage.Saving { return app.drafts.save_request() }
+    if p.stage == PendingStage.Saving { return keep(app.drafts.save_request()) }
     [.Request { ticket: p.ticket, request: p.request.clone() }]
 }
 
@@ -118,7 +118,7 @@ priv fn App.send_pending(mut app: App) -> Vec<Effect> {
 fn App.saved(mut app: App, ok: bool) -> Vec<Effect> {
     let had_problem = app.drafts.problem
     let has_request = app.drafts.saves_request()
-    let effects = app.drafts.saved(ok)
+    let effects = keep(app.drafts.saved(ok))
     // Drafts are saved while someone types. Only news about saving is worth drawing the window.
     let changed = app.drafts.problem != had_problem
     if app.pending.clone() is .Some(p) && p.stage == PendingStage.Saving && has_request {
@@ -159,7 +159,7 @@ priv fn App.accept(mut app: App, p: Pending, receipt: model.workspace.Conversati
     let cleared = p.draft is .Some(draft) && app.drafts.acknowledge(draft, expected)
     app.project_window()
     if !cleared { return [] }
-    let effects = app.drafts.flush()
+    let effects = keep(app.drafts.flush())
     if p.navigation == app.navigation && !app.composing { effects.push(.Send(.Select(.Some(receipt.thread.clone())))) }
     effects
 }
@@ -177,5 +177,5 @@ priv fn App.refuse(mut app: App, p: Pending, failure: model.workspace.Conversati
     if failure != model.workspace.ConversationFailure.Unconfirmed || !unconfirmed {
         app.notice = .Some(failure.notice())
     }
-    if p.draft is .Some(_) { app.drafts.flush() } else { [] }
+    if p.draft is .Some(_) { keep(app.drafts.flush()) } else { [] }
 }

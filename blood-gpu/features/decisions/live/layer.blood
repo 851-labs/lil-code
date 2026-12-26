@@ -35,7 +35,7 @@ pub fn DecisionsLink.hear(mut d: DecisionsLink, update: connection.link.Update) 
             d.errands.push(.Refresh)
         }
         .Answer(.Decision { ticket, .. }) => d.coming.push(model.decisions.Heard { ticket, outcome: .Settled })
-        .Answer(.Conversation { .. } | .Sidebar { .. }) | .Drafts { .. } | .Saved { .. } => ()
+        .Answer(.Conversation { .. } | .Sidebar { .. }) => ()
     }
 }
 

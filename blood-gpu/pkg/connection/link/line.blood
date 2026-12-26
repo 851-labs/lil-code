@@ -103,7 +103,7 @@ pub fn Line.settle<Job: std.Storable, Event: std.Storable>(
     }
 }
 /// What an earlier call gave up on can still come in. It has another number.
-fn wait_for(settled: std.sync.Channel<u64>, round: u64, until: u64) -> bool needs { std.sys.Clock } {
+priv fn wait_for(settled: std.sync.Channel<u64>, round: u64, until: u64) -> bool needs { std.sys.Clock } {
     loop {
         let now = clock_millis()
         if now >= until { return false }

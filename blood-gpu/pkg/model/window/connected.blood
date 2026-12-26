@@ -3,7 +3,7 @@ namespace model.window
 
 /// `drafts` says what is open and holds the unsent text. `apply` copies both
 /// into the snapshot, so whoever makes one can leave them out.
-pub fn App.connect(move state: model.workspace.ConnectedState, move drafts: WindowDrafts) -> App {
+pub fn App.connect(move state: model.workspace.ConnectedState, move drafts: model.drafts.WindowDrafts) -> App {
     let app = App { connected: true, drafts: move drafts }
     let _ = app.apply(move state)
     app
@@ -18,7 +18,7 @@ pub fn App.apply(mut app: App, move state: model.workspace.ConnectedState) -> Ve
 
 /// Moves the window to another workspace or account, with that one's drafts.
 /// Whatever was asked before no longer counts.
-pub fn App.bind(mut app: App, move drafts: WindowDrafts) {
+pub fn App.bind(mut app: App, move drafts: model.drafts.WindowDrafts) {
     app.navigation += 1
     app.pending = .None
     app.decisions.let_go()
@@ -69,7 +69,7 @@ fn App.project_window(mut app: App) {
 
 /// A draft as the composer shows it. Without a project there is nothing to give access to.
 priv fn model.workspace.ConnectedState.shown_draft(
-    s: model.workspace.ConnectedState, input: model.conversation.Input, model: str
+    s: model.workspace.ConnectedState, input: model.drafts.Input, model: str
     owner: Option<model.workspace.ConnectedAccount>
 ) -> model.conversation.Draft {
     let (account, provider) = if owner is .Some(o) {

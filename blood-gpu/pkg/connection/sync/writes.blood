@@ -104,7 +104,7 @@ fn Api.start_thread(
     a: Api
     id: core.RequestId
     start: ThreadStart
-    access: model.conversation.Access
+    access: model.drafts.Access
     prompt: str
 ) -> Prepared fails { connection.service.Failure } {
     let location = if start.worktree is .Some(base) {
@@ -126,7 +126,7 @@ fn Api.reply(
     id: core.RequestId
     thread: core.ThreadId
     head: core.TurnId
-    access: model.conversation.Access
+    access: model.drafts.Access
     prompt: str
 ) -> Prepared fails { connection.service.Failure } {
     let body = ReplyBody {

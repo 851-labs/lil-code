@@ -189,7 +189,7 @@ test "Tab walks the pickers of the project bar, the arrow opens one and Escape g
 }
 
 test "a connected message leaves the editor when it is answered, not when it is sent" {
-    let start = client.samples.Start { input: model.conversation.Input { text: "Hello" } }
+    let start = client.samples.Start { input: model.drafts.Input { text: "Hello" } }
     let s = client.samples.example(start)
     let c = Composer.new(s.work.app)
     let cmds = ui.Cmds.new<Msg>()

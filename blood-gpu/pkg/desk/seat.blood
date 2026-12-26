@@ -15,7 +15,7 @@ struct Seat {
     /// The open conversation, as last shown.
     selected: Option<core.ThreadId> = .None
     /// Whose drafts the editor holds now.
-    bound: Option<connection.sync.DraftScope> = .None
+    bound: Option<live.drafts.DraftScope> = .None
     moving: Option<Move> = .None
     /// The person is choosing a folder, or the server is taking it in. Only the text can change.
     choosing: bool = false
@@ -34,11 +34,11 @@ struct Move {
     thread: Option<core.ThreadId>
     /// `Seat.leave` finds it in the editor. Whoever makes a move has to say when there is none.
     carried: Option<Carried>
-    asked: Option<connection.sync.DraftScope> = .None
+    asked: Option<live.drafts.DraftScope> = .None
 }
 /// The unsent message that comes along, and the drafts it leaves.
 struct Carried {
-    draft: model.workspace.SavedDraft, from: connection.sync.DraftScope, left: model.workspace.SavedWindow
+    draft: model.drafts.SavedDraft, from: live.drafts.DraftScope, left: model.drafts.SavedWindow
 }
 
 fn Seat.is_moving(s: Seat) -> bool { s.moving is .Some(_) || s.bound is .None }
@@ -65,8 +65,8 @@ fn Seat.leave(
         && model.words.has_message(window.fresh.text)
     let carried: Option<Carried> = if thread is .None && unsent && s.bound is .Some(scope) {
         .Some(Carried {
-            draft: model.workspace.SavedDraft { text: window.fresh.text.clone() }, from: scope.clone()
-            left: model.workspace.SavedWindow { fresh: model.workspace.SavedDraft {}, ..window }
+            draft: model.drafts.SavedDraft { text: window.fresh.text.clone() }, from: scope.clone()
+            left: model.drafts.SavedWindow { fresh: model.drafts.SavedDraft {}, ..window }
         })
     } else {
         .None
@@ -141,7 +141,7 @@ priv fn Desk.settle_in(mut d: Desk, i: u64, app: model.window.App) -> Vec<Errand
         }
     }
     if !d.windows[i].is_moving() { return errands }
-    let scope = connection.sync.DraftScope {
+    let scope = live.drafts.DraftScope {
         device: d.view.device_id.clone(), client: d.view.client_id.clone(), project: d.windows[i].project.clone()
         account: d.windows[i].account.clone(), binding: d.view.binding(d.windows[i].project)
     }
@@ -159,7 +159,7 @@ priv fn Desk.settle_in(mut d: Desk, i: u64, app: model.window.App) -> Vec<Errand
 
 /// Puts the window's drafts in its editor. Only drafts for where it goes now count.
 pub fn Desk.bind(
-    mut d: Desk, window: connection.WindowId, mut app: model.window.App, loaded: connection.sync.LoadedDrafts
+    mut d: Desk, window: connection.WindowId, mut app: model.window.App, loaded: live.drafts.LoadedDrafts
 ) -> Vec<Errand> {
     let .Some(i) = d.index(window) else { return [] }
     let .Some(next) = d.windows[i].moving.clone() else { return [] }
@@ -175,13 +175,13 @@ pub fn Desk.bind(
     for w in early {
         // A message that was typed before there was an account comes along like any other. The same ID
         // each time, so that a crash in between leaves no second copy.
-        let kept = model.workspace.SavedWindow {
-            id: "${w.id}-early", fresh: model.workspace.SavedDraft { text: w.fresh.text.clone() }
+        let kept = model.drafts.SavedWindow {
+            id: "${w.id}-early", fresh: model.drafts.SavedDraft { text: w.fresh.text.clone() }
         }
         errands.push(d.save(d.ticket(), loaded.scope, kept))
-        let emptied = model.workspace.SavedWindow { id: w.id.clone() }
+        let emptied = model.drafts.SavedWindow { id: w.id.clone() }
         errands.push(d.save(d.ticket(), loaded.scope.without_account(), emptied))
-        connection.sync.put(mut free, move kept)
+        live.drafts.put(mut free, move kept)
     }
     let value = d.windows[i].restore(free, loaded.session)
     if next.carried is .Some(carried) && carried.from == loaded.scope {
@@ -196,7 +196,7 @@ pub fn Desk.bind(
         let displaced = value.adopt(carried.draft.clone())
         errands.push(d.save(d.ticket(), loaded.scope, value))
         if displaced is .Some(old) {
-            let kept = model.workspace.SavedWindow { id: "${new_window_id(loaded.session)}displaced", ..old.clone() }
+            let kept = model.drafts.SavedWindow { id: "${new_window_id(loaded.session)}displaced", ..old.clone() }
             d.windows[i].others.push(kept.id.clone())
             errands.push(d.save(d.ticket(), loaded.scope, kept))
         }
@@ -217,7 +217,7 @@ pub fn Desk.bind(
     errands
 }
 
-priv fn Desk.remember(mut d: Desk, scope: connection.sync.DraftScope) -> Vec<Errand> {
+priv fn Desk.remember(mut d: Desk, scope: live.drafts.DraftScope) -> Vec<Errand> {
     let place = connection.service.Place { project: scope.project.clone(), account: scope.account.clone() }
     if d.last == .Some(place.clone()) || d.last is .None && d.view.known.last == place { return [] }
     d.last = .Some(place.clone())
@@ -225,13 +225,13 @@ priv fn Desk.remember(mut d: Desk, scope: connection.sync.DraftScope) -> Vec<Err
 }
 
 /// This window's own drafts if it has some. The first window takes what was unfinished.
-priv fn Seat.restore(mut s: Seat, free: Vec<model.workspace.SavedWindow>, session: str) -> model.workspace.SavedWindow {
+priv fn Seat.restore(mut s: Seat, free: Vec<model.drafts.SavedWindow>, session: str) -> model.drafts.SavedWindow {
     let unfinished = [
         w.clone()
-        for w in [w.reopening_draft() ?? model.workspace.SavedWindow {} for w in free] if !w.id.is_empty()
+        for w in [w.reopening_draft() ?? model.drafts.SavedWindow {} for w in free] if !w.id.is_empty()
     ]
     let own = free.find({ w => s.saved == .Some(w.id.clone()) })
-    let value = own.clone() ?? model.workspace.SavedWindow {}
+    let value = own.clone() ?? model.drafts.SavedWindow {}
     if s.bound is .None && value.reopening_draft() is .Some(open) { value = open.clone() }
     if own is .None && s.first && s.saved is .None && !unfinished.is_empty() { value = unfinished[0].clone() }
     if value.id.is_empty() { value.id = s.saved.clone() ?? new_window_id(session) }

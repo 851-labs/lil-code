@@ -21,7 +21,7 @@ pub fn Thread.state(t: Thread) -> Status { status_of(t.status) }
 pub fn Turn.state(t: Turn) -> Status { status_of(t.status) }
 
 /// What a turn may do in the project, as the server calls it.
-pub fn access_name(a: model.conversation.Access) -> str {
+pub fn access_name(a: model.drafts.Access) -> str {
     match a {
         .None => "none"
         .ReadOnly => "read"
@@ -29,11 +29,11 @@ pub fn access_name(a: model.conversation.Access) -> str {
     }
 }
 /// Nothing for an access that this build doesn't know.
-priv fn access_of(name: str) -> Option<model.conversation.Access> {
-    model.conversation.Access.values().find({ a => access_name(a) == name })
+priv fn access_of(name: str) -> Option<model.drafts.Access> {
+    model.drafts.Access.values().find({ a => access_name(a) == name })
 }
-pub fn Thread.granted(t: Thread) -> Option<model.conversation.Access> { access_of(t.access) }
-pub fn Turn.granted(t: Turn) -> Option<model.conversation.Access> { access_of(t.access) }
+pub fn Thread.granted(t: Thread) -> Option<model.drafts.Access> { access_of(t.access) }
+pub fn Turn.granted(t: Turn) -> Option<model.drafts.Access> { access_of(t.access) }
 
 /// Where a conversation works.
 @derive(Copy, Eq, Show)

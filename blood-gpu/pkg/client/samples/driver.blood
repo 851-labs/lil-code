@@ -82,9 +82,9 @@ priv fn Driver.serve(
         .Request { ticket, request } => d.reply(ticket, request, mut w, mut cmds)
         .Decide { thread, reply } => d.decide(thread, reply, mut w, mut cmds)
         // Typing saves once it pauses, not with every letter.
-        .SaveSoon { revision } => cmds.after(std.time.millis(250), .Perform(.SaveDue { revision }))
+        .Keep(.SaveSoon { revision }) => cmds.after(std.time.millis(250), .Perform(.SaveDue { revision }))
         // Samples keep nothing on disk, so nothing can go wrong there.
-        .Save { .. } => d.perform(.Saved { ok: true }, mut w, mut cmds)
+        .Keep(.Save { .. }) => d.perform(.Saved { ok: true }, mut w, mut cmds)
         // The workspace does these itself.
         .Changed | .Output { .. } => ()
     }
@@ -147,7 +147,7 @@ priv fn Driver.receive(
             d.show(state, mut w, mut cmds)
         }
         .Move { state, window } => {
-            w.app.bind(model.window.WindowDrafts.new(window, false))
+            w.app.bind(model.drafts.WindowDrafts.new(window, false))
             d.show(state, mut w, mut cmds)
         }
     }

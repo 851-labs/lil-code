@@ -1,5 +1,15 @@
 /// What a message is sent with, and what it may ask for.
-namespace model.conversation
+namespace model.drafts
+
+/// What one message may do in the project.
+@derive(Copy, Eq, std.Json, std.Variants) pub enum Access { None, ReadOnly, Ask }
+pub fn Access.name(a: Access) -> str {
+    match a {
+        .None => "No project access"
+        .ReadOnly => "Read only"
+        .Ask => "Ask before edits and commands"
+    }
+}
 
 @derive(Eq) pub struct Input {
     pub text: str = ""
@@ -8,14 +18,10 @@ namespace model.conversation
     pub access: Access = Access.None
 }
 
-pub fn Draft.input(d: Draft) -> Input {
-    Input { text: d.text.clone(), worktree: d.location == Location.Worktree, base: d.branch.clone(), access: d.access }
-}
-
 /// What the workspace lets this window ask for.
 @derive(Copy) pub struct Grant { pub project: bool = false, pub approvals: bool = false }
 
-fn Input.is_allowed(input: Input, is_reply: bool, grant: Grant) -> bool {
+pub fn Input.is_allowed(input: Input, is_reply: bool, grant: Grant) -> bool {
     // An existing thread keeps its worktree when access is removed.
     (grant.project || (input.access == Access.None && !input.worktree))
         && (input.access != Access.Ask || grant.approvals)

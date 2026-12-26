@@ -26,8 +26,8 @@ priv const MULTILINE: str = "Review the latest draft.\n\n• Preserve the cursor
 fn workspace(variant: u64) -> client.samples.Sample {
     let on_project = client.samples.Start { project: .Some(client.samples.fieldbook()) }
     let start = match variant {
-        1 => client.samples.Start { input: model.conversation.Input { text: "Test the new sidebar shortcuts." }, ..on_project }
-        2 => client.samples.Start { input: model.conversation.Input { text: MULTILINE.clone() }, ..on_project }
+        1 => client.samples.Start { input: model.drafts.Input { text: "Test the new sidebar shortcuts." }, ..on_project }
+        2 => client.samples.Start { input: model.drafts.Input { text: MULTILINE.clone() }, ..on_project }
         3 => {
             // The simulated client has no account on this host.
             let app = model.window.App.sample(model.samples.MockClient {})
@@ -37,9 +37,9 @@ fn workspace(variant: u64) -> client.samples.Sample {
         }
         4 => client.samples.Start {
             account: client.samples.claude_account()
-            input: model.conversation.Input { text: "How does the map choose colors?", access: .ReadOnly }, ..on_project
+            input: model.drafts.Input { text: "How does the map choose colors?", access: .ReadOnly }, ..on_project
         }
-        5 => client.samples.Start { input: model.conversation.Input { text: "Run the tests.", access: .Ask }, ..on_project }
+        5 => client.samples.Start { input: model.drafts.Input { text: "Run the tests.", access: .Ask }, ..on_project }
         6 => client.samples.Start { account: client.samples.api_account() }
         7 => client.samples.Start { first_run: true }
         WITH_FILES => return with_files()

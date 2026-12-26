@@ -5,7 +5,7 @@ namespace client.composer
 @derive(Eq) priv struct Choices { access: Option<AccessMenu>, engine: Option<ModelMenu>, harness: HarnessMenu }
 
 @derive(Eq) struct AccessMenu {
-    levels: Vec<model.conversation.Access>, selected: model.conversation.Access, project: str, enabled: bool
+    levels: Vec<model.drafts.Access>, selected: model.drafts.Access, project: str, enabled: bool
 }
 
 fn AccessMenu.options(m: AccessMenu) -> Vec<Choice> {
@@ -19,9 +19,9 @@ fn AccessMenu.help(m: AccessMenu) -> str {
     }
 }
 fn AccessMenu.title(m: AccessMenu, compact: bool) -> str {
-    if compact && m.selected == model.conversation.Access.Ask { "Ask to edit or run" } else { m.selected.name() }
+    if compact && m.selected == model.drafts.Access.Ask { "Ask to edit or run" } else { m.selected.name() }
 }
-priv fn access_symbol(access: model.conversation.Access) -> kit.Symbol {
+priv fn access_symbol(access: model.drafts.Access) -> kit.Symbol {
     match access {
         .None => .Lock
         .ReadOnly => .Eye

@@ -4,25 +4,21 @@ namespace model.conversation
 @derive(Copy, Eq, std.Variants) pub enum Location { Local, Worktree }
 pub fn Location.name(l: Location) -> str { if l == Location.Local { "Local" } else { "New Worktree" } }
 
-/// What one message may do in the project.
-@derive(Copy, Eq, std.Json, std.Variants) pub enum Access { None, ReadOnly, Ask }
-pub fn Access.name(a: Access) -> str {
-    match a {
-        .None => "No project access"
-        .ReadOnly => "Read only"
-        .Ask => "Ask before edits and commands"
-    }
-}
-
 /// An unsent message and the choices that go with it.
 @derive(Eq) pub struct Draft {
     pub text: str = ""
     pub location: Location = Location.Local
     pub branch: str = "main"
-    pub access: Access = Access.None
+    pub access: model.drafts.Access = model.drafts.Access.None
     pub identity: model.accounts.Identity = model.accounts.Identity {}
     /// Only while the window is open. They aren't saved with the text.
     pub files: Vec<Attachment> = []
+}
+
+pub fn Draft.input(d: Draft) -> model.drafts.Input {
+    model.drafts.Input {
+        text: d.text.clone(), worktree: d.location == Location.Worktree, base: d.branch.clone(), access: d.access
+    }
 }
 
 @derive(Eq) pub enum Block {

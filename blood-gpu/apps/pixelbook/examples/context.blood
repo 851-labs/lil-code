@@ -22,7 +22,7 @@ pub fn start(variant: u64) -> State {
     } else {
         client.samples.example(client.samples.Start {
             project: .Some(client.samples.fieldbook())
-            input: model.conversation.Input { worktree: variant == 2, access: .Ask }
+            input: model.drafts.Input { worktree: variant == 2, access: .Ask }
         })
     }
     State { bar: client.composer.Composer.new(data.work.app), data: move data }

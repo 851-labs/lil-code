@@ -1,6 +1,6 @@
 /// The unsent messages of all windows, on disk. A message is saved before it is sent, so that
 /// after a crash it can go again under the same request ID.
-namespace connection.sync
+namespace live.drafts
 
 /// Whose drafts these are, by the server's own IDs. Another account or project never sees them,
 /// nor does another folder that took the project's place.
@@ -14,25 +14,18 @@ pub struct DraftScope {
 }
 
 @derive(std.Json)
-struct DraftArchive { version: u64, scope: DraftScope, windows: Vec<model.workspace.SavedWindow> }
+struct DraftArchive { version: u64, scope: DraftScope, windows: Vec<model.drafts.SavedWindow> }
 priv const DRAFT_VERSION: u64 = 1
 priv const DRAFTS_LIMIT: u64 = 67_108_864
-
-/// What the keeper of the drafts is asked for.
-enum DraftNote {
-    Load { ticket: core.Ticket, scope: DraftScope }
-    Save { ticket: core.Ticket, scope: DraftScope, window: model.workspace.SavedWindow }
-    Settle { round: u64 }
-}
 
 /// What a window starts with after it moved to `scope`.
 pub struct LoadedDrafts {
     pub scope: DraftScope
     /// As old as the read. `DraftOrder.arrive` knows what was saved since.
-    priv windows: Vec<model.workspace.SavedWindow> = []
+    priv windows: Vec<model.drafts.SavedWindow> = []
     /// For a scope with an account: what was typed in the same place before there was one, in windows that
     /// were closed. No window goes back there.
-    priv early: Vec<model.workspace.SavedWindow> = []
+    priv early: Vec<model.drafts.SavedWindow> = []
     /// Starts the request IDs of the window that gets these drafts. A window counts its requests
     /// from 1 each time, and the server remembers IDs for good, so no two may share this.
     pub session: str
@@ -42,22 +35,22 @@ pub struct LoadedDrafts {
 
 /// What a disk would give, for a desk that is played without one.
 pub fn LoadedDrafts.played(
-    scope: DraftScope, windows: Vec<model.workspace.SavedWindow>, early: Vec<model.workspace.SavedWindow>, session: str
+    scope: DraftScope, windows: Vec<model.drafts.SavedWindow>, early: Vec<model.drafts.SavedWindow>, session: str
 ) -> LoadedDrafts {
     LoadedDrafts { scope: scope.clone(), windows: windows.clone(), early: early.clone(), session: session.clone() }
 }
 /// The same place before there was an account.
-fn DraftScope.without_account(s: DraftScope) -> DraftScope { DraftScope { account: .None, ..s.clone() } }
+pub fn DraftScope.without_account(s: DraftScope) -> DraftScope { DraftScope { account: .None, ..s.clone() } }
 
 /// The window's drafts as the model keeps them, in the place of `value`.
-fn LoadedDrafts.editor(l: LoadedDrafts, move value: model.workspace.SavedWindow) -> model.window.WindowDrafts {
-    model.window.WindowDrafts.lasting(move value, l.session.clone())
+pub fn LoadedDrafts.editor(l: LoadedDrafts, move value: model.drafts.SavedWindow) -> model.drafts.WindowDrafts {
+    model.drafts.WindowDrafts.lasting(move value, l.session.clone())
 }
 
 /// Always has an answer, because the window takes no message until it comes.
 fn load_drafts(folder: str, scope: DraftScope) -> LoadedDrafts needs { std.sys.Fs, std.sys.Random, std.sys.Clock } {
     // Without random bytes the time does: one task loads all drafts, one after the other.
-    let session = "${fresh_id() ?? "blood-${std.sys.Clock.wall().ns}"}-"
+    let session = "${connection.sync.fresh_id() ?? "blood-${std.sys.Clock.wall().ns}"}-"
     match try read_drafts(folder, scope) {
         .Ok(windows) => LoadedDrafts {
             scope: scope.clone(), windows: [w.for_recovery() for w in windows], early: early_drafts(folder, scope)
@@ -68,7 +61,7 @@ fn load_drafts(folder: str, scope: DraftScope) -> LoadedDrafts needs { std.sys.F
 }
 
 /// A file that can't be read stays as it is, and the account's own drafts still open.
-priv fn early_drafts(folder: str, scope: DraftScope) -> Vec<model.workspace.SavedWindow> needs { std.sys.Fs } {
+priv fn early_drafts(folder: str, scope: DraftScope) -> Vec<model.drafts.SavedWindow> needs { std.sys.Fs } {
     if scope.account is .None { return [] }
     match try read_drafts(folder, scope.without_account()) { .Ok(windows) => windows.clone(), .Err(_) => [] }
 }
@@ -77,7 +70,7 @@ priv fn early_drafts(folder: str, scope: DraftScope) -> Vec<model.workspace.Save
 fn save_draft(
     folder: str
     scope: DraftScope
-    window: model.workspace.SavedWindow
+    window: model.drafts.SavedWindow
 ) needs { std.sys.Fs } fails { connection.service.Failure } {
     let windows = read_drafts(folder, scope)?
     put(mut windows, window.for_recovery())
@@ -95,7 +88,7 @@ fn DraftScope.file(s: DraftScope) -> str { "${connection.service.sha256_hex(std.
 priv fn read_drafts(
     folder: str
     scope: DraftScope
-) -> Vec<model.workspace.SavedWindow> needs { std.sys.Fs } fails { connection.service.Failure } {
+) -> Vec<model.drafts.SavedWindow> needs { std.sys.Fs } fails { connection.service.Failure } {
     let path = std.path.join(folder, scope.file())
     let text = (connection.service.read_private(path, DRAFTS_LIMIT) ?? fail .Unreadable) ?? return []
     let archive = std.json.decode<DraftArchive>(text) ?? fail .Unreadable

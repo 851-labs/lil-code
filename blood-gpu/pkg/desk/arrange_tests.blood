@@ -32,6 +32,8 @@ priv fn on_new_server(body: |Lines, str| -> Result<(), connection.service.Failur
     let (link, far) = connection.link.pair()
     let (accounts, ways) = live.accounts.line()
     let (folders, way) = folder_line()
+    // Nobody serves this one: these tests keep no drafts.
+    let (drafts, unused) = live.drafts.line()
     link.connect()
     let result = scope {
         let linked = fork { connection.link.serve(far, config) }
@@ -40,9 +42,11 @@ priv fn on_new_server(body: |Lines, str| -> Result<(), connection.service.Failur
         defer std.tasks.Task.cancel(move setting_up)
         let adding = fork { serve(way, config) }
         defer std.tasks.Task.cancel(move adding)
-        body(Lines { link, accounts: accounts.clone(), folders: folders.clone() }, config.files.home)
+        let lines = Lines { link, accounts: accounts.clone(), folders: folders.clone(), drafts: drafts.clone() }
+        body(lines, config.files.home)
     }
     folders.close(move way)
+    drafts.close(move unused)
     accounts.close(move ways)
     link.close(move far)
     connection.link.stop_server(config)?

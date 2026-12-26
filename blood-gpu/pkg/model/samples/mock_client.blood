@@ -74,7 +74,7 @@ priv fn Script.decided(mut s: Script, decision: model.decisions.Decision) {
 
 priv fn Script.reply(mut s: Script, turn: model.conversation.Turn) {
     let codex = turn.input.identity.provider == .Tool(.Codex)
-    let asks = turn.input.access == model.conversation.Access.Ask
+    let asks = turn.input.access == model.drafts.Access.Ask
     s.look_around(turn.project, codex)
     let words = [word.clone() for word in turn.input.text.replace("\n", " ").replace("\t", " ").split(" ") if !word.is_empty()]
     let subject = std.text.join(words.slice(0, std.num.min(words.len(), 8)), " ")

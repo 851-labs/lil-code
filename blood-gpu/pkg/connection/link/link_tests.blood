@@ -135,9 +135,9 @@ priv fn use_link(l: Link) needs { Bell } fails { connection.service.Failure } {
     let scope = connection.view.WindowScope { selected: .Some(thread.clone()) }
     let shown = done.show(scope, 0)
     assert shown.can_send() && shown.threads[0].entries.len() >= 2
-    let draft = model.workspace.SavedDraft {
+    let draft = model.drafts.SavedDraft {
         text: "again"
-        request: .Some(model.workspace.SavedRequest {
+        request: .Some(model.drafts.SavedRequest {
             id: .new("blood-2"), head_turn_id: shown.threads[0].head_turn_id.clone()
         })
     }

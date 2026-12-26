@@ -33,7 +33,7 @@ pub fn connection.link.Snapshot.job(
 priv fn connection.link.Snapshot.submission(
     w: connection.link.Snapshot
     ticket: core.Ticket
-    draft: model.workspace.SavedDraft
+    draft: model.drafts.SavedDraft
     scope: WindowScope
 ) -> connection.link.Job fails { model.workspace.ConversationFailure } {
     let .Some(request) = draft.request else { fail .Invalid }

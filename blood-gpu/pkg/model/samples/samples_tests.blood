@@ -19,7 +19,7 @@ test "a turn ends once, at any pace, and asks only for access that includes edit
     let client = MockClient {}
     for account in client.accounts {
         for model_name in account.models {
-            for access in model.conversation.Access.values() {
+            for access in model.drafts.Access.values() {
                 let identity = model.accounts.Identity {
                     account_id: .Some(account.id.clone()), provider: account.provider.clone(), model: model_name.clone()
                 }
@@ -29,7 +29,7 @@ test "a turn ends once, at any pace, and asks only for access that includes edit
                 })
                 let ends = [i for i in 0..steps.len() if steps[i].event is .Finished | .Request(_) | .Failed(_)]
                 assert ends == [steps.len() - 1]
-                assert (steps[steps.len() - 1].event is .Request(_)) == (access == model.conversation.Access.Ask)
+                assert (steps[steps.len() - 1].event is .Request(_)) == (access == model.drafts.Access.Ask)
                 let work = [i for i in 0..steps.len() if steps[i].event is .Work { .. }]
                 assert work.is_empty() != (account.provider == .Tool(.Codex))
             }
