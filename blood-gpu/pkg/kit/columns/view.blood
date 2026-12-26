@@ -95,7 +95,7 @@ pub fn State.draw<M: std.Clone>(
 /// What the hand took from here, over everything in the window.
 pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>) {
     if !s.hand.id.is_empty() && c.holds(s.hand.id) {
-        kit.list.draw_hand(mut v, p, c, s.hand.name, .None, s.hand.ids.len())
+        kit.list.draw_hand(mut v, p, c, s.hand.name, .None, s.hand.all().len())
     }
 }
 
@@ -155,7 +155,7 @@ priv fn State.draw_row<M: std.Clone>(
     let open = item.opens && s.columns.any({ c => c.id == id })
     r.say(mut v, item.name, if !item.opens { 0u8 } else if open { ui.EXPANDED } else { ui.COLLAPSED }, item.marks.words)
     r.fill(mut v, p, kit.SPACE_XS)
-    let pale = item.faint || f.lifted && s.hand.ids.contains(id)
+    let pale = item.faint || f.lifted && s.hand.has(id)
     let fade: f32 = if pale { FAINT } else { 1.0 }
     let icon = ui.Rect.new(PAD, (r.h - ICON) / 2.0, ICON, ICON)
     kit.place_styled(mut v, "icon", icon, ui.Style { opacity: fade }) { mut v =>
@@ -292,11 +292,11 @@ priv fn State.target<M>(
             v.tell(send(.Rows { key: col.key(), act: .Creep { pull, now } }))
         }
         let under = col.rows.under(y, v.now_ns)
-        if under is .Some(i) && about(col.id, i).takes && !(own && s.hand.ids.contains(col.ids[i])) {
+        if under is .Some(i) && about(col.id, i).takes && !(own && s.hand.has(col.ids[i])) {
             return .Some(.On(col.ids[i].clone()))
         }
         // What is here already doesn't move, and nothing goes into itself.
-        if own && (col.find(held) is .Some(_) || s.hand.ids.contains(col.id)) { return .None }
+        if own && (col.find(held) is .Some(_) || s.hand.has(col.id)) { return .None }
         return .Some(.In(col.id.clone()))
     }
     .None

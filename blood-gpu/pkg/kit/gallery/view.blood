@@ -59,7 +59,7 @@ fn cells_of(box: ui.Id) -> ui.Id { box.child("strip").child("cells") }
 /// What the hand took from here, over everything in the window.
 pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>) {
     if !s.hand.id.is_empty() && c.holds(s.hand.id) {
-        kit.list.draw_hand(mut v, p, c, s.hand.name, .None, s.hand.ids.len())
+        kit.list.draw_hand(mut v, p, c, s.hand.name, .None, s.hand.all().len())
     }
 }
 
@@ -130,7 +130,7 @@ priv fn State.draw_strip<M: std.Clone>(
     for i in first..end {
         let look = Look {
             x: lead + i.to_f32() * STEP - f.at, aimed: to == .Some(.On(i))
-            pale: about(i).faint || lifted && s.hand.ids.contains(s.ids[i])
+            pale: about(i).faint || lifted && s.hand.has(s.ids[i])
         }
         s.draw_cell(mut v, f, i, look, send, about, part)
     }
@@ -272,7 +272,7 @@ priv fn State.hand<M>(
     }
     let own = h.id == s.hand.id
     let on: Option<Target> = match s.hit(x, f.w, f.at) {
-        .Some(i) => if about(i).takes && !(own && s.hand.ids.contains(s.ids[i])) { .Some(.On(i)) } else { .None }
+        .Some(i) => if about(i).takes && !(own && s.hand.has(s.ids[i])) { .Some(.On(i)) } else { .None }
         .None => .None
     }
     // What is here already doesn't move.

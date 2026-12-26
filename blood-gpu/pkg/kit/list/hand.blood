@@ -1,0 +1,20 @@
+/// What was dragged from a view of many things.
+namespace kit.list
+
+struct Hand {
+    /// The one under the pointer.
+    id: str = ""
+    name: str = ""
+    priv ids: Vec<str> = []
+    /// The same: every row in sight asks in every frame whether it is here.
+    priv held: Set<str> = Set.new()
+}
+fn Hand.new() -> Hand { Hand {} }
+fn Hand.of(id: str, name: str, move ids: Vec<str>) -> Hand {
+    let held: Set<str> = Set.new()
+    for one in ids { let _ = held.insert(one.clone()) }
+    Hand { id: id.clone(), name: name.clone(), ids: move ids, held: move held }
+}
+/// In the order they had in the view.
+fn Hand.all(h: Hand) -> [str] { h.ids.view_of() }
+fn Hand.has(h: Hand, id: str) -> bool { h.held.contains(id) }

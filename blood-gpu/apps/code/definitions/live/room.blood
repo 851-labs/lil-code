@@ -9,12 +9,12 @@ struct Room {
     turn: u64 = 0
     shelf: code.definitions.Shelf
     is_reading: bool = false
-    files: Map<str, Look>
+    files: std.BTreeMap<str, Look>
     gaps: Gaps = .Nothing
     /// The folders of the files, by their paths in the project.
-    folders: std.Set<str>
+    folders: std.BTreeSet<str>
     /// Folders that git leaves out, such as those of a build. News of them mean nothing.
-    skipped: std.Set<str>
+    skipped: std.BTreeSet<str>
     /// Questions that a name of a file not read yet could answer.
     waiting: Vec<Asked> = []
     /// What to read next. Nobody has begun with it.
@@ -40,8 +40,8 @@ const MOST_FOLDERS: u64 = 1000
 
 fn Room.new(root: str, turn: u64) -> Room {
     Room {
-        root: root.clone(), turn, shelf: .new(), is_reading: !root.is_empty(), files: std.Map.new<str, Look>()
-        folders: std.Set.new<str>(), skipped: std.Set.new<str>()
+        root: root.clone(), turn, shelf: .new(), is_reading: !root.is_empty(), files: std.BTreeMap.new<str, Look>()
+        folders: std.BTreeSet.new<str>(), skipped: std.BTreeSet.new<str>()
     }
 }
 /// What is at a path. `Shut` says nothing about what is there, so whatever is known of it stays.

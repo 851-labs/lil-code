@@ -177,13 +177,8 @@ fn Page.from_to(p: Page, i: u64, end: u64) -> str {
 }
 /// The word at a byte, or the one that ends there.
 fn Page.at(p: Page, byte: u64) -> Option<u64> {
-    let lo: u64 = 0
-    let hi = p.tokens.len()
-    while lo < hi {
-        let mid = (lo + hi) / 2
-        if p.tokens[mid].end.to_u64() < byte { lo = mid + 1 } else { hi = mid }
-    }
-    for i in lo..std.num.min(lo + 2, p.tokens.len()) {
+    let from = std.slice.partition_point(p.tokens, { t => t.end.to_u64() < byte })
+    for i in from..std.num.min(from + 2, p.tokens.len()) {
         if p.tokens[i].at.to_u64() <= byte && p.is_name(i) { return .Some(i) }
     }
     .None

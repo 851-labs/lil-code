@@ -52,10 +52,9 @@ pub struct State {
     /// See `set_branches`.
     priv branches: Vec<Branch> = []
     /// What was dragged from here last.
-    priv hand: Hand = Hand {}
+    priv hand: kit.list.Hand = kit.list.Hand.new()
     priv aim: Option<Aim> = .None
 }
-struct Hand { id: str = "", name: str = "", ids: Vec<str> = [] }
 /// The row under what the hand holds, and since when.
 @derive(Copy) struct Aim { row: u64, since: u64, done: bool = false }
 @derive(Copy) struct Edge { at: u64, w: f32, x: f32 }
@@ -180,7 +179,7 @@ pub fn State.set_rows(mut s: State, h: f32, text: Option<f32>) {
 /// Says for each row, in the order of `show`, whether something can be dropped on it. Call it after `show`.
 pub fn State.set_targets(mut s: State, move all: Vec<bool>) { s.targets = move all }
 /// The rows that were dragged from here last. Ask when they are dropped somewhere.
-pub fn State.dragged(s: State) -> [str] { s.hand.ids.view_of() }
+pub fn State.dragged(s: State) -> [str] { s.hand.all() }
 /// The row under what the hand holds, if that can be dropped on it.
 pub fn State.aimed(s: State) -> Option<str> {
     let a = s.aim?
@@ -402,7 +401,7 @@ fn State.on_rows<M>(
         .Lifted { row, how } => {
             let one = s.ids[row].clone()
             let name = match first { .Some(c) => text(row, c), .None => one.clone() }
-            s.hand = Hand { id: one.clone(), name: move name, ids: s.chosen() }
+            s.hand = kit.list.Hand.of(one, name, s.chosen())
             .Some(.Carry(how.carry(one)))
         }
         .Carried(m) => .Some(.Carry(move m))

@@ -57,7 +57,7 @@ pub struct State {
     priv typed: kit.list.Typed = kit.list.Typed.new()
     priv grab: Option<Grab> = .None
     /// What was taken from here last. It stays in the hand when a folder that opened shows other cells.
-    priv hand: Hand = Hand {}
+    priv hand: kit.list.Hand = kit.list.Hand.new()
     priv band: Option<Band> = .None
     /// When the grid last scrolled under the hand.
     priv crept: u64 = 0
@@ -81,7 +81,6 @@ pub struct State {
     /// The cell isn't shown any more. Only the hand still has it.
     gone: bool = false
 }
-struct Hand { id: str = "", name: str = "", ids: Vec<str> = [] }
 struct Band {
     /// Where it began in the content, and where the hand is in the box.
     x: f32
@@ -216,7 +215,7 @@ priv fn State.settle(mut s: State, at: f32) {
 }
 
 /// What was dragged from here last, also when other cells are shown by now.
-pub fn State.dragged(s: State) -> [str] { s.hand.ids.view_of() }
+pub fn State.dragged(s: State) -> [str] { s.hand.all() }
 /// In the order of the grid.
 pub fn State.chosen(s: State) -> Vec<str> { [s.ids[i].clone() for i in s.picks.rows()] }
 /// Whether the cell at this place is chosen. It copies nothing.
@@ -253,7 +252,7 @@ priv fn State.place(s: State, t: Target) -> Place {
 }
 /// The same for the content. `own` is for what came from this grid.
 fn State.target(s: State, x: f32, y: f32, own: bool, about: |u64| -> Item) -> Option<Target> {
-    if s.lay.hit(x, y) is .Some((i, _)) && about(i).takes && !(own && s.hand.ids.contains(s.ids[i])) {
+    if s.lay.hit(x, y) is .Some((i, _)) && about(i).takes && !(own && s.hand.has(s.ids[i])) {
         return .Some(.On(i))
     }
     if s.o.between { return .Some(.Before(s.lay.gap(x, y))) }
@@ -472,7 +471,7 @@ fn State.pull(mut s: State, to: Spot, now: u64, about: |u64| -> Item) -> Option<
     let f = g.from
     let from = s.lay.room(g.cell).offset(f.left, f.top - f.up)
     let id = s.ids[g.cell].clone()
-    s.hand = Hand { id: id.clone(), name: about(g.cell).name.clone(), ids: s.chosen() }
+    s.hand = kit.list.Hand.of(id, about(g.cell).name, s.chosen())
     .Some(.Carry(.Lift { id, node: ui.NO_KEY, from, start_x: f.left + f.x, start_y: f.top + f.y, x, y }))
 }
 priv fn far(a: Spot, b: Spot) -> bool {

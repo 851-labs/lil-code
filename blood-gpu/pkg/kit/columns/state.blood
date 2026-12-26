@@ -67,7 +67,7 @@ pub struct State {
     priv fit: Option<u64> = .None
     priv edit: Option<Edit> = .None
     /// What was taken from here last.
-    priv hand: Hand = Hand {}
+    priv hand: kit.list.Hand = kit.list.Hand.new()
     priv aim: Option<Aim> = .None
     /// The column under what the hand holds, if that is over none of its rows that take it.
     priv under: Option<str> = .None
@@ -79,7 +79,6 @@ pub struct State {
 /// The column whose edge is under the hand: its key, its width then, and where the hand was.
 @derive(Copy) struct Edge { key: u64, w: f32, x: f32 }
 struct Edit { key: u64, id: str, name: kit.Renaming }
-struct Hand { id: str = "", name: str = "", ids: Vec<str> = [] }
 struct Aim { id: str, since: u64, done: bool = false }
 struct Slow { key: u64, id: str, since: u64 }
 
@@ -257,7 +256,7 @@ pub fn State.count_chosen(s: State) -> u64 {
     if s.active < s.columns.len() { s.columns[s.active].rows.picks.count() } else { 0 }
 }
 /// What was dragged from here last.
-pub fn State.dragged(s: State) -> [str] { s.hand.ids.view_of() }
+pub fn State.dragged(s: State) -> [str] { s.hand.all() }
 /// Chooses these in the last column that has one of them, and shows the first. The columns behind it stay only if
 /// what they are of is chosen alone.
 pub fn State.choose_all(mut s: State, ids: [str], now: u64) {
@@ -527,7 +526,7 @@ priv fn State.on_rows<M>(
         }
         .Lifted { row, how } => {
             let one = s.columns[k].ids[row].clone()
-            s.hand = Hand { id: one.clone(), name: about(id, row).name.clone(), ids: s.chosen() }
+            s.hand = kit.list.Hand.of(one, about(id, row).name, s.chosen())
             .Some(.Carry(how.carry(one)))
         }
         .Carried(m) => .Some(.Carry(move m))

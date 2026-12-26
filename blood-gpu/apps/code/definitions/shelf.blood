@@ -7,11 +7,7 @@ priv struct Kept { path: str, version: u64, words: str }
 pub fn Shelf.new() -> Shelf { Shelf { index: .new() } }
 pub fn Shelf.len(s: Shelf) -> u64 { s.index.len() }
 /// Every file, in the order of the bytes of their paths.
-pub fn Shelf.paths(s: Shelf) -> Vec<str> {
-    let all = s.index.paths.keys()
-    all.sort()
-    all
-}
+pub fn Shelf.paths(s: Shelf) -> Vec<str> { s.index.paths.keys_cloned() }
 pub fn Shelf.keep(mut s: Shelf, path: str, version: u64, words: str) {
     s.kept.retain({ k => k.path != path })
     s.kept.push(Kept { path: path.clone(), version, words: words.clone() })

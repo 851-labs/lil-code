@@ -148,9 +148,9 @@ priv fn read_all(room: std.sync.Mutex<Room>, task: Task) -> bool needs { std.sys
     }
     // With too many files there are always more, and another try finds the same.
     let is_whole = !more || files.len() >= code.project.NAMES
-    let folders = std.Set.new<str>()
+    let folders = std.BTreeSet.new<str>()
     folders.insert("")
-    let there = std.Set.new<str>()
+    let there = std.BTreeSet.new<str>()
     for path in files {
         let folder = code.project.folder_of(path)
         // The folders around it have news too.
@@ -168,7 +168,7 @@ priv fn read_all(room: std.sync.Mutex<Room>, task: Task) -> bool needs { std.sys
                 continue
             }
         }
-        let is_same = room.with { r => r.files.lookup(path) == .Some(look) }
+        let is_same = room.with { r => r.files.get_cloned(path) == .Some(look) }
         if is_same { continue }
         // Reading a file takes longer than anything else, so nobody waits for it.
         let sheet: Option<(Look, code.definitions.Sheet)> = match file_at(root, path) {
@@ -212,7 +212,7 @@ priv fn read_all(room: std.sync.Mutex<Room>, task: Task) -> bool needs { std.sys
     is_whole
 }
 /// Notes where the project has files, and gives those that it knows and that aren't among them.
-priv fn Room.look_over(mut r: Room, task: Task, folders: std.Set<str>, there: std.Set<str>) -> Vec<str> {
+priv fn Room.look_over(mut r: Room, task: Task, folders: std.BTreeSet<str>, there: std.BTreeSet<str>) -> Vec<str> {
     if r.turn != task.turn { return [] }
     r.folders = folders.clone()
     [path.clone() for path in r.shelf.paths() if !there.contains(path)]
@@ -229,7 +229,7 @@ fn Room.strangers(r: Room, task: Task) -> Vec<str> {
 fn Room.skip(mut r: Room, task: Task, ignored: [str]) -> bool {
     if r.turn != task.turn { return false }
     let is_only_those = task.news is .Some(.Folders(all)) && all.len() == ignored.len()
-    if !is_only_those { r.skipped = std.Set.new<str>() }
+    if !is_only_those { r.skipped = std.BTreeSet.new<str>() }
     for path in ignored { r.skipped.insert(path.clone()) }
     !is_only_those
 }

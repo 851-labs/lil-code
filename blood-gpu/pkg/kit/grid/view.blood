@@ -112,7 +112,7 @@ pub fn State.draw<M: std.Clone>(
 /// What the hand took from this grid, over everything in the window: the name of the cell and how many there are.
 pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>) {
     if !s.hand.id.is_empty() && c.holds(s.hand.id) {
-        kit.list.draw_hand(mut v, p, c, s.hand.name, .None, s.hand.ids.len())
+        kit.list.draw_hand(mut v, p, c, s.hand.name, .None, s.hand.all().len())
     }
 }
 

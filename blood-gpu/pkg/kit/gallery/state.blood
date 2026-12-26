@@ -50,7 +50,7 @@ pub struct State {
     priv edge: Option<Edge> = .None
     priv grab: Option<Grab> = .None
     /// What was taken from here last. It stays in the hand when other things are shown.
-    priv hand: Hand = Hand {}
+    priv hand: kit.list.Hand = kit.list.Hand.new()
     priv aim: Option<Aim> = .None
     priv crept: u64 = 0
     priv edit: Option<Edit> = .None
@@ -70,7 +70,6 @@ pub struct State {
     /// The cell isn't shown any more. Only the hand still has it.
     gone: bool = false
 }
-struct Hand { id: str = "", name: str = "", ids: Vec<str> = [] }
 @derive(Copy) struct Aim { cell: u64, since: u64, done: bool = false }
 struct Edit { id: str, name: kit.Renaming }
 
@@ -181,7 +180,7 @@ pub fn State.is_chosen(s: State, at: u64) -> bool { s.picks.has(at) }
 /// For words such as "3 of 12 selected". It copies nothing, unlike `chosen`.
 pub fn State.count_chosen(s: State) -> u64 { s.picks.count() }
 /// What was dragged from here last, also when other things are shown by now.
-pub fn State.dragged(s: State) -> [str] { s.hand.ids.view_of() }
+pub fn State.dragged(s: State) -> [str] { s.hand.all() }
 /// What is shown large: the one with the keyboard, or the first as long as nothing is chosen.
 fn State.current(s: State) -> Option<str> {
     let i = s.large()?
@@ -427,7 +426,7 @@ priv fn State.pull(mut s: State, to: Spot, now: u64, about: |u64| -> Item) -> Op
         ui.Rect.new(f.left + f.x - STEP / 2.0, f.top + f.y - STRIP / 2.0, STEP, STRIP)
     } else { ui.Rect.new(f.left + left, f.top, STEP, STRIP) }
     let id = s.ids[g.cell].clone()
-    s.hand = Hand { id: id.clone(), name: about(g.cell).name.clone(), ids: s.chosen() }
+    s.hand = kit.list.Hand.of(id, about(g.cell).name, s.chosen())
     .Some(.Carry(.Lift { id, node: ui.NO_KEY, from, start_x: f.left + f.x, start_y: f.top + f.y, x, y }))
 }
 

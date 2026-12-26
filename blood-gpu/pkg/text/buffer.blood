@@ -66,6 +66,18 @@ pub fn Buffer.line_count(b: Buffer) -> u64 { b.breaks + 1 }
 
 /// The whole text, with "\n" at the end of every line.
 pub fn Buffer.to_str(b: Buffer) -> str { b.slice(0, b.bytes) }
+/// Whether it is `value`. It copies nothing.
+pub fn Buffer.is_text(b: Buffer, value: str) -> bool {
+    if b.bytes != value.len() { return false }
+    let bytes: [u8] = value
+    let at: u64 = 0
+    for p in b.pieces {
+        let piece: [u8] = p.text
+        if piece != bytes[at..at + piece.len()] { return false }
+        at += piece.len()
+    }
+    true
+}
 /// The text as the file has it.
 pub fn Buffer.saved(b: Buffer) -> str {
     match b.ending { .Lf => b.to_str(), .Crlf => b.to_str().replace("\n", "\r\n") }
@@ -74,13 +86,8 @@ pub fn Buffer.saved(b: Buffer) -> str {
 /// The piece that `at` is in and where that piece starts. Between two pieces it's the first.
 fn Buffer.place(b: Buffer, at: u64) -> (u64, u64) {
     if at > b.bytes || b.pieces.is_empty() { return (b.pieces.len(), b.bytes) }
-    let lo: u64 = 0
-    let hi = b.pieces.len()
-    while hi - lo > 1 {
-        let mid = (lo + hi) / 2
-        if b.before[mid].0 < at { lo = mid } else { hi = mid }
-    }
-    (lo, b.before[lo].0)
+    let i = std.slice.partition_point(b.before, { p => p.0 < at }).saturating_sub(1)
+    (i, b.before[i].0)
 }
 /// Adds up what comes before the pieces from `from` on.
 priv fn Buffer.add_up(mut b: Buffer, from: u64) {
@@ -118,16 +125,11 @@ pub fn Buffer.line_start(b: Buffer, line: u64) -> u64 {
     if line == 0 { return 0 }
     if line > b.breaks { return b.bytes }
     // The last piece with fewer line breaks before it has the one that ends the line above.
-    let lo: u64 = 0
-    let hi = b.pieces.len()
-    while hi - lo > 1 {
-        let mid = (lo + hi) / 2
-        if b.before[mid].1 < line { lo = mid } else { hi = mid }
-    }
-    let bytes: [u8] = b.pieces[lo].text
+    let i = std.slice.partition_point(b.before, { p => p.1 < line }) - 1
+    let bytes: [u8] = b.pieces[i].text
     let at: u64 = 0
-    for _ in b.before[lo].1..line { at = std.bytes.find_byte(bytes, at, bytes.len(), '\n') + 1 }
-    b.before[lo].0 + at
+    for _ in b.before[i].1..line { at = std.bytes.find_byte(bytes, at, bytes.len(), '\n') + 1 }
+    b.before[i].0 + at
 }
 /// Where line `line` ends, before its line break.
 pub fn Buffer.line_end(b: Buffer, line: u64) -> u64 {
@@ -404,14 +406,9 @@ pub fn Shift.of(lines: Vec<LineEdit>) -> Shift {
 pub fn Shift.place(s: Shift, b: Buffer, at: u64) -> u64 {
     let at = at
     for run in s.runs {
-        let lo: u64 = 0
-        let hi = run.len()
-        while lo < hi {
-            let mid = (lo + hi) / 2
-            if run[mid].0 <= at { lo = mid + 1 } else { hi = mid }
-        }
-        if lo == 0 { continue }
-        let (was, e) = run[lo - 1]
+        let n = std.slice.partition_point(run, { x => x.0 <= at })
+        if n == 0 { continue }
+        let (was, e) = run[n - 1]
         let into = at - was
         at = if into < e.cut { e.at + std.num.min(e.put, into) } else { e.at + into - e.cut + e.put }
     }

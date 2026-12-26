@@ -46,18 +46,16 @@ priv fn changes_of(record: Option<view chat.connection.sync.PatchRecord>) -> cha
     let .Some(p) = record else { return chat.changes.Changes.unavailable() }
     if !p.available { return chat.changes.Changes.unavailable() }
     let out = chat.changes.Changes { notice: if p.omitted { "Some changes omitted" } else { "" } }
-    let paths: Vec<str> = []
+    let paths = std.BTreeSet.new<str>()
     for f in p.files {
-        if paths.contains(f.path) { continue }
-        paths.push(f.path.clone())
+        if !paths.insert(f.path.clone()) { continue }
         let patch = if f.patch.is_empty() { "No patch · ${f.status}" } else { f.patch.clone() }
         if f.truncated { patch.push("\n[Patch truncated]") }
         out.files.push(chat.changes.FileChange { path: f.path.clone(), patch })
     }
-    paths = []
+    paths.clear()
     for path in p.preexisting {
-        if paths.contains(path) { continue }
-        paths.push(path.clone())
+        if !paths.insert(path.clone()) { continue }
         let patch = "Present before this turn. No patch was saved."
         out.files.push(chat.changes.FileChange { path: path.clone(), patch, preexisting: true })
     }

@@ -135,7 +135,7 @@ priv fn State.target<M>(
     let .Some(y) = y else { return .None }
     let own = held == s.hand.id
     if s.rows.under(y, v.now_ns) is .Some(i) && i < s.targets.len() && s.targets[i]
-        && !(own && s.hand.ids.contains(s.ids[i])) {
+        && !(own && s.hand.has(s.ids[i])) {
         return .Some(.On(i))
     }
     // What is here already doesn't move.
@@ -176,7 +176,7 @@ priv fn State.draw_row<M>(
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, r.w, r.h), fill: p.fill_weak })
     }
     if !cells { r.fill(mut v, p, 0.0) }
-    let pale = f.lifted && s.hand.ids.contains(s.ids[r.row])
+    let pale = f.lifted && s.hand.has(s.ids[r.row])
     for i in 0..places.len() {
         let q = places[i]
         let left = q.x - f.x
@@ -454,7 +454,7 @@ priv fn State.draw_landing<M>(
 pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>) {
     let .Some(h) = c.held() else { return }
     if !s.hand.id.is_empty() && h.id == s.hand.id {
-        return kit.list.draw_hand(mut v, p, c, s.hand.name, .None, s.hand.ids.len())
+        return kit.list.draw_hand(mut v, p, c, s.hand.name, .None, s.hand.all().len())
     }
     let .Some(at) = s.columns.order.find({ i => s.carried(i) == h.id }) else { return }
     kit.list.draw_hand(mut v, p, c, s.columns.all[at].title, .None, 1)

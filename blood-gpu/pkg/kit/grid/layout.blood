@@ -111,13 +111,7 @@ fn Layout.lay(mut s: Layout) {
 
 /// The last span for which `before` holds. It holds for some of them from the first on, and for none after.
 priv fn Layout.last(s: Layout, before: |Span| -> bool) -> u64 {
-    let low: u64 = 0
-    let high = s.spans.len()
-    while high - low > 1 {
-        let mid = (low + high) / 2
-        if before(s.spans[mid]) { low = mid } else { high = mid }
-    }
-    low
+    std.slice.partition_point(s.spans, before).saturating_sub(1)
 }
 fn Layout.span_of(s: Layout, cell: u64) -> u64 { s.last({ g => g.first <= cell }) }
 fn Layout.span_at(s: Layout, y: f32) -> u64 { s.last({ g => g.top <= y }) }

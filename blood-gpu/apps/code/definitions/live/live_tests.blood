@@ -147,7 +147,7 @@ test "nobody holds the names while a file is read, and a change that comes meanw
     let find = Asked { ticket: .new(2), job: .Find(code.definitions.Spot { path: "a.blood", at: 2 }) }
     let known = answer(room, find, 1, { _, _ => .Some("m.newer()") })
     assert known is .Some(.Found(a)) && a.places.len() == 1 && a.places[0].path == "main.blood"
-    assert room.with({ r => r.files.lookup("main.blood") }) == .Some(newer)
+    assert room.with({ r => r.files.get_cloned("main.blood") }) == .Some(newer)
     let _ = std.sync.Mutex.into_inner(move room)
 }
 test "news that nobody has read yet become one task, however many there are" {

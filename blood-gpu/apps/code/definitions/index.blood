@@ -25,18 +25,25 @@ namespace code.definitions
 @derive(Copy, Eq) struct Id { file: u32, name: u32 }
 
 pub struct Index {
-    priv paths: Map<str, u32>
+    // Whoever wrote the project chose these names, so none of them is a key of a `Map`.
+    priv paths: std.BTreeMap<str, u32>
     priv files: Vec<Facts> = []
     priv names: Vec<str> = []
     /// Numbers of files that are gone.
     priv free: Vec<u32> = []
-    /// Who defines a name.
-    priv by_word: Map<str, Vec<Id>>
+    /// Where a name is in `homes`.
+    priv words: std.BTreeMap<str, u32>
+    /// Who defines each name, in the order of the numbers of the files. The first is for names that nobody defines.
+    priv homes: Vec<Vec<Id>> = [[]]
+    /// Places in `homes` of names that nobody defines any more.
+    priv spare: Vec<u32> = []
     /// How many files are in a namespace, or in one inside it.
-    priv spaces: Map<str, u64>
+    priv spaces: std.BTreeMap<str, u64>
 }
 pub fn Index.new() -> Index {
-    Index { paths: std.Map.new<str, u32>(), by_word: std.Map.new<str, Vec<Id>>(), spaces: std.Map.new<str, u64>() }
+    Index {
+        paths: std.BTreeMap.new<str, u32>(), words: std.BTreeMap.new<str, u32>(), spaces: std.BTreeMap.new<str, u64>()
+    }
 }
 pub fn Index.len(x: Index) -> u64 { x.paths.len() }
 /// How many names it knows.
@@ -70,9 +77,7 @@ pub fn Index.put(mut x: Index, move sheet: Sheet) {
     x.drop(sheet.path)
     let Sheet { path, facts } = move sheet
     let file = if x.free.is_empty() { x.files.len().to_u32() } else { x.free.try_pop() ?? 0 }
-    for i in 0..facts.names.len() {
-        x.by_word.push_entry(facts.names[i].word.clone(), Id { file, name: i.to_u32() })
-    }
+    for i in 0..facts.names.len() { x.add(facts.names[i].word, Id { file, name: i.to_u32() }) }
     for space in facts.spaces { x.count_space(space.name, true) }
     x.paths.insert(path.clone(), file)
     if file.to_u64() == x.files.len() {
@@ -86,24 +91,52 @@ pub fn Index.put(mut x: Index, move sheet: Sheet) {
 pub fn Index.drop(mut x: Index, path: str) {
     let .Some(file) = x.paths.remove(path) else { return }
     let old = std.mem.take(mut x.files[file.to_u64()])
-    for name in old.names {
-        let _ = x.by_word.modify(name.word) { mut ids => ids.retain({ id => id.file != file }) }
-        if x.by_word.get_view(name.word) is .Some(ids) && ids.is_empty() { let _ = x.by_word.remove(name.word) }
-    }
+    for name in old.names { x.forget(name.word, file) }
     for space in old.spaces { x.count_space(space.name, false) }
     x.free.push(file)
+}
+priv fn Index.add(mut x: Index, word: str, id: Id) {
+    let at: u32 = if x.words.get_cloned(word) is .Some(at) { at } else {
+        let fresh = if x.spare.try_pop() is .Some(old) { old } else {
+            x.homes.push([])
+            (x.homes.len() - 1).to_u32()
+        }
+        x.words.insert(word.clone(), fresh)
+        fresh
+    }
+    let k = x.homes[at.to_u64()].len()
+    x.homes[at.to_u64()].push(id)
+    // A file that is read again can have a lower number than others.
+    while k > 0 && x.homes[at.to_u64()][k - 1].file > id.file {
+        x.homes[at.to_u64()].swap(k - 1, k)
+        k -= 1
+    }
+}
+/// File `file` doesn't define `word` any more. This looks at no other file, since common names are in thousands.
+priv fn Index.forget(mut x: Index, word: str, file: u32) {
+    let at = x.words.get_cloned(word) ?? return
+    let i = at.to_u64()
+    let from = std.slice.partition_point(x.homes[i], { id => id.file < file })
+    let to = std.slice.partition_point(x.homes[i], { id => id.file <= file })
+    let n = x.homes[i].len()
+    for k in to..n { x.homes[i][from + k - to] = x.homes[i][k] }
+    x.homes[i].truncate(n - (to - from))
+    if x.homes[i].is_empty() {
+        let _ = x.words.remove(word)
+        x.spare.push(at)
+    }
 }
 priv fn Index.count_space(mut x: Index, name: str, is_new: bool) {
     let space = name.clone()
     while !space.is_empty() {
-        let n = x.spaces.lookup(space) ?? 0
+        let n = x.spaces.get_cloned(space) ?? 0
         x.spaces.insert(space.clone(), if is_new { n + 1 } else { std.num.max(n, 1) - 1 })
         space = if (try space.rfind(".")) is .Ok(at) { space[..at].clone() } else { "" }
     }
 }
-fn Index.is_space(x: Index, name: str) -> bool { (x.spaces.lookup(name) ?? 0) > 0 }
+fn Index.is_space(x: Index, name: str) -> bool { (x.spaces.get_cloned(name) ?? 0) > 0 }
 /// Everything with this name.
-fn Index.all(x: Index, word: str) -> Vec<Id> { x.by_word.lookup(word) ?? [] }
+fn Index.all(x: Index, word: str) -> [Id] { x.homes[(x.words.get_cloned(word) ?? 0).to_u64()].view_of() }
 pub fn Index.name(x: Index, id: Id) -> view Name { x.files[id.file.to_u64()].name(id.name) }
 fn Index.path(x: Index, id: Id) -> view str { x.names[id.file.to_u64()] }
 /// The namespace that a name is in.

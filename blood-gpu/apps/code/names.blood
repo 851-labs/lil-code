@@ -252,21 +252,26 @@ priv fn State.ask_name(mut s: State, mut cmds: ui.Cmds<Msg>) needs { code.defini
 }
 /// Gives the service the texts that aren't those on the disk, and takes back those that are again.
 priv fn State.keep_texts(mut s: State) needs { code.definitions.Service } {
+    let old = std.mem.take(mut s.names.kept)
     let kept: Vec<(str, u64, str)> = []
     for f in s.project.files {
         if !f.has_names() { continue }
-        let words = f.text.buffer.to_str()
+        let b: view text.Buffer = f.text.buffer
         // One with other line ends has its names at other bytes, too.
-        if !f.is_changed() && f.text.buffer.saved().len() == words.len() { continue }
-        if s.names.kept.find_index({ k => k.0 == f.path && k.2 == words }) is .Some(k) {
-            kept.push(s.names.kept[k].clone())
-            continue
+        if !f.is_changed() && (b.ending == .Lf || b.line_count() == 1) { continue }
+        if old.find_index({ k => k.0 == f.path }) is .Some(i) {
+            let (path, version, words) = old.swap_remove(i) ?? continue
+            if b.is_text(words) {
+                kept.push((path, version, words))
+                continue
+            }
         }
         s.names.versions += 1
+        let words = b.to_str()
         code.definitions.Service.keep(f.path, s.names.versions, words)
         kept.push((f.path.clone(), s.names.versions, words))
     }
-    for old in s.names.kept { if !kept.any({ k => k.0 == old.0 }) { code.definitions.Service.let_go(old.0) } }
+    for (path, _, _) in old { code.definitions.Service.let_go(path) }
     s.names.kept = move kept
 }
 
