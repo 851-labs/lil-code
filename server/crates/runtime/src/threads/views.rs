@@ -82,13 +82,33 @@ impl super::Scope<'_> {
         })
     }
 
-    pub(crate) fn snapshot(&self, input: ThreadQuery) -> Result<Snapshot> {
+    pub(crate) fn snapshot(
+        &self,
+        live: &crate::live::Registry,
+        input: ThreadQuery,
+    ) -> Result<Snapshot> {
         let thread = view(self.db, self.thread(&input.thread_id)?)?;
         let limit = input.limit.unwrap_or(20);
         if !(1..=100).contains(&limit) {
             return Err(Error::invalid("Use a page size from 1 to 100 turns"));
         }
         let mut page = self.db.page(&thread, input.before, limit)?;
+        if thread.status.active()
+            && thread.owner_id == self.db.id()
+            && page.turns.iter().any(|turn| turn.turn_id == thread.turn_id)
+            && let Some(item) = live.current(&thread)
+        {
+            if let Some(saved) = page
+                .items
+                .iter_mut()
+                .find(|saved| saved.item_id == item.item_id)
+            {
+                *saved = item;
+            } else {
+                // The active turn is newest and its live message is always last.
+                page.items.push(item);
+            }
+        }
         super::attachments::resolve_history(self.db, &thread, &mut page.items)?;
         let pending = pending(self.db, &thread)?.into_iter().collect();
         Ok(Snapshot {

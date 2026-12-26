@@ -59,11 +59,7 @@ impl App {
         tokio::spawn(async move {
             let sink = Sink::new(app.clone(), &job);
             let worker = tokio::spawn(execute(job, sink.clone(), cancel));
-            let (outcome, review) = match worker.await {
-                Ok(result) => result,
-                Err(_) => (Outcome::Interrupted, Review::unavailable(&sink.thread)),
-            };
-            sink.finish(outcome, review).await;
+            supervise(&sink, worker).await;
             // Shutdown waits for this registry, including any final write retries.
             app.running
                 .lock()
@@ -82,6 +78,14 @@ impl App {
             token.cancel();
         }
     }
+}
+
+async fn supervise(sink: &Sink, worker: tokio::task::JoinHandle<(Outcome, Review)>) {
+    let (outcome, review) = match worker.await {
+        Ok(result) => result,
+        Err(_) => (Outcome::Interrupted, Review::unavailable(&sink.thread)),
+    };
+    sink.finish(outcome, review).await;
 }
 
 async fn execute(job: Job, sink: Sink, cancel: CancellationToken) -> (Outcome, Review) {
@@ -143,11 +147,15 @@ async fn run(job: Job, sink: &Sink) -> Outcome {
         Ok(task) => task,
         Err(outcome) => return outcome,
     };
-    let output = Transcript::new(sink.clone());
+    let mut output = Transcript::new(sink.clone());
+    if output.authorize().is_err() {
+        return Outcome::Interrupted;
+    }
     let authenticated = !matches!(task.provider, Provider::Fake);
     tokio::select! {
         biased;
         _ = sink.access_lost(), if authenticated => Outcome::Interrupted,
+        _ = sink.save_while_running() => Outcome::Interrupted,
         result = slot.run(task, output) => result,
     }
 }

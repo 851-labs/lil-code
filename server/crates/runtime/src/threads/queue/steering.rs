@@ -141,6 +141,7 @@ impl Inbox {
                 }
             }
             match self.changes.recv().await {
+                Ok(Change::Thread { text: Some(_), .. }) => continue,
                 Ok(Change::Project(id)) if self.project_id.as_ref() != Some(&id) => continue,
                 Ok(Change::Thread { project, .. }) if self.project_id != project => continue,
                 Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => self.inspect = true,

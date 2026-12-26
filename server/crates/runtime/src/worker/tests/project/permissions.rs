@@ -235,3 +235,41 @@ async fn key_rotation_and_key_bearing_previews_cannot_authorize_a_save() {
     assert!(task.await.unwrap().is_err_and(|e| e.is::<Interrupted>()));
     assert!(!test.sink.folder.join("new.txt").exists());
 }
+
+#[tokio::test]
+async fn revocation_fences_text_before_the_worker_polls_access_lost() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut test =
+        Fixture::with_policy(tmp.path(), "codex", AccountAuth::ApiKey, Access::Edit).await;
+    test.sink.client_id = test.issue(&["run", "fileRead", "fileWrite"]);
+    let sink = &test.sink;
+    let mut output = Transcript::new(sink.clone());
+    output.emit(Event::Text("allowed".into())).unwrap();
+    test.app()
+        .execute(
+            test.app().owner,
+            "client.revoke",
+            json!({"requestId":uid(),"clientId":sink.client_id}),
+        )
+        .unwrap();
+
+    // A synchronous callback can run before the supervisor gets another poll.
+    let events = test.app().bus.subscribe();
+    assert!(
+        output
+            .emit(Event::Text("late".into()))
+            .is_err_and(|e| e.is::<Interrupted>())
+    );
+    assert!(sink.checkpoint(false).is_err());
+    assert!(events.is_empty());
+    sink.finish(Outcome::Interrupted, Review::unavailable(&sink.thread))
+        .await;
+    let saved = test
+        .app()
+        .lock()
+        .unwrap()
+        .page(&sink.thread, None, 1)
+        .unwrap();
+    assert_eq!(saved.items.len(), 2);
+    assert_eq!(saved.items[1].text, "allowed");
+}

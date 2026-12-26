@@ -1,9 +1,9 @@
-//! Durable, ordered transcript items. The initial user prompt has position
+//! Ordered transcript items. The initial user prompt has position
 //! one. An accepted steering prompt starts a new assistant text boundary.
 
 use super::{Interrupted, Provider, Sink};
-use crate::{threads::queue, uid};
-use anyhow::{Context, Result, ensure};
+use crate::{db::Db, threads::queue, uid};
+use anyhow::{Result, ensure};
 use futures_util::{
     future::BoxFuture,
     stream::{self, BoxStream},
@@ -19,7 +19,8 @@ const MERGE_BYTES: usize = 32 * 1024;
 
 pub(super) struct Transcript {
     sink: Sink,
-    tail: Option<Item>,
+    authority: Option<u64>,
+    tail_bytes: usize,
     position: u64,
     bytes: usize,
 }
@@ -31,8 +32,8 @@ impl Runtime for Transcript {
                 .sink
                 .change(|db, thread, _| db.save_session(&thread.thread_id, &id))
                 .map_err(|_| Interrupted.into()),
-            Event::Text(text) => self.append("assistant", text),
-            Event::Tool(text) => self.append("tool", text),
+            Event::Text(text) => self.append(&text),
+            Event::Tool(text) => self.tool(text),
             Event::Activity(event) => self.sink.activity(event),
             Event::Steered { id, prompt } => self.steered(&id, prompt),
         }
@@ -76,64 +77,119 @@ impl Transcript {
     pub(super) fn new(sink: Sink) -> Self {
         Self {
             sink,
-            tail: None,
+            authority: None,
+            tail_bytes: 0,
             position: 1,
             bytes: 0,
         }
     }
 
+    pub(super) fn authorize(&mut self) -> Result<()> {
+        let db = self.sink.app.lock().map_err(|_| Interrupted)?;
+        self.authority = Some(self.check(&db)?);
+        Ok(())
+    }
+
+    fn check(&self, db: &Db) -> Result<u64> {
+        let version = self.sink.app.authority();
+        if self.sink.app.shutdown.is_cancelled() {
+            return Err(Interrupted.into());
+        }
+        if self.authority != Some(version) {
+            self.sink.output(db).map_err(|_| Interrupted)?;
+        }
+        Ok(version)
+    }
+
     fn steered(&mut self, id: &str, prompt: Option<String>) -> Result<()> {
         let position = self.position + 1;
-        let accepted = prompt.is_some();
-        if let Some(prompt) = &prompt {
-            self.bytes += prompt.len();
-            ensure!(
-                self.bytes <= TURN_BYTES && position <= MAX_POSITION,
-                "Turn output limit"
-            );
-        }
-        self.sink
-            .change(|db, thread, _| queue::resolve(db, thread, id, prompt, position))
-            .map_err(|_| Interrupted)?;
-        if accepted {
+        if let Some(prompt) = prompt {
+            self.reserve(prompt.len(), 1)?;
+            self.sink
+                .boundary(|db, thread| queue::resolve(db, thread, id, Some(prompt), position))
+                .map_err(|_| Interrupted)?;
             self.position = position;
-            self.tail = None;
+            self.tail_bytes = 0;
+        } else {
+            self.sink
+                .change(|db, thread, _| queue::resolve(db, thread, id, None, position))
+                .map_err(|_| Interrupted)?;
         }
         Ok(())
     }
 
-    fn append(&mut self, role: &str, text: String) -> Result<()> {
-        self.bytes += text.len();
+    fn reserve(&mut self, bytes: usize, positions: u64) -> Result<()> {
         ensure!(
-            self.bytes <= TURN_BYTES && self.position < MAX_POSITION && text.len() <= EVENT_BYTES,
+            bytes <= EVENT_BYTES
+                && self.bytes + bytes <= TURN_BYTES
+                && self.position < MAX_POSITION
+                && self.position + positions <= MAX_POSITION,
             "Turn output limit"
         );
-        let merge = role == "assistant"
-            && self.tail.as_ref().is_some_and(|item| {
-                item.role == role && item.text.len() + text.len() <= MERGE_BYTES
-            });
-        if !merge {
-            self.start_item(role);
-        }
-        let item = self.tail.as_mut().context("Missing item")?;
-        item.text.push_str(&text);
-        self.sink
-            .change(|db, _, _| db.put("item", &item.item_id, item))
-            .map_err(|_| Interrupted.into())
+        self.bytes += bytes;
+        Ok(())
     }
 
-    fn start_item(&mut self, role: &str) {
-        let thread = &self.sink.thread;
-        self.position += 1;
-        self.tail = Some(Item {
-            thread_id: thread.thread_id.clone(),
-            owner_id: thread.owner_id.clone(),
-            turn_id: thread.turn_id.clone(),
-            item_id: uid(),
-            position: self.position,
-            role: role.into(),
-            text: String::new(),
-            attachments: Vec::new(),
-        });
+    fn tool(&mut self, text: String) -> Result<()> {
+        self.reserve(text.len(), 1)?;
+        let position = self.position + 1;
+        self.sink
+            .boundary(|db, thread| {
+                let item = Item {
+                    thread_id: thread.thread_id.clone(),
+                    owner_id: thread.owner_id.clone(),
+                    turn_id: thread.turn_id.clone(),
+                    item_id: uid(),
+                    position,
+                    role: "tool".into(),
+                    text,
+                    attachments: Vec::new(),
+                };
+                db.put("item", &item.item_id, &item)
+            })
+            .map_err(|_| Interrupted)?;
+        self.position = position;
+        self.tail_bytes = 0;
+        Ok(())
     }
+
+    fn append(&mut self, text: &str) -> Result<()> {
+        ensure!(text.len() <= EVENT_BYTES, "Turn output limit");
+        let merge = self.tail_bytes != 0 && self.tail_bytes + text.len() <= MERGE_BYTES;
+        // Reserve all positions before accepting any part of a large event.
+        let positions = if merge {
+            0
+        } else {
+            messages(text).count() as u64
+        };
+        self.reserve(text.len(), positions)?;
+        for part in messages(text) {
+            if !merge {
+                if self.tail_bytes != 0 {
+                    self.sink.checkpoint(true).map_err(|_| Interrupted)?;
+                }
+                self.position += 1;
+                self.tail_bytes = 0;
+            }
+            let app = &self.sink.app;
+            // Use the profile mutex as a commit fence. Between authority
+            // changes no database query or transaction is needed.
+            let db = app.lock().map_err(|_| Interrupted)?;
+            self.authority = Some(self.check(&db)?);
+            app.append_text(&self.sink.thread, self.position, part);
+            self.tail_bytes += part.len();
+        }
+        Ok(())
+    }
+}
+
+fn messages(mut text: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        if text.is_empty() {
+            return None;
+        }
+        let (part, rest) = text.split_at(text.floor_char_boundary(MERGE_BYTES));
+        text = rest;
+        Some(part)
+    })
 }

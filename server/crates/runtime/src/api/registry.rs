@@ -98,7 +98,7 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
             ctx.scope().threads(input)
         }),
         read(methods::THREAD_READ, |ctx, input| {
-            ctx.scope().snapshot(input)
+            ctx.scope().snapshot(&ctx.app.live, input)
         }),
         write(methods::THREAD_UPDATE, |ctx, input| {
             ctx.scope().update_thread(input)

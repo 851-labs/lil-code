@@ -1,6 +1,7 @@
 //! Isolated turn lifecycle and credential boundary regression tests.
 #[cfg(target_os = "macos")]
 mod claude_replay;
+mod live;
 mod project;
 mod recovery;
 

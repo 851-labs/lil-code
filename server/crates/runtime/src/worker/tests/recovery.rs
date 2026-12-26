@@ -1,6 +1,7 @@
 //! Exercise the supervisor with the deterministic provider and real storage.
 use super::{App, Outcome, Sink, Thread, json, offline, register};
-use crate::worker::{PROVIDER_TIMEOUT, Review};
+use crate::worker::{PROVIDER_TIMEOUT, Review, Transcript};
+use miso_agents::{Event, Runtime};
 use miso_protocol::{Status, Turn};
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
@@ -157,6 +158,9 @@ async fn a_failed_review_write_does_not_hide_a_known_provider_failure() {
         thread: thread.clone(),
         folder: tmp.path().join("project"),
     };
+    Transcript::new(sink.clone())
+        .emit(Event::Text("before failure".into()))
+        .unwrap();
     // Force only this review to exceed the store's 4 MiB record limit.
     // The fallback review rebuilt from the original thread remains writable.
     let mut oversized = thread;
@@ -167,6 +171,9 @@ async fn a_failed_review_write_does_not_hide_a_known_provider_failure() {
     assert!(recorded.status == Status::Failed);
     assert_eq!(recorded.error.as_deref(), Some("rate_limited"));
     let patch: Value = app.lock().unwrap().get("patch", "turn").unwrap();
+    let page = app.lock().unwrap().page(&sink.thread, None, 1).unwrap();
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].text, "before failure");
     assert_eq!(patch["available"], false);
     assert_eq!(patch["ownerId"], turn.owner_id);
     control.shutdown().await;

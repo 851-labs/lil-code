@@ -46,6 +46,69 @@ impl Sink {
         Ok((thread, turn))
     }
 
+    /// Recheck the provider and the live head on admission, authority
+    /// changes and durable boundaries. The fake agent has no credentials.
+    pub(super) fn output(&self, db: &Db) -> Result<Thread> {
+        if self.app.shutdown.is_cancelled() {
+            return Err(stale());
+        }
+        if !matches!(self.provider, Provider::Fake) {
+            return self.authorize_turn(db);
+        }
+        let (thread, turn) = self.current(db)?;
+        if thread.status == Status::Stopping
+            || thread.status != turn.status
+            || thread.project_id != self.thread.project_id
+            || thread.account_id != self.thread.account_id
+        {
+            return Err(stale());
+        }
+        Ok(thread)
+    }
+
+    /// A tool or accepted instruction and its preceding text must either
+    /// both commit or both remain absent from durable history.
+    pub(super) fn boundary(&self, next: impl FnOnce(&Db, &Thread) -> Result<()>) -> Result<()> {
+        let db = self.app.lock()?;
+        let tx = db.transaction()?;
+        let thread = self.output(&db)?;
+        self.app.live.save(&db, &thread.turn_id)?;
+        next(&db, &thread)?;
+        tx.commit()?;
+        self.app.live.forget(&thread.turn_id);
+        self.app.notify(Change::thread(&thread));
+        Ok(())
+    }
+
+    /// A periodic save keeps the message open. At the message size limit,
+    /// the next piece starts a fresh item. Neither save needs another hint.
+    pub(super) fn checkpoint(&self, end_message: bool) -> Result<()> {
+        let id = &self.thread.turn_id;
+        let db = self.app.lock()?;
+        if !end_message && !self.app.live.dirty(id) {
+            return Ok(());
+        }
+        let tx = db.transaction()?;
+        self.output(&db)?;
+        self.app.live.save(&db, id)?;
+        tx.commit()?;
+        if end_message {
+            self.app.live.forget(id);
+        } else {
+            self.app.live.saved(id);
+        }
+        Ok(())
+    }
+
+    pub(super) async fn save_while_running(&self) {
+        loop {
+            sleep(Duration::from_secs(1)).await;
+            if self.checkpoint(false).is_err() {
+                return;
+            }
+        }
+    }
+
     /// Only publish progress after the write has committed.
     pub(crate) fn change(
         &self,
@@ -143,11 +206,13 @@ impl Sink {
                 Status::Failed
             }
         };
+        self.app.live.save(&db, &turn.turn_id)?;
         review.save(&db, &turn.turn_id)?;
         db.clear_prompts(&turn.turn_id)?;
         set_status(&db, &mut thread, &mut turn, status)?;
         let advance = queue::settle(&db, &thread)?;
         tx.commit()?;
+        self.app.live.forget(&turn.turn_id);
         if status != Status::Completed {
             self.app.sessions.retire(&thread.thread_id, &turn.turn_id);
         }

@@ -8,14 +8,17 @@ use crate::{
     db::Db,
     devices,
     error::{Error, Result},
-    tasks, terminal, threads, token,
+    live, tasks, terminal, threads, token,
 };
 use miso_transport::Transport;
 use std::{
     collections::HashMap,
     net::SocketAddr,
     path::Path,
-    sync::{Arc, Mutex, MutexGuard, RwLock, Weak},
+    sync::{
+        Arc, Mutex, MutexGuard, RwLock, Weak,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 use tokio::sync::{Semaphore, broadcast};
@@ -31,6 +34,7 @@ pub(crate) enum Change {
     Thread {
         project: Option<String>,
         account: Option<String>,
+        text: Option<Arc<miso_protocol::TextDelta>>,
     },
 }
 
@@ -40,6 +44,7 @@ impl Change {
         Self::Thread {
             project: thread.project_id.clone(),
             account: thread.account_id.clone(),
+            text: None,
         }
     }
 }
@@ -58,6 +63,8 @@ pub(crate) struct App {
     pub(crate) mcp_slots: Semaphore,
     pub(crate) providers: Providers,
     pub(crate) sessions: miso_agents::Sessions,
+    pub(crate) live: live::Registry,
+    authority: AtomicU64,
     pub(crate) running: Mutex<HashMap<String, CancellationToken>>,
     pub(crate) owner: [u8; 32],
     pub(crate) bus: broadcast::Sender<Change>,
@@ -82,8 +89,10 @@ impl App {
             dispatches: RwLock::default(),
             terminals: terminal::Registry::default(),
             mcp_slots: Semaphore::new(4),
+            live: Default::default(),
+            authority: AtomicU64::new(0),
             running: Mutex::default(),
-            bus: broadcast::channel(128).0,
+            bus: broadcast::channel(2048).0,
         })
     }
 
@@ -99,9 +108,23 @@ impl App {
         self.db.lock().map_err(|_| Error::internal())
     }
 
+    /// Sample alongside a grant under the profile lock. Revocation and
+    /// changes to provider authority invalidate it before releasing that lock.
+    pub(crate) fn authority(&self) -> u64 {
+        self.authority.load(Ordering::Acquire)
+    }
+
     /// A missed notification is harmless. Clients read a fresh snapshot on
     /// reconnect or after the event channel falls behind.
     pub(crate) fn notify(&self, event: Change) {
+        // Access and Refresh cover grants, accounts and device membership.
+        // A durable thread change can stop a turn or replace its head.
+        if matches!(
+            event,
+            Change::Access | Change::Refresh | Change::Thread { text: None, .. }
+        ) {
+            self.authority.fetch_add(1, Ordering::Release);
+        }
         let _ = self.bus.send(event);
     }
 }

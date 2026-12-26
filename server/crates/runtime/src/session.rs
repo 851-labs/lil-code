@@ -47,14 +47,17 @@ impl Runtime {
     /// Subscribe before reading a snapshot to avoid losing an update between
     /// the first read and registration. Reconnects start a fresh subscription.
     pub async fn subscribe(&self, token: &str) -> Result<Subscription> {
-        let subscription = Subscription {
+        let events = self.app.bus.subscribe();
+        let hash = *blake3::hash(token.as_bytes()).as_bytes();
+        let (grant, authority) = reader(self.app.clone(), hash).await?;
+        Ok(Subscription {
             app: Arc::downgrade(&self.app),
             shutdown: self.app.shutdown.clone(),
-            hash: *blake3::hash(token.as_bytes()).as_bytes(),
-            events: self.app.bus.subscribe(),
-        };
-        subscription.reader().await?;
-        Ok(subscription)
+            hash,
+            grant,
+            authority,
+            events,
+        })
     }
 }
 
@@ -72,53 +75,72 @@ pub struct Subscription {
     app: Weak<App>,
     shutdown: CancellationToken,
     hash: [u8; 32],
+    grant: Grant,
+    authority: u64,
     events: Receiver<Change>,
 }
 
-impl Subscription {
-    async fn reader(&self) -> Result<Grant> {
-        let app = self.app.upgrade().ok_or_else(Error::auth)?;
-        let hash = self.hash;
-        spawn_blocking(move || {
-            let db = app.lock()?;
-            let grant = api::authenticate(&db, &app.owner, &hash)?;
-            if !grant.allows("read") {
-                return Err(Error::forbidden());
-            }
-            Ok(grant)
-        })
-        .await
-        .map_err(|_| Error::internal())?
-    }
+async fn reader(app: Arc<App>, hash: [u8; 32]) -> Result<(Grant, u64)> {
+    spawn_blocking(move || {
+        let db = app.lock()?;
+        let grant = api::authenticate(&db, &app.owner, &hash)?;
+        if !grant.allows("read") {
+            return Err(Error::forbidden());
+        }
+        Ok((grant, app.authority()))
+    })
+    .await
+    .map_err(|_| Error::internal())?
+}
 
+impl Subscription {
     /// Wait for an authorized change. Revocation and shutdown end the stream.
     pub async fn recv(&mut self) -> Option<Refresh> {
+        self.receive().await.map(|(refresh, _)| refresh)
+    }
+
+    /// Like [`Self::recv`], but new text arrives as itself instead of a hint.
+    pub async fn next(&mut self) -> Option<Update> {
+        let (refresh, text) = self.receive().await?;
+        Some(match text {
+            Some(delta) => Update::Text(Arc::unwrap_or_clone(delta)),
+            None => Update::Changed(refresh),
+        })
+    }
+
+    async fn receive(&mut self) -> Option<(Refresh, Option<Arc<TextDelta>>)> {
         loop {
             let event = tokio::select! {
                 biased;
                 _ = self.shutdown.cancelled() => return None,
                 event = self.events.recv() => event,
             };
-            // Even a lagging reader must recheck access before seeing a hint.
-            let grant = self.reader().await.ok()?;
-            let project_id = match event {
-                Ok(Change::Project(id)) if grant.permits(&id) => Some(id),
-                Ok(Change::Thread { project, account })
-                    if grant.permits_thread(project.as_deref(), account.as_deref()) =>
-                {
-                    project
+            // Check the current generation even for queued events. A lagging
+            // or cancelled receive may have missed the Access notification.
+            let app = self.app.upgrade()?;
+            // Only text uses the cached grant. Its publisher takes the
+            // same profile lock that revoke holds through the version bump.
+            if !matches!(event, Ok(Change::Thread { text: Some(_), .. }))
+                || self.authority != app.authority()
+            {
+                (self.grant, self.authority) = reader(app, self.hash).await.ok()?;
+            }
+            let grant = &self.grant;
+            let (project_id, text) = match event {
+                Ok(Change::Project(id)) if grant.permits(&id) => (Some(id), None),
+                Ok(Change::Thread {
+                    project,
+                    account,
+                    text,
+                }) if grant.permits_thread(project.as_deref(), account.as_deref()) => {
+                    (project, text)
                 }
-                Ok(Change::Sidebar) if grant.unrestricted() => None,
-                Ok(Change::Refresh) | Err(RecvError::Lagged(_)) => None,
+                Ok(Change::Sidebar) if grant.unrestricted() => (None, None),
+                Ok(Change::Refresh) | Err(RecvError::Lagged(_)) => (None, None),
                 Err(RecvError::Closed) => return None,
                 _ => continue,
             };
-            return Some(Refresh { project_id });
+            return Some((Refresh { project_id }, text));
         }
-    }
-
-    /// Like [`Self::recv`], but new text arrives as itself instead of a hint.
-    pub async fn next(&mut self) -> Option<Update> {
-        self.recv().await.map(Update::Changed)
     }
 }

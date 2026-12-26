@@ -16,6 +16,7 @@ mod commit;
 mod db;
 mod devices;
 mod extensions;
+mod live;
 mod mcp;
 mod projects;
 mod session;
