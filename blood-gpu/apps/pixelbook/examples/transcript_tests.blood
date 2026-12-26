@@ -1,7 +1,7 @@
 namespace pixelbook
 
 priv fn text(d: Desk, i: u64) -> client.transcript.State {
-    let .Transcript(s) = d.s.page.sections[i].live else { return client.transcript.State {} }
+    let .Transcript(s) = d.s.page.sections[i].live else { return client.transcript.State.new() }
     s.text.clone()
 }
 

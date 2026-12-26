@@ -4,8 +4,8 @@ namespace client.transcript
 pub struct Form {
     pub question: model.conversation.Question
     /// The option picked in each field. One past the last is the person's own words.
-    picks: Vec<Option<u64>> = []
-    words: Vec<ui.TextArea> = []
+    priv picks: Vec<Option<u64>> = []
+    priv words: Vec<ui.TextArea> = []
 }
 
 /// The room the fields have. They wrap in it, and the sheet is as tall as they come out.

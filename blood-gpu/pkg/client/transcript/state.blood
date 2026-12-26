@@ -2,7 +2,8 @@
 /// the selection and the reader's place, for every conversation it has shown.
 ///
 /// ```blood
-/// let s = client.transcript.State { agent: "Codex · Work on This Mac" }
+/// let s = client.transcript.State.new()
+/// s.agent = "Codex · Work on This Mac"
 /// s.update(conversation, now)                    // after every change in the model
 /// s.draw(p, mut v, w, h)                         // the transcript, w by h
 /// s.draw_over(p, mut v)                          // last, over the whole window
@@ -19,14 +20,15 @@ pub struct State {
     pub available: bool = true
     /// What covers the window: a file, an image, a question or a request.
     pub sheet: Sheet = .None
-    stage: Stage = .Opening
-    thread: Option<model.ThreadId> = .None
-    phase: model.conversation.Phase = model.conversation.Phase.Idle
-    plan: Option<model.conversation.TranscriptPlan> = .None
-    entries: u64 = 0
-    revision: u64 = 0
-    kept: Map<model.ThreadId, kit.transcript.Memory> = Map.new()
+    priv stage: Stage = .Opening
+    priv thread: Option<model.ThreadId> = .None
+    priv phase: model.conversation.Phase = model.conversation.Phase.Idle
+    priv plan: Option<model.conversation.TranscriptPlan> = .None
+    priv entries: u64 = 0
+    priv revision: u64 = 0
+    priv kept: Map<model.ThreadId, kit.transcript.Memory> = Map.new()
 }
+pub fn State.new() -> State { State {} }
 
 pub enum Msg { View(kit.transcript.Msg), Sheet(SheetMsg) }
 

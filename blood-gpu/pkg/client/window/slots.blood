@@ -6,7 +6,7 @@ priv enum SlotMsg { Talk(client.transcript.Msg), Files(client.changes.Msg) }
 
 /// The state of both views.
 struct Slots {
-    pub talk: client.transcript.State = client.transcript.State {}
+    pub talk: client.transcript.State = client.transcript.State.new()
     files: client.changes.State = client.changes.State.new()
 }
 

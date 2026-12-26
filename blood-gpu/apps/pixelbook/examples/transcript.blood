@@ -43,7 +43,8 @@ pub fn start(variant: u64) -> State {
             assets.pictures.insert(i.source.clone())
         }
     }
-    let s = State { variant, text: client.transcript.State { agent: "Codex" } }
+    let s = State { variant, text: client.transcript.State.new() }
+    s.text.agent = "Codex"
     s.text.view.assets = move assets
     // At either end, the wheel goes on to the page.
     s.text.view.embedded = true
