@@ -210,9 +210,9 @@ priv fn State.paint_marks(s: State, mut v: ui.View<Msg>, p: kit.Palette, rows: V
     for m in s.marks {
         for r in rows {
             // An empty place has the width of a letter.
-            let here = m.lo == m.hi && m.lo >= r.start + r.lo && m.lo <= r.start + r.hi
+            let here = m.lo == m.hi && m.lo >= r.start + r.run.lo && m.lo <= r.start + r.run.hi
             let wide = if here {
-                Option.Some(ui.Rect.new(r.x_of(m.lo - r.start), r.y, s.frame.letter, LINE))
+                Option.Some(ui.Rect.new(r.run.x_of(m.lo - r.start), r.y, s.frame.letter, LINE))
             } else {
                 band(r, m.lo, m.hi, s.frame.letter)
             }
