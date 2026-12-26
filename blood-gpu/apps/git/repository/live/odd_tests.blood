@@ -1,0 +1,117 @@
+/// Repositories that are out of the ordinary.
+namespace git.repository.live
+
+test "a path whose bytes are no text is itself in every answer" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        // The disk of a Mac takes no such name, so the file is only in git.
+        assert c.sh(c.repo, """
+            git init -q -b main; id=$$(echo odd | git hash-object -w --stdin)
+            printf '100644 %s\\ta\\377b\\000100644 %s\\ttwo\\nlines\\000' $$id $$id | git update-index -z --index-info
+            git commit -q -m Odd; printf '100644 %s\\tz\\376\\000' $$id | git update-index -z --index-info
+        """) == ""
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        let files = shop.status({ => true })?.files
+        let bytes = [git.repository.reading.path_bytes(f.path) for f in files]
+        assert files.len() == 3 && bytes.contains(['a', 0xff, 'b']) && bytes.contains(['z', 0xfe])
+        assert files.any({ f => f.path == "two\nlines" && f.unstaged is .Removed })
+        let odd = files[files.find_index({ f => f.staged is .Added }) ?? 0].path.clone()
+        let said = try { "${shop.patch(.Staged(odd), .{}, { => true })? is .Patch { .. }}" } catch {
+            git.repository.Fault { text, .. } => text, Stopped {} => "stopped"
+        }
+        assert said == "This Mac can’t show a file with this name."
+        let patch = shop.patch(.Unstaged("two\nlines"), .{}, { => true })?
+        assert patch is .Patch { text, .. } && text.contains("\n-odd\n")
+    }
+}
+test "a diff without an end stops after a whole line, and says so" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, """
+            git init -q -b main; jot -b 'a line of the long file, é' 200000 > long.txt; echo x > short.txt
+        """) == ""
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        let _ = shop.status({ => true })?
+        let .Patch { text, cut } = shop.patch(.Unstaged("long.txt"), .{}, { => true })? else {
+            assert false
+            return
+        }
+        assert cut && text.len() > 4_000_000 && text.len() <= 4_194_304
+        assert text.ends_with("\n+a line of the long file, é")
+        assert shop.patch(.Unstaged("short.txt"), .{}, { => true })? is .Patch { cut: false, .. }
+    }
+}
+test "a submodule and a worktree of a repository" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.top, """
+            git init -q -b main part; cd part; echo a > a; git add a; git commit -q -m Part; cd ../repo
+            git init -q -b main; git -c protocol.file.allow=always submodule --quiet add ../part part
+            git commit -q -m Whole; git worktree add -q -b beside ../beside; cd part; echo b > b; git add b
+            git commit -q -m Newer; echo c >> a; cd ../../beside; echo n > n; git add n; git commit -q -m Beside
+            echo m > m
+        """) == ""
+        let shop = c.shop()?
+        let said = shop.everything(c.repo)
+        // Changes in the files of a submodule are its own, and only a newer commit counts here.
+        assert said.starts_with("main Doing.Nothing\npart: changed\nbranch ") && said.contains("branch beside Beside\n")
+        assert said.contains("\n-Subproject commit ") && said.contains("\n+Subproject commit ")
+        assert shop.everything("${c.repo}/part").starts_with("main Doing.Nothing\na: changed\n")
+        let there = shop.everything("${c.top}/beside")
+        assert there.starts_with("beside Doing.Nothing\nm: new\n") && there.contains("commit Beside")
+    }
+}
+test "a file of a filter that a look doesn't run isn't called changed" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        assert c.sh(c.repo, """
+            git init -q -b main; git config filter.up.clean 'tr a-z A-Z'; echo '*.up filter=up' > .gitattributes
+            git config filter.mine.clean 'tr a-z A-Z'; echo '*.mine filter=mine' >> .gitattributes
+            git config --global filter.mine.clean 'tr a-z A-Z'
+            echo one > a.up; echo one > b.mine; echo two > c.txt; git add .; git commit -q -m One; sleep 1
+            touch a.up b.mine; echo three > c.txt
+        """) == ""
+        let shop = c.shop()?
+        let _ = shop.open(c.repo, { => true })?
+        let s = shop.status({ => true })?
+        assert std.text.join([f.path.clone() for f in s.files], ", ") == "c.txt"
+        assert s.unsure == 1
+        assert c.sh(c.repo, "git config --unset filter.up.clean") == ""
+        assert shop.status({ => true })?.unsure == 0
+    }
+}
+test "the git behind the system's one is found once, and one that isn't there leaves everything as it was" {
+    provide { std.sys.Host } {
+        let setup = Setup { home: "/var/empty" }
+        let found = setup.found()
+        assert found.program.ends_with("/git") && found.program != setup.program && found.found().program == found.program
+        let none = Setup { program: "/nowhere/git", home: "/var/empty" }
+        assert none.found().program == "/nowhere/git"
+    }
+}
+test "a program that git left behind keeps nobody waiting" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("miso-git")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let c = pitch(dir.path())?
+        let script = "#!/bin/sh\nsleep 20 &\necho done\necho why >&2\nexit 3\n"
+        std.sys.Fs.write("${c.top}/git", std.bytes.of_str(script))?
+        assert c.sh(c.top, "chmod +x git") == ""
+        let setup = Setup { program: "${c.top}/git", home: c.home.clone() }
+        let began = worker.clock_millis()
+        let order = Order { words: ["x"], folder: c.top.clone(), env: ["PATH=/bin"], does: .Change }
+        let a = setup.run(move order, { => false })?
+        assert a.code == 3 && a.out == std.bytes.of_str("done\n") && a.err == "why\n"
+        assert worker.clock_millis() - began < 5000
+    }
+}

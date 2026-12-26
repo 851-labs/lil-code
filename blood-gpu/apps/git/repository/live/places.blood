@@ -41,13 +41,14 @@ fn Shop.run(mut s: Shop, move o: Order, goes_on: || -> bool) -> Answer
     needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
     let words: Vec<str> = ["git"]
     words.append_cloned(o.words)
+    let reads = o.does is .Look
     let a = try { s.setup.run(move o, goes_on)? } catch {
         std.sys.IoError { kind, .. } => {
             fail fault(.Git, if kind == .NotFound { "There is no git on this Mac." } else { "Git can’t run." })
         }
         _ => ?
     }
-    s.ran.push(git.repository.Ran { words: move words, code: a.code, ms: a.ms, reads: true })
+    s.ran.push(git.repository.Ran { words: move words, code: a.code, ms: a.ms, reads })
     a
 }
 /// Asks about the open repository.

@@ -26,7 +26,7 @@ pub fn serve(
     }
     scope {
         let watching = fork { tell_changes(watch, known, voices) }
-        let shop = Shop { setup: setup.clone(), fence: fence.clone() }
+        let shop = Shop { setup: setup.found(), fence: fence.clone() }
         // What came while another job ran. The app lets only a few wait.
         let later: Vec<Asked> = []
         loop {

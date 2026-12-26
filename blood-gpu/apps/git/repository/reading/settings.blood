@@ -45,7 +45,18 @@ priv fn without_password(url: str) -> str {
 
 /// A filter that the repository itself defines: a program that runs on files when git compares them. What the person's
 /// own settings say about the same filter is in `clean` and the others, or it is empty and does nothing.
-@derive(Eq) pub struct Filter { pub name: str, pub clean: str, pub smudge: str, pub process: str, pub required: str }
+@derive(Eq) pub struct Filter {
+    pub name: str
+    pub clean: str
+    pub smudge: str
+    /// Nothing if nobody sets it. An empty one isn't the same: git doesn't run `clean` then either.
+    pub process: Option<str>
+    pub required: str
+}
+/// Whether git compares files of this filter as they are.
+pub fn Filter.is_off(f: Filter) -> bool {
+    match f.process { .Some(p) => p.is_empty(), .None => f.clean.is_empty() }
+}
 
 pub fn filters(all: Vec<Setting>) -> Vec<Filter> {
     let names: Vec<str> = []
@@ -58,7 +69,10 @@ pub fn filters(all: Vec<Setting>) -> Vec<Filter> {
     [
         Filter {
             clean: value_of(own, "filter.$n.clean") ?? "", smudge: value_of(own, "filter.$n.smudge") ?? ""
-            process: value_of(own, "filter.$n.process") ?? "", required: value_of(own, "filter.$n.required") ?? "false"
+            process: if value_of(all, "filter.$n.process") is .None { .None } else {
+                .Some(value_of(own, "filter.$n.process") ?? "")
+            }
+            required: value_of(own, "filter.$n.required") ?? "false"
             name: n.clone()
         } for n in names
     ]

@@ -5,14 +5,18 @@ namespace git.repository.screens
 /// The command log, with its head.
 priv const RAN: f32 = 112.0
 priv const TITLE_GAP: f32 = 14.0
+/// The line about files that nobody can tell about.
+priv const DOUBT: f32 = 26.0
 
 fn State.draw_main(s: State, w: f32, h: f32, f: block.Frame, left: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, h), fill: p.content })
     let top: f32 = if f.bar_elsewhere { 0.0 } else { block.BAR }
     if top > 0.0 { s.draw_bar(w, std.num.max(0.0, f.buttons - left), p, mut v) }
     let ran: f32 = if s.log_on && h > 360.0 { RAN } else { 0.0 }
-    let room = std.num.max(1.0, h - top - ran)
-    kit.place(mut v, "page", ui.Rect.new(0.0, top, w, room)) { mut v =>
+    let doubt: f32 = if s.status.unsure > 0 { DOUBT } else { 0.0 }
+    if doubt > 0.0 { kit.place(mut v, "doubt", ui.Rect.new(0.0, top, w, doubt)) { mut v => s.draw_doubt(w, p, mut v) } }
+    let room = std.num.max(1.0, h - top - doubt - ran)
+    kit.place(mut v, "page", ui.Rect.new(0.0, top + doubt, w, room)) { mut v =>
         rule(mut v, w, p)
         s.draw_page(w, room, p, mut v)
     }
@@ -25,6 +29,20 @@ fn State.draw_main(s: State, w: f32, h: f32, f: block.Frame, left: f32, p: kit.P
             s.draw_list(.Ran, w, ran - 22.0, p, mut v)
         }
     } }
+}
+
+/// What the list of files leaves out, and why.
+priv fn State.draw_doubt(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    rule(mut v, w, p)
+    let n = s.status.unsure
+    let (what, they) = if n == 1 { ("1 file isn’t", "it") } else { ("$n files aren’t", "they") }
+    let words = "$what listed. Only a program that this repository names could tell if $they changed."
+    let font = p.font(.Callout)
+    let line = p.line(.Callout)
+    let y = std.f32.round((DOUBT - line) / 2.0) + 1.0
+    let first = kit.shorten(mut v, words, font, w - TITLE_GAP * 2.0, .End)
+    let at = ui.Rect.new(TITLE_GAP, y, w - TITLE_GAP * 2.0, line)
+    kit.place_text(mut v, "words", first, at, font, p.secondary)
 }
 
 /// The title of what shows, and its second line.

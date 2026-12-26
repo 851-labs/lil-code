@@ -252,3 +252,11 @@ test "two keys never mean two things in one place" {
         }
     }
 }
+test "files that nobody can tell about are named in a line, and not called changed" {
+    let d = opened()
+    let words = "1 file isn’t listed. Only a program that this repository names could tell if it changed."
+    assert !d.shows(words)
+    d.page.world.unsure = 1
+    run(mut d, .Refresh)
+    assert d.shows(words)
+}

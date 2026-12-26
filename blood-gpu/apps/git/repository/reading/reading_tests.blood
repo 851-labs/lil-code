@@ -107,8 +107,8 @@ test "a filter of the repository does nothing, unless the person has one of that
     let all = settings(d) ?? []
     let found = filters(all)
     assert found == [
-        Filter { name: "lfs", clean: "git-lfs clean", smudge: "", process: "", required: "true" }
-        Filter { name: "a.b", clean: "", smudge: "", process: "", required: "false" }
+        Filter { name: "lfs", clean: "git-lfs clean", smudge: "", process: .None, required: "true" }
+        Filter { name: "a.b", clean: "", smudge: "", process: .Some(""), required: "false" }
     ]
     assert remotes(all) == [Far { name: "o", url: "https://h.example/x@y" }] && value_of(all, "x.y") == .Some("true")
     assert settings([0x6c, 0, 0xff, 0]) is .None

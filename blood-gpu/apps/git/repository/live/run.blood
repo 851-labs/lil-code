@@ -29,7 +29,10 @@ struct Order {
     input: Vec<u8> = []
     /// How much of its output counts.
     most: u64 = MOST
+    does: Does = .Look
 }
+/// A look ends when nobody wants it any more. What changes something is never stopped halfway, not even by us.
+@derive(Copy, Eq) enum Does { Look, Change }
 /// Nobody wants to know any more.
 struct Stopped {}
 
@@ -38,13 +41,28 @@ priv const MOST_WORDS: u64 = 65_536
 /// How long a wait for output is, before it looks whether anybody still wants it.
 priv const SLICE_NS: u64 = 30_000_000
 
-priv enum End { All, Cut, Stopped, Broken(std.sys.IoError) }
+/// `Left` when git is done and a program that it began still has its output.
+priv enum End { All, Left(std.sys.Exit), Cut, Stopped, Broken(std.sys.IoError) }
 
-/// `goes_on` is asked again and again, and ends git with a no.
+/// The program behind `/usr/bin/git`, which only looks for it and takes longer than most looks do. When that can't be
+/// told, git stays what it was.
+fn Setup.found(s: Setup) -> Setup needs { std.sys.Process, std.sys.Clock, std.sys.Fs } {
+    let same = s.clone()
+    let env: Vec<str> = ["HOME=${s.home}", "PATH=${s.path}", "LC_ALL=C"]
+    let a = try { s.run(Order { words: ["--exec-path"], folder: "/", env: move env }, { => true })? } catch {
+        // The first look has the same trouble, and says so.
+        std.sys.IoError { .. } | Stopped {} => return same
+    }
+    let program = "${std.text.from_utf8_lossy(a.out).trim()}/git"
+    if a.code != 0 || !program.starts_with("/") || !(std.sys.Fs.exists(program) ?? false) { return same }
+    Setup { program, ..same }
+}
+
+/// `goes_on` is asked again and again, and ends a look with a no.
 fn Setup.run(s: Setup, move o: Order, goes_on: || -> bool) -> Answer
     needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError, Stopped } {
     let began = worker.clock_millis()
-    let Order { words, folder, env, input, most } = move o
+    let Order { words, folder, env, input, most, does } = move o
     let cmd = std.sys.command(s.program)
     cmd.args = move words
     cmd.cwd = move folder
@@ -59,26 +77,46 @@ fn Setup.run(s: Setup, move o: Order, goes_on: || -> bool) -> Answer
     }
     let out = std.bytes.Bytes.new()
     let end: End = loop {
-        if !goes_on() { break .Stopped }
+        if !goes_on() && does is .Look { break .Stopped }
         match try child.read_stdout_within(mut out, SLICE_NS) {
             .Ok(n) => if n == 0 { break .All } else if out.len() > most { break .Cut }
-            .Err(e) => if e.kind != .TimedOut { break .Broken(e.clone()) }
+            .Err(e) => {
+                if e.kind != .TimedOut { break .Broken(e.clone()) }
+                if (try child.try_wait()) is .Ok(.Some(exit)) { break .Left(exit) }
+            }
         }
     }
-    if !(end is .All) {
-        std.sys.IoChild.abort(move child)
+    let whole = end is .All | .Left(_)
+    if !whole {
+        // This task ends, and git goes on without it.
+        if does is .Change { leave(move child) } else { std.sys.IoChild.abort(move child) }
         if end is .Broken(e) { fail e.clone() }
         if end is .Stopped { fail Stopped {} }
         out.truncate(most)
         return Answer { code: 0, out: out.into_vec(), cut: true, ms: worker.clock_millis() - began }
     }
     let err = std.bytes.Bytes.new()
-    while (try child.read_stderr_some(mut err)) is .Ok(n) && n > 0 && err.len() < MOST_WORDS {}
-    let code: i32 = match std.sys.IoChild.close_exit(move child)? {
+    while (try child.read_stderr_within(mut err, SLICE_NS)) is .Ok(n) && n > 0 && err.len() < MOST_WORDS {}
+    let exit = if end is .Left(exit) {
+        leave(move child)
+        exit
+    } else { std.sys.IoChild.close_exit(move child)? }
+    let code: i32 = match exit {
         .Code { code } => code.to_i32(), .Signal { number } => 128 + number.to_i32(), .Unknown => 255
     }
     let words = std.text.from_utf8_lossy(err.view_of())
     Answer { code, out: out.into_vec(), err: words, ms: worker.clock_millis() - began }
+}
+/// Lets go of a program, and it goes on by itself.
+priv fn leave(move child: std.sys.IoChild) needs { std.sys.Process } {
+    match move std.sys.IoChild.detach(move child) {
+        .Ok(_) => {}
+        // Only Windows has this.
+        .Err(e) => {
+            let std.sys.IoDetachError { child, .. } = move e
+            std.sys.IoChild.abort(move child)
+        }
+    }
 }
 /// What every git has. Nothing named GIT_* gets there from outside: such a variable could name another repository.
 /// `own` comes before what the setup adds.

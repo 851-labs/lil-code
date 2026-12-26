@@ -33,6 +33,8 @@ pub struct GitWorld {
     pub person: git.repository.Person
     /// The next change does nothing and has this trouble.
     pub holds: Option<git.repository.Fault> = .None
+    /// So many files have a filter that nobody runs.
+    pub unsure: u64 = 0
     priv made: u64 = 0
     priv ids: u64 = 0
     priv coming: Vec<git.repository.Heard> = []

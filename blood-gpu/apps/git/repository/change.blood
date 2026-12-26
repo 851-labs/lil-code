@@ -76,6 +76,9 @@ pub fn Conflict.words(c: Conflict) -> str {
     pub doing: Doing = .Nothing
     /// In the order of their paths.
     pub files: Vec<Change> = []
+    /// So many files are left out, because only a filter of the repository's own settings could tell whether they
+    /// changed, and a look doesn't run it.
+    pub unsure: u64 = 0
 }
 pub fn Status.staged(s: Status) -> u64 { s.files.count({ f => f.has_staged() }) }
 pub fn Status.conflicts(s: Status) -> u64 { s.files.count({ f => f.conflict is .Some(_) }) }

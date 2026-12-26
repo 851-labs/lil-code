@@ -21,7 +21,7 @@ fn quiet(filters: Vec<git.repository.reading.Filter>) -> Option<Vec<Given>> {
     for f in filters {
         out.push(Given { key: "filter.${f.name}.clean", value: f.clean.clone() })
         out.push(Given { key: "filter.${f.name}.smudge", value: f.smudge.clone() })
-        out.push(Given { key: "filter.${f.name}.process", value: f.process.clone() })
+        if f.process is .Some(p) { out.push(Given { key: "filter.${f.name}.process", value: p.clone() }) }
         out.push(Given { key: "filter.${f.name}.required", value: f.required.clone() })
     }
     .Some(move out)

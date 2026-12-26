@@ -24,7 +24,7 @@ priv const MAKE: str = """
 """
 priv const TRAP: str = """
     e="$$TOP/evil"
-    echo '* filter=x diff=d' > .git/info/attributes
+    { echo '* diff=d'; echo 'b.bin filter=x'; } > .git/info/attributes; touch -t 202001010000 b.bin
     for repo in . sub; do
         set_to() { git -C "$$TOP/repo/$$repo" config "$$1" "$$2"; }
         set_to diff.external "$$e external"; set_to diff.d.textconv "$$e textconv"; set_to diff.d.command "$$e command"

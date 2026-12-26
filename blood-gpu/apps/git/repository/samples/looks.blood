@@ -15,6 +15,7 @@ fn GitWorld.status(w: GitWorld) -> git.repository.Status {
     renamed(mut files, last, w.index)
     git.repository.Status {
         head: git.repository.Head { branch: w.on.clone(), at: w.head_at(), track: w.track(w.on) }, files
+        unsure: w.unsure
     }
 }
 priv fn mark(old: Option<str>, new: Option<str>) -> git.repository.Mark {

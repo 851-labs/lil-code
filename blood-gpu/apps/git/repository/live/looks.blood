@@ -23,6 +23,7 @@ fn Shop.status(mut s: Shop, goes_on: || -> bool) -> git.repository.Status
     if a.cut { fail fault(.Git, "Too many files changed.") }
     let out = git.repository.reading.status(a.out) ?? fail fault(.Git, "Git’s answer makes no sense.")
     out.doing = doing(git_there)
+    s.leave_out_unsure(mut out, goes_on)?
     s.fresh.clear()
     s.was.clear()
     for f in out.files {
@@ -30,6 +31,31 @@ fn Shop.status(mut s: Shop, goes_on: || -> bool) -> git.repository.Status
         if !f.was.is_empty() { s.was.insert(f.path.clone(), f.was.clone()) }
     }
     out
+}
+/// The version that git keeps went through a filter, so without it such a file looks changed when it isn't.
+priv fn Shop.leave_out_unsure(mut s: Shop, mut out: git.repository.Status, goes_on: || -> bool)
+    needs { std.sys.Process, std.sys.Clock } fails { git.repository.Fault, Stopped } {
+    let .Some(o) = s.open else { fail fault(.NoRepository) }
+    let off: Set<str> = Set.new()
+    for f in git.repository.reading.filters(o.settings) {
+        if f.is_off() { let _ = off.insert(f.name.clone()) }
+    }
+    if off.is_empty() { return }
+    let paths = [f.path.clone() for f in out.files if f.unstaged is .Changed && !f.is_new]
+    if paths.is_empty() { return }
+    let order = Order {
+        words: ["check-attr", "-z", "--stdin", "filter"], folder: o.places.root.clone(), env: o.env.clone()
+        input: git.repository.reading.path_list(paths)
+    }
+    let a = s.run(move order, goes_on)?
+    if a.code != 0 { fail said(a) }
+    let unsure: Set<str> = Set.new()
+    for (path, filter) in git.repository.reading.attributes(a.out) {
+        if off.contains(filter) { let _ = unsure.insert(path.clone()) }
+    }
+    out.unsure = unsure.len()
+    for f in mut out.files { if unsure.contains(f.path) { f.unstaged = .Same } }
+    out.files.retain { f => f.has_staged() || f.has_unstaged() }
 }
 /// Git keeps files about what it is in the middle of.
 priv fn doing(git: str) -> git.repository.Doing needs { std.sys.Fs } {

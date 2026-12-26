@@ -38,6 +38,26 @@ pub fn path_bytes(path: str) -> Vec<u8> {
     }
     out.into_vec()
 }
+/// For the standard input of git, with `-z` or `--pathspec-file-nul`.
+pub fn path_list(paths: Vec<str>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for p in paths {
+        out.append_move(path_bytes(p))
+        out.push(0)
+    }
+    out
+}
+/// `git check-attr -z` with one attribute: the paths, each with its value.
+pub fn attributes(d: [u8]) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let at: u64 = 0
+    while at < d.len() {
+        let path = path_of(field(d, mut at))
+        let _ = field(d, mut at)
+        out.push((path, words(d, mut at)))
+    }
+    out
+}
 /// Whether the text has the very bytes of the path.
 pub fn is_exact(path: str) -> bool { !has_stand_in(path) }
 
