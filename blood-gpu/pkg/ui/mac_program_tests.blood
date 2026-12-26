@@ -81,3 +81,10 @@ test "An editor follows the key bindings a person made for text" {
         assert passes("bindings")?
     }
 }
+
+test "Hide and Quit name the app, not its first window" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("app_name")?
+    }
+}

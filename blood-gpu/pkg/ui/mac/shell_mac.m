@@ -2484,10 +2484,19 @@ static void detach_appkit(MacShell *s) {
     s->frost_view = nil;
 }
 
+static NSString *g_declared_name;  // The title of the first menu in the app's own menu bar.
+
+// What Hide and Quit call the app. A window's title may name a document or a page.
+static NSString *app_name(void) {
+    NSString *bundled = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleName"];
+    return g_declared_name ?: bundled ?: NSProcessInfo.processInfo.processName;
+}
+
 // Installs standard macOS App, Edit, View, and Window menus. Edit items target the first responder
 // (target = nil) so embedded native subviews (e.g. WKWebView, NSTextView) and auxiliary NSWindows
 // receive standard Cmd+Z/X/C/V/A shortcuts through [NSApp sendEvent:].
-static void build_native_menus(UiAppDelegate *del, NSString *title) {
+static void build_native_menus(UiAppDelegate *del) {
+    NSString *title = app_name();
     NSMenu *menubar = [[NSMenu alloc] init];
     [NSApp setMainMenu:menubar];
 
@@ -2583,7 +2592,7 @@ static Class window_class(void) {
     return (getenv("MISO_BACKGROUND") ? NSClassFromString(@"UiCaptureWindow") : nil) ?: NSWindow.class;
 }
 
-static void ensure_app_initialized(NSString *title) {
+static void ensure_app_initialized(void) {
     if (g_app_inited) return;
     [NSApplication sharedApplication];
     NSWindow.allowsAutomaticWindowTabbing = NO;
@@ -2592,7 +2601,7 @@ static void ensure_app_initialized(NSString *title) {
     [NSApp setActivationPolicy:getenv("MISO_BACKGROUND") ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular];
     g_app_delegate = [[UiAppDelegate alloc] init];
     [NSApp setDelegate:g_app_delegate];
-    build_native_menus(g_app_delegate, title);
+    build_native_menus(g_app_delegate);
     [NSApp finishLaunching];
     take_quit_events();
     NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
@@ -2727,7 +2736,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
             : nil;
         // A title that is not UTF-8 still names the window: the process's own name stands in.
         if (!tstr || tstr.length == 0) tstr = [[NSProcessInfo processInfo] processName];
-        ensure_app_initialized(tstr);
+        ensure_app_initialized();
         s->launch_prev_pid = g_launch_prev_pid;
 
         UiWinDelegate *del = [[UiWinDelegate alloc] init];

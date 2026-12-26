@@ -338,7 +338,6 @@ static NSString *menu_key(uint32_t code) {
     return [[NSString alloc] initWithBytes:&scalar length:4 encoding:NSUTF32LittleEndianStringEncoding] ?: @"";
 }
 
-static NSString *g_app_title;
 enum { kServicesTag = -17 };
 
 static NSMenuItem *standard_item(uint32_t command) {
@@ -364,7 +363,7 @@ static NSMenuItem *standard_item(uint32_t command) {
     if (command == 0 || command > sizeof all / sizeof *all) return nil;
     typeof(all[0]) row = all[command - 1];
     NSString *title = @(row.title);
-    if (row.names_app) title = [title stringByAppendingString:g_app_title ?: @""];
+    if (row.names_app) title = [title stringByAppendingString:app_name()];
     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:sel_registerName(row.action) keyEquivalent:@(row.key)];
     item.keyEquivalentModifierMask = NSEventModifierFlagCommand | (row.shift ? NSEventModifierFlagShift : 0)
         | (row.option ? NSEventModifierFlagOption : 0) | (row.control ? NSEventModifierFlagControl : 0);
@@ -407,6 +406,8 @@ static NSMenu *read_menu(Wire *w, NSString *title, uint64_t host, uint32_t kind,
         } else if (tag == 3) {
             NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:wire_text(w, 2) action:nil keyEquivalent:@""];
             item.image = menu_symbol(wire_text(w, 2), nil);
+            bool names_app = kind == UI_ANSWER_BAR && title.length == 0 && menu.numberOfItems == 0;
+            if (names_app) g_declared_name = item.title;
             item.submenu = read_menu(w, item.title, host, kind, token);
             [menu addItem:item];
         } else if (tag == 5) {
@@ -424,7 +425,6 @@ static NSMenu *read_menu(Wire *w, NSString *title, uint64_t host, uint32_t kind,
 static NSMenu *menu_from_wire(NSData *data, uint64_t host, uint32_t kind, uint32_t token) {
     Wire w = { .at = data.bytes, .end = (const uint8_t *)data.bytes + data.length };
     if (wire_number(&w, 1) != 2) return nil;  // MENU_WIRE_VERSION
-    if (!g_app_title) g_app_title = NSApp.mainMenu.itemArray.firstObject.submenu.title;
     NSMenu *menu = read_menu(&w, @"", host, kind, token);
     return w.bad ? nil : menu;
 }

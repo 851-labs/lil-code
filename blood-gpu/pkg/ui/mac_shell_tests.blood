@@ -541,7 +541,7 @@ test "macOS native host source contracts, shared ui_host_table wiring, and zero 
             "static bool            g_app_inited = false;",
             "@interface UiAppDelegate : NSObject <NSApplicationDelegate>",
             "@interface UiWinDelegate : NSObject <NSWindowDelegate>",
-            "static void ensure_app_initialized(NSString *title)",
+            "static void ensure_app_initialized(void)",
             "static MacShell *borrow_shell_for_nswindow(NSWindow *win, uint64_t *handle_out)",
             "static bool any_live_inbox_pending(void)",
             "borrow_shell_for_nswindow(e.window, &dst_handle);",
