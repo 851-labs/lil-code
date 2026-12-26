@@ -1,0 +1,10 @@
+/// The transcript of a conversation, and the sheets over it.
+Package {
+    name: "client.transcript"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }, Dep { name: "core" }
+        Dep { name: "model" }, Dep { name: "model.conversation" }, Dep { name: "model.decisions" }
+        Dep { name: "model.words" }, Dep { name: "client.chrome", allow_ffi: true }
+    ]
+    test_deps: [Dep { name: "model.accounts" }, Dep { name: "model.drafts" }]
+}

@@ -159,7 +159,7 @@ pub fn TurnRecord.finish(mut turn: TurnRecord, move result: Outcome, now: u64) {
 }
 
 /// `3703` reads "1h 1m 43s".
-fn duration(seconds: u64) -> str {
+pub fn duration(seconds: u64) -> str {
     let hours = if seconds >= 3600 { "${seconds / 3600}h " } else { "" }
     let minutes = if seconds >= 60 { "${seconds / 60 % 60}m " } else { "" }
     "$hours$minutes${seconds % 60}s"

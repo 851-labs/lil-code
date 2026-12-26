@@ -2,7 +2,7 @@
 /// a question, and a request in full before it is allowed.
 namespace client.transcript
 
-enum Sheet {
+pub enum Sheet {
     None
     File { name: str, view: kit.transcript.State }
     Picture { image: model.conversation.ViewedImage, zoom: kit.viewer.Zoom }

@@ -1,0 +1,8 @@
+/// A conversation: what was said and done in it, and how that reads as a transcript.
+Package {
+    name: "model.conversation"
+    deps: [
+        Dep { name: "core" }, Dep { name: "model.words" }, Dep { name: "model.accounts" }, Dep { name: "model.sidebar" }
+        Dep { name: "model.decisions" }, Dep { name: "model.drafts" }, Dep { name: "model.changes" }
+    ]
+}

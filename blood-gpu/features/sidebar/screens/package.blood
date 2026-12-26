@@ -2,6 +2,7 @@
 Package {
     name: "client.sidebar"
     deps: [
+        Dep { name: "model.conversation" }
         Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }, Dep { name: "core" }
         Dep { name: "model" }, Dep { name: "model.words" }, Dep { name: "model.sidebar" }, Dep { name: "client.chrome", allow_ffi: true }
     ]
