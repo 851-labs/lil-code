@@ -40,48 +40,129 @@ namespace text
 /// old colors hold from the first line that starts with the lexer it had.
 @derive(Copy, Eq) pub struct LineLexer {
     priv language: Language = .Plain
+    /// The language here: that of the file, or of the fence of a Markdown file that we are in.
+    priv here: Language = .Plain
+    priv fence: Fence = Fence {}
+    priv frame: Frame = .None
+    /// The code itself, or the code in the frame.
     priv inner: Lexer = .Nothing
 }
-@derive(Copy, Eq) enum Lexer { Nothing, Code(CodeState), Script(syntax.Lexer) }
+/// What stands around code of another language.
+@derive(Copy, Eq) enum Frame { None, Markup(MarkupState), Build(BuildState) }
+@derive(Copy, Eq) enum Lexer {
+    Nothing
+    Code { language: Language, state: CodeState }
+    Script(ScriptState)
+    Css(CssState)
+}
+@derive(Copy, Eq) struct ScriptState { language: Language, lexer: syntax.Lexer }
 
 /// The lexer for the first line of a file or a snippet. `language` is what `Language.named` takes. One we don't
 /// know gets no colors.
 pub fn LineLexer.start(language: str) -> LineLexer {
-    let named = Language.named(language)
-    LineLexer { language: named, inner: lexer_of(named) }
+    let lexer = LineLexer { language: Language.named(language) }
+    lexer.enter(lexer.language)
+    lexer
 }
 pub fn LineLexer.is_plain(l: LineLexer) -> bool { l.language == .Plain }
 pub fn LineLexer.language(l: LineLexer) -> Language { l.language }
 
-priv fn lexer_of(l: Language) -> Lexer {
-    match l {
-        .Plain => .Nothing
-        .Swift => .Code(CodeState {})
-        // The other lexer needs its own names.
-        .ObjectiveC | .Cpp | .C => .Script(syntax.start("c"))
-        .Toml | .Yaml => .Script(syntax.start("yaml"))
-        .Shell => .Script(syntax.start("sh"))
-        .Json => .Script(syntax.start("json"))
-        _ => .Script(syntax.start(l.name()))
+/// Starts over in `language`, as at the top of a file.
+priv fn LineLexer.enter(mut l: LineLexer, language: Language) {
+    l.here = language
+    l.inner = lexer_of(language)
+    l.frame = match language {
+        .Html | .Xml => .Markup(MarkupState {})
+        // A file starts with HTML, but a snippet often leaves out the tag.
+        .Php => .Markup(MarkupState { place: .Unknown })
+        .Dockerfile | .Make => .Build(.Fresh)
+        _ => .None
     }
+}
+fn lexer_of(l: Language) -> Lexer {
+    match l {
+        .Plain | .Html | .Xml | .Markdown | .Dockerfile | .Make => .Nothing
+        .Css | .Scss => .Css(CssState { is_nested: l == .Scss })
+        .Blood | .CSharp | .Dart | .Go | .GraphQl | .Java | .JavaScript | .Json | .Jsx | .Kotlin | .Lua | .Php
+        | .Protobuf | .Ruby | .Scala | .Swift | .Tsx | .TypeScript | .Zig => {
+            .Code { language: l, state: CodeState {} }
+        }
+        // The other lexer has names of its own.
+        .ObjectiveC | .Cpp | .C => script_of(l, "c")
+        .Toml | .Yaml | .Ini => script_of(l, "yaml")
+        .Shell => script_of(l, "sh")
+        .Diff | .Python | .Rust | .Sql => script_of(l, l.name())
+    }
+}
+priv fn script_of(language: Language, name: str) -> Lexer {
+    .Script(ScriptState { language, lexer: syntax.start(name) })
 }
 
 /// Puts the colors of the next line, which has no line break, in `out`, in order. Plain stretches are left out.
 pub fn LineLexer.line(mut l: LineLexer, words: str, mut out: Vec<LineSpan>) {
     out.clear()
-    match l.inner {
-        .Nothing => {}
-        .Code(code) => {
-            let next = code
-            lex_code(mut next, l.language, words, mut out)
-            l.inner = .Code(next)
-        }
-        .Script(script) => {
-            let next = script
-            lex_script(mut next, l.language, words, mut out)
-            l.inner = .Script(next)
+    if l.language == .Markdown {
+        if l.fence.mark != 0 {
+            if l.fence.closes(words) {
+                paint(mut out, 0, words.len(), .Punctuation)
+                l.fence = Fence {}
+                l.enter(.Markdown)
+                return
+            }
+        } else {
+            if fence_of(words) is .Some(opened) {
+                l.fence = opened
+                paint(mut out, 0, words.len(), .Punctuation)
+                // Markdown in a fence stays plain, so that a fence inside one can't confuse the next lines.
+                let inside = Language.named(words[opened.end_of(words)..])
+                l.enter(if inside == .Markdown { .Plain } else { inside })
+                return
+            }
+            lex_markdown(words, mut out)
+            return
         }
     }
+    match l.frame {
+        .None => lex_inner(mut l.inner, words, mut out)
+        .Markup(state) => {
+            let next = state
+            lex_markup(mut next, l.here, mut l.inner, words, mut out)
+            l.frame = .Markup(next)
+        }
+        .Build(state) => {
+            let next = state
+            lex_build(mut next, l.here, mut l.inner, words, mut out)
+            l.frame = .Build(next)
+        }
+    }
+}
+/// Adds the colors of code without a frame.
+priv fn lex_inner(mut lexer: Lexer, words: str, mut out: Vec<LineSpan>) {
+    match lexer {
+        .Nothing => {}
+        .Code { language, state } => {
+            let next = state
+            lex_code(mut next, language, words, mut out)
+            lexer = .Code { language, state: next }
+        }
+        .Script(state) => {
+            let next = state.lexer
+            lex_script(mut next, state.language, words, mut out)
+            lexer = .Script(ScriptState { language: state.language, lexer: next })
+        }
+        .Css(state) => {
+            let next = state
+            lex_css(mut next, words, mut out)
+            lexer = .Css(next)
+        }
+    }
+}
+/// Adds the colors of a part of a line that is code of its own.
+fn lex_part(mut lexer: Lexer, words: str, from: u64, to: u64, mut out: Vec<LineSpan>) {
+    if from >= to { return }
+    let spans: Vec<LineSpan> = []
+    lex_inner(mut lexer, words[from..to], mut spans)
+    for s in spans { paint(mut out, from + s.start, from + s.end, s.role) }
 }
 
 /// Adds a stretch, or lengthens the last one if it goes on.

@@ -137,10 +137,25 @@ test "every word of a reply is in its text, in order, and a style covers its wor
     }
 }
 
+/// Pieces that open and close strings, comments, values, tags and texts in all the languages.
+priv const CODE_PIECES: [str; 43] = [
+    "`", "$${", "#{", "{$$", "\\(", "$$\"", "@\"", "r#\"", "f'", "%w[", "]", "'''", "=begin\n", "\n=end", "<<~A\n",
+    "\nA\n", "<<<A\n", "--[[", "]==]", "]]", "/*", "*/", "<!--", "-->", "<script>", "</script>", "<style>",
+    "<?php ", "?>", "<a b=\"", ">", "@media ", "{\n", "}", ";", ":", "\t@", "RUN a \\\n", "$$(", "/", "\\", "\\\\",
+    "###",
+]
+fn code_jumble(mut t: std.Tape) -> str {
+    let out = ""
+    for _ in 0..t.pick(30) {
+        if t.pick(3) == 0 { out.push(jumble(mut t)) } else { out.push(CODE_PIECES[t.pick(CODE_PIECES.len())]) }
+    }
+    out
+}
+
 test "any code in any language is colored inside its lines" {
-    let languages = ["swift", "ts", "rs", "py", "sh", "json", "c", "sql", "html", "yaml", "nothing"]
-    verify.property(seed: 854, trials: 2000) { mut t =>
-        let source = jumble(mut t)
-        is_ordered(source, highlight(source, languages[t.pick(languages.len())]))
+    let languages = Language.values()
+    verify.property(seed: 854, trials: 4000) { mut t =>
+        let source = code_jumble(mut t)
+        is_ordered(source, highlight(source, languages[t.pick(languages.len())].name()))
     }
 }

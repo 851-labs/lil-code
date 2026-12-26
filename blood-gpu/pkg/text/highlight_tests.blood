@@ -10,7 +10,7 @@ priv fn painted(source: str, spans: Vec<Highlight>) -> Vec<str> {
     }
     out
 }
-priv fn colors(source: str, language: str) -> Vec<str> { painted(source, highlight(source, language)) }
+fn colors(source: str, language: str) -> Vec<str> { painted(source, highlight(source, language)) }
 
 test "Swift declarations, strings and comments" {
     assert colors("let greeting = \"Hello 🌊\" // 世界", "  SWIFT file") == [

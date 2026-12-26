@@ -73,14 +73,14 @@ test "any edit in any language leaves the colors of a file read from the start" 
     verify.property(seed: 855, trials: 600) { mut t =>
         let languages = Language.values()
         let language = languages[t.pick(languages.len())].name()
-        let b = Buffer.of(one_ending(jumble(mut t)))
+        let b = Buffer.of(one_ending(code_jumble(mut t)))
         let c = LineColors.start(language)
         for _ in 0..t.uint_span(1, 6) {
             // Lines enough for several stops.
             let filler = std.text.repeat("x\n", t.pick(3) * 70)
             let lo = b.to_str().floor_char_boundary(t.pick(b.len() + 1))
             let hi = b.to_str().floor_char_boundary(t.uint_span(lo, b.len()))
-            c.edited(b.edit(lo, hi, "${one_ending(jumble(mut t))}$filler"))
+            c.edited(b.edit(lo, hi, "${one_ending(code_jumble(mut t))}$filler"))
             if t.pick(2) == 0 { let _ = c.read(b, t.pick(b.line_count()), 100) }
         }
         while !c.read(b, b.line_count() - 1, 400) { }
