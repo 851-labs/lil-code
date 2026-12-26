@@ -1,7 +1,7 @@
 /// The inspector that shows which files a thread changed, and the patch of one of them.
 ///
 /// ```blood
-/// let s = client.changes.State {}
+/// let s = client.changes.State.new()
 /// s.show(conversation)              // after every change in the model
 /// s.draw(p, mut v, w, h)            // over a `v.pane(…, .Inspector, …)`, at the end of the window
 /// s.draw_over(p, mut v)             // at the end of the window's root: the tooltip that is due
@@ -12,17 +12,19 @@ namespace client.changes
 pub struct State {
     /// Whether the button that closes it is drawn here. A window with a toolbar has its own.
     pub closes: bool = true
-    thread: Option<model.ThreadId> = .None
-    files: Vec<model.conversation.FileChange> = []
-    notice: str = ""
+    priv thread: Option<model.ThreadId> = .None
+    priv files: Vec<model.conversation.FileChange> = []
+    priv notice: str = ""
     /// The file picked in each thread, by its id.
-    picked: Map<model.ThreadId, str> = Map.new()
-    list: kit.navigation.State = kit.navigation.State.new("Changed files", top: 56.0)
-    patch: kit.transcript.State = kit.transcript.State.new()
+    priv picked: Map<model.ThreadId, str> = Map.new()
+    pub list: kit.navigation.State = kit.navigation.State.new("Changed files", top: 56.0)
+    priv patch: kit.transcript.State = kit.transcript.State.new()
     /// Which file `patch` shows.
-    reads: str = ""
-    tips: kit.Tips = kit.Tips.new()
+    priv reads: str = ""
+    priv tips: kit.Tips = kit.Tips.new()
 }
+pub fn State.new() -> State { State {} }
+
 pub enum Msg {
     List(kit.navigation.Msg)
     Patch(kit.transcript.Msg)

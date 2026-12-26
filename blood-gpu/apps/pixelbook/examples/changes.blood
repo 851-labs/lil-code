@@ -20,7 +20,8 @@ pub fn start(variant: u64) -> State {
         c.changes = [model.samples.approved_patch(model.samples.sample_review()), model.samples.existing_change()]
     }
     if variant == 2 { c.changes = [] }
-    let files = client.changes.State { closes: false }
+    let files = client.changes.State.new()
+    files.closes = false
     files.show(c)
     State {
         files: move files
