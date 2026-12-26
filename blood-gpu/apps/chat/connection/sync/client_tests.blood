@@ -71,6 +71,32 @@ test "a stream starts after its place, skips comments and ends when it is told t
     }
 }
 
+/// Opens a stream, gives one sign of life and then says nothing more until the client goes. Whether it went.
+priv fn fall_silent(listener: std.os.Fd) -> bool needs { std.sys.Net } fails { std.sys.IoError } {
+    let socket = std.sys.Net.accept(listener)?
+    defer std.sys.Net.close(move socket) ?? ()
+    let seen = std.bytes.Bytes.new()
+    while !(seen.to_str() ?? "").contains("\r\n\r\n") { let _ = std.sys.Net.recv_upto(socket, mut seen, 4096)? }
+    let reply = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n: open\n\n"
+    std.sys.Net.send(socket, std.bytes.of_str(reply))?
+    std.sys.Net.recv_upto(socket, mut seen, 4096)? == 0
+}
+test "a stream that falls silent is given up" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Transport.Http } {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer std.sys.Net.close(move listener) ?? ()
+        let made = Client.new("http://127.0.0.1:${std.sys.Net.local_port(listener)?}", "secret-token")?
+        assert made.silent_ms > 30_000
+        let c = Client { silent_ms: 100, ..made }
+        let (ended, went) = scope {
+            let server = fork { fall_silent(listener) ?? false }
+            let ended = try Transport.follow(c, "i.7", std.tasks.scope_token()) { _ => true }
+            (ended, std.tasks.Task.join_ok(move server))
+        }
+        assert ended is .Err(f) && f == .Offline && went
+    }
+}
+
 test "a call sends the token and the exact body" {
     provide { std.sys.Host, std.tasks.PoolTasks, http.TlsNone } {
         let (result, seen) = exchange(http_reply("200 OK", "{\"threads\":[]}"))?

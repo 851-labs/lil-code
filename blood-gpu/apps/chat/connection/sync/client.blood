@@ -2,7 +2,12 @@
 /// proxy and never repeats a request by itself.
 namespace chat.connection.sync
 
-struct Client { port: u16, priv token: str }
+struct Client {
+    port: u16
+    priv token: str
+    /// A stream that says nothing for this long is dead. The server gives a sign of life every 15 seconds.
+    silent_ms: u64 = 50_000
+}
 
 /// How this app reaches its server. A test plays the server in its place, in a clock of its own.
 shareable service Transport {
@@ -75,7 +80,7 @@ priv fn Client.subscribe(
     let place = ""
     std.url.encode_component(mut place, after)
     let request = http.ClientRequest.get(c.url("events?after=$place"))
-        .with_timeout(http.ClientTimeout { headers_ms: 10_000, total_ms: 0, idle_ms: 0 })
+        .with_timeout(http.ClientTimeout { headers_ms: 10_000, total_ms: 0, idle_ms: c.silent_ms })
     let reply = c.open(move request, "text/event-stream")?
     if reply.status() == 200 && (reply.header("content-type") ?? "").starts_with("text/event-stream") { return reply }
     defer http.HttpStream.close(move reply)
