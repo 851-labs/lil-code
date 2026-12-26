@@ -33,6 +33,7 @@ pub enum Out {
 
 /// An editor that is put away while another draft shows, with its selection and undo.
 priv struct Kept { key: model.window.DraftKey, editor: ui.TextArea }
+priv struct Sending { key: model.window.DraftKey, typed: str }
 /// So many drafts keep their undo.
 priv const KEPT: u64 = 32
 
@@ -47,8 +48,8 @@ pub struct Composer {
     offered: Vec<Choice> = []
     /// Projects that the picker leaves out.
     pub hidden: Vec<str> = []
-    /// The draft that was sent, until the model has taken its text or refused it.
-    sending: Option<model.window.DraftKey> = .None
+    /// The draft that was sent and what was typed, until the model has taken its text or refused it.
+    sending: Option<Sending> = .None
     /// Why something wasn't attached, until the person goes on.
     refused: str = ""
     /// Pictures without a file that came here. `sync` gives back those that no draft has.
@@ -77,31 +78,33 @@ pub fn Composer.text(c: Composer) -> str { c.field.editor.text.clone() }
 /// Whether an input method is still putting a word together. Nothing should take the draft away then.
 pub fn Composer.is_composing(c: Composer) -> bool { c.field.editor.composing() }
 
-/// Follows the workspace: shows the draft of the conversation in front. Says whether a message just left.
-pub fn Composer.sync(mut c: Composer, app: model.window.App, mut cmds: ui.Cmds<Msg>) -> bool {
+/// Follows the workspace: shows the draft of the conversation in front. Answers the message that just
+/// left, as it was typed.
+pub fn Composer.sync(mut c: Composer, app: model.window.App, mut cmds: ui.Cmds<Msg>) -> Option<str> {
     c.show(app, mut cmds)
     c.give_back(app, mut cmds)
     let went = c.has_left(app)
     // What was sent can't be brought back with Undo.
-    if went is .Some(key) {
-        c.kept.retain { k => k.key != key }
+    if went is .Some(sent) {
+        c.kept.retain { k => k.key != sent.key }
         if app.draft().text.is_empty() { c.field.editor.reset("") }
     }
     if c.returns {
         c.returns = false
         c.focus(mut cmds)
     }
-    went.is_some()
+    if move went is .Some(sent) { .Some(sent.typed.clone()) } else { .None }
 }
 /// The draft that was sent, once its text is gone. One that was refused keeps it.
-priv fn Composer.has_left(mut c: Composer, app: model.window.App) -> Option<model.window.DraftKey> {
+priv fn Composer.has_left(mut c: Composer, app: model.window.App) -> Option<Sending> {
     if app.busy() { return .None }
-    let key = std.mem.replace(mut c.sending, .None) ?? return .None
+    let sent = std.mem.replace(mut c.sending, .None) ?? return .None
+    let key: view model.window.DraftKey = sent.key
     let left = if !key.thread.is_empty() { app.thread(key.thread) is .Some(t) && t.draft.text.is_empty() }
         else if app.connected { app.drafts.value.fresh.text.is_empty() }
         // The simulated client opens the new conversation at once.
         else { !app.selected.is_empty() || app.draft().text.is_empty() }
-    if left { .Some(key) } else { .None }
+    if left { .Some(move sent) } else { .None }
 }
 priv fn Composer.show(mut c: Composer, app: model.window.App, mut cmds: ui.Cmds<Msg>) {
     let key = app.draft_key()
@@ -247,7 +250,9 @@ priv fn Composer.on_box(
 pub fn Composer.send(mut c: Composer, app: model.window.App) -> Out {
     if c.is_composing() { return .Nothing }
     c.refused = ""
-    if kit.composer.has_message(app.draft().text) { c.sending = .Some(c.key.clone()) }
+    if kit.composer.has_message(app.draft().text) {
+        c.sending = .Some(Sending { key: c.key.clone(), typed: app.draft().text.clone() })
+    }
     c.returns = true
     .Do(.Send)
 }

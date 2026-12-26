@@ -78,6 +78,4 @@ pub enum Msg {
     Quiet
     Accept
     Decline
-    /// A message that was called back is in the composer again. This is what was typed.
-    Returned(str)
 }

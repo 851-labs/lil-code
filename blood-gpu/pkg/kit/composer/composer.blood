@@ -51,8 +51,6 @@ pub struct Setup {
     files: Vec<ui.Parcel> = []
     /// Whether files can be dropped on the panel now. Pasted ones always reach the owner, who says why not.
     takes_files: bool = false
-    /// The text is still on its way back into the panel: it has its room and takes keys, but doesn't show.
-    ghost: bool = false
 }
 
 pub struct State {
@@ -166,8 +164,8 @@ pub fn height(lines: u64, setup: Setup) -> f32 {
 
 priv fn area_look(setup: Setup, p: kit.Palette) -> ui.AreaLook {
     ui.AreaLook {
-        font: kit.Text.Body.font(), line_h: LINE, color: if setup.ghost { ui.Color.clear() } else { p.ink(1.0) },
-        caret: if setup.ghost { ui.Color.clear() } else { p.accent }, bar: p.ink(0.4)
+        font: kit.Text.Body.font(), line_h: LINE, color: p.ink(1.0),
+        caret: p.accent, bar: p.ink(0.4)
         selection: p.text_selection, behind: p.text_selection_quiet, front: p.key
         label: "Message", hint: setup.prompt.clone()
     }
@@ -178,6 +176,16 @@ pub fn settled<M>(mut v: ui.View<M>, s: State, setup: Setup, w: f32, p: kit.Pale
     let flow = s.editor.flow(area_look(setup, p), w - TEXT_X * 2.0, mut v)
     let to = height(flow.lines.len(), setup)
     (to, s.editor.offset(flow, to - AROUND - notice_h(setup) - files_h(setup)))
+}
+
+/// Where the text is in a panel at `at`, scrolled by `scroll`, for the message to fly from. `at` counts from the
+/// transcript's top and the left edge of its column.
+pub fn launch_from(setup: Setup, at: ui.Rect, scroll: f32) -> kit.transcript.Launch {
+    let files = files_h(setup)
+    kit.transcript.Launch {
+        x: at.x + TEXT_X, y: at.y + TEXT_Y + files, w: at.w - TEXT_X * 2.0, line_h: LINE, scroll
+        room: at.h - AROUND - notice_h(setup) - files
+    }
 }
 
 @derive(Copy) pub struct Panel {

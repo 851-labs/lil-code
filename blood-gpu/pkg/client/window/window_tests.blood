@@ -64,6 +64,33 @@ test "a message is sent and answered, and the other window hears nothing of it" 
     assert d.page.one.window.sidebar.selected == "thread/$id"
 }
 
+test "a sent message flies from the composer to its row, and with Reduce Motion it is there at once" {
+    for (motion, flying) in [(ui.MotionPref.Full, true), (.Reduced, false)] {
+        let d = desk()
+        d.scene.prefer(motion)
+        for start in ["", "composer"] {
+            d.say(.One(.Window(if start.is_empty() { .New } else { .Select(start.clone()) })))
+            d.frames(60)
+            d.kind("Check the titles")
+            d.key(.Enter)
+            assert d.page.one.window.slots.talk.view.is_flying() == flying
+            if flying {
+                // The composer is below the transcript. Nothing may cut the words off on their way out of it.
+                let low: f32 = H * 2.0
+                for i in 0..d.scene.slab.v.decl.len() {
+                    let (layer, clip) = (d.scene.slab.shown.presented[i], d.scene.slab.shown.clip[i])
+                    if d.scene.slab.shown.style[i].overlay && layer.h > H { low = std.f32.min(low, clip.bottom()) }
+                }
+                assert low == H
+            }
+            d.frames(90)
+            assert !d.page.one.window.slots.talk.view.is_flying()
+            let sent = [row.source.clone() for row in d.page.one.window.slots.talk.view.rows if row.shape is .Prompt]
+            assert sent[sent.len() - 1] == "Check the titles"
+        }
+    }
+}
+
 test "Stop ends the turn in the middle" {
     let d = desk()
     d.say(.One(.Window(.New)))

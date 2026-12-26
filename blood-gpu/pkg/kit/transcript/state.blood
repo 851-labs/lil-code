@@ -73,8 +73,6 @@ pub struct State {
     nothing: Doc = Doc {}
     /// Messages between the composer and their bubble.
     flights: Vec<Flight> = []
-    /// The one that landed last. It can still be called back.
-    landed: Option<Flight> = .None
 }
 
 /// Rows this near the window have their documents ready.
@@ -175,7 +173,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
     let now = cmds.now()
     match move msg {
         .Wheel(push) => s.wheel(push, now)
-        .Landed(id) => if s.land(id) is .Some(typed) { return .Some(.Returned(move typed)) }
+        .Landed(id) => s.land(id)
         .AtEnd => if s.at is .Row { .. } && s.drag is .None && s.grab is .None { s.at = .End }
         .Grab { at, share, height } => {
             s.band = height

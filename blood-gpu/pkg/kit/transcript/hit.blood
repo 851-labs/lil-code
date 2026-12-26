@@ -62,7 +62,9 @@ fn Plan.hit<Msg>(plan: Plan, mut v: ui.View<Msg>, s: State, x: f32, y: f32) -> O
     for row in plan.rows {
         for spot in row.spots {
             let strip = row.y + row.gap + spot.down
-            if spot.most > 0.0 && y >= strip && y < strip + kit.images.STRIP_HEIGHT { code = .Some((spot.strip, spot.most)) }
+            if spot.most > 0.0 && y >= strip && y < strip + kit.images.STRIP_HEIGHT {
+                code = .Some((spot.strip, spot.most))
+            }
         }
     }
     .Some(Hit { pos: Pos { row: shown.row, at: piece.start + at }, over, code })

@@ -186,7 +186,8 @@ test "a sent message flies to its row, and the answer goes on under it" {
     let r = room(c)
     let _ = c.add(.Prompt("And now?"))
     c.phase = .Streaming
-    r.page.s.sent(c, "And now?", kit.transcript.Launch { x: 100.0, y: 640.0, w: 500.0 }, r.scene.now_ns)
+    r.page.s.update(c, r.scene.now_ns)
+    r.page.s.view.fly("And now?", kit.transcript.Launch { x: 100.0, y: 640.0, w: 500.0 }, r.scene.now_ns)
     r.scene.invalidate()
     r.frames(4)
     let _ = c.receive(.Delta("Next"), 1)

@@ -6,7 +6,9 @@ fn reply(s: State, move e: ui.InputEvent, hit: Option<Hit>, at: Place, thumb: Op
     match e.kind {
         .Wheel { dx, dy, precise, phase, momentum } => {
             if dx.abs() > dy.abs() {
-                if hit is .Some(spot) && spot.code is .Some((code, most)) { return .Send(.Slide { code, by: dx, most }) }
+                if hit is .Some(spot) && spot.code is .Some((code, most)) {
+                    return .Send(.Slide { code, by: dx, most })
+                }
                 return .Take
             }
             if s.embedded && s.over == 0.0 && (dy <= 0.0 && at.up < 0.5 || dy >= 0.0 && at.down < 0.5) { return .Pass }

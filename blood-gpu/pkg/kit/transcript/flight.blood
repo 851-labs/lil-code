@@ -2,12 +2,12 @@
 /// that were typed are the words in the bubble, and the bubble grows around them as they leave.
 ///
 /// Where it goes is looked up in every frame, so scrolling, a pane that opens and rows that grow all
-/// carry it along. Its two springs keep their speed when the message is called back or sent again.
+/// carry it along. With Reduce Motion the message is in its bubble at once.
 namespace kit.transcript
 
 /// Where a message was typed: the top left corner of its first line, from the column's left edge and the
 /// transcript's top, and how it was wrapped, scrolled and cut off there.
-@derive(Copy) pub struct Launch { x: f32, y: f32, w: f32, line_h: f32 = 16.0, scroll: f32 = 0.0, room: f32 = 1.0e6 }
+@derive(Copy, Eq) pub struct Launch { x: f32, y: f32, w: f32, line_h: f32 = 16.0, scroll: f32 = 0.0, room: f32 = 1.0e6 }
 
 /// Up and across. Across is softer, so the message leaves the composer before it swings to its side.
 const RISE: ui.motion.Spring = ui.motion.Spring { duration: 0.42, bounce: 0.12 }
@@ -23,14 +23,8 @@ struct Flight {
     /// 0 in the composer, 1 in the bubble.
     rise: ui.motion.Track = ui.motion.Track.rest(0.0)
     swing: ui.motion.Track = ui.motion.Track.rest(0.0)
-    /// On its way back into the composer.
-    back: bool = false
 }
 
-fn Flight.aim(mut f: Flight, to: f32, now: u64) {
-    f.rise.retarget(to, .Spring(RISE), now)
-    f.swing.retarget(to, .Spring(SWING), now)
-}
 fn Flight.moves(f: Flight, now: u64) -> bool { f.rise.is_active(now) || f.swing.is_active(now) }
 
 priv fn State.find(s: State, id: u64) -> Option<u64> {
@@ -46,93 +40,26 @@ priv fn Row.opens(row: Row, now: u64) -> bool {
     match row.grow { .Some(track) => track.is_active(now), .None => false }
 }
 
-/// Sends what was typed: adds its row and lets the text fly there.
-pub fn State.launch(mut s: State, typed: str, from: Launch, now: u64) {
-    s.follow(now)
-    s.push_live(Row.prompt(std.text.trim(typed)), now)
-    s.fly(typed, from, now)
-}
-/// Lets the last message fly from where it was typed to its row.
+/// Lets the last message fly from where it was typed to its row. Another message than `typed` stays where it is.
 pub fn State.fly(mut s: State, typed: str, from: Launch, now: u64) {
     let i = s.rows.len()
     while i > 0 && !(s.rows[i - 1].shape is .Prompt) { i -= 1 }
-    if i == 0 { return }
+    if i == 0 || s.rows[i - 1].source != std.text.trim(typed) { return }
     let b: [u8] = typed
     let skip: u64 = 0
     while skip < b.len && (b[skip] == 32 || b[skip] == 10 || b[skip] == 9) { skip += 1 }
     s.follow(now)
+    // A conversation that begins with it doesn't fade in around it.
+    s.came = 0
     let f = Flight { row: s.rows[i - 1].id, from, typed: typed.clone(), skip }
-    f.aim(1.0, now)
+    f.rise.retarget(1.0, .Spring(RISE), now)
+    f.swing.retarget(1.0, .Spring(SWING), now)
     s.flights.push(move f)
 }
-
-/// Calls the last message back while nothing has answered it. It flies home and `Ask.Returned` gives its
-/// text once it is there. False when it is too late.
-pub fn State.recall(mut s: State, now: u64) -> bool {
-    let n = s.rows.len()
-    let at = n
-    while at > 0 {
-        at -= 1
-        if s.rows[at].shape is .Prompt { break }
-        if !(s.rows[at].shape is .Status) { return false }
-    }
-    if at >= n || !(s.rows[at].shape is .Prompt) { return false }
-    let last = s.landed.take()
-    if last is .Some(f) && f.row == s.rows[at].id {
-        f.rise = ui.motion.Track.rest(1.0)
-        f.swing = ui.motion.Track.rest(1.0)
-        s.flights.push(move f)
-    }
-    for i in 0..s.flights.len() {
-        if s.flights[i].row != s.rows[at].id { continue }
-        s.flights[i].back = true
-        s.flights[i].aim(0.0, now)
-        s.open_from(at, 0.0, now)
-        return true
-    }
-    false
-}
-/// Sends a message that is flying back on its way again. False when none is.
-pub fn State.resend(mut s: State, now: u64) -> bool {
-    for i in 0..s.flights.len() {
-        if !s.flights[i].back { continue }
-        let at = s.find(s.flights[i].row) ?? return false
-        s.flights[i].back = false
-        s.flights[i].aim(1.0, now)
-        s.open_from(at, 1.0, now)
-        return true
-    }
-    false
-}
-/// Whether a message is on its way back.
-pub fn State.returning(s: State) -> bool {
-    for f in s.flights { if f.back { return true } }
-    false
-}
-
-priv fn State.open_from(mut s: State, at: u64, to: f32, now: u64) {
-    for i in at..s.rows.len() {
-        let track = s.rows[i].grow ?? ui.motion.Track.rest(1.0)
-        track.retarget(to, .Spring(ui.motion.REFLOW.enter), now)
-        s.rows[i].grow = .Some(track)
-    }
-}
-
-/// The message has arrived. One that came home takes its rows with it and answers its text.
-fn State.land(mut s: State, id: u64) -> Option<str> {
-    let out: Option<str> = .None
-    for i in 0..s.flights.len() {
-        if s.flights[i].row != id { continue }
-        if s.flights[i].back { out = .Some(s.flights[i].typed.clone()) }
-        s.landed = if s.flights[i].back { .None } else { .Some(s.flights[i].clone()) }
-    }
-    s.flights.retain { f => f.row != id }
-    if out is .Some(_) && s.find(id) is .Some(at) {
-        s.rows.truncate(at)
-        s.above.truncate(at + 1)
-    }
-    move out
-}
+/// Whether a message is still on its way.
+pub fn State.is_flying(s: State) -> bool { !s.flights.is_empty() }
+/// The message has arrived.
+fn State.land(mut s: State, id: u64) { s.flights.retain { f => f.row != id } }
 
 /// Whether `row` is drawn by its flight instead of the list.
 fn State.in_flight(s: State, id: u64, full: bool) -> bool {
@@ -152,7 +79,8 @@ fn hull(from: ui.Rect, to: ui.Rect, x: f32, y: f32) -> ui.Rect {
     ui.Rect.new(between(from.right(), to.right(), x) - w, between(from.y, to.y, y), w, between(from.h, to.h, tall))
 }
 
-/// Draws every message in the air, above the glass it came from.
+/// Draws every message in the air, above the glass it came from. The composer is below the transcript, so this
+/// goes beside what cuts the rows off.
 fn draw_flights(mut v: ui.View<Msg>, g: Ground) {
     let s = g.s
     if s.flights.is_empty() { return }
@@ -161,10 +89,14 @@ fn draw_flights(mut v: ui.View<Msg>, g: Ground) {
         if g.full && (f.moves(g.now) || opens) { v.keep_moving() } else { v.tell(.Landed(f.row)) }
     }
     if !g.full { return }
+    let deep = std.f32.max(g.plan.f.h, v.vh)
     let over = v.style(ui.Style { overlay: true, blocks_input: false })
-    let sky = v.open_stack("flights", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: s.top }, style: over })
+    let sky = v.open_stack("flights", ui.Box { w: .Fill, h: .Fixed(deep), pad: ui.Insets { top: s.top }, style: over })
     v.decorative()
-    let clip = v.open_stack("clip", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) })
+    // Only the bars above cut it off.
+    let clip = v.open_stack(
+        "clip", ui.Box { w: .Fill, h: .Fixed(deep), style: v.style(ui.Style { clip_children: true }) },
+    )
     for f in s.flights {
         for shown in g.plan.rows {
             if s.rows[shown.row].id == f.row && !shown.bodies.is_empty() { draw_flight(mut v, g, shown, f) }
@@ -304,15 +236,4 @@ priv fn word_end(b: [u8], i: u64, end: u64, other: u64) -> u64 {
     while z < end && z < other && b[z] != 32 && b[z] != 9 { z += 1 }
     if z == i { z = i + std.text.scalar_len(b[i]) }
     std.num.min(z, end)
-}
-
-/// Takes a message that is flying back away at once, for another that is sent instead.
-pub fn State.drop_returning(mut s: State) {
-    for i in 0..s.flights.len() {
-        if !s.flights[i].back { continue }
-        let id = s.flights[i].row
-        let _ = s.land(id)
-        s.settle()
-        return
-    }
 }

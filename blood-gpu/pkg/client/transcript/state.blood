@@ -146,12 +146,6 @@ pub fn State.grant(mut s: State, move assets: kit.transcript.Assets, c: model.co
     s.show(c, false, now)
 }
 
-/// Shows a message that was just sent, on its way from the composer. Call it instead of `update`.
-pub fn State.sent(mut s: State, c: model.conversation.Conversation, typed: str, from: kit.transcript.Launch, now: u64) {
-    s.update(c, now)
-    s.view.fly(typed, from, now)
-}
-
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
         .View(m) => {
@@ -171,8 +165,6 @@ priv fn State.answer(mut s: State, move ask: kit.transcript.Ask) -> Out {
         .Open(link) => .Open(link)
         .Speak(words) => .Speak(words)
         .Quiet => .Quiet
-        // Nothing in the client calls a sent message back yet.
-        .Returned(_) => .Nothing
         .File(path) => {
             if s.view.assets.files.get_cloned(path) is .Some(source) { s.open_sheet(Sheet.file(path, source)) }
             .Nothing

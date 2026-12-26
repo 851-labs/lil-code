@@ -4,7 +4,7 @@ namespace kit.transcript
 /// How long another conversation takes to fade in.
 const ARRIVAL: u64 = 160_000_000
 
-/// Draws it in the open container, which has to be `w` by `h`.
+/// Draws it in the open container, which has to be a stack `w` by `h`.
 pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
     let _ = s.draw_under(p, mut v, w, h, s.bottom)
 }
@@ -17,13 +17,13 @@ pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h
     let g = Ground {
         s, plan, p, now: v.now_ns, full: v.springs.pref is .Full, selection, select: p.selected_text(s.focused)
     }
+    draw_flights(mut v, g)
     let style = v.style(ui.Style { clip_children: true, opacity: s.arrival(mut v) })
     v.stack("transcript", ui.Box { w: .Fixed(w), h: .Fixed(h), style }) { mut v =>
         if !plan.rows.is_empty() { draw_rows(mut v, g) }
         if s.top > 0.0 { kit.scroll.over(mut v, "top edge", s.top, plan.up, p) }
         draw_thumb(mut v, g)
         draw_jump(mut v, g)
-        draw_flights(mut v, g)
     }
     let thumb = plan.thumb(s, v.now_ns, v.scrollers_take_room)
     let (hit, place) = (plan.asked(mut v, s), plan.place())

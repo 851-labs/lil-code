@@ -36,7 +36,9 @@ impl ui.App<PageMsg> for Page {
             }
         }
         cmds.scope(|move m: client.samples.Msg| -> PageMsg { .Driver(move m) }) { mut c => s.s.run(mut c) }
-        let went = cmds.scope(|move m: Msg| -> PageMsg { .Compose(move m) }) { mut c => s.c.sync(s.s.work.app, mut c) }
+        let went = cmds.scope(|move m: Msg| -> PageMsg { .Compose(move m) }) { mut c =>
+            s.c.sync(s.s.work.app, mut c) is .Some(_)
+        }
         if went { s.sent += 1 }
     }
 }
@@ -193,9 +195,9 @@ test "a connected message leaves the editor when it is answered, not when it is 
     let cmds = ui.Cmds.new<Msg>()
     let .Do(action) = c.send(s.work.app) else { assert false }
     s.work.perform(action, 0)
-    assert !c.sync(s.work.app, mut cmds) && c.text() == "Hello"
+    assert c.sync(s.work.app, mut cmds) is .None && c.text() == "Hello"
     s.run(mut ui.Cmds.new<client.samples.Msg>())
-    assert c.sync(s.work.app, mut cmds) && c.text() == ""
+    assert c.sync(s.work.app, mut cmds) == .Some("Hello") && c.text() == ""
     // It is told once.
-    assert !c.sync(s.work.app, mut cmds)
+    assert c.sync(s.work.app, mut cmds) is .None
 }

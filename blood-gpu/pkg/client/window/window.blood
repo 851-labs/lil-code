@@ -24,6 +24,8 @@ pub enum Msg {
     Tip(kit.TipMsg)
     /// How large the window is drawn, and in which node.
     Here { id: ui.Id, w: f32 }
+    /// Where the text in the composer is drawn, for a message to fly from.
+    Typed(kit.transcript.Launch)
 }
 
 /// What the owner has to do about a message.
@@ -60,6 +62,7 @@ pub struct Window {
     glass: u32
     wide: f32 = 1200.0
     node: ui.Id = ui.Id.none()
+    typed: Option<kit.transcript.Launch> = .None
     shown: model.window.DraftKey
     /// When the composer left for its other place.
     turned: Option<u64> = .None
@@ -152,9 +155,13 @@ pub fn Window.sync(mut w: Window, mut cmds: ui.Cmds<Msg>) {
     let sent = cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c =>
         w.composer.sync(w.work.app, mut c)
     }
-    w.slots.follow(w.work.app, now)
+    if sent is .Some(typed) && w.typed is .Some(from) {
+        w.slots.send(w.work.app, typed, from, now)
+    } else {
+        w.slots.follow(w.work.app, now)
+    }
     w.tell(switched)
-    if sent { w.latest(cmds) }
+    if sent is .Some(_) { w.latest(cmds) }
     if switched && was.is_empty() != w.is_fresh() { w.turned = .Some(now) }
     // A new conversation has no inspector.
     if w.is_fresh() && w.panes.info {
@@ -252,6 +259,7 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             w.work.confirm(yes, cmds.now())
             w.sync(mut cmds)
         }
+        .Typed(from) => { w.typed = .Some(from) }
         .Here { id, w: wide } => {
             w.node = id
             w.wide = wide

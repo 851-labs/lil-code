@@ -7,6 +7,7 @@
 - Start a prototype of the Mac app that draws its content with Metal, in the `blood-gpu` folder. It isn’t part of the release.
 - Add Miso UI, a window in the Metal prototype with every control of the UI kit on one page.
 - Open Settings in its own window from the examples of the Metal prototype’s gallery.
+- Let a sent message fly from the composer to its bubble in the Metal prototype.
 - Match how scrolling settles on a direction and lets go of a stretched page to macOS in the Metal prototype.
 - Let VoiceOver move between headings, and name every control, in the Metal prototype.
 - Follow Reduce Transparency and Differentiate Without Color in the Metal prototype.

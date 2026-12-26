@@ -7,10 +7,16 @@ const FROM: Launch = Launch { x: 16.0, y: 600.0, w: 700.0, line_h: 16.0, scroll:
 fn sent(text: str) -> Desk {
     let d = Desk.of(talk(6))
     let now = d.scene.now_ns
-    d.view.launch(text, FROM, now)
+    d.launch(text)
     d.view.push_live(Row.status("Working"), now)
     d.redraw()
     move d
+}
+/// Adds a message that was just typed.
+fn Desk.launch(mut d: Desk, typed: str) {
+    let now = d.scene.now_ns
+    d.view.push_live(Row.prompt(std.text.trim(typed)), now)
+    d.view.fly(typed, FROM, now)
 }
 /// Draws what a test changed by hand.
 fn Desk.redraw(mut d: Desk) {
@@ -50,58 +56,10 @@ test "a message flies, then lands in its row" {
     assert d.view.rows[at].source == "Hello there"
 }
 
-test "a message called back flies on from where it is, at the speed it had" {
-    let d = sent("Hello there")
-    d.wait(8)
-    let now = d.scene.now_ns
-    let before = d.view.flights[0].rise.sample(now)
-    assert before.x > 0.0 && before.x < 1.0
-    assert d.view.recall(now)
-    d.redraw()
-    let after = d.view.flights[0].rise.sample(now)
-    assert (after.x - before.x).abs() < 0.001
-    assert (after.v - before.v).abs() < 0.01
-    assert d.view.returning()
-    d.wait(3)
-    assert d.view.resend(d.scene.now_ns)
-    d.redraw()
-    assert !d.view.returning()
-    d.wait(150)
-    assert d.view.flights.is_empty()
-}
-
-test "a message that came back leaves no row" {
-    let d = sent("Hello there")
-    d.wait(8)
-    assert d.view.recall(d.scene.now_ns)
-    d.redraw()
-    d.wait(150)
-    assert d.view.flights.is_empty()
-    assert d.view.rows.len() == 6
-}
-
-test "a message that has landed can still be called back" {
-    let d = sent("Hello there")
-    d.wait(120)
-    assert d.view.flights.is_empty()
-    assert d.view.recall(d.scene.now_ns)
-    assert d.view.returning()
-    assert d.view.flights[0].rise.sample(d.scene.now_ns).x == 1.0
-    d.redraw()
-    d.wait(150)
-    assert d.view.rows.len() == 6
-}
-
-test "a message that was answered stays" {
-    let d = sent("Hello there")
-    d.view.push_over(Row.reply("Hi"), d.scene.now_ns)
-    assert !d.view.recall(d.scene.now_ns)
-}
-
 test "two messages can be in the air, and scrolling leaves them be" {
     let d = sent("One")
     d.wait(4)
-    d.view.launch("Two", FROM, d.scene.now_ns)
+    d.launch("Two")
     d.redraw()
     d.wheel(-80.0)
     d.wait(3)
@@ -113,8 +71,14 @@ test "two messages can be in the air, and scrolling leaves them be" {
 test "with Reduce Motion nothing flies" {
     let d = Desk.of(talk(6))
     d.scene.prefer(.Reduced)
-    d.view.launch("Hello", FROM, d.scene.now_ns)
+    d.launch("Hello")
     d.redraw()
     d.wait(3)
+    assert d.view.flights.is_empty()
+}
+
+test "only the message that was typed flies" {
+    let d = Desk.of(talk(6))
+    d.view.fly("Something else", FROM, d.scene.now_ns)
     assert d.view.flights.is_empty()
 }
