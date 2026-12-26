@@ -348,7 +348,7 @@ fn Shop.clean(s: Shop) -> Vec<model.browser.Trouble> needs { std.sys.Fs, Mac, Ha
         if !s.allows(h.from) || !s.allows(h.to) || !is_there(model.browser.folder_of(h.to)) { continue }
         // The same name in other capitals is the file itself.
         let is_one = model.browser.is_same_name(h.from, h.to)
-        if is_one || Hands.unhold(s.files, h.from, h.to) == 0 { forget_hold(s.data, name) }
+        if is_one || Hands.unhold(s.files, h.from, h.to, h.since) == 0 { forget_hold(s.data, name) }
     }
     for (name, u) in left_unfinished(s.data, mut bad) {
         let asides = [a.clone() for a in u.asides if !s.put_back(a)]

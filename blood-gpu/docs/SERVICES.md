@@ -107,3 +107,15 @@ Older messages come from `model.conversation.Service.older`. No screen asks for 
 - A trait method can't have `needs`. So `ui.App` can't carry a service: a window uses `Runner.next` or the `_with` forms, whose closures can, or its `on` provides a layer itself, as the tests of the form do.
 - A stored closure can't use a service. So a command can't hold work to do later, and answers come back as messages.
 - A function can't provide a layer to a closure it is given. So where a layer borrows, the lines that lend the data and take it back stand at each place that provides one.
+
+## The real Trash
+
+`disk.MacTrash` moves files to the Trash of whoever runs the program, and `--home` doesn't change that. So it has no test, and nobody may try it, not even with files on a disk image: if macOS refuses the image's own Trash, the files could land in the person's. Tests and apps without a window use `disk.BoxTrash`, and `live.browser.serve`, which provides `MacTrash`, is in no app.
+
+A test would need one of these, and which one is for the owner to decide:
+
+- a macOS user of its own, whose Trash is empty
+- a virtual machine
+- an image with a Trash of its own, once it is certain that a refusal can't end in the person's Trash
+
+It would check that the path that comes back is on the volume where the file was, that nothing is overwritten there, and that Put Back finds the file again.

@@ -75,6 +75,8 @@ int fence_through(MisoFiles *f, const char *path);
 // Opens a folder inside to read it. 0, or why not.
 int fence_open(MisoFiles *f, const char *path, int *folder);
 NSArray<NSString *> *fence_folders(MisoFiles *f);
+// Whether something is a folder of the fence, or has one somewhere in it. It stays where it is, whoever asks.
+bool fence_needs(MisoFiles *f, const struct stat *it);
 // From folders with a 0 after each. nil if one of them isn't there or can't be used.
 NSMutableData *fence_make(NSString *folders);
 void fence_free(NSMutableData *fence);

@@ -21,12 +21,14 @@ fn Shop.move_to(
     s: Shop, which: disk.Only, from: str, to: str
 ) -> i32 needs { std.sys.Fs, Mac, Hands, disk.Calls } {
     if !s.allows(from) || !s.allows(to) { return OUTSIDE }
+    if Mac.stays(s.files, from) { return OUTSIDE }
     if Hands.excludes(s.files, to) { return disk.rename_only(which, from, to) }
     // Something empty is at `to` for a moment, which has to go if the app ends just then.
     let times: [u64; 2] = [0u64; 2]
     Mac.began(0, mut times)
     let note = hold_name(s.process, s.turn, times[1])
-    if !s.allows(s.data) || !save_hold(s.data, note, Hold { from: from.clone(), to: to.clone() }) { return NO_ROOM }
+    let hold = Hold { from: from.clone(), to: to.clone(), since: times[1] }
+    if !s.allows(s.data) || !save_hold(s.data, note, hold) { return NO_ROOM }
     let code = disk.rename_only(which, from, to)
     forget_hold(s.data, note)
     code
@@ -364,6 +366,7 @@ priv fn Shop.bring(s: Shop, m: Common, mut j: Job, b: Bring) needs {
     let folder = s.target(model.browser.folder_of(to))?
     if s.is_below(folder, coming.id)? { fail model.browser.Fault.Inside }
     if !copies && coming.flags.locked { fail model.browser.Fault.Locked }
+    if !copies && Mac.stays(s.files, s.itself(from)?) { fail model.browser.Fault.NoPermission }
     let found = try item_at(s.files, to)
     if found is .Err(.Missing) {
         let done = try s.place(m, mut j, coming, to, if copies { .Copy } else { .Move })
@@ -538,7 +541,7 @@ priv fn Shop.trash(s: Shop, m: Common, mut j: Job, path: str, id: model.browser.
     if it.id != id { fail model.browser.Fault.Changed }
     let real = s.itself(path)?
     let holds = Person.trashes(s.files).any({ trash => model.browser.is_in(resolve(trash) ?? trash.clone(), real) })
-    if it.kind is .Volume || holds { fail model.browser.Fault.NoPermission }
+    if it.kind is .Volume || holds || Mac.stays(s.files, real) { fail model.browser.Fault.NoPermission }
     if it.flags.locked { fail model.browser.Fault.Locked }
     let place = match move disk.Trash.put(real, only(id)) {
         .Ok(place) => move place

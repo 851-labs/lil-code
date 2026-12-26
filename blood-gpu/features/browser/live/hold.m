@@ -34,8 +34,8 @@ static int hold_with(MisoFiles *f, const char *path, int links, Held *h) {
     if (h->folder < 0) return errno == ELOOP ? ELOOP : fence_at(f, path) ?: ENOENT;
     if (fence_holds(f, h->folder)) return 0;
     let_go(h);
-    // The top of what is inside is in a folder outside, so it is held itself.
-    h->folder = open(path, O_SEARCH | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW | links);
+    // The top of what is inside is in a folder outside, so it is held itself. `fence_needs` keeps it from going away.
+    h->folder = open(path, O_SEARCH | O_DIRECTORY | O_CLOEXEC | (links ? links : O_NOFOLLOW));
     h->name = ".";
     if (h->folder >= 0 && fence_holds(f, h->folder)) return 0;
     let_go(h);

@@ -350,7 +350,7 @@ test "what has a second name elsewhere isn't changed, and an alias that leads ou
     }
 }
 /// Starts a program that lets two paths change places over and over, until `stop` is there.
-priv const FLIP: str = """
+const FLIP: str = """
 cat > flip.c <<'C'
 #include <stdio.h>
 #include <stdlib.h>

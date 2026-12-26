@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <string.h>
 #include <sys/mount.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 @implementation MisoNews
@@ -217,6 +218,12 @@ static void on_events(ConstFSEventStreamRef stream, void *info, size_t count, vo
 uint64_t files_new(const uint8_t *folders, size_t length) {
     NSMutableData *fence = fence_make(text_of(folders, length));
     if (!fence) return 0;
+    // Each folder on the way down is held open, and an app from the Finder starts with 256 files.
+    struct rlimit most;
+    if (getrlimit(RLIMIT_NOFILE, &most) == 0 && most.rlim_cur < OPEN_MAX) {
+        most.rlim_cur = most.rlim_max < OPEN_MAX ? most.rlim_max : OPEN_MAX;
+        setrlimit(RLIMIT_NOFILE, &most);
+    }
     MisoFiles *f = [MisoFiles new];
     f->fence = fence;
     f->rest = [NSCondition new];

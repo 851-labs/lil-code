@@ -380,8 +380,10 @@ test "an empty place goes at the next start, and nothing else does" {
         let camp = pitch(dir.path())?
         let home = camp.home.clone()
         assert sh(home, "for n in 1 2 3 5; do echo a > a$$n; done; : > b1; echo own > b2; mkdir b3; : > b4; mkdir a6 b6") == ""
+        let times: [u64; 2] = [0u64; 2]
+        Mac.began(0, mut times)
         for n in 1..7 {
-            let hold = Hold { from: "$home/a$n", to: "$home/b$n" }
+            let hold = Hold { from: "$home/a$n", to: "$home/b$n", since: times[1] }
             assert save_hold(camp.data, hold_name(99_999_999, 0, n), hold)
         }
         std.sys.Fs.write("${camp.data}/Copies-99999999-0.json.part", b"{".to_vec())?

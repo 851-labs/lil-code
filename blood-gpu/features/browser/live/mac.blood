@@ -26,6 +26,8 @@ pub shareable extern service Mac {
     fn apps(files: u64, ticket: u64, path: [u8]) = "files_apps"
     fn eject(files: u64, ticket: u64, path: [u8]) = "files_eject"
     fn allows(files: u64, path: [u8]) -> i32 = "files_allows"
+    /// Whether it can't go anywhere: a folder of the fence, what has one in it, or the top of a disk.
+    fn stays(files: u64, path: [u8]) -> bool = "files_stays"
     fn id(files: u64, path: [u8], mut id: [u64]) -> i32 = "files_id"
     fn began(process: u64, mut out: [u64]) = "files_began"
     fn clock(mut out: [i64]) = "files_clock"
@@ -41,7 +43,8 @@ pub shareable extern service Hands {
     fn excludes(files: u64, path: [u8]) -> bool = "files_excludes"
     /// Whether its files have a second one, "._name", with what belongs to them.
     fn doubles(files: u64, folder: [u8]) -> bool = "files_doubles"
-    fn unhold(files: u64, from: [u8], to: [u8]) -> i32 = "files_unhold"
+    /// Removes the empty thing that kept the place `to` since then, in microseconds.
+    fn unhold(files: u64, from: [u8], to: [u8], since: u64) -> i32 = "files_unhold"
     /// With `own`, others can't look into it.
     fn folder(files: u64, path: [u8], own: bool) -> i32 = "files_folder"
     fn shell(files: u64, from: [u8], to: [u8]) -> i32 = "files_shell"

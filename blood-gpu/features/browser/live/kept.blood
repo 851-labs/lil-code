@@ -23,8 +23,8 @@ priv const MOST_ORIGINS: u64 = 5000
 /// Something of the person's that has another name for a moment, while names change places.
 @derive(Eq, std.Json) struct Aside { from: str, at: str }
 
-/// Something empty can be at `to`, which keeps the place for `from`.
-@derive(std.Json) struct Hold { from: str, to: str }
+/// Something empty can be at `to`, which keeps the place for `from`. `since` is in microseconds.
+@derive(std.Json) struct Hold { from: str, to: str, since: u64 }
 
 /// Nothing only if there is no such file.
 priv fn read<T: std.Json>(data: str, name: str) -> Option<T> needs { std.sys.Fs } fails { model.browser.Fault } {

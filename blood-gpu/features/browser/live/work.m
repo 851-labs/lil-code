@@ -549,8 +549,15 @@ bool files_doubles(uint64_t handle, const uint8_t *path, size_t length) {
         return doubles;
     }
 }
-// Removes the empty thing that held the place `to` for `from`, if both are still there. 0 if there is none any more.
-int32_t files_unhold(uint64_t handle, const uint8_t *from, size_t from_length, const uint8_t *to, size_t to_length) {
+// Whether something was made at that time, in microseconds, or in the seconds after it, when a busy disk took long.
+static bool is_of(const struct stat *it, uint64_t when) {
+    int64_t born = (int64_t)it->st_birthtimespec.tv_sec, then = (int64_t)(when / 1000000);
+    return born >= then - 2 && born <= then + 10;
+}
+// Removes the empty thing that held the place `to` for `from` since `when`, if both are still there. One of another time
+// is somebody else's. 0 if there is none of ours any more.
+int32_t files_unhold(uint64_t handle, const uint8_t *from, size_t from_length, const uint8_t *to, size_t to_length,
+                     uint64_t when) {
     @autoreleasepool {
         NSString *a = text_of(from, from_length), *b = text_of(to, to_length);
         Held x, y;
@@ -561,7 +568,7 @@ int32_t files_unhold(uint64_t handle, const uint8_t *from, size_t from_length, c
         bool is_one = x.it.st_dev == y.it.st_dev && x.it.st_ino == y.it.st_ino;
         bool is_empty = is_folder || (S_ISREG(y.it.st_mode) && y.it.st_size == 0 && y.it.st_nlink == 1);
         // A folder with anything in it refuses by itself.
-        if (is_empty && !is_one && S_ISDIR(x.it.st_mode) == is_folder &&
+        if (is_empty && !is_one && is_of(&y.it, when) && S_ISDIR(x.it.st_mode) == is_folder &&
             unlinkat(y.folder, y.name, is_folder ? AT_REMOVEDIR : 0) != 0 && errno != ENOTEMPTY) why = errno;
         let_go(&x);
         let_go(&y);
@@ -929,6 +936,8 @@ int32_t files_remove(uint64_t handle, uint64_t ticket, uint64_t how, const uint8
         bool made_up = held_makes_up(&h);
         if (id[1] && (id[0] != (uint64_t)(uint32_t)h.it.st_dev || id[1] != number_of(&h.it, made_up))) why = ESTALE;
         if (why == 0 && (fstat(h.folder, &parent) != 0 || fstatfs(h.folder, &volume) != 0)) why = errno;
+        // The app and the person need it, also if it was named in an alert.
+        if (why == 0 && fence_needs(f, &h.it)) why = EPERM;
         // Not a disk that is mounted there.
         if (why == 0 && parent.st_dev != h.it.st_dev) why = EXDEV;
         // A Trash of somebody else is not for us to empty.

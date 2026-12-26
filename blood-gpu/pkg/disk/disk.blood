@@ -33,6 +33,7 @@ pub shareable service Trash {
     /// Moves what is at this path there, and says where it is now, or "" if nobody knows.
     fn put(real: str, only: Only) -> Result<str, i32>
 }
+/// The real one, of whoever runs the app. No test and no trial may use it, see "The real Trash" in docs/SERVICES.md.
 pub layer MacTrash: Trash needs { Calls } {
     fn put(real: str, only: Only) -> Result<str, i32> {
         let place: Vec<u8> = Vec.filled(4096, 0)

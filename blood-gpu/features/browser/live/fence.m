@@ -86,6 +86,27 @@ NSArray<NSString *> *fence_folders(MisoFiles *f) {
     return all;
 }
 
+bool fence_needs(MisoFiles *f, const struct stat *it) {
+    const Post *posts = f->fence.bytes;
+    for (size_t i = 0; i < f->fence.length / sizeof(Post); i++) {
+        // Up from there, by the folders themselves: a path could be written in another way.
+        int at = openat(posts[i].folder, ".", O_SEARCH | O_DIRECTORY | O_CLOEXEC);
+        struct stat own, last = {0};
+        bool found = false;
+        while (at >= 0 && fstat(at, &own) == 0) {
+            found = own.st_dev == it->st_dev && own.st_ino == it->st_ino;
+            if (found || (own.st_dev == last.st_dev && own.st_ino == last.st_ino)) break;
+            last = own;
+            int up = openat(at, "..", O_SEARCH | O_DIRECTORY | O_CLOEXEC);
+            close(at);
+            at = up;
+        }
+        if (at >= 0) close(at);
+        if (found) return true;
+    }
+    return false;
+}
+
 // For now nobody can work on a person's own files: the home of whoever runs this is refused, with all in it and around
 // it.
 static bool is_home(const char *folder) {
@@ -139,6 +160,17 @@ void fence_free(NSMutableData *fence) {
     for (size_t i = 0; i < fence.length / sizeof(Post); i++) close(all[i].folder);
 }
 
+// Whether something can't go anywhere: a folder of the fence, what has one in it, and the top of a disk.
+bool files_stays(uint64_t handle, const uint8_t *path, size_t length) {
+    @autoreleasepool {
+        NSString *at = text_of(path, length);
+        struct stat it, around;
+        if (lstat(at.UTF8String, &it) != 0) return false;
+        if (!S_ISDIR(it.st_mode)) return false;
+        if (lstat([at stringByAppendingString:@"/.."].UTF8String, &around) != 0) return true;
+        return around.st_dev != it.st_dev || fence_needs(files_of(handle), &it);
+    }
+}
 // For the calls that go by a path in other files: 0, ENOENT if its folder isn't there, or EPERM for one outside.
 int32_t files_allows(uint64_t handle, const uint8_t *path, size_t length) {
     @autoreleasepool { return fence_at(files_of(handle), text_of(path, length).UTF8String); }
