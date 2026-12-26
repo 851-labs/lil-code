@@ -545,7 +545,7 @@ async fn close_and_shutdown_reap_process_groups_and_restart_keeps_only_receipts(
         let persisted: i64 = db
             .query_row(
                 "SELECT count(*) FROM (
-                SELECT body FROM private UNION ALL SELECT body FROM records
+                SELECT body FROM private UNION ALL SELECT body FROM record
                 UNION ALL SELECT request || result FROM receipts
             ) WHERE instr(body, ?1) OR instr(body, 'private-') OR instr(body, 'dataBase64')",
                 [&data],
