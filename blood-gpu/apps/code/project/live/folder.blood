@@ -75,7 +75,7 @@ priv fn entries_at(
 priv fn target_of(root: str, link: str) -> code.project.Target needs { std.sys.Fs } {
     let found = try {
         let real = std.sys.Fs.resolve(link)?
-        if !is_under(root, real) { return .Outside }
+        if !wording.is_in(real, root) { return .Outside }
         std.sys.Fs.stat(real)?.kind is .Dir
     }
     match found {

@@ -555,8 +555,7 @@ priv fn Shop.trash(s: Shop, m: Common, mut j: Job, path: str, id: file_explorer.
     let real = s.itself(path)?
     // The Trash of another disk can be one that nobody may look at. That is no reason to keep this here.
     let holds = Person.trashes(s.files).any(
-        { trash => file_explorer.browser.is_in(trash, real) || (try resolve(trash)) is .Ok(at)
-            && file_explorer.browser.is_in(at, real) }
+        { trash => wording.is_in(trash, real) || (try resolve(trash)) is .Ok(at) && wording.is_in(at, real) }
     )
     if it.kind is .Volume || holds || Mac.stays(s.files, real) { fail file_explorer.browser.Fault.NoPermission }
     if it.flags.locked { fail file_explorer.browser.Fault.Locked }

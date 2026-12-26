@@ -36,7 +36,7 @@ fn files_of(home: trial.Place, data: trial.Place, l: trial.Limits, unseen: bool)
     for why in [trial.refusal("--home", home, l), trial.refusal("--data", data, l)] {
         if !why.is_empty() { return .Wrong(why.clone()) }
     }
-    if file_explorer.browser.is_in(home.path, data.path) || file_explorer.browser.is_in(data.path, home.path) {
+    if wording.is_in(home.path, data.path) || wording.is_in(data.path, home.path) {
         return .Wrong("--home and --data have to be apart")
     }
     .Box { home: home.path.clone(), data: data.path.clone() }
@@ -45,6 +45,6 @@ fn files_of(home: trial.Place, data: trial.Place, l: trial.Limits, unseen: bool)
 fn with_disk(files: Files, asked: bool, disk: str) -> Files {
     let .Box { home, data, .. } = files else { return files.clone() }
     if !asked { return files.clone() }
-    if disk == home || !file_explorer.browser.is_in(disk, home) { return .Wrong("--disk needs a disk that is mounted in --home") }
+    if disk == home || !wording.is_in(disk, home) { return .Wrong("--disk needs a disk that is mounted in --home") }
     .Box { home: home.clone(), data: data.clone(), disks: [disk.clone()] }
 }

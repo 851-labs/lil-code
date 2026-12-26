@@ -3,5 +3,6 @@
 Package {
     name: "trial"
     caps: [.Env, .Fs]
+    deps: [Dep { name: "wording", caps: [] }]
     ffi: Ffi { symbols: ["trial_*"], macos: Link { c_sources: ["person.c"], c_flags: ["-std=c23"] } }
 }

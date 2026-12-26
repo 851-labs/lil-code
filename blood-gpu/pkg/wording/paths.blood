@@ -1,0 +1,39 @@
+/// What two paths say about each other, without a look at the disk.
+namespace wording
+
+/// Whether `path` is `folder` or something in it. "/" holds every full path, and slashes at the end change nothing.
+/// Never for an empty path or folder, nor with a `..` in one: only the disk knows where that leads, after links. So a
+/// guard has to ask about real paths, from `std.sys.Fs.resolve`.
+pub fn is_in(path: str, folder: str) -> bool {
+    if path.is_empty() || folder.is_empty() || goes_up(path) || goes_up(folder) { return false }
+    let (p, f) = (bare_len(path), bare_len(folder))
+    // Nothing is left of "/" itself.
+    if f == 0 { return path.starts_with("/") }
+    p >= f && path[0..f] == folder[0..f] && (p == f || path[f..].starts_with("/"))
+}
+/// Without the slashes at its end.
+priv fn bare_len(path: str) -> u64 {
+    let all: [u8] = path
+    let n = all.len
+    while n > 0 && all[n - 1] == '/' { n -= 1 }
+    n
+}
+priv fn goes_up(path: str) -> bool { path.contains("..") && path.split("/").any({ part => part == ".." }) }
+
+test "a path is in a folder by whole names" {
+    let all: [(str, str, bool); 23] = [
+        ("/x/home", "/x/home", true), ("/x/home/a", "/x/home", true), ("/x/home/a/b", "/x/home", true)
+        ("/x/home2", "/x/home", false), ("/x/hom", "/x/home", false), ("/x", "/x/home", false), ("/", "/x", false)
+        // The whole disk.
+        ("/", "/", true), ("/x", "/", true), ("x", "/", false)
+        // Nobody knows which.
+        ("", "", false), ("", "/", false), ("", "/x", false), ("/x", "", false), ("x", "", false)
+        ("/x/home/", "/x/home", true), ("/x/home", "/x/home/", true), ("/x/home/a", "/x/home/", true)
+        ("/x/home2", "/x/home/", false)
+        ("/x/home/../b", "/x/home", false), ("/x/home/a", "/x/b/../home", false), ("/x/home/..a", "/x/home", true)
+        // In a project, paths begin at its folder.
+        ("a/b", "a", true)
+    ]
+    let wrong = ["$path in $folder" for (path, folder, answer) in all if is_in(path, folder) != answer]
+    assert wrong == []
+}

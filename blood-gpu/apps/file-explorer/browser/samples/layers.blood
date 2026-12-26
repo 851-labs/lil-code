@@ -36,7 +36,7 @@ pub layer MockFolders(held: view Mutex<BrowserWorld>): file_explorer.browser.Fol
             if !w.has(path) { return w.answer(.Failed { path: path.clone(), why: .Missing }) }
             let (size, on_disk, items): (u64, u64, u64) = (0, 0, 0)
             for t in w.things {
-                if t.item.path == path || !file_explorer.browser.is_in(t.item.path, path) { continue }
+                if t.item.path == path || !wording.is_in(t.item.path, path) { continue }
                 size += t.item.size ?? 0
                 on_disk += t.item.on_disk ?? 0
                 items += 1

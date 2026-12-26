@@ -136,7 +136,7 @@ pub fn Info.hear(mut i: Info, h: file_explorer.browser.Heard) needs { file_explo
 priv fn Info.follow(mut i: Info, o: file_explorer.browser.Outcome) needs { file_explorer.browser.Folders } {
     let mine = o.changes.any({ c =>
         [c.from.clone(), c.to.clone()].any({ p =>
-            !p.is_empty() && (file_explorer.browser.is_in(i.path, p) || file_explorer.browser.is_in(p, i.path))
+            !p.is_empty() && (wording.is_in(i.path, p) || wording.is_in(p, i.path))
         })
     })
     // What a wish didn't change is shown as it is.

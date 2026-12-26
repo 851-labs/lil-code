@@ -138,9 +138,9 @@ priv fn State.unfold(mut s: State, path: str, all: bool) needs { file_explorer.b
 priv fn folders_of(l: file_explorer.browser.Listing) -> Vec<str> { [i.path.clone() for i in l.items if unfolds(i)] }
 priv fn State.close_in(mut s: State, path: str) needs { file_explorer.browser.Folders } {
     for d in s.deep {
-        if file_explorer.browser.is_in(d.path, path) { file_explorer.browser.Folders.leave(d.listing.ticket) }
+        if wording.is_in(d.path, path) { file_explorer.browser.Folders.leave(d.listing.ticket) }
     }
-    s.deep.retain({ d => !file_explorer.browser.is_in(d.path, path) })
+    s.deep.retain({ d => !wording.is_in(d.path, path) })
 }
 /// Something in an open folder is different. What it still has to open is up to a message, because this can't ask.
 fn State.hear_branch(mut s: State, at: u64, h: file_explorer.browser.Heard, mut cmds: ui.Cmds<Msg>) {

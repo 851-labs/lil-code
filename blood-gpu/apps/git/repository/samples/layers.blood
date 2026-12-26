@@ -5,7 +5,7 @@ pub layer MockLook(held: view Mutex<GitWorld>): git.repository.Look {
     fn open(path: str) -> core.Ticket {
         held.with { mut w =>
             let repo = w.repo.clone()
-            let inside = path == repo.root || path.starts_with("${repo.root}/")
+            let inside = wording.is_in(path, repo.root)
             if !inside { return w.fails(.NoRepository) }
             let ticket = w.shows(.Opened(repo.clone()))
             if w.is_deaf { w.coming.push(git.repository.Heard { event: .Unwatched(repo) }) }

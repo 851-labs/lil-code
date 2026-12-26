@@ -132,7 +132,7 @@ A package uses only those below it, and a folder in a package only those after i
 
 | Package | What it is | Uses |
 |---|---|---|
-| `apps/file-explorer` | The File Explorer: a window with a file browser in each tab | `core`, `file_explorer.browser.screens`, `block`, `replay`, `kit`, `file_explorer.pictures`, `file_explorer.browser.live`, `file_explorer.outside.live`, `file_explorer.drags`, `file_explorer.views.live`, `file_explorer.browser`, `file_explorer.outside`, `file_explorer.views`, `disk`, `trial`, `worker`, `ui` |
+| `apps/file-explorer` | The File Explorer: a window with a file browser in each tab | `core`, `file_explorer.browser.screens`, `block`, `replay`, `kit`, `file_explorer.pictures`, `file_explorer.browser.live`, `file_explorer.outside.live`, `file_explorer.drags`, `file_explorer.views.live`, `file_explorer.browser`, `file_explorer.outside`, `file_explorer.views`, `disk`, `trial`, `worker`, `wording`, `ui` |
 | `apps/file-trial` | Does a list of jobs with the files of a throwaway folder, for `./b crash-trials` | `file_explorer.browser.live`, `file_explorer.browser`, `disk`, `worker`, `core` |
 | `apps/pixelbook` | Every part of the app on a page of its own | `chat.window.screens`, `replay`, `kit`, `chat.window`, `chat.conversation`, `chat.ids`, `chat.decisions`, `chat.drafts`, `chat.sidebar`, `chat.accounts`, `chat.server`, `chat.chrome`, `chat.changes.screens`, `chat.conversation.screens`, `chat.accounts.screens`, `chat.server.screens`, `chat.settings`, `chat.files`, `chat.settings.screens`, `chat.sidebar.screens`, `chat.sending.screens`, `chat.samples`, `chat.shortcuts`, `text`, `ui` |
 | `apps/code` | Miso Code, an editor for the files of one folder | `replay`, `kit`, `code.project.live`, `code.definitions.live`, `settings.files`, `code.project`, `code.definitions`, `settings`, `disk`, `worker`, `text`, `core`, `ui`, `tree_icons`, `interface_icons` |
@@ -148,9 +148,9 @@ A package uses only those below it, and a folder in a package only those after i
 | `pkg/settings/files` | The files with settings on this Mac's disk | `worker`, `private_files`, `core`, `disk`, `settings` |
 | `pkg/settings` | The settings of an app: what can be set, what holds, and the service that keeps the files | `core` |
 | `pkg/disk` | Moving files without taking the place of others, and the Trash | nothing |
-| `pkg/wording` | Small text rules that several models share | nothing |
 | `pkg/worker` | A queue to a worker in the background, and what comes back from it | nothing |
-| `pkg/trial` | Which folders an app may use while someone tries it out: throwaway ones, and never a real home | nothing |
+| `pkg/trial` | Which folders an app may use while someone tries it out: throwaway ones, and never a real home | `wording` |
+| `pkg/wording` | Small text rules that several models share | nothing |
 | `pkg/private_files` | Files of an app that only this user can read or change | nothing |
 | `pkg/core` | Tickets, which bring the answer of a service back to what asked, and moments on the calendar | nothing |
 | `pkg/text` | Markdown and source highlighting, without drawing | nothing |

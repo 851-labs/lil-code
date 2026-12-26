@@ -46,7 +46,7 @@ priv fn any_work(
     for _ in 0..1 + t.pick(3) {
         if all.is_empty() { break }
         let path = "$home/${all[t.pick(all.len())].0}"
-        if !items.any({ i => file_explorer.browser.is_in(path, i) || file_explorer.browser.is_in(i, path) }) {
+        if !items.any({ i => wording.is_in(path, i) || wording.is_in(i, path) }) {
             items.push(path)
         }
     }
@@ -57,7 +57,7 @@ priv fn any_work(
         5 => .Trash(items)
         6 => .Duplicate(items)
         7 => {
-            let holding: Vec<str> = [i.clone() for i in items if !file_explorer.browser.is_in(into, i)]
+            let holding: Vec<str> = [i.clone() for i in items if !wording.is_in(into, i)]
             .NewFolder { into, name: "x.txt", holding }
         }
         _ => .Rename([(i.clone(), "${["x.txt", "deep", "new"][t.pick(3)]}") for i in items])

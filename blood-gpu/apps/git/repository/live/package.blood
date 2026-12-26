@@ -6,7 +6,7 @@ Package {
     caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler]
     deps: [
         Dep { name: "worker", caps: [.Clock] }
-        Dep { name: "core", caps: [] }, Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }
+        Dep { name: "core", caps: [] }, Dep { name: "wording", caps: [] }, Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }
         Dep { name: "git.repository", caps: [] }
     ]
 }

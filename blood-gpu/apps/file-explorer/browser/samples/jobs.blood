@@ -232,7 +232,7 @@ priv fn BrowserWorld.step(mut w: BrowserWorld, mut j: Job, step: Step) {
         .Move { from, to } => w.bring(mut j, from, to, false)
         .Place { from, to, copies } => w.place(mut j, from, to, copies)
         .Clear(path) => {
-            if w.things.any({ t => t.item.path != path && file_explorer.browser.is_in(t.item.path, path) }) { return }
+            if w.things.any({ t => t.item.path != path && wording.is_in(t.item.path, path) }) { return }
             let _ = w.lift(path)
             j.backs.push(.Cleared(path.clone()))
             j.did(path, "")
@@ -314,7 +314,7 @@ priv fn BrowserWorld.bring(mut w: BrowserWorld, mut j: Job, from: str, to: str, 
         return
     }
     // Also not over a folder that it is in.
-    if file_explorer.browser.is_in(to, from) || file_explorer.browser.is_in(from, to) {
+    if wording.is_in(to, from) || wording.is_in(from, to) {
         trouble(mut j.out, from, .Inside)
         return
     }
@@ -381,7 +381,7 @@ priv fn BrowserWorld.place(mut w: BrowserWorld, mut j: Job, from: str, to: str, 
     }
     if copies {
         let by = file_explorer.browser.Change { from: from.clone(), to: to.clone() }
-        let all = [t.clone() for t in w.things if file_explorer.browser.is_in(t.item.path, from)]
+        let all = [t.clone() for t in w.things if wording.is_in(t.item.path, from)]
         for t in move all {
             let t = move t
             t.item.path = by.moved(t.item.path) ?? t.item.path.clone()
@@ -402,7 +402,7 @@ priv fn BrowserWorld.trash(mut w: BrowserWorld, mut j: Job, path: str) -> bool {
     let trash = w.trash_of(path)
     let why: Option<file_explorer.browser.Fault> = match w.item(path) {
         .None => .Some(.Missing)
-        .Some(i) => if i.kind is .Volume || file_explorer.browser.is_in(trash, path) { .Some(.NoPermission) }
+        .Some(i) => if i.kind is .Volume || wording.is_in(trash, path) { .Some(.NoPermission) }
             else if i.flags.locked { .Some(.Locked) }
             else { .None }
     }

@@ -171,7 +171,7 @@ priv fn Known.news(mut k: Known, moved: disk.Moved) -> Option<git.repository.Rep
     if k.told { return .None }
     let matters = match moved {
         .Anything => true
-        .Folders(all) => all.any({ f => f != k.objects && !f.starts_with("${k.objects}/") })
+        .Folders(all) => all.any({ f => !wording.is_in(f, k.objects) })
     }
     if !matters { return .None }
     k.told = k.repo is .Some(_)

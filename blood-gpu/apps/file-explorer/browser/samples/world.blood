@@ -60,7 +60,7 @@ fn BrowserWorld.trash_of(w: BrowserWorld, path: str) -> str {
 priv fn BrowserWorld.volume_of(w: BrowserWorld, path: str) -> str {
     let best = "/"
     for t in w.things {
-        if t.item.kind is .Volume && file_explorer.browser.is_in(path, t.item.path) && t.item.path.len() > best.len() {
+        if t.item.kind is .Volume && wording.is_in(path, t.item.path) && t.item.path.len() > best.len() {
             best = t.item.path.clone()
         }
     }
@@ -69,7 +69,7 @@ priv fn BrowserWorld.volume_of(w: BrowserWorld, path: str) -> str {
 /// The path of the Trash that `path` is in, or "".
 priv fn BrowserWorld.trash_around(w: BrowserWorld, path: str) -> str {
     let trash = w.trash_of(path)
-    if file_explorer.browser.is_in(path, trash) { trash } else { "" }
+    if wording.is_in(path, trash) { trash } else { "" }
 }
 
 // What other programs do. Nothing asks them, and the browsers hear of it.
@@ -150,8 +150,8 @@ fn BrowserWorld.new_item(w: BrowserWorld, path: str, kind: file_explorer.browser
 }
 /// Takes out what is at `path` and below it.
 fn BrowserWorld.lift(mut w: BrowserWorld, path: str) -> Vec<Thing> {
-    let out = [t.clone() for t in w.things if file_explorer.browser.is_in(t.item.path, path)]
-    w.things.retain({ t => !file_explorer.browser.is_in(t.item.path, path) })
+    let out = [t.clone() for t in w.things if wording.is_in(t.item.path, path)]
+    w.things.retain({ t => !wording.is_in(t.item.path, path) })
     out
 }
 /// Gives it another path. It stays the same file.
@@ -233,7 +233,7 @@ fn BrowserWorld.shown_at(w: BrowserWorld, at: file_explorer.browser.Spot) -> Vec
 priv fn BrowserWorld.matches(w: BrowserWorld, t: Thing, q: file_explorer.browser.Query) -> bool {
     if t.item.flags.hidden || q.words.trim().is_empty() { return false }
     let within = q.within ?? w.volume_of(t.item.path)
-    if t.item.path == within || !file_explorer.browser.is_in(t.item.path, within) { return false }
+    if t.item.path == within || !wording.is_in(t.item.path, within) { return false }
     let text = std.text.lower(if q.names_only { t.item.title.clone() } else { "${t.item.title} ${t.words}" })
     !std.text.lower(q.words).split(" ").any({ word => !text.contains(word) })
 }

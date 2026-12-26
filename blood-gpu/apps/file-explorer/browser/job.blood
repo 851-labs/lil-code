@@ -102,7 +102,7 @@ pub fn Always.keep(mut a: Always, m: Meeting, choice: Choice) {
 /// Where `path` is after all of it. Nothing if it is gone for good.
 pub fn Outcome.follow(o: Outcome, path: str) -> Option<str> {
     for c in o.changes {
-        if c.from.is_empty() || !is_in(path, c.from) { continue }
+        if c.from.is_empty() || !wording.is_in(path, c.from) { continue }
         return if c.to.is_empty() { .None } else { c.moved(path) }
     }
     .Some(path.clone())

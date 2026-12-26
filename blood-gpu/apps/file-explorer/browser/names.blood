@@ -11,11 +11,9 @@ pub fn name_of(path: str) -> str {
     if path == "/" { return "/" }
     if (try path.rfind("/")) is .Ok(at) { path[at + 1..path.len()].clone() } else { path.clone() }
 }
-/// Whether `path` is `folder` or something in it.
-pub fn is_in(path: str, folder: str) -> bool { folder == "/" || path == folder || path.starts_with("$folder/") }
 /// Where `path` is after that. Nothing for a path that stays.
 pub fn Change.moved(c: Change, path: str) -> Option<str> {
-    if c.from == "/" || !is_in(path, c.from) { return .None }
+    if c.from.ends_with("/") || !wording.is_in(path, c.from) { return .None }
     .Some("${c.to}${path[c.from.len()..path.len()]}")
 }
 /// The same names on the disk of a Mac, which doesn't tell capitals apart.
@@ -109,9 +107,9 @@ test "paths from the root of the disk" {
     assert join("/", "a") == "/a" && join("/a", "b") == "/a/b"
     assert folder_of("/a/b") == "/a" && folder_of("/a") == "/" && folder_of("/") == "/"
     assert name_of("/a/b") == "b" && name_of("/a") == "a" && name_of("/") == "/"
-    assert is_in("/a/b", "/a") && is_in("/a", "/a") && !is_in("/ab", "/a") && is_in("/a", "/")
     let c = Change { from: "/a", to: "/c" }
     assert c.moved("/a/b") == .Some("/c/b") && c.moved("/ab") is .None
+    for from in ["/", "/a/"] { assert Change { from: from.clone(), to: "/c" }.moved("/a") is .None }
 }
 test "a slash that is typed is a colon on the disk" {
     assert (try disk_name("9/10 notes")) == .Ok("9:10 notes") && typed("9:10 notes") == "9/10 notes"

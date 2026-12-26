@@ -5,7 +5,7 @@ Package {
     caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler]
     deps: [
         Dep { name: "worker", caps: [.Clock] }, Dep { name: "private_files", caps: [.Fs] }
-        Dep { name: "core" }, Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }, Dep { name: "code.project" }
+        Dep { name: "core" }, Dep { name: "wording" }, Dep { name: "disk", allow_ffi: true, caps: [.Env, .Fs] }, Dep { name: "code.project" }
     ]
     test_deps: [Dep { name: "verify", source: .Blood }]
     ffi: Ffi {

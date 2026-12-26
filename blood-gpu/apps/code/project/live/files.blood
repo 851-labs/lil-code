@@ -58,11 +58,9 @@ fn locate(root: str, path: str) -> str needs { std.sys.Fs } fails { code.project
     let real = try { std.sys.Fs.resolve(std.path.join(root, path))? } catch {
         std.sys.IoError { kind, .. } => fail fault_of(kind)
     }
-    if !is_under(root, real) { fail code.project.Fault.Outside }
+    if !wording.is_in(real, root) { fail code.project.Fault.Outside }
     real
 }
-/// Whether a real path is `root` or something in it.
-fn is_under(root: str, real: str) -> bool { root == "/" || real == root || real.starts_with("$root/") }
 /// The bytes of a file at a real path.
 fn bytes_at(real: str) -> std.bytes.Bytes needs { std.sys.Fs } fails { code.project.Fault } {
     try {

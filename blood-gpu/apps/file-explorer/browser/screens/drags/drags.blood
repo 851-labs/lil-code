@@ -157,20 +157,17 @@ priv fn State.disk_of(s: State, path: str) -> str {
     let best = "/"
     for p in s.places {
         if !(p.section is .Locations) { continue }
-        if p.spot is .Folder(disk) && disk.len() > best.len() && lies_in(path, disk) { best = disk.clone() }
+        if p.spot is .Folder(disk) && disk.len() > best.len() && wording.is_in(path, disk) { best = disk.clone() }
     }
     // One that the side bar doesn't show.
     let parts = path.split("/")
     if best == "/" && parts.len() > 2 && parts[1] == "Volumes" { return "/Volumes/${parts[2]}" }
     best
 }
-priv fn lies_in(path: str, folder: str) -> bool {
-    path == folder || folder == "/" || path.starts_with("$folder/")
-}
 /// Those that can go there: nothing goes into itself, and nothing moves to where it is.
 priv fn arriving(paths: Vec<str>, into: str, how: ui.DropHow) -> Vec<str> {
     [path.clone() for path in paths
-        if !lies_in(into, path) && !(how is .Move && file_explorer.browser.folder_of(path) == into)]
+        if !wording.is_in(into, path) && !(how is .Move && file_explorer.browser.folder_of(path) == into)]
 }
 
 /// Files are held over it. The views learn of it as if they had been lifted in this window.
