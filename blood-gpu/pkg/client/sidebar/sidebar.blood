@@ -56,16 +56,16 @@ pub struct Sidebar {
     pub selected: Option<str> = .None
     pub list: kit.navigation.State = kit.navigation.State.new("Threads", top: 92.0, visits_headings: true)
     /// The conversation that is dragged, by its key.
-    carried: Option<str> = .None
-    group: Option<model.window.SidebarGroup> = .None
-    profile: str = ""
+    priv carried: Option<str> = .None
+    priv group: Option<model.window.SidebarGroup> = .None
+    priv profile: str = ""
     /// Whether the rows have buttons.
-    edits: bool = false
-    name: Option<NameEditor> = .None
-    notice: str = ""
-    notices: u64 = 0
+    priv edits: bool = false
+    priv name: Option<NameEditor> = .None
+    priv notice: str = ""
+    priv notices: u64 = 0
     /// The conversation to scroll to once the change that was asked for shows.
-    reveal: Option<model.ThreadId> = .None
+    priv reveal: Option<model.ThreadId> = .None
 }
 
 pub fn Sidebar.new(app: model.window.App) -> Sidebar {

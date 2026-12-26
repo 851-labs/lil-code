@@ -2,7 +2,7 @@
 namespace client.window
 
 /// `hint` is the shortcut, or what the command belongs to. `keywords` are found by a search too.
-pub struct Command { title: str, symbol: kit.Symbol, msg: Msg, hint: str = "", keywords: str = "" }
+pub struct Command { pub title: str, pub symbol: kit.Symbol, pub msg: Msg, pub hint: str = "", pub keywords: str = "" }
 
 /// The command of a shortcut.
 priv fn add(mut out: Vec<Command>, s: client.shortcuts.Shortcut, title: str, symbol: kit.Symbol, keywords: str) {

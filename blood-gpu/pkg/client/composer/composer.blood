@@ -38,24 +38,24 @@ priv struct Sending { key: model.window.DraftKey, typed: str }
 priv const KEPT: u64 = 32
 
 pub struct Composer {
-    field: kit.composer.State = kit.composer.State.new()
-    key: model.window.DraftKey
-    fresh: str
-    kept: Vec<Kept> = []
-    at: ui.Id = ui.Id.none()
-    bar: Bar = Bar {}
+    priv field: kit.composer.State = kit.composer.State.new()
+    priv key: model.window.DraftKey
+    priv fresh: str
+    priv kept: Vec<Kept> = []
+    priv at: ui.Id = ui.Id.none()
+    priv bar: Bar = Bar {}
     /// The accounts and tools that the harness picker offers.
-    offered: Vec<Choice> = []
+    priv offered: Vec<Choice> = []
     /// Projects that the picker leaves out.
     pub hidden: Vec<model.ProjectId> = []
     /// The draft that was sent and what was typed, until the model has taken its text or refused it.
-    sending: Option<Sending> = .None
+    priv sending: Option<Sending> = .None
     /// Why something wasn't attached, until the person goes on.
-    refused: str = ""
+    priv refused: str = ""
     /// Pictures without a file that came here. `sync` gives back those that no draft has.
-    held: Vec<str> = []
+    priv held: Vec<str> = []
     /// The next `sync` brings the keyboard back to the editor.
-    returns: bool = false
+    priv returns: bool = false
 }
 
 pub fn Composer.new(app: model.window.App) -> Composer {

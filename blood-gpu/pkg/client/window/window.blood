@@ -61,28 +61,28 @@ pub struct Window {
     pub sidebar: client.sidebar.Sidebar
     pub composer: client.composer.Composer
     pub slots: Slots = Slots.new()
-    panes: Panes = Panes {}
+    priv panes: Panes = Panes {}
     /// Numbers the glass and the materials, which are unique in the Mac's window. A window uses sixteen.
-    glass: u32
-    wide: f32 = 1200.0
-    node: ui.Id = ui.Id.none()
-    typed: Option<kit.transcript.Launch> = .None
-    shown: model.window.DraftKey
+    priv glass: u32
+    priv wide: f32 = 1200.0
+    priv node: ui.Id = ui.Id.none()
+    priv typed: Option<kit.transcript.Launch> = .None
+    priv shown: model.window.DraftKey
     /// When the composer left for its other place.
-    turned: Option<u64> = .None
+    priv turned: Option<u64> = .None
     /// When the window took the place of the welcome.
-    arrived: Option<u64> = .None
-    palette: kit.CommandPalette = kit.CommandPalette.new()
-    tips: kit.Tips = kit.Tips.new()
+    priv arrived: Option<u64> = .None
+    priv palette: kit.CommandPalette = kit.CommandPalette.new()
+    priv tips: kit.Tips = kit.Tips.new()
     /// The sheet that asks about a request is open.
-    asking: bool = false
+    priv asking: bool = false
     /// Where the keyboard goes when another conversation comes to the front. The arrow keys that walk the
     /// sidebar leave it there.
-    keyboard: client.sidebar.Keyboard = .Composer
+    priv keyboard: client.sidebar.Keyboard = .Composer
     pub frame: Frame = Frame {}
     /// The turn in front as VoiceOver last heard of it.
-    heard: model.conversation.Phase = .Idle
-    words: Vec<str> = []
+    priv heard: model.conversation.Phase = .Idle
+    priv words: Vec<str> = []
 }
 
 pub fn Window.new(move work: client.workspace.Workspace, glass: u32) -> Window {

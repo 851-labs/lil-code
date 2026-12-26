@@ -31,9 +31,9 @@ pub struct Workspace {
     pub revision: u64 = 0
     /// Goes up when what a window shows may have changed. Typing and saving don't count.
     pub changes: u64 = 0
-    effects: Vec<model.window.Effect> = []
-    shown: model.window.DraftKey
-    reader: str = ""
+    priv effects: Vec<model.window.Effect> = []
+    priv shown: model.window.DraftKey
+    priv reader: str = ""
 }
 
 /// A window that shows `app` as it is.

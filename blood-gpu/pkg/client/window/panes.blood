@@ -12,16 +12,16 @@ priv const INFO_MIN: f32 = 280.0
 
 pub struct Panes {
     /// Whether a person wants them. A narrow window can leave the sidebar out all the same.
-    side: bool = true
-    info: bool = false
-    side_w: f32 = client.sidebar.WIDTH
+    priv side: bool = true
+    priv info: bool = false
+    priv side_w: f32 = client.sidebar.WIDTH
     /// Nothing until a hand chose one: it follows the window then.
-    info_w: Option<f32> = .None
-    slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: client.sidebar.WIDTH })
+    priv info_w: Option<f32> = .None
+    priv slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: client.sidebar.WIDTH })
     /// The last widths of open panes. What slides away keeps them.
-    open: kit.panes.Widths = kit.panes.Widths { left: client.sidebar.WIDTH, right: 300.0 }
-    side_grip: kit.panes.Divider = kit.panes.Divider.new()
-    info_grip: kit.panes.Divider = kit.panes.Divider.new()
+    priv open: kit.panes.Widths = kit.panes.Widths { left: client.sidebar.WIDTH, right: 300.0 }
+    priv side_grip: kit.panes.Divider = kit.panes.Divider.new()
+    priv info_grip: kit.panes.Divider = kit.panes.Divider.new()
 }
 
 priv fn rest(left: f32) -> f32 { left + if left == 0.0 { ALONE } else { BESIDE } }
