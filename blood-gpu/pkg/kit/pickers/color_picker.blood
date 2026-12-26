@@ -13,6 +13,8 @@ namespace kit
 /// The color, and what the picker remembers between draws.
 pub struct ColorPicker {
     pub color: Hsv = Hsv {}
+    /// Without it every color is opaque, also one that is typed.
+    pub opacity: bool = true
     /// The last ones chosen, the newest first. The owner can save them.
     pub recent: Vec<Hsv> = []
     pub pop: Pop = .Closed
@@ -53,7 +55,7 @@ pub fn ColorPicker.on<Msg>(mut s: ColorPicker, move m: ColorMsg, mut cmds: ui.Cm
         }
         .Commit => {
             let .Some(text) = s.typed.clone() else { return false }
-            let .Some(c) = Hsv.read(text, was) else {
+            let .Some(c) = s.read(text) else {
                 s.wrong = true
                 return false
             }
@@ -63,12 +65,21 @@ pub fn ColorPicker.on<Msg>(mut s: ColorPicker, move m: ColorMsg, mut cmds: ui.Cm
         .Pop(pop) => {
             let open = s.pop.is_open()
             s.pop.on(pop, mut cmds)
-            if !open { s.before = was } else if !s.pop.is_open() && !was.looks_like(s.before) { s.remember() }
+            if !open { s.before = was } else if !s.pop.is_open() {
+                // A click beside the panel leaves the hex field too, which takes its text.
+                if s.typed is .Some(text) { s.color = s.read(text) ?? was }
+                if !s.color.looks_like(s.before) { s.remember() }
+            }
         }
     }
     s.typed = .None
     s.wrong = false
     s.color != was
+}
+
+priv fn ColorPicker.read(s: ColorPicker, text: str) -> Option<Hsv> {
+    let c = Hsv.read(text, s.color)?
+    .Some(if s.opacity { c } else { Hsv { alpha: 1.0, ..c } })
 }
 
 /// Puts the color first among the recent ones, where it stands once.
@@ -81,8 +92,6 @@ priv fn ColorPicker.remember(mut s: ColorPicker) {
 
 @derive(Copy) pub struct ColorWell {
     pub w: f32 = 44.0
-    /// Without it every color is opaque.
-    pub opacity: bool = true
     /// The id of the panel's Liquid Glass, unique in the window.
     pub glass: u32 = 0
     pub use: Use = Use {}
@@ -120,7 +129,7 @@ priv const RECENT_DOT: f32 = 20.0
 pub fn color_popover<Msg: std.Clone>(
     mut v: ui.View<Msg>, key: str, label: str, s: ColorPicker, o: ColorWell, p: Palette, send: |move ColorMsg| -> Msg
 ) {
-    let size = ui.Size { w: AREA_W + PANEL_GAP * 2.0, h: color_panel_height(s, o, p) + PANEL_GAP * 2.0 }
+    let size = ui.Size { w: AREA_W + PANEL_GAP * 2.0, h: color_panel_height(s, p) + PANEL_GAP * 2.0 }
     let area = popper_id(v, key).child("in").child("panel").child("area")
     popper(
         mut v, key, s.pop, size, Popper { glass: o.glass, focus: touch_id(area) }, p,
@@ -132,8 +141,8 @@ pub fn color_popover<Msg: std.Clone>(
     }
 }
 
-priv fn color_panel_height(s: ColorPicker, o: ColorWell, p: Palette) -> f32 {
-    let strips: f32 = if o.opacity { 2.0 } else { 1.0 }
+priv fn color_panel_height(s: ColorPicker, p: Palette) -> f32 {
+    let strips: f32 = if s.opacity { 2.0 } else { 1.0 }
     let recent = if s.recent.is_empty() { 0.0 } else { RECENT_DOT + PANEL_GAP }
     AREA_H + (SLIDER_H + PANEL_GAP) * strips + PANEL_GAP + p.height(.Regular) + recent
 }
@@ -144,12 +153,12 @@ pub fn color_panel<Msg>(
 ) {
     let c = s.color
     let u = o.use
-    v.col(key, ui.Box { w: .Fixed(AREA_W), h: .Fixed(color_panel_height(s, o, p)), gap: PANEL_GAP }) { mut v =>
+    v.col(key, ui.Box { w: .Fixed(AREA_W), h: .Fixed(color_panel_height(s, p)), gap: PANEL_GAP }) { mut v =>
         color_area(mut v, "$label, saturation and brightness", c, u, p, send)
         let hue = Strip { value: c.hue, says: "${std.f32.round(c.hue * 360.0).to_u64()} degrees", use: u }
         let pure = Hsv { hue: c.hue, saturation: 1.0, brightness: 1.0 }
         color_strip(mut v, "hue", "$label, hue", hue, pure.color(), p) { x => send(.Hue(x)) }
-        if o.opacity {
+        if s.opacity {
             let alpha = Strip { value: c.alpha, says: "${percent(c.alpha)}%", ramp: true, use: u }
             color_strip(mut v, "opacity", "$label, opacity", alpha, c.color(), p) { x => send(.Alpha(x)) }
         }

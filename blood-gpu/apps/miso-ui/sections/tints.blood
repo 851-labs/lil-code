@@ -5,8 +5,9 @@ pub enum Msg { Tint(kit.ColorMsg), Ink(kit.ColorMsg), Pinned }
 
 pub struct State {
     tint: kit.ColorPicker = used()
-    ink: kit.ColorPicker = kit.ColorPicker.of(0xFF9500)
+    ink: kit.ColorPicker = opaque()
 }
+priv fn opaque() -> kit.ColorPicker { kit.ColorPicker { opacity: false, ..kit.ColorPicker.of(0xFF9500) } }
 /// One with colors that were chosen before.
 priv fn used() -> kit.ColorPicker {
     kit.ColorPicker {
@@ -16,7 +17,7 @@ priv fn used() -> kit.ColorPicker {
 }
 
 priv const LOOK: kit.ColorWell = kit.ColorWell { glass: miso_ui.NATIVE + 960 }
-priv const SOLID: kit.ColorWell = kit.ColorWell { glass: miso_ui.NATIVE + 961, opacity: false }
+priv const SOLID: kit.ColorWell = kit.ColorWell { glass: miso_ui.NATIVE + 961 }
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Wells", 24.0, w, p) { mut v =>
